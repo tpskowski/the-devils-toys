@@ -62,6 +62,23 @@ describe("the quotes file", () => {
     expect(quotes.map((quote) => quote.attribution)).toContain("Thomas Fuller");
   });
 
+  it("keeps the speaker and source beneath the quote", () => {
+    for (const [text, speaker, work] of [
+      ["He’s going home in a shoebox!", "Thunder", "Mechcommander, 1998"],
+      [
+        "The war is still coming, Charles, and I intend to fight it, by any means necessary.",
+        "Magnetio",
+        "X-Men, 2000"
+      ],
+      ["Let's just say God works too slowly.", "Magnetio", "X-Men, 2000"],
+      ["Only a coward feels mighty when stepping on ants.", "Apocalypse", "X-Men '97, 2026"]
+    ]) {
+      const quote = quotes.find((quote) => quote.lines[0].startsWith(text));
+      expect(quote?.lines).toHaveLength(1);
+      expect(attributionLines(quote!.attribution)).toEqual([speaker, work]);
+    }
+  });
+
   it("preserves the opening and closing dialogue marks around narrated speech", () => {
     const quote = quotes.find((quote) => quote.lines[0].includes("he sighed to no one"));
     expect(quote?.lines).toEqual([
