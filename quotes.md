@@ -13,7 +13,10 @@ Thunder, Mechcommander, 1998
 Come, my friends, ‘Tis not too late to seek a newer world.
 Lord Tennyson, Ulysses
 
-The war is still coming, Charles, and I intend to fight it, by any means necessary.’
+If you wish to make an apple pie from scratch, you must first invent the universe.
+Carl Sagan, Cosmos, 1980
+
+The war is still coming, Charles, and I intend to fight it, by any means necessary.
 Magnetio, X-Men, 2000
 
 Let's just say God works too slowly.
@@ -44,7 +47,7 @@ This is Free Trader Beowulf ...
 Mayday ...
 Traveller, 1977
 
-"All dead come here. Some must have traveled with you once."
+All dead come here. Some must have traveled with you once.
 Dhall, Planscape Torment, 1999
 
 When in doubt, have a man come through a door with a gun in his hand.
