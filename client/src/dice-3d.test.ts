@@ -7,6 +7,7 @@ import {
   faceNormal,
   invalidDiceGeometry,
   STANDARD_DICE,
+  standardDiceForPresentation,
   type DicePresentation,
   type DiceShape,
   type PresentedDie
@@ -129,4 +130,11 @@ it("rolls one of every standard die for the local appearance preview", () => {
     expect(die.value).toBe(die.role === "tens" ? die.face * 10 : die.face + 1);
   }
   expect(result.physics?.frames[0]).toHaveLength(STANDARD_DICE.length * 7);
+});
+
+it("limits preview rolls to permitted standard shapes, including both d10-based dice", () => {
+  const allowed = standardDiceForPresentation({ shapes: [10, 16], customDice: false });
+  const result = rollAppearanceDice(Math.random, allowed);
+  expect(result.dice.map((die) => die.definition)).toEqual(["d10", "d00"]);
+  expect(rollAppearanceDice(Math.random, standardDiceForPresentation({ shapes: [] }))).toEqual({ dice: [] });
 });

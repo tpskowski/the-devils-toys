@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { DiceAppearance, PresentedDie } from "@devils-toys/shared";
+import type { DiceAppearance, PresentedDie, StandardDie } from "@devils-toys/shared";
 import type { DiceRenderer } from "./dice-renderer";
 
 export interface AppearancePreview {
@@ -25,7 +25,13 @@ function usePreviewRenderer() {
   return { host, renderer };
 }
 
-export function AppearanceDicePreview({ preview }: { preview: AppearancePreview }) {
+export function AppearanceDicePreview({
+  preview,
+  definitions
+}: {
+  preview: AppearancePreview;
+  definitions: readonly StandardDie[];
+}) {
   const { host, renderer } = usePreviewRenderer();
   const [result, setResult] = useState<{ preview: AppearancePreview; dice: PresentedDie[]; animated: boolean }>();
   const current = result?.preview === preview ? result : undefined;
@@ -43,7 +49,7 @@ export function AppearanceDicePreview({ preview }: { preview: AppearancePreview 
     void import("./appearance-dice-roll")
       .then(async ({ rollAppearanceDice }) => {
         if (cancelled) return;
-        const { dice, physics } = rollAppearanceDice();
+        const { dice, physics } = rollAppearanceDice(Math.random, definitions);
         sample = dice;
         if (!physics) return finish(false);
         const { DiceRenderer } = await import("./dice-renderer");
@@ -79,7 +85,7 @@ export function AppearanceDicePreview({ preview }: { preview: AppearancePreview 
       cancelled = true;
       renderer.current?.clear();
     };
-  }, [preview, host, renderer]);
+  }, [preview, definitions, host, renderer]);
 
   return (
     <section className="appearance-preview" aria-label="Private dice preview">
@@ -100,7 +106,7 @@ export function AppearanceDicePreview({ preview }: { preview: AppearancePreview 
             ))
           : "Rolling standard dice…"}
       </div>
-      <PreviewD6 appearance={preview.appearance} />
+      {definitions.includes("d6") && <PreviewD6 appearance={preview.appearance} />}
     </section>
   );
 }

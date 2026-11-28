@@ -76,8 +76,10 @@ d4, d6, d8, d10, d12, d20, and d00. Other animated dice use its solid palette.
 Use `/r d00` or `/r d%10` for the percentile tens die.
 
 The **Preview** eye in **Your view** temporarily applies the row’s appearance
-and rolls one of every standard die in the dialog. The preview stays in your
-browser and your saved theme returns when you close the dialog.
+and rolls one of each standard die the system allows in 3D. The d6 close-up
+appears when the system allows d6. With no compatible dice, the eye previews
+the room palette alone. The preview stays in your browser and your saved theme
+returns when you close the dialog.
 
 Available dice are d3, d4, d5, d6, d7, d8, d10, d12, d14, d16, d20, d24, d30,
 d44, d66, d100, and the percentile tens die d%10. All faces are numeric. The

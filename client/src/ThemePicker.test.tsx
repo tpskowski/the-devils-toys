@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_DICE_PREFERENCES, DICE_THEMES, THEME_IDS, type ThemeId } from "@devils-toys/shared";
 import { AppearanceModal } from "./AppearanceModal";
+import { AppearanceDicePreview } from "./AppearanceDicePreview";
+import { DicePreferencesPanel } from "./DicePreferencesPanel";
 import { ThemePicker } from "./ThemePicker";
 
 const names = {
@@ -39,6 +41,28 @@ describe("ThemePicker", () => {
 });
 
 describe("dice themes", () => {
+  it("only shows a d6 close-up when the room permits a d6", () => {
+    const preview = { name: "Heroic Tales", appearance: DICE_THEMES.heroic };
+    const withoutD6 = renderToStaticMarkup(createElement(AppearanceDicePreview, { preview, definitions: ["d10"] }));
+    const withD6 = renderToStaticMarkup(createElement(AppearanceDicePreview, { preview, definitions: ["d6"] }));
+    expect(withoutD6).not.toContain("d6 close-up");
+    expect(withD6).toContain("d6 close-up");
+  });
+
+  it("keeps dice preferences accessible in a text-only room without offering an animated preview", () => {
+    const html = renderToStaticMarkup(
+      createElement(DicePreferencesPanel, {
+        preferences: DEFAULT_DICE_PREFERENCES,
+        onChanged() {},
+        theme: "heroic",
+        roomEnabled: true,
+        presentation: { shapes: [], customDice: false }
+      })
+    );
+    expect(html).toContain("Save dice preferences");
+    expect(html).not.toContain("Preview roll");
+  });
+
   it.each(THEME_IDS)("distinguishes %s dice from their room and keeps the numbers and edges readable", (theme) => {
     const background = themeStyles.match(new RegExp(`\\.theme-${theme}\\s*\\{\\s*--bg:\\s*(#[0-9a-f]{6})`))?.[1];
     expect(background).toBeDefined();
@@ -87,7 +111,8 @@ describe("dice themes", () => {
     const solidOnly = renderToStaticMarkup(
       createElement(AppearanceModal, {
         ...props,
-        dice: { roomTheme: "chinese-cigarettes", standardTextures: false, onChanged() {} }
+        presentation: { shapes: [], customDice: false },
+        dice: { roomTheme: "chinese-cigarettes", onChanged() {} }
       })
     );
     expect(solidOnly).toContain('aria-label="Chinese Cigarettes room theme"');

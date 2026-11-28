@@ -99,11 +99,19 @@ export function standardDie(die: PresentedDie): StandardDie | undefined {
   return STANDARD_DICE.find((entry) => entry === id);
 }
 
-export function supportsStandardDiceTextures(policy?: DicePresentationPolicy): boolean {
+export function standardDieShape(die: StandardDie): DiceShape {
+  return die === "d00" ? 10 : (Number(die.slice(1)) as DiceShape);
+}
+
+export function standardDiceForPresentation(policy?: DicePresentationPolicy): readonly StandardDie[] {
   const shapes = policy?.shapes;
-  return (
-    !shapes || shapes === "standard" || shapes.some((shape) => STANDARD_DICE.some((entry) => entry === `d${shape}`))
-  );
+  return !shapes || shapes === "standard"
+    ? STANDARD_DICE
+    : STANDARD_DICE.filter((die) => shapes.includes(standardDieShape(die)));
+}
+
+export function supportsStandardDiceTextures(policy?: DicePresentationPolicy): boolean {
+  return standardDiceForPresentation(policy).length > 0;
 }
 export interface DicePresentation {
   version: 1;

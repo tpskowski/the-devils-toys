@@ -1,10 +1,12 @@
-import { useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Eye } from "lucide-react";
 import {
   DEFAULT_DICE_PREFERENCES,
   THEME_IDS,
   diceAppearance,
+  standardDiceForPresentation,
   type DiceAppearance,
+  type DicePresentationPolicy,
   type DicePreferences,
   type DiceThemeId,
   type ThemeId
@@ -24,6 +26,7 @@ export function AppearanceModal({
   personalTheme,
   onChoose,
   onPreviewTheme,
+  presentation,
   dice,
   onClose
 }: {
@@ -32,11 +35,11 @@ export function AppearanceModal({
   personalTheme: ThemeId | undefined;
   onChoose: (theme: ThemeId | undefined) => void;
   onPreviewTheme: (theme: ThemeId | undefined) => void;
+  presentation?: DicePresentationPolicy;
   dice?: {
     preferences?: DicePreferences;
     roomTheme: DiceThemeId;
     preview?: boolean;
-    standardTextures?: boolean;
     onChanged: (preferences: DicePreferences) => void;
   };
   onClose: () => void;
@@ -44,6 +47,8 @@ export function AppearanceModal({
   const [savingDice, setSavingDice] = useState(false);
   const [diceError, setDiceError] = useState("");
   const [previewRoll, setPreviewRoll] = useState<AppearancePreview>();
+  const previewDice = useMemo(() => standardDiceForPresentation(presentation), [presentation]);
+  const showRoll = Boolean(previewRoll && previewDice.length);
   const dicePreferences = dice?.preferences ?? DEFAULT_DICE_PREFERENCES;
   const themes = ["room", ...THEME_IDS] as const;
 
@@ -57,10 +62,9 @@ export function AppearanceModal({
     setSavingDice(true);
     setDiceError("");
     try {
-      const current = dice.preferences ?? (await api<{ preferences: DicePreferences }>("/api/me/dice")).preferences;
       const { preferences } = await api<{ preferences: DicePreferences }>("/api/me/dice", {
-        method: "PUT",
-        body: JSON.stringify({ ...current, theme })
+        method: "PATCH",
+        body: JSON.stringify({ theme })
       });
       dice.onChanged(preferences);
     } catch (cause) {
@@ -83,11 +87,11 @@ export function AppearanceModal({
         clearPreview();
         onClose();
       }}
-      wide={Boolean(previewRoll)}
+      wide={showRoll}
     >
       <div className="appearance-settings">
-        <div className={`appearance-chooser${previewRoll ? " has-preview" : ""}`}>
-          {previewRoll && <AppearanceDicePreview preview={previewRoll} />}
+        <div className={`appearance-chooser${showRoll ? " has-preview" : ""}`}>
+          {showRoll && previewRoll && <AppearanceDicePreview preview={previewRoll} definitions={previewDice} />}
           <table className="appearance-themes">
             <thead>
               <tr>
@@ -111,7 +115,7 @@ export function AppearanceModal({
                             appearance={diceAppearance(
                               { ...dicePreferences, theme },
                               dice.roomTheme,
-                              dice.standardTextures
+                              previewDice.length > 0
                             )}
                           />
                         )}
@@ -162,7 +166,7 @@ export function AppearanceModal({
                             appearance: diceAppearance(
                               { ...DEFAULT_DICE_PREFERENCES, theme },
                               dice?.roomTheme ?? roomTheme,
-                              dice?.standardTextures
+                              previewDice.length > 0
                             )
                           });
                         }}

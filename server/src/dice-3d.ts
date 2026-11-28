@@ -14,7 +14,7 @@ import {
 import { requireAuth, roomRole, type AuthedRequest } from "./auth.js";
 import { db, one } from "./db.js";
 import { broadcastRoom, sendToRoomGms, sendToRoomAccount } from "./realtime.js";
-import { systemOrThrow } from "./systems.js";
+import { findSystem } from "./systems.js";
 import type { DiceResult } from "./dice.js";
 import { withPhysicalDice } from "./dice-physics.js";
 
@@ -35,10 +35,11 @@ export async function withRoomDice<T>(roomId: number, accountId: number, action:
 }
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const diceTheme = z.enum(["room", "custom", ...DICE_THEME_IDS]);
 export const dicePreferencesSchema = z
   .object({
     enabled: z.boolean(),
-    theme: z.enum(["room", "custom", ...DICE_THEME_IDS]),
+    theme: diceTheme,
     custom: z.object({ body: color, ink: color, accent: color, finish: z.enum(["matte", "satin", "gloss"]) }).strict()
   })
   .strict();
@@ -54,6 +55,14 @@ export function readDicePreferences(accountId: number): DicePreferences {
     return DEFAULT_DICE_PREFERENCES;
   }
 }
+
+function writeDicePreferences(accountId: number, preferences: DicePreferences) {
+  db.prepare(
+    "INSERT INTO dice_preferences (account_id, settings_json) VALUES (?, ?) ON CONFLICT(account_id) DO UPDATE SET settings_json = excluded.settings_json"
+  ).run(accountId, JSON.stringify(preferences));
+}
+
+const diceThemeUpdate = z.object({ theme: diceTheme }).strict();
 export const dice3dRouter = express.Router();
 dice3dRouter.get("/me/dice", requireAuth, (req: AuthedRequest, res) =>
   res.json({ preferences: readDicePreferences(req.account!.id) })
@@ -61,16 +70,30 @@ dice3dRouter.get("/me/dice", requireAuth, (req: AuthedRequest, res) =>
 dice3dRouter.put("/me/dice", requireAuth, (req: AuthedRequest, res) => {
   const parsed = dicePreferencesSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose valid dice colors and a finish." });
-  db.prepare(
-    "INSERT INTO dice_preferences (account_id, settings_json) VALUES (?, ?) ON CONFLICT(account_id) DO UPDATE SET settings_json = excluded.settings_json"
-  ).run(req.account!.id, JSON.stringify(parsed.data));
+  writeDicePreferences(req.account!.id, parsed.data);
   res.json({ preferences: parsed.data });
+});
+dice3dRouter.patch("/me/dice", requireAuth, (req: AuthedRequest, res) => {
+  const parsed = diceThemeUpdate.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Choose a valid dice theme." });
+  const accountId = req.account!.id;
+  db.exec("BEGIN IMMEDIATE");
+  let preferences: DicePreferences;
+  try {
+    preferences = { ...readDicePreferences(accountId), theme: parsed.data.theme };
+    writeDicePreferences(accountId, preferences);
+    db.exec("COMMIT");
+  } catch (cause) {
+    db.exec("ROLLBACK");
+    throw cause;
+  }
+  res.json({ preferences });
 });
 dice3dRouter.get("/rooms/:roomId/dice", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   if (!roomRole(req.account!.id, roomId)) return res.status(404).json({ error: "Room not found." });
   const room = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId)!;
-  res.json({ dice: systemOrThrow(room.system).dice3d?.dice ?? [] });
+  res.json({ dice: findSystem(room.system)?.dice3d?.dice ?? [] });
 });
 
 export type DiceAudience = "room" | "roller" | "roller-and-gms";
@@ -87,7 +110,7 @@ export function presentDice(
     roomId
   );
   if (!room?.dice_3d_enabled || !roll.dice.length) return [];
-  const policy = systemOrThrow(room.system).dice3d?.presentation;
+  const policy = findSystem(room.system)?.dice3d?.presentation;
   let { dice, physics } = roll;
   if (policy) {
     const allowed = dice.map((die) => {

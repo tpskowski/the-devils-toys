@@ -48,7 +48,7 @@ import { helpRouter } from "./help.js";
 import { wikiRouter } from "./wiki.js";
 import { roomAccessRole } from "./room-config-permissions.js";
 import { projectFile } from "./paths.js";
-import { rulesMarkdown, systemIdSchema, systemOrThrow } from "./systems.js";
+import { findSystem, rulesMarkdown, systemIdSchema, systemOrThrow } from "./systems.js";
 import { roomRules, setRoomRules, systemRules } from "./system-rules.js";
 import {
   calendarForRole,
@@ -444,7 +444,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       ...roomFields,
       archived: Boolean(room.archived),
       dice3dEnabled: Boolean(room.dice3dEnabled),
-      dice3dPresentation: systemOrThrow(room.system).dice3d?.presentation,
+      dice3dPresentation: findSystem(room.system)?.dice3d?.presentation,
       role,
       calendarEnabled: Boolean(calendar_enabled),
       calendar: calendarForRole(readCalendar(calendar_json), role),

@@ -28,9 +28,13 @@ export function hasSystem(system: SystemId): boolean {
   return registry.has(system);
 }
 
+export function findSystem(system: SystemId): GameSystem | undefined {
+  return registry.get(system);
+}
+
 /** The definition, or a message naming what was asked for. */
 export function systemOrThrow(system: SystemId): GameSystem {
-  const definition = registry.get(system);
+  const definition = findSystem(system);
   if (!definition) throw new Error(`No such system: ${system}.`);
   return definition;
 }

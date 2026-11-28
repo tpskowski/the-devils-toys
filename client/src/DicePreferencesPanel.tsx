@@ -4,7 +4,10 @@ import {
   diceAppearance,
   DICE_THEMES,
   DICE_THEME_IDS,
+  standardDiceForPresentation,
+  standardDieShape,
   type DicePreferences,
+  type DicePresentationPolicy,
   type DiceThemeId
 } from "@devils-toys/shared";
 import { api } from "./api";
@@ -16,23 +19,26 @@ export function DicePreferencesPanel({
   onChanged,
   theme,
   roomEnabled,
-  standardTextures = true
+  presentation
 }: {
   preferences: DicePreferences;
   onChanged: (value: DicePreferences) => void;
   theme: DiceThemeId;
   roomEnabled: boolean;
-  standardTextures?: boolean;
+  presentation?: DicePresentationPolicy;
 }) {
   const [draft, setDraft] = useState(preferences),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false),
     [preview, setPreview] = useState(0);
   const host = useRef<HTMLDivElement>(null);
-  const { texture, ...colors } = diceAppearance(draft, theme);
-  const appearance = { ...colors, ...(standardTextures && texture ? { texture } : {}) };
+  const allowedDice = standardDiceForPresentation(presentation);
+  const demoDie = allowedDice.find((die) => die === "d20") ?? allowedDice[0];
+  const demoShape = demoDie ? standardDieShape(demoDie) : undefined;
+  const appearance = diceAppearance(draft, theme, Boolean(demoDie));
+  const { texture, ...colors } = appearance;
   useEffect(() => {
-    if (!host.current) return;
+    if (!host.current || !demoDie || !demoShape) return;
     let stopped = false,
       renderer: DiceRenderer | undefined;
     const element = host.current;
@@ -50,10 +56,12 @@ export function DicePreferencesPanel({
               createdAt: Date.now(),
               seed: 17,
               label: "Preview",
-              total: 20,
+              total: demoShape,
               modifier: 0,
               appearance,
-              dice: [{ definition: "d20", shape: 20, face: 19, value: 20, kept: true, group: 0 }]
+              dice: [
+                { definition: demoDie, shape: demoShape, face: demoShape - 1, value: demoShape, kept: true, group: 0 }
+              ]
             },
             () => {},
             window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -68,7 +76,7 @@ export function DicePreferencesPanel({
       stopped = true;
       renderer?.dispose();
     };
-  }, [appearance.body, appearance.ink, appearance.accent, appearance.finish, appearance.texture, preview]);
+  }, [appearance.body, appearance.ink, appearance.accent, appearance.finish, texture, demoDie, demoShape, preview]);
   async function save() {
     setSaving(true);
     setError("");
@@ -99,16 +107,18 @@ export function DicePreferencesPanel({
           The GM must enable 3D dice in room settings. Your choices will be remembered.
         </p>
       )}
-      <div className="dice-customizer">
-        <div className="dice-preview-wrap" style={{ background: appearance.body, color: appearance.ink }}>
-          <span className="dice-preview-swatch" aria-hidden="true">
-            20
-          </span>
-          <div className="dice-preview" ref={host} />
-          <button type="button" onClick={() => setPreview(preview + 1)}>
-            Preview roll
-          </button>
-        </div>
+      <div className={demoDie ? "dice-customizer" : undefined}>
+        {demoDie && (
+          <div className="dice-preview-wrap" style={{ background: appearance.body, color: appearance.ink }}>
+            <span className="dice-preview-swatch" aria-hidden="true">
+              {demoShape}
+            </span>
+            <div className="dice-preview" ref={host} />
+            <button type="button" onClick={() => setPreview(preview + 1)}>
+              Preview roll
+            </button>
+          </div>
+        )}
         <div className="dice-color-fields">
           <label>
             Dice set

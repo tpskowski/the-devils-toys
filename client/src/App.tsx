@@ -1566,13 +1566,13 @@ function TableRoom({
           personalTheme={personalTheme}
           onChoose={onPersonalTheme}
           onPreviewTheme={onRoomThemePreview}
+          presentation={detail.room.dice3dPresentation}
           dice={
             detail.room.dice3dEnabled
               ? {
                   preferences: dicePreferences,
                   roomTheme: roomDiceTheme,
                   preview: Boolean(preview),
-                  standardTextures: supportsStandardDiceTextures(detail.room.dice3dPresentation),
                   onChanged: setDicePreferences
                 }
               : undefined
@@ -1627,7 +1627,7 @@ function TableRoom({
           onPreferences={setDicePreferences}
           theme={roomDiceTheme}
           room3dEnabled={Boolean(detail.room.dice3dEnabled)}
-          standardTextures={supportsStandardDiceTextures(detail.room.dice3dPresentation)}
+          presentation={detail.room.dice3dPresentation}
           diceRules={systemDefinition.dice}
           isGm={detail.room.role === "gm"}
           initialSave={diceInitialSave}

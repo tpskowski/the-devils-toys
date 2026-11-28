@@ -1,10 +1,10 @@
-import { STANDARD_DICE, type DiceShape, type PresentedDie } from "@devils-toys/shared";
+import { STANDARD_DICE, standardDieShape, type PresentedDie, type StandardDie } from "@devils-toys/shared";
 import { simulateDice } from "@devils-toys/shared/dice-physics";
 
-export function rollAppearanceDice(random = Math.random) {
-  const dice = STANDARD_DICE.map((definition, group): PresentedDie => {
+export function rollAppearanceDice(random = Math.random, definitions: readonly StandardDie[] = STANDARD_DICE) {
+  const dice = definitions.map((definition, group): PresentedDie => {
     const tens = definition === "d00";
-    const shape = tens ? 10 : (Number(definition.slice(1)) as DiceShape);
+    const shape = standardDieShape(definition);
     return {
       definition,
       shape,
@@ -18,6 +18,7 @@ export function rollAppearanceDice(random = Math.random) {
   const results = (faces: number[]) =>
     dice.map((die, index) => ({ ...die, face: faces[index], value: die.labels?.[faces[index]] ?? faces[index] + 1 }));
 
+  if (!dice.length) return { dice };
   try {
     const { faces, replay } = simulateDice(dice, random);
     return { dice: results(faces), physics: replay };

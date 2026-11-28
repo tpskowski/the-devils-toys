@@ -149,6 +149,13 @@ describe("audience and preference boundaries", () => {
       expect(vi.mocked(sendToRoomAccount).mock.calls.length).toBe(audience === "room" ? 0 : 1);
     }
   });
+  it("keeps ordinary roll presentations available when the room's system package is missing", () => {
+    db.exec(`INSERT INTO systems (id, name, origin, retired) VALUES ('missing-dice-system', 'Missing', 'installed', 1);
+      INSERT INTO rooms (id, name, system, theme, created_by, dice_3d_enabled)
+        VALUES (921, 'Legacy dice', 'missing-dice-system', 'heroic', 920, 1);`);
+    const roll = rollDice("d6", () => 0.5);
+    expect(presentDice(921, 920, roll, "room")[0]).toMatchObject({ roomId: 921, total: roll.total, dice: roll.dice });
+  });
   it.each([
     ["chinese-cigarettes", "chinese-cigarettes-v1"],
     ["roanapur-1995", "roanapur-1995-v1"]
