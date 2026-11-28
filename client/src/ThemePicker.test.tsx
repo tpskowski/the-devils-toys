@@ -1,10 +1,32 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { THEME_IDS, type ThemeId } from "@devils-toys/shared";
+import { DEFAULT_DICE_PREFERENCES, DICE_THEMES, THEME_IDS, type ThemeId } from "@devils-toys/shared";
+import { AppearanceModal } from "./AppearanceModal";
+import { AppearanceDicePreview } from "./AppearanceDicePreview";
+import { DicePreferencesPanel } from "./DicePreferencesPanel";
 import { ThemePicker } from "./ThemePicker";
 
-const names = Object.fromEntries(THEME_IDS.map((theme) => [theme, `Name for ${theme}`])) as Record<ThemeId, string>;
+const names = {
+  ...Object.fromEntries(THEME_IDS.map((theme) => [theme, `Name for ${theme}`])),
+  "chinese-cigarettes": "Chinese Cigarettes"
+} as Record<ThemeId, string>;
+const themeStyles = readFileSync(new URL("../../shared/styles/theme.css", import.meta.url), "utf8");
+
+function relativeLuminance(hex: string) {
+  const [red, green, blue] = [1, 3, 5].map((index) => {
+    const srgb = parseInt(hex.slice(index, index + 2), 16) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrast(first: string, second: string) {
+  const a = relativeLuminance(first);
+  const b = relativeLuminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
 
 describe("ThemePicker", () => {
   it("renders a text-free palette row for the selected theme and every option", () => {
@@ -14,6 +36,97 @@ describe("ThemePicker", () => {
     for (const theme of THEME_IDS) {
       expect(html).toContain(`class="theme-palette theme-${theme}"`);
       expect(html).not.toContain(`>Name for ${theme}<`);
+    }
+  });
+});
+
+describe("dice themes", () => {
+  it("only shows a d6 close-up when the room permits a d6", () => {
+    const preview = { name: "Heroic Tales", appearance: DICE_THEMES.heroic };
+    const withoutD6 = renderToStaticMarkup(createElement(AppearanceDicePreview, { preview, definitions: ["d10"] }));
+    const withD6 = renderToStaticMarkup(createElement(AppearanceDicePreview, { preview, definitions: ["d6"] }));
+    expect(withoutD6).not.toContain("d6 close-up");
+    expect(withD6).toContain("d6 close-up");
+  });
+
+  it("keeps dice preferences accessible in a text-only room without offering an animated preview", () => {
+    const html = renderToStaticMarkup(
+      createElement(DicePreferencesPanel, {
+        preferences: DEFAULT_DICE_PREFERENCES,
+        onChanged() {},
+        theme: "heroic",
+        roomEnabled: true,
+        presentation: { shapes: [], customDice: false }
+      })
+    );
+    expect(html).toContain("Save dice preferences");
+    expect(html).not.toContain("Preview roll");
+  });
+
+  it.each(THEME_IDS)("distinguishes %s dice from their room and keeps the numbers and edges readable", (theme) => {
+    const background = themeStyles.match(new RegExp(`\\.theme-${theme}\\s*\\{\\s*--bg:\\s*(#[0-9a-f]{6})`))?.[1];
+    expect(background).toBeDefined();
+    const { body, ink, accent } = DICE_THEMES[theme];
+    expect(contrast(body, background!)).toBeGreaterThanOrEqual(2);
+    expect(contrast(body, ink)).toBeGreaterThanOrEqual(6);
+    expect(contrast(body, accent)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("offers personal dice sets alongside app themes when the room enables 3D dice", () => {
+    const props = {
+      roomTheme: "heroic" as const,
+      themeNames: names,
+      personalTheme: undefined,
+      onChoose() {},
+      onPreviewTheme() {},
+      onClose() {}
+    };
+    const roomOnly = renderToStaticMarkup(createElement(AppearanceModal, props));
+    expect(roomOnly).toContain('aria-label="Match the room appearance"');
+    expect(roomOnly).not.toContain('name="appearance-dice-theme"');
+    expect(roomOnly).toContain('aria-label="Chinese Cigarettes room theme"');
+    expect(roomOnly).toContain('aria-label="Preview Match the room"');
+
+    const html = renderToStaticMarkup(
+      createElement(AppearanceModal, {
+        ...props,
+        personalTheme: "used",
+        dice: { preferences: DEFAULT_DICE_PREFERENCES, roomTheme: "digital", onChanged() {} }
+      })
+    );
+    expect(html).toMatch(/aria-label="Use the room dice theme"[^>]*checked=""/);
+    expect(html).toMatch(/aria-label="Name for used room theme"[^>]*checked=""/);
+    const roomRow = html.split("<tr>").find((row) => row.includes("Match the room"));
+    expect(roomRow).toContain(`--die-body:${DICE_THEMES.digital.body};--die-ink:${DICE_THEMES.digital.ink}`);
+    expect(html).not.toContain("Custom colors");
+    expect(html).toContain('aria-label="Chinese Cigarettes dice theme"');
+    expect(html).toContain('aria-label="Preview Chinese Cigarettes"');
+    expect(html.match(/aria-label="Preview Chinese Cigarettes"/g)).toHaveLength(1);
+    expect(html).not.toContain("All themes are free");
+    for (const theme of THEME_IDS) {
+      expect(html).toContain(`aria-label="${names[theme]} room theme"`);
+      expect(html).toContain(`aria-label="${names[theme]} dice theme"`);
+    }
+
+    const solidOnly = renderToStaticMarkup(
+      createElement(AppearanceModal, {
+        ...props,
+        presentation: { shapes: [], customDice: false },
+        dice: { roomTheme: "chinese-cigarettes", onChanged() {} }
+      })
+    );
+    expect(solidOnly).toContain('aria-label="Chinese Cigarettes room theme"');
+    expect(solidOnly).not.toContain("appearance-die-textured");
+
+    for (const preview of [false, true]) {
+      const withoutPreferences = renderToStaticMarkup(
+        createElement(AppearanceModal, {
+          ...props,
+          dice: { roomTheme: "digital", preview, onChanged() {} }
+        })
+      );
+      expect(withoutPreferences).toMatch(/aria-label="Use the room dice theme"[^>]*checked=""/);
+      if (preview) expect(withoutPreferences).toContain("Dice theme choices here apply only to this simulation.");
     }
   });
 });

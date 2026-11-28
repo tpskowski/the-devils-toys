@@ -29,7 +29,9 @@
         "used",
         "grim",
         "shinji",
-        "production-type"
+        "production-type",
+        "roanapur-1995",
+        "chinese-cigarettes"
       ]
     },
     "tagline": {
@@ -3840,11 +3842,49 @@
             "additionalProperties": false
           },
           "maxItems": 24
+        },
+        "presentation": {
+          "type": "object",
+          "properties": {
+            "shapes": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "standard"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "enum": [
+                      3,
+                      4,
+                      5,
+                      6,
+                      7,
+                      8,
+                      10,
+                      12,
+                      14,
+                      16,
+                      20,
+                      24,
+                      30
+                    ]
+                  },
+                  "maxItems": 13
+                }
+              ]
+            },
+            "customDice": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [
-        "version",
-        "dice"
+        "version"
       ],
       "additionalProperties": false
     },

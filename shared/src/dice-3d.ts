@@ -2,6 +2,12 @@ import type { ThemeId } from "./index.js";
 
 export const DICE_SHAPES = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30] as const;
 export type DiceShape = (typeof DICE_SHAPES)[number];
+export const STANDARD_DICE = ["d4", "d6", "d8", "d10", "d12", "d20", "d00"] as const;
+export type StandardDie = (typeof STANDARD_DICE)[number];
+export interface DicePresentationPolicy {
+  shapes?: "standard" | DiceShape[];
+  customDice?: boolean;
+}
 export type DiceVector = [number, number, number];
 export interface DiceGeometry {
   vertices: DiceVector[];
@@ -21,31 +27,52 @@ export interface DiceAppearance {
   ink: string;
   accent: string;
   finish: "matte" | "satin" | "gloss";
+  texture?: "chinese-cigarettes-v1" | "roanapur-1995-v1";
 }
+export type DiceThemeId = ThemeId;
 export interface DicePreferences {
   enabled: boolean;
-  theme: ThemeId | "room" | "custom";
-  custom: DiceAppearance;
+  theme: DiceThemeId | "room" | "custom";
+  custom: Omit<DiceAppearance, "texture">;
 }
-export const DICE_THEMES: Record<ThemeId, DiceAppearance & { name: string }> = {
-  heroic: { name: "Heroic Tales", body: "#191914", ink: "#e7e3d7", accent: "#b63e2e", finish: "satin" },
-  digital: { name: "Digital Future", body: "#e9f9ff", ink: "#071018", accent: "#18e1d1", finish: "gloss" },
-  used: { name: "Used Universe", body: "#2d2b25", ink: "#c9c0ad", accent: "#9a4c2f", finish: "matte" },
-  grim: { name: "Grim Adventure", body: "#e4e0d7", ink: "#171717", accent: "#9f2634", finish: "matte" },
-  shinji: { name: "Get in the VTT Shinji", body: "#ebe6f7", ink: "#1d1a2f", accent: "#8bd450", finish: "gloss" },
-  "production-type": { name: "Production Type", body: "#fbe5e5", ink: "#291d2d", accent: "#ea8532", finish: "satin" }
+export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }> = {
+  heroic: { name: "Heroic Tales", body: "#4a251e", ink: "#f3ead0", accent: "#b63e2e", finish: "satin" },
+  digital: { name: "Digital Future", body: "#285b73", ink: "#e9f9ff", accent: "#18e1d1", finish: "gloss" },
+  used: { name: "Used Universe", body: "#5e5340", ink: "#fff1d2", accent: "#c47751", finish: "matte" },
+  grim: { name: "Grim Adventure", body: "#a9ada6", ink: "#202020", accent: "#9f2634", finish: "matte" },
+  shinji: { name: "Get in the VTT Shinji", body: "#614298", ink: "#f2e8ff", accent: "#8bd450", finish: "gloss" },
+  "production-type": { name: "Production Type", body: "#f3ab73", ink: "#291d2d", accent: "#ec2323", finish: "satin" },
+  "roanapur-1995": {
+    name: "Roanapur, 1995",
+    body: "#284944",
+    ink: "#e8e0cc",
+    accent: "#e79b48",
+    finish: "satin",
+    texture: "roanapur-1995-v1"
+  },
+  "chinese-cigarettes": {
+    name: "Chinese Cigarettes",
+    body: "#c8b46b",
+    ink: "#302b22",
+    accent: "#a13b30",
+    finish: "matte",
+    texture: "chinese-cigarettes-v1"
+  }
 };
+export const DICE_THEME_IDS = Object.keys(DICE_THEMES) as DiceThemeId[];
 export const DEFAULT_DICE_PREFERENCES: DicePreferences = {
   enabled: true,
   theme: "room",
   custom: { body: "#191914", ink: "#e7e3d7", accent: "#b63e2e", finish: "satin" }
 };
-export function diceAppearance(preferences: DicePreferences, theme: ThemeId): DiceAppearance {
-  const { body, ink, accent, finish } =
-    preferences.theme === "custom"
-      ? preferences.custom
-      : DICE_THEMES[preferences.theme === "room" ? theme : preferences.theme];
-  return { body, ink, accent, finish };
+export function diceAppearance(
+  preferences: DicePreferences,
+  theme: DiceThemeId,
+  standardTextures = true
+): DiceAppearance {
+  if (preferences.theme === "custom") return preferences.custom;
+  const { body, ink, accent, finish, texture } = DICE_THEMES[preferences.theme === "room" ? theme : preferences.theme];
+  return { body, ink, accent, finish, ...(texture && standardTextures ? { texture } : {}) };
 }
 export function contrastingDiceInk(body: string) {
   const rgb = [1, 3, 5]
@@ -64,6 +91,27 @@ export interface PresentedDie {
   labels?: number[];
   /** Validated snapshot: an in-flight throw survives system replacement. */
   custom?: CustomDie;
+}
+
+export function standardDie(die: PresentedDie): StandardDie | undefined {
+  if (die.custom) return undefined;
+  const id = die.shape === 10 && die.role === "tens" ? "d00" : `d${die.shape}`;
+  return STANDARD_DICE.find((entry) => entry === id);
+}
+
+export function standardDieShape(die: StandardDie): DiceShape {
+  return die === "d00" ? 10 : (Number(die.slice(1)) as DiceShape);
+}
+
+export function standardDiceForPresentation(policy?: DicePresentationPolicy): readonly StandardDie[] {
+  const shapes = policy?.shapes;
+  return !shapes || shapes === "standard"
+    ? STANDARD_DICE
+    : STANDARD_DICE.filter((die) => shapes.includes(standardDieShape(die)));
+}
+
+export function supportsStandardDiceTextures(policy?: DicePresentationPolicy): boolean {
+  return standardDiceForPresentation(policy).length > 0;
 }
 export interface DicePresentation {
   version: 1;

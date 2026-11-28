@@ -14,6 +14,7 @@ import { projectFile } from "./paths.js";
 import { buildSystemBundle, readSystemBundle } from "./system-bundles.js";
 import { systemContentFor, writeSystemBundle } from "./system-install.js";
 import { db } from "./db.js";
+import { registerSystem } from "./systems.js";
 import { dicePreferencesSchema, presentDice, readDicePreferences } from "./dice-3d.js";
 import { broadcastRoom, sendToRoomAccount, sendToRoomGms } from "./realtime.js";
 vi.mock("./realtime.js", () => ({ broadcastRoom: vi.fn(), sendToRoomAccount: vi.fn(), sendToRoomGms: vi.fn() }));
@@ -43,6 +44,7 @@ describe("roll presentations", () => {
     expect(rollDice("d%", () => 0.999).total).toBe(100);
     expect(rollDice("d%10", () => 0.999).total).toBe(90);
     expect(rollDice("d%10", () => 0).total).toBe(0);
+    expect(rollDice("d00", () => 0.999)).toEqual(rollDice("d%10", () => 0.999));
   });
   it("preserves compound tens/units and drop decisions", () => {
     for (const sides of [44, 66]) {
@@ -113,7 +115,7 @@ describe("audience and preference boundaries", () => {
     );
     db.prepare("UPDATE rooms SET dice_3d_enabled=1 WHERE id=920").run();
     const [animation] = presentDice(920, 920, rollDice("d6"), "room");
-    expect(animation.appearance.body).toBe("#e4e0d7");
+    expect(animation.appearance).toEqual(diceAppearance(DEFAULT_DICE_PREFERENCES, "grim"));
     expect(readDicePreferences(920).enabled).toBe(false);
   });
   it("uses the room dice set by default and preserves personal overrides", () => {
@@ -145,6 +147,55 @@ describe("audience and preference boundaries", () => {
       expect(vi.mocked(broadcastRoom).mock.calls.length).toBe(audience === "room" ? 1 : 0);
       expect(vi.mocked(sendToRoomGms).mock.calls.length).toBe(audience === "roller-and-gms" ? 1 : 0);
       expect(vi.mocked(sendToRoomAccount).mock.calls.length).toBe(audience === "room" ? 0 : 1);
+    }
+  });
+  it("keeps ordinary roll presentations available when the room's system package is missing", () => {
+    db.exec(`INSERT INTO systems (id, name, origin, retired) VALUES ('missing-dice-system', 'Missing', 'installed', 1);
+      INSERT INTO rooms (id, name, system, theme, created_by, dice_3d_enabled)
+        VALUES (921, 'Legacy dice', 'missing-dice-system', 'heroic', 920, 1);`);
+    const roll = rollDice("d6", () => 0.5);
+    expect(presentDice(921, 920, roll, "room")[0]).toMatchObject({ roomId: 921, total: roll.total, dice: roll.dice });
+  });
+  it.each([
+    ["chinese-cigarettes", "chinese-cigarettes-v1"],
+    ["roanapur-1995", "roanapur-1995-v1"]
+  ])("shares the %s textured set while filtering disabled system shapes out of the replay", (theme, texture) => {
+    const original = systemContentFor("toybox");
+    const { dice3d } = gameSystemSchema.parse({
+      ...original.system,
+      dice3d: { ...original.system.dice3d, version: 1, presentation: { shapes: "standard", customDice: false } }
+    });
+    const system = { ...original.system, dice3d };
+    writeSystemBundle({ ...original, system }, () => registerSystem(system));
+    try {
+      db.prepare("UPDATE rooms SET dice_3d_theme=? WHERE id=920").run(theme);
+      const six = rollDice("d6", () => 0.5);
+      const seven = rollDice("d7", () => 0.5);
+      const custom = rollCustomDie(
+        "toybox",
+        { id: "fate", name: "Fate", shape: 6, values: [-1, -1, 0, 0, 1, 1] },
+        1,
+        () => 0
+      );
+      expect(presentDice(920, 920, seven, "room")).toEqual([]);
+      expect(presentDice(920, 920, custom, "roller")).toEqual([]);
+      const frame = Array.from({ length: 14 }, (_, index) => index);
+      const [animation] = presentDice(
+        920,
+        920,
+        {
+          ...six,
+          dice: [seven.dice[0], six.dice[0]],
+          physics: { width: 100, height: 100, radius: 10, stepMs: 16, frames: [frame] }
+        },
+        "room"
+      );
+      expect(animation.dice).toEqual(six.dice);
+      expect(animation.physics?.frames).toEqual([frame.slice(7)]);
+      expect(animation.appearance.texture).toBe(texture);
+      expect(dicePreferencesSchema.safeParse({ ...DEFAULT_DICE_PREFERENCES, theme }).success).toBe(true);
+    } finally {
+      writeSystemBundle(original, () => registerSystem(original.system));
     }
   });
 });

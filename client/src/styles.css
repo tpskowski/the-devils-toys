@@ -782,6 +782,47 @@ button:disabled {
     sans-serif;
   letter-spacing: -0.035em;
 }
+.theme-roanapur-1995 .table-header {
+  --surface: var(--roanapur-olive);
+  --text: #e8e0cc;
+  --muted: var(--roanapur-paper);
+  --line: var(--roanapur-brass);
+  --accent: var(--roanapur-amber);
+  color: var(--text);
+  background: #353c34;
+}
+.theme-roanapur-1995 .table-header .eyebrow {
+  color: var(--roanapur-amber);
+}
+.theme-roanapur-1995 .room-list > button.room-active {
+  background: var(--roanapur-teal);
+}
+.theme-roanapur-1995 .primary-button,
+.theme-roanapur-1995 .chat-form button {
+  background: var(--roanapur-teal);
+  color: #fff9ea;
+}
+.theme-chinese-cigarettes .table-header {
+  --surface: #882e26;
+  --text: var(--cigarette-cream);
+  --muted: #f3e0b1;
+  --line: #d5a76a;
+  --accent: var(--cigarette-cream);
+  background: var(--surface);
+  color: var(--text);
+  border-bottom: 4px double var(--cigarette-cream);
+}
+.theme-chinese-cigarettes .table-header .eyebrow,
+.theme-chinese-cigarettes .room-list .new-room,
+.theme-chinese-cigarettes .management-nav-button,
+.theme-chinese-cigarettes .room-list .nav-label,
+.theme-chinese-cigarettes .room-list small,
+.theme-chinese-cigarettes .account-chip small {
+  color: #e3c890;
+}
+.theme-chinese-cigarettes .room-list > button.room-active {
+  background: var(--accent);
+}
 .header-actions {
   display: flex;
   gap: 7px;
@@ -843,6 +884,21 @@ button:disabled {
     radial-gradient(circle at 75% 30%, #8bd45033, transparent 26%),
     radial-gradient(circle at 22% 78%, #965fd440, transparent 34%), linear-gradient(165deg, #2a2347, #14121f);
 }
+.theme-roanapur-1995 .scene-empty:has(> .scene-art) {
+  --surface: #353c34;
+  --text: #e8e0cc;
+  --muted: var(--roanapur-paper);
+  --line: var(--roanapur-brass);
+  --accent: var(--roanapur-amber);
+  --button-text: var(--rail);
+  color: var(--text);
+}
+.theme-roanapur-1995 .scene-art {
+  background:
+    radial-gradient(ellipse at 75% 28%, color-mix(in srgb, var(--roanapur-teal), transparent 30%), transparent 57%),
+    radial-gradient(ellipse at 88% 90%, color-mix(in srgb, var(--roanapur-rust), transparent 66%), transparent 52%),
+    linear-gradient(165deg, var(--roanapur-olive), var(--rail) 76%);
+}
 .scene-art::before {
   content: "";
   position: absolute;
@@ -850,6 +906,31 @@ button:disabled {
   opacity: 0.25;
   background-image: linear-gradient(115deg, transparent 49.7%, var(--line) 50%, transparent 50.3%);
   background-size: 90px 100%;
+}
+.theme-chinese-cigarettes .scene-art {
+  background: var(--cigarette-gold);
+}
+.theme-chinese-cigarettes .scene-art::before {
+  inset: 12px;
+  border: 4px double var(--cigarette-cream);
+  background: none;
+  opacity: 1;
+}
+.theme-chinese-cigarettes .moon {
+  border: 5px double var(--cigarette-cream);
+  background: color-mix(in srgb, var(--cigarette-cream), transparent 30%);
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    0 0 0 2px var(--accent);
+}
+.theme-chinese-cigarettes .moon span {
+  width: 24%;
+  height: 24%;
+  box-shadow: none;
+}
+.theme-chinese-cigarettes .path-line,
+.theme-chinese-cigarettes .horizon {
+  display: none;
 }
 .horizon {
   position: absolute;
@@ -2082,6 +2163,11 @@ button:disabled {
   font:
     400 9px "DM Mono",
     monospace;
+}
+.theme-roanapur-1995 .message time {
+  padding: 1px 4px;
+  background: var(--rail);
+  color: var(--roanapur-amber);
 }
 .message-meta {
   display: inline-flex;
@@ -3590,58 +3676,263 @@ button.wiki-mention:focus-visible {
 .appearance-settings {
   padding: 27px;
   display: grid;
-  gap: 8px;
+  gap: 12px;
 }
-.appearance-settings .modal-intro {
-  margin: 0 0 8px;
-}
-.appearance-label {
-  margin: 14px 0 2px;
-}
-.appearance-choice {
-  min-height: 56px;
-  padding: 8px 14px;
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  transition:
-    border-color 0.2s,
-    color 0.2s;
-}
-.appearance-choice:hover {
-  border-color: var(--accent);
-}
-.appearance-choice.selected {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent), transparent 92%);
-}
-.appearance-choice > span:not(.appearance-swatch) {
-  flex: 1;
+.appearance-chooser {
+  display: grid;
+  gap: 16px;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
 }
-.appearance-choice small {
+.appearance-preview {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+}
+.appearance-preview-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.appearance-preview-heading span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.appearance-preview-tray {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  height: clamp(155px, 29svh, 250px);
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+  background: radial-gradient(ellipse at 50% 45%, var(--surface), var(--bg));
+  font-size: 12px;
+}
+.appearance-preview-tray .dice-canvas {
+  pointer-events: none;
+}
+.appearance-preview-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  min-height: 33px;
+  padding: 8px 10px;
+  color: var(--muted);
+  font:
+    500 11px "DM Mono",
+    monospace;
+}
+.appearance-preview-results strong {
+  color: var(--text);
+}
+.appearance-preview-closeup-label {
+  padding: 8px 10px;
+  color: var(--muted);
+  font:
+    500 11px "DM Mono",
+    monospace;
+}
+.appearance-preview-closeup .appearance-preview-tray {
+  height: 150px;
+  border-bottom: 0;
+}
+@media (min-width: 760px) {
+  .appearance-chooser.has-preview {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .appearance-chooser.has-preview > .appearance-themes {
+    grid-area: 1 / 1;
+  }
+  .appearance-chooser.has-preview > .appearance-preview {
+    grid-area: 1 / 2;
+    margin-top: 7px;
+  }
+}
+.appearance-themes {
+  width: 100%;
+  border-collapse: collapse;
+}
+.appearance-themes th,
+.appearance-themes td {
+  border-bottom: 1px solid var(--line);
+}
+.appearance-themes td.appearance-preview-cell {
+  width: 54px;
+}
+.appearance-preview-button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+}
+.appearance-preview-button:hover,
+.appearance-preview-button.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent), transparent 89%);
+}
+.appearance-themes thead th {
+  padding: 8px 0;
+  color: var(--muted);
+  font:
+    500 11px "DM Mono",
+    monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.appearance-themes th:first-child {
+  text-align: left;
+}
+.appearance-themes td {
+  width: clamp(44px, 12vw, 66px);
+  padding: 0;
+}
+.appearance-theme-info {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: 7px 6px 7px 0;
+}
+.appearance-theme-info.with-die {
+  grid-template-columns: 32px 32px minmax(0, 1fr);
+}
+.appearance-theme-name {
+  grid-column: -2;
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: break-word;
+}
+.appearance-theme-name small {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font:
-    400 10px "DM Mono",
-    monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
+  font-size: 11px;
+  font-weight: 400;
 }
 .appearance-swatch {
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  grid-column: 1;
+  width: 100%;
+  aspect-ratio: 1;
   border: 1px solid var(--line);
   background: linear-gradient(135deg, var(--surface) 0 46%, var(--accent) 46% 62%, var(--rail) 62% 100%);
+}
+.appearance-swatch.theme-chinese-cigarettes {
+  background: linear-gradient(
+    135deg,
+    var(--cigarette-gold) 0 55%,
+    var(--cigarette-cream) 55% 62%,
+    var(--accent) 62% 100%
+  );
+}
+.appearance-die {
+  grid-column: 2;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  color: var(--die-ink);
+  background: color-mix(in srgb, var(--die-accent), var(--die-body) 23%);
+  clip-path: polygon(50% 0, 94% 24%, 94% 76%, 50% 100%, 6% 76%, 6% 24%);
+  font-size: 11px;
+  font-weight: 750;
+}
+.appearance-die::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  clip-path: inherit;
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--die-body), white 19%) 0deg 60deg,
+    var(--die-body) 60deg 120deg,
+    color-mix(in srgb, var(--die-body), black 26%) 120deg 240deg,
+    var(--die-body) 240deg 300deg,
+    color-mix(in srgb, var(--die-body), white 19%) 300deg 360deg
+  );
+}
+.appearance-die-textured::before {
+  content: none;
+}
+.appearance-die > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 71%;
+  height: 64%;
+  padding-top: 3px;
+  isolation: isolate;
+}
+.appearance-die > span::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--die-body);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.appearance-theme-choice {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  cursor: pointer;
+}
+.appearance-theme-choice:hover {
+  background: color-mix(in srgb, var(--accent), transparent 91%);
+}
+.appearance-theme-choice input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  margin: 0;
+  border: 1px solid var(--muted);
+  background: var(--surface);
+  cursor: inherit;
+}
+.appearance-theme-choice input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.appearance-theme-choice input:checked::before {
+  content: "";
+  width: 6px;
+  height: 10px;
+  border: solid var(--button-text);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.appearance-theme-choice input:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.appearance-dice-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 450px) {
+  .appearance-settings {
+    padding: 18px 16px;
+  }
+  .appearance-theme-info {
+    grid-template-columns: 25px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .appearance-theme-info.with-die {
+    grid-template-columns: 25px 27px minmax(0, 1fr);
+  }
 }
 .stack-form input,
 .settings-list input,

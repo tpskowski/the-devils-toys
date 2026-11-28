@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { BUILTIN_TABLE_TAGS, defaultTagLabel, serializeSet, THEME_IDS } from "@devils-toys/shared";
+import { BUILTIN_TABLE_TAGS, DICE_THEME_IDS, defaultTagLabel, serializeSet, THEME_IDS } from "@devils-toys/shared";
 import { builtinSystems } from "./builtin-systems.js";
 import { config } from "./config.js";
 import { refuseUnisolatedTestDatabase } from "./test-data-guard.js";
@@ -15,6 +15,7 @@ fs.mkdirSync(path.join(config.dataDir, "logs"), { recursive: true });
 export const db = new DatabaseSync(path.join(config.dataDir, "devils-toys.sqlite"));
 
 const themeCheckList = THEME_IDS.map((theme) => `'${theme}'`).join(",");
+const diceThemeCheckList = DICE_THEME_IDS.map((theme) => `'${theme}'`).join(",");
 
 /**
  * Every system this server has, compiled in or installed by an admin. It exists
@@ -58,7 +59,7 @@ const roomsColumns = `
     music_enabled INTEGER NOT NULL DEFAULT 0,
     wiki_enabled INTEGER NOT NULL DEFAULT 1,
     dice_3d_enabled INTEGER NOT NULL DEFAULT 0,
-    dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${themeCheckList})),
+    dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${diceThemeCheckList})),
     created_by INTEGER NOT NULL REFERENCES accounts(id),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`;
 
@@ -575,10 +576,8 @@ function initializeDatabase() {
   }
 
   /**
-   * Rebuild `rooms` when its recorded schema is stale in any of three ways: a
-   * theme added since the database was made is still rejected by the older CHECK,
-   * `system` still carries a CHECK at all, or `system` does not yet point at the
-   * registry.
+   * Rebuild `rooms` when either theme CHECK is stale, when `system` still
+   * carries a CHECK, or when `system` does not point at the registry.
    *
    * The system constraint is dropped rather than widened. It listed the compiled
    * systems, so every release that added one required this rebuild — and an
@@ -587,16 +586,21 @@ function initializeDatabase() {
    * question the CHECK could not: whether a system may be deleted.
    *
    * Each condition is read from the stored schema, which is what makes this
-   * idempotent — once the constraint is gone and the reference is there, none of
-   * the three can match again.
+   * idempotent — once the reference and both theme lists are current, the table
+   * is left alone.
    */
-  const roomsSchema =
-    one<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'rooms'")?.sql ?? "";
+  const roomsSchema = storedSchema("rooms");
   const roomsConstrainsSystem = /CHECK\s*\(\s*system\s+IN/i.test(roomsSchema);
   const roomsReferencesSystems = /system\s+TEXT[^,]*REFERENCES\s+systems/i.test(roomsSchema);
+  const oldRoomThemeCheck = /CHECK\s*\(\s*theme\s+IN\s*\(([^)]*)\)/i.exec(roomsSchema)?.[1];
+  const oldDiceThemeCheck = /CHECK\s*\(\s*dice_3d_theme\s+IN\s*\(([^)]*)\)/i.exec(roomsSchema)?.[1];
   if (
     roomsSchema &&
-    (roomsConstrainsSystem || !roomsReferencesSystems || THEME_IDS.some((theme) => !roomsSchema.includes(`'${theme}'`)))
+    (roomsConstrainsSystem ||
+      !roomsReferencesSystems ||
+      THEME_IDS.some((theme) => !oldRoomThemeCheck?.includes(`'${theme}'`)) ||
+      (hasColumn("rooms", "dice_3d_theme") &&
+        DICE_THEME_IDS.some((theme) => !oldDiceThemeCheck?.includes(`'${theme}'`))))
   ) {
     const preservedColumns = [
       "id",
@@ -703,7 +707,7 @@ function initializeDatabase() {
   }
   if (!hasColumn("rooms", "dice_3d_theme")) {
     db.exec(
-      `ALTER TABLE rooms ADD COLUMN dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${themeCheckList}))`
+      `ALTER TABLE rooms ADD COLUMN dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${diceThemeCheckList}))`
     );
   }
   db.exec(`CREATE TABLE IF NOT EXISTS dice_preferences (

@@ -6,6 +6,53 @@ import { bundleSystemRepo, MINIMAL_SYSTEM } from "../scripts/harness.mjs";
 import { simulateDice } from "../shared/src/dice-physics";
 import type { PresentedDie } from "../shared/src/dice-3d";
 
+test("3D dice sound plays once per visible throw and follows personal opt-out", async ({ page }) => {
+  test.setTimeout(60000);
+  const system = await prepareTable(page.request);
+  const created = await (await page.request.post("/api/rooms", { data: { name: "Dice sound", system } })).json();
+  const roomId = created.room.id;
+  await page.request.patch(`/api/rooms/${roomId}`, { data: { dice3dEnabled: true } });
+  await page.addInitScript(() => {
+    (window as any).diceSoundStarts = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      (window as any).diceSoundStarts.push({ duration: this.buffer?.duration, state: this.context.state });
+      return start.apply(this, args);
+    };
+  });
+  await page.goto(`/?room=${roomId}`);
+  await expect(page.locator(".table-shell")).toBeVisible();
+  await page.getByRole("button", { name: "Roll dice", exact: true }).click();
+  const response = page.waitForResponse((res) => res.url().endsWith(`/rooms/${roomId}/rolls`) && res.status() === 201);
+  await page.getByRole("button", { name: /^Roll 1d20$/ }).click();
+  const {
+    diceAnimations: [animation]
+  } = await (await response).json();
+  await expect.poll(() => page.evaluate(() => (window as any).diceSoundStarts.length)).toBe(1);
+  const played = await page.evaluate(() => (window as any).diceSoundStarts[0]);
+  expect(played.state).toBe("running");
+  expect(played.duration).toBeGreaterThan(0);
+  await page.evaluate((roll) => {
+    window.dispatchEvent(new CustomEvent("devils-dice-roll", { detail: roll }));
+    window.dispatchEvent(new CustomEvent("devils-dice-roll", { detail: { ...roll, id: "another-room", roomId: -1 } }));
+  }, animation);
+  await expect(page.locator(".dice-overlay")).toHaveAttribute("data-active", "false", { timeout: 25000 });
+  expect(await page.evaluate(() => (window as any).diceSoundStarts.length)).toBe(1);
+  await page.getByRole("button", { name: "Roll dice", exact: true }).click();
+  await page.getByRole("button", { name: "Your 3D dice", exact: false }).click();
+  await page.getByRole("checkbox", { name: "Show 3D dice on my screen" }).uncheck();
+  const saved = page.waitForResponse((res) => res.url().endsWith("/me/dice") && res.request().method() === "PUT");
+  await page.getByRole("button", { name: "Save dice preferences", exact: true }).click();
+  await saved;
+  const silentResponse = page.waitForResponse(
+    (res) => res.url().endsWith(`/rooms/${roomId}/rolls`) && res.status() === 201
+  );
+  await page.getByRole("button", { name: /^Roll 1d20$/ }).click();
+  await silentResponse;
+  await expect(page.locator(".dice-overlay")).toHaveAttribute("data-active", "false");
+  expect(await page.evaluate(() => (window as any).diceSoundStarts.length)).toBe(1);
+});
+
 test("3D dice: room gate, preferences, all shapes, bounded desktop/mobile rendering and fallback", async ({
   page
 }, testInfo) => {
@@ -36,7 +83,9 @@ test("3D dice: room gate, preferences, all shapes, bounded desktop/mobile render
   await expect(themeFields.nth(0)).toContainText("Theme");
   await expect(themeFields.nth(1)).toContainText("Dice theme");
   await page.locator(".room-dice-theme summary").click();
-  await expect(page.getByRole("listbox", { name: "Dice themes", exact: true }).getByRole("option")).toHaveCount(7);
+  await expect(page.getByRole("listbox", { name: "Dice themes", exact: true }).getByRole("option")).toHaveCount(
+    Object.keys(DICE_THEMES).length + 1
+  );
   const dicePalette = page.locator(".room-dice-theme summary .dice-theme-palette");
   const paletteBounds = await dicePalette.boundingBox();
   const lastSwatch = await dicePalette.locator(":scope > span").last().boundingBox();

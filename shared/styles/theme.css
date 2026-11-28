@@ -108,3 +108,41 @@
   --friendly: #f99d53;
   --hostile: #ec2323;
 }
+
+.theme-roanapur-1995 {
+  --bg: #c0b69e;
+  --surface: #e8e0cc;
+  --rail: #252927;
+  --text: #252927;
+  --muted: #414438;
+  --line: #8a7b5d;
+  --accent: #284944;
+  --accent-soft: #b4c0ab;
+  --button-text: #e8e0cc;
+  --friendly: #30483b;
+  --hostile: #6b372b;
+  --roanapur-olive: #535a4b;
+  --roanapur-paper: #d5cbb2;
+  --roanapur-teal: #46716d;
+  --roanapur-rust: #a34b3b;
+  --roanapur-brass: #b39760;
+  --roanapur-amber: #e79b48;
+  color-scheme: normal;
+}
+
+.theme-chinese-cigarettes {
+  --bg: #fffdf5;
+  --surface: #f5e7be;
+  --rail: #3b221b;
+  --text: #302319;
+  --muted: #604c36;
+  --line: #9f7846;
+  --accent: #882e26;
+  --accent-soft: #e6c498;
+  --button-text: #fff4d6;
+  --friendly: #425633;
+  --hostile: #882e26;
+  --cigarette-gold: #c8a84e;
+  --cigarette-cream: #fff0c7;
+  color-scheme: light;
+}

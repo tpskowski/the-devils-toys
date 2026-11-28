@@ -48,18 +48,20 @@ import { helpRouter } from "./help.js";
 import { wikiRouter } from "./wiki.js";
 import { roomAccessRole } from "./room-config-permissions.js";
 import { projectFile } from "./paths.js";
-import { rulesMarkdown, systemIdSchema, systemOrThrow } from "./systems.js";
+import { findSystem, rulesMarkdown, systemIdSchema, systemOrThrow } from "./systems.js";
 import { roomRules, setRoomRules, systemRules } from "./system-rules.js";
 import {
   calendarForRole,
   calendarNowMessage,
   damageExpression,
+  DICE_THEME_IDS,
   THEME_IDS,
   type AccountRole,
   type CalendarEvent,
   type RoomCalendar,
   type SystemId,
-  type ThemeId
+  type ThemeId,
+  type DiceThemeId
 } from "@devils-toys/shared";
 import { advanceCalendar, calendarInput, calendarSchema, normalizeCalendar, readCalendar } from "./calendar.js";
 import {
@@ -326,7 +328,7 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     role: "gm" | "player";
     archived: number;
     dice3dEnabled: number;
-    dice3dTheme: ThemeId | "room";
+    dice3dTheme: DiceThemeId | "room";
     calendar_enabled: number;
     map_notation_enabled: number;
     music_enabled: number;
@@ -406,7 +408,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     calendar_enabled: number;
     calendar_json: string | null;
     dice3dEnabled: number;
-    dice3dTheme: ThemeId | "room";
+    dice3dTheme: DiceThemeId | "room";
     map_notation_enabled: number;
     music_enabled: number;
     wiki_enabled: number;
@@ -442,6 +444,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       ...roomFields,
       archived: Boolean(room.archived),
       dice3dEnabled: Boolean(room.dice3dEnabled),
+      dice3dPresentation: findSystem(room.system)?.dice3d?.presentation,
       role,
       calendarEnabled: Boolean(calendar_enabled),
       calendar: calendarForRole(readCalendar(calendar_json), role),
@@ -472,7 +475,7 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
         musicEnabled: z.boolean().optional(),
         wikiEnabled: z.boolean().optional(),
         dice3dEnabled: z.boolean().optional(),
-        dice3dTheme: z.enum(["room", ...THEME_IDS]).optional(),
+        dice3dTheme: z.enum(["room", ...DICE_THEME_IDS]).optional(),
         /** Only the rules being moved, by the ids the system declared them under. */
         rules: z.record(z.string(), z.boolean()).optional()
       })
@@ -852,7 +855,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   const system = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!.system;
   const diceRules = systemOrThrow(system).dice;
   const customDie = body.customDie
-    ? systemOrThrow(system).dice3d?.dice.find((die) => die.id === body.customDie)
+    ? systemOrThrow(system).dice3d?.dice?.find((die) => die.id === body.customDie)
     : undefined;
   if (body.customDie && !customDie)
     return res.status(400).json({ error: "That die is not declared by this room's system." });

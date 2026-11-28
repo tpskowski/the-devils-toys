@@ -4,7 +4,13 @@ import type { ChatMessage, DiceRules, SavePosition } from "@devils-toys/shared";
 import { api } from "./api";
 import { Modal } from "./Modal";
 import type { SaveRollSetup } from "./save-roll";
-import { SUPPORTED_DIE_SIDES, type CustomDie, type DicePreferences, type ThemeId } from "@devils-toys/shared";
+import {
+  SUPPORTED_DIE_SIDES,
+  type CustomDie,
+  type DicePreferences,
+  type DicePresentationPolicy,
+  type DiceThemeId
+} from "@devils-toys/shared";
 import { DicePreferencesPanel } from "./DicePreferencesPanel";
 
 type RollMode = "dice" | "save" | "skill" | "damage";
@@ -33,7 +39,8 @@ export function DiceModal({
   preferences,
   onPreferences,
   theme = "heroic",
-  room3dEnabled = false
+  room3dEnabled = false,
+  presentation
 }: {
   roomId: number;
   diceRules: DiceRules;
@@ -44,8 +51,9 @@ export function DiceModal({
   onRules: () => void;
   preferences?: DicePreferences;
   onPreferences?: (preferences: DicePreferences) => void;
-  theme?: ThemeId;
+  theme?: DiceThemeId;
   room3dEnabled?: boolean;
+  presentation?: DicePresentationPolicy;
 }) {
   const [mode, setMode] = useState<RollMode>(initialSave ? "save" : "dice");
   const [count, setCount] = useState(1);
@@ -368,6 +376,7 @@ export function DiceModal({
                 onChanged={onPreferences}
                 theme={theme}
                 roomEnabled={room3dEnabled}
+                presentation={presentation}
               />
             )}
           </>

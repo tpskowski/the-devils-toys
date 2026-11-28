@@ -100,7 +100,7 @@ import { mediaLabel, sortMediaByLabel } from "./media-label";
 import { describeTraits } from "@devils-toys/shared";
 import { rollBodyParts } from "./weapon-roll";
 import { ThemePicker, DiceThemePicker } from "./ThemePicker";
-import { DEFAULT_DICE_PREFERENCES, type DicePreferences } from "@devils-toys/shared";
+import { DEFAULT_DICE_PREFERENCES, supportsStandardDiceTextures, type DicePreferences } from "@devils-toys/shared";
 import { DiceOverlay } from "./DiceOverlay";
 import { receiveDice } from "./dice-events";
 interface SystemStatus {
@@ -152,7 +152,9 @@ const themeNames: Record<ThemeId, string> = {
   used: "Used Universe",
   grim: "Grim Adventure",
   shinji: "Get in the VTT Shinji",
-  "production-type": "Production Type"
+  "production-type": "Production Type",
+  "roanapur-1995": "Roanapur, 1995",
+  "chinese-cigarettes": "Chinese Cigarettes"
 };
 
 function emptyRoomAudio(): RoomAudioState {
@@ -1184,6 +1186,8 @@ function TableRoom({
     ? selectedEncounter
     : encounters.find((encounter) => encounter.active);
   const hasAudioDock = detail.room.musicEnabled && audio.tracks.length > 0;
+  const roomDiceTheme =
+    detail.room.dice3dTheme && detail.room.dice3dTheme !== "room" ? detail.room.dice3dTheme : detail.room.theme;
   return (
     <section className={`table-shell${hasAudioDock ? " has-audio-dock" : ""}`}>
       <DiceOverlay
@@ -1557,11 +1561,22 @@ function TableRoom({
       )}
       {appearanceOpen && (
         <AppearanceModal
-          roomName={room.name}
           roomTheme={room.theme}
           themeNames={themeNames}
           personalTheme={personalTheme}
           onChoose={onPersonalTheme}
+          onPreviewTheme={onRoomThemePreview}
+          presentation={detail.room.dice3dPresentation}
+          dice={
+            detail.room.dice3dEnabled
+              ? {
+                  preferences: dicePreferences,
+                  roomTheme: roomDiceTheme,
+                  preview: Boolean(preview),
+                  onChanged: setDicePreferences
+                }
+              : undefined
+          }
           onClose={() => setAppearanceOpen(false)}
         />
       )}
@@ -1610,10 +1625,9 @@ function TableRoom({
           roomId={room.id}
           preferences={dicePreferences ?? DEFAULT_DICE_PREFERENCES}
           onPreferences={setDicePreferences}
-          theme={
-            detail.room.dice3dTheme && detail.room.dice3dTheme !== "room" ? detail.room.dice3dTheme : detail.room.theme
-          }
+          theme={roomDiceTheme}
           room3dEnabled={Boolean(detail.room.dice3dEnabled)}
+          presentation={detail.room.dice3dPresentation}
           diceRules={systemDefinition.dice}
           isGm={detail.room.role === "gm"}
           initialSave={diceInitialSave}
@@ -2248,9 +2262,14 @@ export function RoomSettings({
           />
         </div>
         {dice3dEnabled && (
-          <div className="theme-field room-dice-theme">
+          <div className="theme-field dice-theme-field room-dice-theme">
             <span>Dice theme</span>
-            <DiceThemePicker value={dice3dTheme} roomTheme={theme} onChange={setDice3dTheme} />
+            <DiceThemePicker
+              value={dice3dTheme}
+              roomTheme={theme}
+              onChange={setDice3dTheme}
+              standardTextures={supportsStandardDiceTextures(room.dice3dPresentation)}
+            />
           </div>
         )}
         <p className="modal-intro">The game system is fixed as {room.system}. Themes can change at any time.</p>

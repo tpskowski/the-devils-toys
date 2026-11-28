@@ -1,5 +1,17 @@
 # Changelog
 
+- Added **Chinese Cigarettes** as a room theme, pairing mustard paper and brick-red ink with the matching textured dice.
+
+- **Your view** has a Preview column for trying a theme with a private, local roll of the seven standard dice.
+
+- **Chinese Cigarettes** is a textured 3D dice set with baked numbers for d4, d6, d8, d10, d12, d20, and percentile tens. Rooms and players can choose it independently. Systems can restrict which regular and custom dice animate.
+
+- Added **Roanapur, 1995**, a room theme with olive and charcoal framing, warm paper panels, and amber timestamps. The matching Standard Dice use a weathered turquoise shipping-container texture and cream numbers.
+
+- Refined the six room-matched dice sets with more distinct body colors and high-contrast numbers. The theme chooser previews the same colors used on rolls.
+
+- Players can choose their 3D dice theme alongside app themes in **Your view** when the room enables 3D dice. The picker shows the GM’s current dice theme and the six matching room palettes.
+
 - The game server and table editor serialize startup schema checks and migrations, preventing simultaneous starts from trying to add the same column or rebuild the same table.
 
 - Updated runtime and development dependencies to resolve npm security advisories, including uploads, image processing, the Wiki editor, and the test runner. The math parser uses a scoped override to select patched KaTeX.
@@ -7,6 +19,8 @@
 - Idle room connections now receive WebSocket keepalives. A 10-second reconnect grace period suppresses brief leave/join chatter for GMs, while live presence still updates immediately. Structured logs record connection IDs, account and room IDs, close codes, heartbeat failures, connection durations, and brief reconnect timing for troubleshooting.
 
 - Wiki editors and saved pages treat legacy `</br>` tags as line breaks, preserving breaks inside table cells when editing and saving. The Save button keeps its label and icon visible on hover.
+
+- Visible 3D dice rolls play a short dice sound, once per throw. Disabling 3D dice or leaving the table stops the sound. Credits and notices identify the recording and its Pixabay Content License.
 
 - Wiki saves preserve edits made while waiting for a response. Failed group-row autosaves remain unsaved until retried or removed. Delayed character refreshes no longer replace newer edits, and Room Config ignores responses from a room that has been left.
 

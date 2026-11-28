@@ -27,6 +27,7 @@ import { characterItemsFor } from "./character-items.js";
 import { groupRouter } from "./group.js";
 import { tableSetRouter, tablesForSystem } from "./table-sets.js";
 import { deleteSystemRow, refreshInstalledSystems } from "./system-registry.js";
+import { dice3dRouter } from "./dice-3d.js";
 
 installToybox();
 let server: http.Server;
@@ -46,7 +47,8 @@ beforeAll(async () => {
     roomAdminRouter,
     groupRouter,
     tableSetRouter,
-    mapNotationRouter
+    mapNotationRouter,
+    dice3dRouter
   );
   server = http.createServer(app);
   attachRealtime(server);
@@ -107,6 +109,28 @@ function post(path: string, body: unknown = {}, account = 1) {
     account
   );
 }
+
+it("updates the dice theme without replacing the account's other preferences", async () => {
+  const saved = {
+    enabled: false,
+    theme: "custom",
+    custom: { body: "#123456", ink: "#abcdef", accent: "#987654", finish: "gloss" }
+  };
+  function save(method: "PUT" | "PATCH", body: unknown) {
+    return request("/me/dice", {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+  }
+  expect((await save("PUT", saved)).ok).toBe(true);
+  expect((await save("PATCH", { theme: "roanapur-1995", enabled: true })).status).toBe(400);
+  const patched = await save("PATCH", { theme: "chinese-cigarettes" });
+  const expected = { preferences: { ...saved, theme: "chinese-cigarettes" } };
+  expect(patched.ok).toBe(true);
+  expect(await patched.json()).toEqual(expected);
+  expect(await (await request("/me/dice")).json()).toEqual(expected);
+});
 
 async function connect(account: number, session = `session-${account}`) {
   const socket = new WebSocket(origin.replace("http:", "ws:") + "/ws", {

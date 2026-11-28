@@ -178,13 +178,19 @@
   letter-spacing: 0;
   text-transform: none;
 }
-.room-dice-theme .theme-picker-menu {
+.dice-theme-face {
+  flex: 0 0 26px;
+  aspect-ratio: 1;
+  margin-right: 6px;
+  clip-path: polygon(50% 0, 94% 24%, 94% 76%, 50% 100%, 6% 76%, 6% 24%);
+}
+.dice-theme-field .theme-picker-menu {
   max-height: min(390px, 50dvh);
   overflow-y: auto;
 }
 
 @media (max-width: 600px) {
-  .room-dice-theme .theme-picker-menu {
+  .dice-theme-field .theme-picker-menu {
     max-height: 30dvh;
   }
 }

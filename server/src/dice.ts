@@ -65,7 +65,8 @@ export function rollDice(input: string, random?: () => number): DiceResult {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, "")
-    .replace(/d%(?!10)/, "d100");
+    .replace(/d%(?!10)/, "d100")
+    .replace(/d00$/, "d%10");
   const tens = /^(\d{0,2})d%10$/.exec(expression);
   if (tens) {
     const rolled = rollDice(`${tens[1]}d10`, random);

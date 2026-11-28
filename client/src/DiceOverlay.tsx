@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DicePresentation } from "@devils-toys/shared";
 import { DICE_EVENT, DiceInbox } from "./dice-events";
+import { DiceRollSound } from "./dice-sound";
 import type { DiceRenderer } from "./dice-renderer";
 import "./dice-3d.css";
 
@@ -14,6 +15,7 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
     }
     const element = host.current,
       inbox = new DiceInbox(roomId);
+    const sound = new DiceRollSound();
     let renderer: DiceRenderer | undefined,
       stopped = false,
       busy = false,
@@ -46,6 +48,7 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
       renderer?.resize(width, height);
     };
     const finish = () => {
+      sound.stop();
       busy = false;
       setCaption("");
       void next();
@@ -71,8 +74,10 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
           renderer = new module.DiceRenderer(element.querySelector<HTMLElement>(".dice-canvas")!);
           bounds();
         }
-        renderer.play(roll, finish);
+        await renderer.play(roll, finish);
+        if (!stopped && current === generation && busy && roll.physics) void sound.play();
       } catch {
+        if (stopped || current !== generation) return;
         failed = true;
         renderer?.dispose();
         renderer = undefined;
@@ -89,6 +94,7 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
     };
     const hide = () => {
       if (document.hidden) {
+        sound.stop();
         generation++;
         queue.length = 0;
         renderer?.clear();
@@ -119,6 +125,8 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
     }
     bounds();
     window.addEventListener(DICE_EVENT, receive);
+    window.addEventListener("pointerdown", sound.prepare, true);
+    window.addEventListener("keydown", sound.prepare, true);
     window.addEventListener("resize", bounds);
     window.addEventListener("scroll", bounds, true);
     document.addEventListener("visibilitychange", hide);
@@ -126,11 +134,14 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
     reduced.addEventListener("change", motionChanged);
     return () => {
       stopped = true;
+      sound.dispose();
       queue.length = 0;
       clearTimeout(fallbackTimer);
       observer.disconnect();
       renderer?.dispose();
       window.removeEventListener(DICE_EVENT, receive);
+      window.removeEventListener("pointerdown", sound.prepare, true);
+      window.removeEventListener("keydown", sound.prepare, true);
       window.removeEventListener("resize", bounds);
       window.removeEventListener("scroll", bounds, true);
       document.removeEventListener("visibilitychange", hide);
