@@ -6,11 +6,15 @@
 
 - **Chinese Cigarettes** is a textured 3D dice set with baked numbers for d4, d6, d8, d10, d12, d20, and percentile tens. Rooms and players can choose it independently. Systems can restrict which regular and custom dice animate.
 
-- Added **Roanapur, 1995**, a room theme with olive and charcoal framing, warm paper panels, and amber timestamps. The matching dice use deep teal with parchment numbers and amber edges.
+- Added **Roanapur, 1995**, a room theme with olive and charcoal framing, warm paper panels, and amber timestamps. The matching Standard Dice use a weathered turquoise shipping-container texture and cream numbers.
 
 - Refined the six room-matched dice sets with more distinct body colors and high-contrast numbers. The theme chooser previews the same colors used on rolls.
 
 - Players can choose their 3D dice theme alongside app themes in **Your view** when the room enables 3D dice. The picker shows the GM’s current dice theme and the six matching room palettes.
+
+- The game server and table editor serialize startup schema checks and migrations, preventing simultaneous starts from trying to add the same column or rebuild the same table.
+
+- Updated runtime and development dependencies to resolve npm security advisories, including uploads, image processing, the Wiki editor, and the test runner. The math parser uses a scoped override to select patched KaTeX.
 
 - Idle room connections now receive WebSocket keepalives. A 10-second reconnect grace period suppresses brief leave/join chatter for GMs, while live presence still updates immediately. Structured logs record connection IDs, account and room IDs, close codes, heartbeat failures, connection durations, and brief reconnect timing for troubleshooting.
 
