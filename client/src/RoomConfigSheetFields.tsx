@@ -98,6 +98,25 @@ function Field({
       </label>
     );
 
+  if (field.options)
+    return (
+      <label>
+        <span>{field.label}</span>
+        <select
+          value={String(value ?? "")}
+          disabled={disabled}
+          onChange={(event) => onChange(field.key, event.target.value)}
+        >
+          <option value="">Choose {field.label.toLowerCase()}</option>
+          {field.options.map((option) => (
+            <option value={option.value} key={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+
   if (field.kind === "textarea")
     return (
       <label className="rc-wide-field">

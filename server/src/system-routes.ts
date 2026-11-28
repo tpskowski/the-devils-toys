@@ -42,6 +42,7 @@ import {
   unloadSystem
 } from "./system-registry.js";
 import { hasSystem, registerSystem, systemOrThrow, unregisterSystem } from "./systems.js";
+import { planRoomConfigurationUpgrade, applyRoomConfigurationUpgrade } from "./system-configuration-upgrade.js";
 
 /**
  * Installing, retiring, and exporting a game system.
@@ -134,10 +135,12 @@ function installValidated(
   if (change && acknowledgeBreaking !== change.fingerprint) throw new BreakingSystemChangeRequired(change);
 
   const previousDefinition = hasSystem(content.system.id) ? systemOrThrow(content.system.id) : undefined;
+  const roomUpgrades = planRoomConfigurationUpgrade(previousDefinition, content.system);
   try {
     const result = writeSystemBundle(content, () => {
       db.exec("BEGIN IMMEDIATE");
       try {
+        applyRoomConfigurationUpgrade(roomUpgrades);
         recordInstalledSystem({ id: content.system.id, name: content.system.name, manifest, installedBy });
         loadInstalledSystem(content.system.id);
         db.exec("COMMIT");

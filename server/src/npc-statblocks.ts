@@ -1,7 +1,13 @@
-import type { NpcStatblockParser, SystemId } from "@devils-toys/shared";
+import type { NpcStatblockDefinition, NpcStatblockParser, SystemId } from "@devils-toys/shared";
 import { systemOrThrow } from "./systems.js";
 
 export type NpcStatblockValue = string | number;
+
+export function editableEncounterNpcTextFields(definition: NpcStatblockDefinition): string[] {
+  return definition.fields
+    .filter((field) => field.kind === "text" && field.editableInEncounter)
+    .map((field) => field.key);
+}
 
 export interface ParsedNpcStatblock {
   fields: Record<string, NpcStatblockValue>;
@@ -30,7 +36,8 @@ const INLINE_SCORES = ["hp", "armor", "str", "dex", "wil"] as const;
  */
 export function parseCairnNpcStatblock(
   markdown: string,
-  scores: readonly string[] = INLINE_SCORES
+  scores: readonly string[] = INLINE_SCORES,
+  textFields: readonly { key: string; label: string }[] = []
 ): ParsedNpcStatblock {
   const fields: Record<string, NpcStatblockValue> = { armor: 0 };
   const line = firstStatLine(markdown)?.replace(/^\*|\*$/g, "");
@@ -48,6 +55,17 @@ export function parseCairnNpcStatblock(
     fields[key] = Number(match![1]);
   }
   if (attacks.length) fields.attacks = attacks.join(", ");
+  // Read only declared labels; other prose remains in the NPC's notes.
+  const labels = new Map(
+    textFields.flatMap((field) =>
+      [field.key, field.label].map((label) => [label.toLocaleLowerCase(), field.key] as const)
+    )
+  );
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const match = /^([^:]+):\s*(.+)$/.exec(rawLine.trim());
+    const key = match && labels.get(match[1].trim().toLocaleLowerCase());
+    if (key) fields[key] = match![2].trim();
+  }
   return { fields, unparsed: markdown };
 }
 
@@ -125,21 +143,26 @@ export function parseNpcStatblock(system: SystemId, markdown: string): ParsedNpc
   // The system's own field keys are what its bestiary writes, so they are what
   // an inline line is read against. Without this, a system whose abilities are
   // not STR/DEX/WIL loses every one of them into the attack text.
-  return parseStatblockWith(
+  const parsed = parseStatblockWith(
     statblock.parser ?? "inline",
     markdown,
-    statblock.fields.map((field) => field.key)
+    statblock.fields.filter((field) => field.kind === "number").map((field) => field.key),
+    statblock.fields.filter((field) => field.kind === "text")
   );
+  const declared = new Set(statblock.fields.map((field) => field.key));
+  parsed.fields = Object.fromEntries(Object.entries(parsed.fields).filter(([key]) => declared.has(key)));
+  return parsed;
 }
 
 export function parseStatblockWith(
   parser: NpcStatblockParser,
   markdown: string,
-  scores?: readonly string[]
+  scores?: readonly string[],
+  textFields?: readonly { key: string; label: string }[]
 ): ParsedNpcStatblock {
   switch (parser) {
     case "inline":
-      return parseCairnNpcStatblock(markdown, scores);
+      return parseCairnNpcStatblock(markdown, scores, textFields);
     case "labelled":
       return parseCwnNpcStatblock(markdown);
     default: {

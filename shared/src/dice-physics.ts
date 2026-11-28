@@ -17,6 +17,7 @@ import {
   vUnit,
   type DiceGeometry,
   type DicePhysicsReplay,
+  type FixedDice,
   type PresentedDie
 } from "./dice-3d.js";
 
@@ -61,12 +62,14 @@ function faceReader(die: PresentedDie) {
 
 export function simulateDice(
   dice: PresentedDie[],
-  random: () => number
+  random: () => number,
+  fixed?: FixedDice
 ): { faces: number[]; replay: DicePhysicsReplay } {
-  if (!dice.length || dice.length > 40) throw new Error("A physical throw needs 1–40 dice.");
-  const radius = 0.55;
-  const width = Math.max(12, Math.sqrt(dice.length) * 3.2),
-    height = width * 0.72;
+  if (!dice.length || dice.length + (fixed?.dice.length ?? 0) > 40)
+    throw new Error("A physical throw needs 1–40 dice.");
+  const radius = fixed?.radius ?? 0.55;
+  const width = fixed?.width ?? Math.max(12, Math.sqrt(dice.length) * 3.2),
+    height = fixed?.height ?? width * 0.72;
   const world = new World({ gravity: new Vec3(0, 0, -22), allowSleep: true });
   (world.solver as GSSolver).iterations = 16;
   world.quatNormalizeSkip = 0;
@@ -88,18 +91,34 @@ export function simulateDice(
       new Body({ mass: 0, material: wallMaterial, shape: new Box(new Vec3(sx, sy, 5)), position: new Vec3(x, y, 5) })
     );
   }
-  const columns = Math.ceil(Math.sqrt(dice.length)),
-    rows = Math.ceil(dice.length / columns);
-  const bodies = dice.map((die, i) => {
+  const shapeFor = (die: PresentedDie) => {
     const geometry = physicalGeometry(die);
-    const shape = new ConvexPolyhedron({
+    return new ConvexPolyhedron({
       vertices: geometry.vertices.map((v) => new Vec3(...v).scale(radius)),
       faces: geometry.faces.map((f) => [...f])
     });
+  };
+  for (const {
+    die,
+    pose: [x, y, z, qx, qy, qz, qw]
+  } of fixed?.dice ?? []) {
+    world.addBody(
+      new Body({
+        mass: 0,
+        material,
+        shape: shapeFor(die),
+        position: new Vec3(x, y, z),
+        quaternion: new Quaternion(qx, qy, qz, qw)
+      })
+    );
+  }
+  const columns = Math.ceil(Math.sqrt(dice.length)),
+    rows = Math.ceil(dice.length / columns);
+  const bodies = dice.map((die, i) => {
     const body = new Body({
       mass: 1,
       material,
-      shape,
+      shape: shapeFor(die),
       linearDamping: 0.18,
       angularDamping: 0.45,
       allowSleep: true,

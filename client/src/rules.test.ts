@@ -8,11 +8,39 @@ import {
   findRuleAnchorId,
   findRuleExcerpt,
   filterRules,
+  filterRuleReference,
+  roomForRules,
   rulesAnchorPath,
   rulesPath,
   rulesSystemFromPath,
   stripMarkdownMetadata
 } from "./rules";
+
+it("keeps explicit rules links scoped to the requested room and system", () => {
+  const rooms = [
+    { id: 1, system: "cairn", archived: true },
+    { id: 2, system: "cairn", archived: false },
+    { id: 3, system: "monolith", archived: false }
+  ];
+  expect(roomForRules(rooms, "cairn", null)).toBe(rooms[1]);
+  expect(roomForRules(rooms, "cairn", "1")).toBe(rooms[0]);
+  expect(roomForRules(rooms, "cairn", "3")).toBeUndefined();
+  expect(roomForRules(rooms, "cairn", "999")).toBeUndefined();
+});
+
+it("keeps the full reference's heading IDs when search removes earlier matches", () => {
+  const markdown = "## Gear\n\nOrdinary items.\n\n## Gear\n\nSpecial equipment.";
+  const visible = filterRuleReference(markdown, "Special equipment");
+  expect(visible.headings).toEqual([{ level: 2, text: "Gear", id: "gear-2", line: 1 }]);
+  const html = renderToStaticMarkup(
+    createElement(RulesMarkdown, {
+      ...visible,
+      idPrefix: "standalone-rule"
+    })
+  );
+  expect(html).toContain('id="standalone-rule-gear-2"');
+  expect(html).not.toContain('id="standalone-rule-gear"');
+});
 
 const rulesWithMetadata = `---
 title: Monolith
@@ -63,6 +91,25 @@ describe("rules reference search", () => {
     expect(stripMarkdownMetadata(markdown)).toBe(markdown);
   });
 
+  it("hides source page comments in the full reader and search while preserving rule anchors", () => {
+    const markdown =
+      "# Hunt\r\n\r\n<!-- PDF page 97; printed page 95 -->\r\n\r\n## Reactions\r\n\r\n<!-- PDF page 98 -->\r\n\r\nRoll a d6.";
+    const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "standalone-rule" }));
+    expect(html).not.toContain("PDF page");
+    expect(html).toContain('id="standalone-rule-reactions"');
+    expect(html).toContain("Roll a d6.");
+    expect(filterRules(markdown, "PDF page")).toBe("");
+    expect(findRuleAnchorId(markdown, "Roll a d6")).toBe("reactions");
+  });
+
+  it("keeps option and field guide provenance out of sheet help and search", () => {
+    const markdown =
+      "# Trope\n\n**Feats:** Unlimited Funds.\n\n<!-- source: superheroes; PDF page 59 -->\n\n# Guide\n\n<!-- Outgunned - Superheroes.pdf; PDF pages 59 -->\n\nChoose a Trope.";
+    expect(findRuleExcerpt(markdown, "Trope")).toBe("# Trope\n\n**Feats:** Unlimited Funds.");
+    expect(filterRules(markdown, "PDF page")).toBe("");
+    expect(findRuleAnchorId(markdown, "Choose a Trope")).toBe("guide");
+  });
+
   it("returns one best-matching section for an anchored rules preview", () => {
     expect(findRuleExcerpt(rules, "Armor")).toBe("### Armor\nArmor reduces incoming damage.");
     expect(findRuleExcerpt(rules, "damage")).toBe("### Armor\nArmor reduces incoming damage.");
@@ -78,6 +125,13 @@ describe("rules reference search", () => {
     expect(findRuleAnchorId(rules, "Advancement")).toBe("advancement");
   });
 
+  it("links exact subsection queries without changing the parent excerpt", () => {
+    const markdown = "### Travel\nPack first.\n#### **At Camp**\nSet up.\n#### On Watch\nStay alert.";
+    expect(findRuleExcerpt(markdown, "At Camp")).toBe("#### **At Camp**\nSet up.");
+    expect(findRuleAnchorId(markdown, "At Camp")).toBe("subsection--at-camp");
+    expect(findRuleExcerpt(markdown, "Travel")).toBe(markdown);
+  });
+
   it("keeps anchors aligned with duplicate heading ids and document metadata", () => {
     const duplicated = "# Combat\nOpening.\n\n## Combat\nA later section that mentions parrying.";
 
@@ -91,6 +145,24 @@ describe("rules reference search", () => {
   });
 });
 describe("rules reference headings", () => {
+  it("preserves existing heading ids and keeps subsection ids stable in search results", () => {
+    const markdown = "## Travel\n#### Camp\nFirst.\n### Camp\n#### Camp\nSecond.\n#### Camp 2";
+    expect(extractRuleHeadings(markdown).map(({ id }) => id)).toEqual([
+      "travel",
+      "subsection--camp",
+      "camp",
+      "subsection--camp--2",
+      "subsection--camp-2"
+    ]);
+    expect(findRuleAnchorId(markdown, "Camp")).toBe("camp");
+    expect(filterRuleReference(markdown, "Second").headings).toContainEqual({
+      level: 4,
+      text: "Camp",
+      id: "subsection--camp--2",
+      line: 2
+    });
+  });
+
   it("extracts a stable outline from the visible Markdown", () => {
     expect(extractRuleHeadings(rules)).toEqual([
       { level: 1, text: "Core rules", id: "core-rules", line: 1 },

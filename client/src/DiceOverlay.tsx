@@ -5,8 +5,19 @@ import { DiceRollSound } from "./dice-sound";
 import type { DiceRenderer } from "./dice-renderer";
 import "./dice-3d.css";
 
-export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: boolean }) {
+export function DiceOverlay({
+  roomId,
+  enabled,
+  retained
+}: {
+  roomId: number;
+  enabled: boolean;
+  retained?: DicePresentation;
+}) {
   const host = useRef<HTMLDivElement>(null);
+  const retainedRoll = useRef(retained);
+  const syncRetained = useRef<() => void>(undefined);
+  retainedRoll.current = retained;
   const [caption, setCaption] = useState("");
   useEffect(() => {
     setCaption("");
@@ -21,8 +32,12 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
       busy = false,
       failed = false;
     let generation = 0;
+    let displayedId: string | undefined;
+    let retainedId = retainedRoll.current?.id;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
     const queue: { animation: DicePresentation; receivedAt: number }[] = [];
+    const hasContinuation = (id: string) =>
+      queue.some(({ animation, receivedAt }) => animation.continues === id && performance.now() - receivedAt <= 15000);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const bounds = () => {
       const stage = document.querySelector<HTMLElement>(".scene-stage .table-media-panel");
@@ -50,15 +65,19 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
     const finish = () => {
       sound.stop();
       busy = false;
-      setCaption("");
+      if (!displayedId || displayedId !== retainedRoll.current?.id || reduced.matches || failed) {
+        displayedId = undefined;
+        setCaption("");
+      }
       void next();
     };
     const next = async () => {
       if (stopped || busy || document.hidden) return;
       const entry = queue.shift();
-      if (!entry) return;
-      if (performance.now() - entry.receivedAt > 15000) return void next();
-      const roll = entry.animation;
+      if (entry && performance.now() - entry.receivedAt > 15000) return void next();
+      const roll = entry?.animation ?? retainedRoll.current;
+      if (!roll || (!entry && (roll.id === displayedId || !roll.physics || reduced.matches || failed))) return;
+      displayedId = roll.id;
       busy = true;
       const current = ++generation;
       bounds();
@@ -74,14 +93,33 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
           renderer = new module.DiceRenderer(element.querySelector<HTMLElement>(".dice-canvas")!);
           bounds();
         }
-        await renderer.play(roll, finish);
-        if (!stopped && current === generation && busy && roll.physics) void sound.play();
+        await renderer.play(
+          roll,
+          finish,
+          !entry,
+          () => roll.id === retainedRoll.current?.id || hasContinuation(roll.id)
+        );
+        if (!stopped && current === generation && busy && entry && roll.physics) void sound.play();
       } catch {
         if (stopped || current !== generation) return;
         failed = true;
         renderer?.dispose();
         renderer = undefined;
         fallbackTimer = setTimeout(finish, 1800);
+      }
+    };
+    syncRetained.current = () => {
+      const previous = retainedId;
+      retainedId = retainedRoll.current?.id;
+      if (previous && previous === displayedId && retainedId !== previous) {
+        if (busy && hasContinuation(previous)) return;
+        generation++;
+        renderer?.clear();
+        clearTimeout(fallbackTimer);
+        displayedId = undefined;
+        finish();
+      } else {
+        void next();
       }
     };
     const receive = (event: Event) => {
@@ -99,8 +137,11 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
         queue.length = 0;
         renderer?.clear();
         clearTimeout(fallbackTimer);
+        displayedId = undefined;
         busy = false;
         setCaption("");
+      } else {
+        void next();
       }
     };
     const contextLost = (event: Event) => {
@@ -116,6 +157,7 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
       queue.length = 0;
       renderer?.clear();
       clearTimeout(fallbackTimer);
+      displayedId = undefined;
       finish();
     };
     const observer = new ResizeObserver(bounds);
@@ -135,6 +177,7 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
     return () => {
       stopped = true;
       sound.dispose();
+      syncRetained.current = undefined;
       queue.length = 0;
       clearTimeout(fallbackTimer);
       observer.disconnect();
@@ -149,6 +192,9 @@ export function DiceOverlay({ roomId, enabled }: { roomId: number; enabled: bool
       reduced.removeEventListener("change", motionChanged);
     };
   }, [roomId, enabled]);
+  useEffect(() => {
+    syncRetained.current?.();
+  }, [retained, roomId, enabled]);
   return (
     <div ref={host} className="dice-overlay" data-active={Boolean(caption)}>
       <div className="dice-canvas" />

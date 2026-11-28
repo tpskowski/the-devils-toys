@@ -27,10 +27,115 @@ const bent = (change: (system: Record<string, never>) => void) => {
 };
 
 describe("what a bundle has to be true of to install", () => {
+  it("validates encounter meters in every sheet declaration and retains the flag in bundles", () => {
+    const resource = {
+      key: "loss",
+      label: "Loss",
+      kind: "number" as const,
+      inEncounter: true,
+      meter: { max: 12, shape: "box" as const, clickable: true }
+    };
+    const bundle = bundleFor("toybox");
+    bundle.system.characterSheet.sections = [
+      ...bundle.system.characterSheet.sections,
+      { id: "loss", label: "Loss", fields: [resource] }
+    ];
+    expect(() => refuseUninstallableBundle(bundle)).not.toThrow();
+    const renamed = readSystemBundle(buildSystemBundle(renameSystem(bundle, "encounter-box")));
+    expect(renamed.system.characterSheet.sections.at(-1)?.fields[0].inEncounter).toBe(true);
+    for (const patch of [
+      { kind: "text" },
+      { meter: undefined },
+      { meter: { ...resource.meter, clickable: false } },
+      { meter: { ...resource.meter, presentation: "cylinder" } },
+      {
+        meter: {
+          ...resource.meter,
+          check: {
+            label: "Roll",
+            sides: 6,
+            successLabel: "Yes",
+            failureLabel: "No",
+            successSound: "click",
+            failureSound: "shot"
+          }
+        }
+      }
+    ]) {
+      const invalid = { ...resource, ...patch } as typeof resource;
+      for (const location of ["base", "module", "variant"]) {
+        const candidate = bundleFor("toybox");
+        if (location === "base")
+          candidate.system.characterSheet.sections = [
+            { id: "loss", label: "Loss", fields: [invalid] },
+            ...candidate.system.characterSheet.sections
+          ];
+        else
+          candidate.system.composition = {
+            defaultBase: "base",
+            bases: [{ id: "base", label: "Base", modules: ["base-module"], mechanics: {} }],
+            modules: [
+              {
+                id: "base-module",
+                label: "Base",
+                kind: "base",
+                requires: [],
+                contentModules: [],
+                ...(location === "module"
+                  ? {
+                      characterSheet: {
+                        scope: "character",
+                        sections: [{ id: "loss", label: "Loss", fields: [invalid] }]
+                      }
+                    }
+                  : {})
+              }
+            ],
+            mechanicVariants:
+              location === "variant"
+                ? [
+                    {
+                      mechanic: "loss",
+                      variant: "loss",
+                      requires: [],
+                      characterSheet: { fields: [{ sectionId: "vitals", field: invalid }] }
+                    }
+                  ]
+                : []
+          };
+        expect(() => refuseUninstallableBundle(candidate)).toThrow(/Encounter resources require/);
+      }
+    }
+  });
   // The check has to pass a real system before it may reject anything: a rule
   // the fixture itself fails is a wrong rule, not a bad system.
   it("accepts a whole system, renamed and bundled", () => {
     expect(() => refuseUninstallableBundle(bundleFor("toybox"))).not.toThrow();
+  });
+
+  it("validates manual meter capacities and preserves references through bundle renaming", () => {
+    const bundle = bundleFor("toybox");
+    const track = {
+      key: "lost",
+      label: "Lost",
+      kind: "number" as const,
+      meter: { max: 12, shape: "box" as const, capacityKey: "capacity" }
+    };
+    bundle.system.characterSheet.sections = [
+      ...bundle.system.characterSheet.sections,
+      { id: "grit", label: "Grit", fields: [track, { key: "capacity", label: "Capacity", kind: "number" }] }
+    ];
+    expect(() => refuseUninstallableBundle(bundle)).not.toThrow();
+    const renamed = readSystemBundle(buildSystemBundle(renameSystem(bundle, "capacity-box")));
+    expect(renamed.system.characterSheet.sections.at(-1)?.fields[0].meter?.capacityKey).toBe("capacity");
+    expect(() => refuseUninstallableBundle(renamed)).not.toThrow();
+    for (const key of ["missing", "lost", "notes"]) {
+      track.meter.capacityKey = key;
+      expect(() => refuseUninstallableBundle(bundle)).toThrow(/Meter capacity must name another number field/);
+    }
+    track.meter.capacityKey = "capacity";
+    Object.assign(track.meter, { presentation: "cylinder" });
+    expect(() => refuseUninstallableBundle(bundle)).toThrow(/Capacity keys require a non-cylinder/);
   });
 
   /**

@@ -101,18 +101,31 @@ export function CombatantSheet({
   }
   // Numbers tile into a compact grid; prose such as Cairn's attacks or CWN's gear
   // is given the full width rather than being squeezed into a numeric column.
+  const editableFields =
+    isGm && encounterId !== undefined && combatant.kind === "npc"
+      ? (npcStatblock?.fields.filter((field) => field.editableInEncounter && field.kind === "text") ?? [])
+      : [];
   const statblockFields = npcStatblock?.fields.flatMap((field) => {
-    const value = combatant.statblock?.[field.key];
-    const text = String(value ?? "").trim();
+    if (editableFields.includes(field)) return [];
+    const stored = combatant.statblock?.[field.key];
+    const value =
+      stored !== undefined && field.key === npcStatblock.hitPointsKey ? (combatant.hpCurrent ?? stored) : stored;
+    const bonus = field.key === "featPoints" ? combatant.heatFeatBonus : undefined;
+    const text = bonus
+      ? typeof value === "number"
+        ? `${value + bonus} (${value} + ${bonus} from Heat)`
+        : `+${bonus} from Heat`
+      : String(value ?? "").trim();
     return text ? [{ label: field.label, text, wide: field.kind === "text" || text.length > 24 }] : [];
   });
 
   // A player is sent no statblock and no sheet for what they may not see, so the
   // dialog says so rather than rendering an empty shell.
   const nothingToShow =
-    (combatant.kind === "npc" && !statblockFields?.length) ||
+    (combatant.kind === "npc" && !statblockFields?.length && !editableFields.length) ||
     (combatant.kind === "character" && !combatant.character) ||
     (combatant.kind === "hireling" && !combatant.hireling);
+  const effectiveCharacterSheet = combatant.character?.sheetDefinition ?? characterSheet;
 
   return (
     <div
@@ -143,15 +156,19 @@ export function CombatantSheet({
             <p className="combatant-sheet-empty">Nothing further is available to you for {combatant.name}.</p>
           ) : combatant.kind === "npc" ? (
             <dl className="combatant-statblock">
-              {statblockFields!.map((field) => (
+              {statblockFields?.map((field) => (
                 <div className={field.wide ? "combatant-statblock-wide" : undefined} key={field.label}>
                   <dt>{field.label}</dt>
                   <dd>{field.text}</dd>
                 </div>
               ))}
             </dl>
-          ) : combatant.kind === "character" && characterSheet ? (
-            <ReadOnlyCharacterSheet character={combatant.character!} definition={characterSheet} system={system} />
+          ) : combatant.kind === "character" && effectiveCharacterSheet ? (
+            <ReadOnlyCharacterSheet
+              character={combatant.character!}
+              definition={effectiveCharacterSheet}
+              system={system}
+            />
           ) : combatant.kind === "hireling" && hirelingSheet ? (
             <ReadOnlyCharacterSheet
               character={hirelingAsCharacter(combatant)}
@@ -162,6 +179,35 @@ export function CombatantSheet({
             <p className="combatant-sheet-empty">This system defines no sheet for {combatant.name}.</p>
           )}
 
+          {editableFields.map((field) => (
+            <form
+              key={combatant.id + ":" + field.key}
+              onSubmit={(event) => {
+                event.preventDefault();
+                const value = String(new FormData(event.currentTarget).get("value") ?? "");
+                void act(
+                  () =>
+                    api(`/api/rooms/${roomId}/encounters/${encounterId}/combatants/${combatant.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ statblockText: { key: field.key, value } })
+                    }),
+                  false
+                );
+              }}
+            >
+              <label>
+                {field.label}
+                <textarea
+                  name="value"
+                  maxLength={10000}
+                  defaultValue={String(combatant.statblock?.[field.key] ?? "")}
+                />
+              </label>
+              <button type="submit" disabled={busy}>
+                Save {field.label}
+              </button>
+            </form>
+          ))}
           {combatant.conditions && (
             <p className="combatant-sheet-conditions">
               <span>Conditions</span>

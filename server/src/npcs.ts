@@ -1,6 +1,12 @@
 import express from "express";
 import { z } from "zod";
-import type { SystemId } from "@devils-toys/shared";
+import {
+  resolveSystemConfiguration,
+  type NpcCatalogueEntry,
+  type NpcStatblockDefinition,
+  type SystemConfiguration,
+  type SystemId
+} from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
 import { requireAuth } from "./auth.js";
 import { all, db, one } from "./db.js";
@@ -8,12 +14,23 @@ import { broadcastRoom } from "./realtime.js";
 import { roomAccessRole, roomConfigAccess } from "./room-config-permissions.js";
 import { systemMarkdown, systemOrThrow } from "./systems.js";
 import { parseNpcStatblock } from "./npc-statblocks.js";
+import { roomSystemConfiguration } from "./system-composition.js";
 
 export const npcRouter = express.Router();
 
-export function npcCatalog(system: SystemId) {
+export type CatalogNpc = Partial<Pick<NpcCatalogueEntry, "id" | "statblock">> &
+  Pick<NpcCatalogueEntry, "name" | "markdown">;
+
+export function npcCatalog(system: SystemId, configuration?: SystemConfiguration): CatalogNpc[] {
   const metadata = systemOrThrow(system).npcCatalog;
-  const lines = systemMarkdown(system).split("\n");
+  if (metadata.entries) {
+    const composition = systemOrThrow(system).composition;
+    const enabled = new Set(composition ? resolveSystemConfiguration(composition, configuration).moduleIds : []);
+    return metadata.entries
+      .filter((entry) => (entry.requires ?? []).every((id) => enabled.has(id)))
+      .map(({ requires: _requires, ...entry }) => entry);
+  }
+  const lines = systemMarkdown(system, configuration).split("\n");
   const rootIndex = lines.findIndex((line) => {
     const match = /^(#+)\s+(.+?)\s*$/.exec(line);
     return match?.[2].toLocaleLowerCase() === metadata.heading.toLocaleLowerCase();
@@ -39,6 +56,18 @@ export function npcCatalog(system: SystemId) {
   return entries;
 }
 
+export function roomNpcCatalog(system: SystemId, roomId: number) {
+  return npcCatalog(system, roomSystemConfiguration(roomId)?.resolved.configuration);
+}
+
+/** Legacy name requests remain readable only when they identify one entry. */
+export function findCatalogNpc(system: SystemId, roomId: number, selection: { id?: string; name?: string }) {
+  const entries = roomNpcCatalog(system, roomId);
+  if (selection.id !== undefined) return entries.find((entry) => entry.id === selection.id);
+  const matches = entries.filter((entry) => entry.name === selection.name);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function parseStatblock(json: string | null | undefined) {
   try {
     const parsed: unknown = JSON.parse(json ?? "{}");
@@ -49,20 +78,25 @@ function parseStatblock(json: string | null | undefined) {
 }
 
 /**
- * Whether a statblock only carries fields this system declares, and of the kind
- * it declares them. Exported so the campaign importer holds an imported NPC to
- * the same reading a hand-written one gets — a bundle can say anything, and a
- * field nothing renders is a silent loss rather than a loud one.
+ * Field errors shared by manual saves and campaign imports. Manual saves
+ * reject the statblock, while an import can report and omit individual fields.
  */
-export function validateStatblock(system: SystemId, value: Record<string, string | number>) {
-  const definitions = new Map(systemOrThrow(system).npcStatblock.fields.map((field) => [field.key, field]));
+export function npcStatblockIssues(statblock: NpcStatblockDefinition, value: Record<string, string | number>) {
+  const definitions = new Map(statblock.fields.map((field) => [field.key, field]));
+  const issues = new Map<string, string>();
   for (const [key, fieldValue] of Object.entries(value)) {
     const definition = definitions.get(key);
-    if (!definition) return "Unknown NPC statblock field.";
-    if (definition.kind === "number" && typeof fieldValue !== "number") return `${definition.label} must be a number.`;
-    if (definition.kind === "text" && typeof fieldValue !== "string") return `${definition.label} must be text.`;
+    if (!definition) issues.set(key, "Unknown NPC statblock field.");
+    else if (definition.kind === "number" && typeof fieldValue !== "number")
+      issues.set(key, `${definition.label} must be a number.`);
+    else if (definition.kind === "text" && typeof fieldValue !== "string")
+      issues.set(key, `${definition.label} must be text.`);
   }
-  return;
+  return issues;
+}
+
+export function validateStatblock(system: SystemId, value: Record<string, string | number>) {
+  return npcStatblockIssues(systemOrThrow(system).npcStatblock, value).values().next().value;
 }
 
 function room(req: AuthedRequest, res: express.Response) {
@@ -113,7 +147,7 @@ npcRouter.get("/rooms/:roomId/npcs", requireAuth, (req: AuthedRequest, res) => {
     revealed: Boolean(item.revealed),
     updatedAt: item.updated_at
   }));
-  res.json({ catalog: npcCatalog(system), custom });
+  res.json({ catalog: roomNpcCatalog(system, roomId), custom });
 });
 
 /**
@@ -293,25 +327,28 @@ npcRouter.post("/rooms/:roomId/npcs/:npcId/copy-to", requireAuth, (req: AuthedRe
 npcRouter.post("/rooms/:roomId/npcs/from-catalog", requireAuth, (req: AuthedRequest, res) => {
   const roomId = room(req, res);
   if (!roomId) return;
-  const parsed = z.object({ name: z.string().trim().min(1).max(200) }).safeParse(req.body);
+  const parsed = z
+    .object({ id: z.string().trim().min(1).max(240).optional(), name: z.string().trim().min(1).max(200).optional() })
+    .refine((value) => value.id !== undefined || value.name !== undefined)
+    .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a built-in bestiary entry." });
   const system = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!.system;
-  const entry = npcCatalog(system).find((candidate) => candidate.name === parsed.data.name);
+  const entry = findCatalogNpc(system, roomId, parsed.data);
   if (!entry) return res.status(404).json({ error: "Built-in bestiary entry not found." });
-  const parsedStatblock = parseNpcStatblock(system, entry.markdown);
+  const fields = entry.statblock ?? parseNpcStatblock(system, entry.markdown).fields;
   const result = db
     .prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json) VALUES (?, ?, ?, ?, ?)")
-    .run(roomId, req.account!.id, entry.name, entry.markdown, JSON.stringify(parsedStatblock.fields));
+    .run(roomId, req.account!.id, entry.name, entry.markdown, JSON.stringify(fields));
   broadcastRoom(roomId, { type: "npcs-updated" });
   res.status(201).json({
     npc: {
       id: Number(result.lastInsertRowid),
       name: entry.name,
       notes: entry.markdown,
-      statblock: parsedStatblock.fields,
+      statblock: fields,
       revealed: false,
       parseWarning:
-        typeof parsedStatblock.fields[systemOrThrow(system).npcStatblock.hitPointsKey] !== "number"
+        typeof fields[systemOrThrow(system).npcStatblock.hitPointsKey] !== "number"
           ? "stats could not be read — fill them in"
           : null
     }

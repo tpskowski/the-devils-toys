@@ -1,3 +1,25 @@
+import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
+import { systemForRoom } from "./system-composition.js";
+import {
+  characterAdmission,
+  characterRules,
+  availableCharacterContexts,
+  newRoomCharacterRules,
+  removeIncompatibleActivations
+} from "./character-context.js";
+import { characterRuleContextSchema } from "./system-schema.js";
+import {
+  characterSheet,
+  publicCharacterLink,
+  characterLink,
+  missingSharedField,
+  linkedCharacterIds,
+  prepareLinkedSheetWrite,
+  saveLinkedSheetWrite,
+  detachCharacterForDeletion,
+  LinkedCharacterConflict
+} from "./character-links.js";
+import { roomSystemConfiguration } from "./system-composition.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import express from "express";
@@ -5,6 +27,9 @@ import multer from "multer";
 import { z } from "zod";
 import {
   CREATION_NAME_KEY,
+  characterEntryChoices,
+  concurrentCharacterFields,
+  coreStartingSheet,
   creationEntryFrom,
   creationStepEntryField,
   type CharacterCreationDefinition,
@@ -52,6 +77,7 @@ import {
 export const characterRouter = express.Router();
 
 export interface CharacterRow {
+  rule_context_json?: string | null;
   id: number;
   system: SystemId;
   owner_account_id: number | null;
@@ -71,6 +97,40 @@ export interface CharacterRow {
 const sheetSchema = z.record(z.unknown()).refine((value) => JSON.stringify(value).length <= 250_000, {
   message: "Character data is too large."
 });
+
+const coreHeroChoices = z
+  .object({
+    role: z.string().min(1).max(160),
+    trope: z.string().min(1).max(160),
+    tropeAttribute: z.string().min(1).max(40),
+    age: z.enum(["Young", "Adult", "Old"]),
+    job: z.string().trim().max(160),
+    catchphrase: z.string().trim().max(240),
+    flaw: z.string().trim().max(240),
+    freeSkills: z.array(z.string().min(1).max(40)).length(2),
+    roleFeats: z.array(z.string().min(1).max(160)).min(1).max(2),
+    tropeFeat: z.string().min(1).max(160),
+    oldFeat: z.string().min(1).max(160).optional(),
+    experience: z.string().trim().max(160).optional(),
+    gear: z
+      .array(z.object({ choice: z.number().int().nonnegative(), name: z.string().trim().max(120).optional() }).strict())
+      .max(16)
+  })
+  .strict();
+
+function coreCreationForRoom(roomId: number, system: SystemId) {
+  const definition = systemOrThrow(system).coreHeroCreation;
+  if (!definition) return;
+  const configuration = roomSystemConfiguration(roomId)?.resolved;
+  if (
+    configuration &&
+    (configuration.base.id !== "core" ||
+      configuration.mechanics["recovery-resource"] !== "adrenaline" ||
+      configuration.mechanics["end-of-hero"] !== "death-roulette")
+  )
+    return;
+  return definition;
+}
 
 const uploadsDir = path.join(config.dataDir, "uploads");
 const portraitUpload = multer({
@@ -104,7 +164,8 @@ function parseSheet(json: string) {
 }
 
 export function publicCharacter(row: CharacterRow, roomId: number) {
-  const sheet = parseSheet(row.sheet_json);
+  const sheet = characterSheet(row);
+  const rules = characterRules(row, roomId, sheet);
   const activeBy = all<{ account_id: number; username: string }>(
     `SELECT m.account_id, a.username FROM memberships m
        JOIN accounts a ON a.id = m.account_id
@@ -124,6 +185,11 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     poolRoomId: row.pool_room_id,
     name: row.name,
     sheet,
+    link: publicCharacterLink(row.id),
+    lockedResolutions: rules.lockedResolutions,
+    ...(rules.context
+      ? { ruleContext: rules.context, requiredModules: rules.requiredModules, sheetDefinition: rules.sheetDefinition }
+      : {}),
     portraitUrl: row.portrait_stored_name
       ? `/api/rooms/${roomId}/characters/${row.id}/portrait?v=${encodeURIComponent(row.portrait_stored_name)}`
       : null,
@@ -148,7 +214,7 @@ export function findVisibleCharacter(accountId: number, roomId: number, characte
     characterId,
     context.system
   );
-  if (!row) return;
+  if (!row || !characterAdmission(row, roomId).allowed) return;
   if (context.role === "player") {
     const activeInRoom = Boolean(
       one("SELECT 1 FROM memberships WHERE room_id = ? AND active_character_id = ?", roomId, row.id)
@@ -221,11 +287,39 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
     roomId,
     req.account!.id
   )?.active_character_id;
+  const admitted: CharacterRow[] = [];
+  const unavailableCharacters = [];
+  for (const row of rows) {
+    const admission = characterAdmission(row, roomId);
+    if (admission.allowed) {
+      admitted.push(row);
+    } else if (
+      context.role === "gm" ||
+      row.owner_account_id === req.account!.id ||
+      (row.owner_account_id === null && row.pool_room_id === roomId)
+    ) {
+      unavailableCharacters.push({ id: row.id, name: row.name, reason: admission.reason });
+    }
+  }
   res.json({
-    characters: rows.map((row) => publicCharacter(row, roomId)),
-    activeCharacterId: activeCharacterId ?? null,
+    coreHeroCreation: coreCreationForRoom(roomId, context.system),
+    coreAdvancements: all(
+      "SELECT id, character_id AS characterId, milestone, label FROM core_advancement_grants WHERE room_id = ? AND result_json IS NULL",
+      roomId
+    ),
+    characters: admitted.map((row) => publicCharacter(row, roomId)),
+    unavailableCharacters,
+    ruleContextChoices: availableCharacterContexts(roomId),
+    newCharacterContext: newRoomCharacterRules(context.system, roomId),
+    entryCatalogues: characterEntryChoices(
+      systemOrThrow(context.system),
+      roomSystemConfiguration(roomId)?.resolved.configuration
+    ),
+    characterLinkChoices: roomSystemConfiguration(roomId)?.resolved.characterLinks,
+    activeCharacterId:
+      activeCharacterId && admitted.some((row) => row.id === activeCharacterId) ? activeCharacterId : null,
     partyLabel: systemOrThrow(context.system).partyLabel,
-    sheetDefinition: systemOrThrow(context.system).characterSheet,
+    sheetDefinition: systemForRoom(roomId).characterSheet,
     itemCatalogue: characterItemsFor(context.system, roomId),
     viceCatalogue: systemOrThrow(context.system).viceCatalog ? characterVicesFor(context.system) : [],
     // Null for a system that declares no creation, which is a system whose New
@@ -242,22 +336,72 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
     .object({
       name: z.string().trim().min(1).max(80),
       sheet: sheetSchema.default({}),
-      unassigned: z.boolean().default(false)
+      coreHero: coreHeroChoices.optional(),
+      unassigned: z.boolean().default(false),
+      ruleContext: characterRuleContextSchema.optional()
     })
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
   if (parsed.data.unassigned && context.role !== "gm")
     return res.status(403).json({ error: "Only the room GM can create an unassigned character." });
+  let contextRules;
+  let requestedSheet = parsed.data.sheet;
+  try {
+    if (parsed.data.coreHero) {
+      const creation = coreCreationForRoom(roomId, context.system);
+      if (!creation || parsed.data.ruleContext || Object.keys(requestedSheet).length)
+        return res.status(400).json({ error: "Guided Core creation requires a Core room and its default Hero rules." });
+      const startingSheet = coreStartingSheet(creation, parsed.data.coreHero);
+      const feats =
+        systemOrThrow(context.system).entryCatalogues?.find(({ fieldKey }) => fieldKey === "feats")?.options ?? [];
+      requestedSheet = {
+        ...startingSheet,
+        feats: startingSheet.feats.map((feat) => {
+          const option = feats.find(({ id }) => id === feat.catalogueId);
+          if (!option) throw new Error(`The Feat catalogue is missing ${feat.title}.`);
+          return { ...feat, text: option.text };
+        })
+      };
+    }
+    if (parsed.data.ruleContext && !systemOrThrow(context.system).composition)
+      return res.status(400).json({ error: "This system does not offer character rule contexts." });
+    const requested = parsed.data.ruleContext ?? newRoomCharacterRules(context.system, roomId);
+    contextRules = characterRules(
+      { id: 0, system: context.system, sheet_json: "{}" },
+      roomId,
+      requestedSheet,
+      requested
+    );
+    if (contextRules.missingModules.length)
+      return res.status(409).json({
+        error: "Enable this character’s required rules before creating it.",
+        missingModules: contextRules.missingModules
+      });
+  } catch (error) {
+    return res.status(400).json({ error: (error as Error).message });
+  }
+  const definition = { ...systemForRoom(roomId), characterSheet: contextRules.sheetDefinition };
+  const initialSheet = { ...characterSheetDefaults(definition.characterSheet), ...requestedSheet };
+  const choiceError = refuseSheetChoices(definition.characterSheet, initialSheet);
+  if (choiceError) return res.status(400).json({ error: choiceError });
   const ownerId = parsed.data.unassigned ? null : req.account!.id;
   const poolRoomId = parsed.data.unassigned ? roomId : null;
   db.exec("BEGIN");
   try {
     const result = db
       .prepare(
-        `INSERT INTO characters (system, owner_account_id, pool_room_id, created_by, name, sheet_json)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO characters (system, owner_account_id, pool_room_id, created_by, name, sheet_json, rule_context_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(context.system, ownerId, poolRoomId, req.account!.id, parsed.data.name, JSON.stringify(parsed.data.sheet));
+      .run(
+        context.system,
+        ownerId,
+        poolRoomId,
+        req.account!.id,
+        parsed.data.name,
+        JSON.stringify(initialSheet),
+        contextRules.context ? JSON.stringify(contextRules.context) : null
+      );
     const characterId = Number(result.lastInsertRowid);
     if (context.role === "player" && ownerId === req.account!.id)
       db.prepare(
@@ -282,8 +426,16 @@ characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (re
   const roomId = Number(req.params.roomId);
   const characterId = Number(req.params.characterId);
   const parsed = z
-    .object({ name: z.string().trim().min(1).max(80).optional(), sheet: sheetSchema.optional() })
-    .refine((value) => value.name !== undefined || value.sheet !== undefined)
+    .object({
+      name: z.string().trim().min(1).max(80).optional(),
+      sheet: sheetSchema.optional(),
+      expectedMeterCounts: sheetSchema.optional(),
+      expectedEncounterValues: sheetSchema.optional(),
+      expectedSharedFields: sheetSchema.optional(),
+      ruleContext: characterRuleContextSchema.optional(),
+      expectedRuleContext: characterRuleContextSchema.optional()
+    })
+    .refine((value) => value.name !== undefined || value.sheet !== undefined || value.ruleContext !== undefined)
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
   const result = updateCharacter(req.account!.id, roomId, characterId, parsed.data);
@@ -295,7 +447,16 @@ export function updateCharacter(
   accountId: number,
   roomId: number,
   characterId: number,
-  changes: { name?: string; sheet?: Record<string, unknown>; sheetPatch?: Record<string, unknown> }
+  changes: {
+    name?: string;
+    sheet?: Record<string, unknown>;
+    sheetPatch?: Record<string, unknown>;
+    expectedMeterCounts?: Record<string, unknown>;
+    expectedEncounterValues?: Record<string, unknown>;
+    expectedSharedFields?: Record<string, unknown>;
+    ruleContext?: import("@devils-toys/shared").CharacterRuleContext;
+    expectedRuleContext?: import("@devils-toys/shared").CharacterRuleContext;
+  }
 ): { character: ReturnType<typeof publicCharacter> } | { error: string; status: number } {
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
@@ -310,21 +471,123 @@ export function updateCharacter(
   if (changes.sheetPatch !== undefined && !sheetSchema.safeParse(changes.sheetPatch).success)
     return { error: "Invalid character data.", status: 400 };
   if (changes.sheet !== undefined) sheet = changes.sheet;
-  if (changes.sheetPatch !== undefined) sheet = { ...parseSheet(accessible.row.sheet_json), ...changes.sheetPatch };
+  if (changes.sheetPatch !== undefined) sheet = { ...characterSheet(accessible.row), ...changes.sheetPatch };
   if (sheet !== undefined && !sheetSchema.safeParse(sheet).success)
     return { error: "Invalid character data.", status: 400 };
-  if (name === undefined && sheet === undefined)
+  let rules;
+  let currentRules;
+  try {
+    currentRules = characterRules(accessible.row, roomId);
+    if (changes.ruleContext || changes.expectedRuleContext) {
+      const key = (value: import("@devils-toys/shared").CharacterRuleContext | undefined) =>
+        value && JSON.stringify([value.profile, [...value.modules].sort(), Object.entries(value.resolutions).sort()]);
+      if (!changes.expectedRuleContext || key(currentRules.context) !== key(changes.expectedRuleContext))
+        return { error: "Character rules changed. Reload before saving this character.", status: 409 };
+    }
+    if (changes.ruleContext) {
+      const requested = changes.ruleContext.resolutions;
+      if (
+        Object.entries(currentRules.lockedResolutions ?? {}).some(
+          ([mechanic, value]) => requested[mechanic] !== undefined && requested[mechanic] !== value
+        )
+      )
+        return { error: "This avatar’s linked play mode fixes some of its rules.", status: 409 };
+    }
+    rules = characterRules(
+      accessible.row,
+      roomId,
+      sheet ?? characterSheet(accessible.row),
+      changes.ruleContext ?? currentRules.context
+    );
+    if (rules.missingModules.length)
+      return { error: "Enable this character’s required rules before saving it.", status: 409 };
+  } catch (error) {
+    return { error: (error as Error).message, status: 400 };
+  }
+  if (sheet !== undefined && changes.expectedEncounterValues) {
+    const saved = characterSheet(accessible.row);
+    sheet = { ...sheet };
+    const core =
+      accessible.row.system === "outgunned" && (!currentRules.context || currentRules.context.profile === "core");
+    const fields = concurrentCharacterFields(currentRules.sheetDefinition, core);
+    for (const field of fields) {
+      const { key, label } = field;
+      if (!Object.hasOwn(changes.expectedEncounterValues, key)) continue;
+      const baseline = JSON.stringify(changes.expectedEncounterValues[key] ?? null);
+      const current = JSON.stringify(saved[key] ?? null);
+      const proposed = JSON.stringify(sheet[key] ?? null);
+      if (proposed === baseline) {
+        if (Object.hasOwn(saved, key)) sheet[key] = saved[key];
+        else delete sheet[key];
+      } else if (current !== baseline && current !== proposed) {
+        return { error: `${label} changed in another view. Reload before editing it.`, status: 409 };
+      }
+    }
+  }
+  if (sheet !== undefined && changes.expectedMeterCounts !== undefined) {
+    const currentSheet = characterSheet(accessible.row);
+    sheet = { ...sheet };
+    for (const field of rules.sheetDefinition.sections.flatMap((section) => section.fields)) {
+      if (!field.meter?.check) continue;
+      if (!Object.hasOwn(changes.expectedMeterCounts, field.key))
+        return { error: "Reload the character before saving its check counters.", status: 400 };
+      const expected = changes.expectedMeterCounts[field.key];
+      const unchanged = JSON.stringify(sheet[field.key] ?? null) === JSON.stringify(expected);
+      if (unchanged) {
+        // A full-sheet autosave must not undo a check made by another client.
+        if (Object.hasOwn(currentSheet, field.key)) sheet[field.key] = currentSheet[field.key];
+        else delete sheet[field.key];
+      } else if (
+        JSON.stringify(currentSheet[field.key] ?? null) !== JSON.stringify(expected) &&
+        JSON.stringify(currentSheet[field.key] ?? null) !== JSON.stringify(sheet[field.key] ?? null)
+      ) {
+        return { error: "The bullet count changed. Reload the character before correcting it.", status: 409 };
+      }
+    }
+  }
+  if (sheet !== undefined) {
+    const choiceError = refuseSheetChoices(rules.sheetDefinition, sheet);
+    if (choiceError) return { error: choiceError, status: 400 };
+  }
+  const link = characterLink(characterId);
+  if (link && (sheet !== undefined || changes.ruleContext)) {
+    const key = missingSharedField(
+      JSON.parse(link.shared_fields_json),
+      systemOrThrow(accessible.row.system).characterSheet,
+      rules.sheetDefinition
+    );
+    if (key) return { error: `The linked sheet must keep its shared field "${key}".`, status: 409 };
+  }
+  if (name === undefined && sheet === undefined && changes.ruleContext === undefined)
     return { error: "Give the character a name or sheet data.", status: 400 };
 
-  db.prepare(
-    `UPDATE characters SET name = COALESCE(?, name), sheet_json = COALESCE(?, sheet_json),
+  let row: CharacterRow;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const linkedWrite =
+      sheet === undefined ? undefined : prepareLinkedSheetWrite(characterId, sheet, changes.expectedSharedFields);
+    db.prepare(
+      `UPDATE characters SET name = COALESCE(?, name), sheet_json = COALESCE(?, sheet_json), rule_context_json = ?,
        updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-  ).run(name ?? null, sheet ? JSON.stringify(sheet) : null, characterId);
-  const row = one<CharacterRow>(
-    `SELECT c.*, a.username AS owner_username FROM characters c
+    ).run(
+      name ?? null,
+      linkedWrite ? JSON.stringify(linkedWrite.sheet) : null,
+      rules.context ? JSON.stringify(rules.context) : null,
+      characterId
+    );
+    if (linkedWrite) saveLinkedSheetWrite(linkedWrite);
+    row = one<CharacterRow>(
+      `SELECT c.*, a.username AS owner_username FROM characters c
      LEFT JOIN accounts a ON a.id = c.owner_account_id WHERE c.id = ?`,
-    characterId
-  )!;
+      characterId
+    )!;
+    removeIncompatibleActivations(row);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    if (error instanceof LinkedCharacterConflict) return { error: error.message, status: 409 };
+    throw error;
+  }
   broadcastCharacterChange(row);
   return { character: publicCharacter(row, roomId) };
 }
@@ -349,6 +612,7 @@ type CreationAccess =
 function creationAccess(accountId: number, roomId: number, characterId: number): CreationAccess {
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
+  if (characterLink(characterId)) return { error: "Use the sheet editor for linked characters.", status: 409 };
   const definition = systemOrThrow(accessible.row.system).characterCreation;
   if (!definition) return { error: "This system has no character creation.", status: 404 };
   const first = definition.steps.find((step) => !("automatic" in step && step.automatic)) ?? definition.steps[0];
@@ -915,6 +1179,7 @@ characterRouter.delete("/rooms/:roomId/characters/:characterId", requireAuth, (r
   db.exec("BEGIN");
   try {
     db.prepare("UPDATE memberships SET active_character_id = NULL WHERE active_character_id = ?").run(characterId);
+    detachCharacterForDeletion(characterId);
     db.prepare("DELETE FROM characters WHERE id = ?").run(characterId);
     db.exec("COMMIT");
     removeStoredPortrait(accessible.row.portrait_stored_name);
@@ -940,17 +1205,33 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/claim", requireAuth
     roomId
   );
   if (!original) return res.status(409).json({ error: "That character is no longer available to claim." });
+  const admission = characterAdmission(original, roomId);
+  if (!admission.allowed) return res.status(409).json({ error: admission.reason });
+  const claimIds = linkedCharacterIds(characterId);
+  for (const id of claimIds) {
+    const linked = one<CharacterRow>(
+      "SELECT * FROM characters WHERE id = ? AND owner_account_id IS NULL AND pool_room_id = ?",
+      id,
+      roomId
+    );
+    if (!linked || !characterAdmission(linked, roomId).allowed)
+      return res
+        .status(409)
+        .json({ error: "Both linked sheets must be available and compatible before claiming them." });
+  }
   db.exec("BEGIN");
   try {
-    const changed = db
-      .prepare(
-        `UPDATE characters SET owner_account_id = ?, updated_at = CURRENT_TIMESTAMP
+    for (const id of claimIds) {
+      const changed = db
+        .prepare(
+          `UPDATE characters SET owner_account_id = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND owner_account_id IS NULL AND pool_room_id = ?`
-      )
-      .run(req.account!.id, characterId, roomId);
-    if (!changed.changes) {
-      db.exec("ROLLBACK");
-      return res.status(409).json({ error: "That character was just claimed by someone else." });
+        )
+        .run(req.account!.id, id, roomId);
+      if (!changed.changes) {
+        db.exec("ROLLBACK");
+        return res.status(409).json({ error: "That character was just claimed by someone else." });
+      }
     }
     db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = ?").run(
       characterId,
@@ -978,12 +1259,17 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/unassign", requireA
   const accessible = findAccessibleCharacter(req.account!.id, roomId, characterId);
   if (!accessible || accessible.context.role !== "gm")
     return res.status(403).json({ error: "Only the room GM can unassign characters." });
+  const unassignIds = linkedCharacterIds(characterId);
+  if (unassignIds.some((id) => !findAccessibleCharacter(req.account!.id, roomId, id)))
+    return res.status(409).json({ error: "Both linked sheets must be compatible before unassigning them." });
   db.exec("BEGIN");
   try {
-    db.prepare("UPDATE memberships SET active_character_id = NULL WHERE active_character_id = ?").run(characterId);
-    db.prepare(
-      `UPDATE characters SET owner_account_id = NULL, pool_room_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-    ).run(roomId, characterId);
+    for (const id of unassignIds) {
+      db.prepare("UPDATE memberships SET active_character_id = NULL WHERE active_character_id = ?").run(id);
+      db.prepare(
+        `UPDATE characters SET owner_account_id = NULL, pool_room_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+      ).run(roomId, id);
+    }
     db.exec("COMMIT");
     const row = one<CharacterRow>(`SELECT c.*, NULL AS owner_username FROM characters c WHERE c.id = ?`, characterId)!;
     broadcastCharacterChange(accessible.row);
@@ -1002,14 +1288,16 @@ characterRouter.patch("/rooms/:roomId/active-character", requireAuth, (req: Auth
   const parsed = z.object({ characterId: z.number().int().positive().nullable() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid character." });
   if (parsed.data.characterId !== null) {
-    const character = one<{ id: number }>(
-      "SELECT id FROM characters WHERE id = ? AND system = ? AND owner_account_id = ?",
+    const character = one<CharacterRow>(
+      "SELECT * FROM characters WHERE id = ? AND system = ? AND owner_account_id = ?",
       parsed.data.characterId,
       context.system,
       req.account!.id
     );
     if (!character)
       return res.status(403).json({ error: "You can only activate one of your own compatible characters." });
+    const admission = characterAdmission(character, roomId);
+    if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   }
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = ?").run(
     parsed.data.characterId,

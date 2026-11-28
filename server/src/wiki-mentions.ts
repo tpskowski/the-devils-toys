@@ -2,6 +2,7 @@ import { plainMentions, plainWikiDirectives, wikiMentions, type WikiMention } fr
 import type { AuthAccount } from "./auth.js";
 import { characterItem, characterItemsFor } from "./character-items.js";
 import { findVisibleCharacter } from "./characters.js";
+import { characterIsAdmitted } from "./character-context.js";
 import { all, db, one } from "./db.js";
 import { mayReadWikiFile, wikiRole } from "./wiki-permissions.js";
 
@@ -95,7 +96,7 @@ export function resolveWikiMention(
               id
             )
           : findVisibleCharacter(account.id, roomId, id);
-      return visible ? { kind: "pc", characterId: id } : undefined;
+      return visible && characterIsAdmitted(id, roomId) ? { kind: "pc", characterId: id } : undefined;
     }
     case "npc": {
       const npc = one(
@@ -226,26 +227,28 @@ export function wikiMentionables(account: AuthAccount, roomId: number, query: st
   const limit = 80;
   const rows: WikiMentionable[] = [];
 
-  const characters =
+  const gmCharacterScope =
     role === "gm"
-      ? all<{ id: number; name: string }>(
-          `SELECT c.id, c.name FROM characters c JOIN rooms r ON r.id = ?
-            WHERE c.system = r.system AND (c.pool_room_id = r.id OR c.owner_account_id IN
-              (SELECT account_id FROM memberships WHERE room_id = r.id))
-              AND c.name LIKE ? ESCAPE '\\' ORDER BY c.name COLLATE NOCASE, c.id LIMIT ?`,
-          roomId,
-          like,
-          limit
-        )
-      : all<{ id: number; name: string }>(
-          `SELECT c.id, c.name FROM characters c JOIN rooms r ON r.id = ?
-            WHERE c.system = r.system AND c.name LIKE ? ESCAPE '\\'
-            ORDER BY c.name COLLATE NOCASE, c.id LIMIT ?`,
-          roomId,
-          like,
-          limit * 3
-        ).filter((row) => Boolean(findVisibleCharacter(account.id, roomId, row.id)));
-  rows.push(...characters.map((row) => ({ kind: "pc" as const, id: row.id, label: row.name })));
+      ? `AND (c.pool_room_id = r.id OR c.owner_account_id IN
+        (SELECT account_id FROM memberships WHERE room_id = r.id))`
+      : "";
+  for (let offset = 0; rows.length < limit; offset += limit) {
+    const candidates = all<{ id: number; name: string }>(
+      `SELECT c.id, c.name FROM characters c JOIN rooms r ON r.id = ?
+        WHERE c.system = r.system ${gmCharacterScope} AND c.name LIKE ? ESCAPE '\\'
+        ORDER BY c.name COLLATE NOCASE, c.id LIMIT ? OFFSET ?`,
+      roomId,
+      like,
+      limit,
+      offset
+    );
+    for (const { id, name } of candidates) {
+      const visible = role === "gm" ? characterIsAdmitted(id, roomId) : findVisibleCharacter(account.id, roomId, id);
+      if (visible) rows.push({ kind: "pc", id, label: name });
+      if (rows.length === limit) break;
+    }
+    if (candidates.length < limit) break;
+  }
 
   rows.push(
     ...all<{ id: number; name: string }>(

@@ -1,6 +1,6 @@
-import type { StarshipPart, SystemId } from "@devils-toys/shared";
+import type { StarshipPart, SystemId, SystemConfiguration, RoomRole } from "@devils-toys/shared";
 import { readPricedRows, splitPricedCell } from "./rules-tables.js";
-import { systemMarkdown } from "./systems.js";
+import { rulesMarkdown } from "./systems.js";
 
 /**
  * Reads the installable parts out of a system's Markdown. Every table under the
@@ -31,17 +31,20 @@ export function parseStarshipParts(markdown: string, heading = "STARSHIP PARTS")
  * system's book is replaced whenever its bundle is, so the cache is cleared
  * along with everything else remembered about that system.
  */
-const cache = new Map<SystemId, StarshipPart[]>();
+const cache = new Map<SystemId, Map<string, StarshipPart[]>>();
 
 export function forgetStarshipParts(system?: SystemId) {
   if (system === undefined) cache.clear();
   else cache.delete(system);
 }
 
-export function starshipPartsFor(system: SystemId) {
-  const cached = cache.get(system);
+export function starshipPartsFor(system: SystemId, configuration?: SystemConfiguration, role: RoomRole = "gm") {
+  const key = JSON.stringify([configuration, role]);
+  const variants = cache.get(system) ?? new Map<string, StarshipPart[]>();
+  const cached = variants.get(key);
   if (cached) return cached;
-  const parsed = parseStarshipParts(systemMarkdown(system));
-  cache.set(system, parsed);
+  const parsed = parseStarshipParts(rulesMarkdown(system, role, configuration));
+  variants.set(key, parsed);
+  cache.set(system, variants);
   return parsed;
 }

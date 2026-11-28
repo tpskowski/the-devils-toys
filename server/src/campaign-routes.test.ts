@@ -151,11 +151,7 @@ describe("what a preview says would happen", () => {
       "wiki/notes.md": "# Notes",
       "wiki/index.json": JSON.stringify({ folders: [{ path: "empty", sortOrder: 0 }] })
     });
-    expect(result.kinds).toEqual(
-      expect.arrayContaining([
-        { kind: "wiki pages", new: 1, conflict: 0 },
-        { kind: "wiki folders", new: 1, conflict: 0 }
-      ])
-    );
+    expect(result.wiki).toEqual({ pages: 1, folders: 1 });
+    expect(result.kinds).toEqual([]);
   });
 });

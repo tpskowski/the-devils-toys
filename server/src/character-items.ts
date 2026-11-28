@@ -10,6 +10,9 @@ import fs from "node:fs";
 import { readPricedRows, splitPricedCell } from "./rules-tables.js";
 import { applyRoomOverlay } from "./room-items.js";
 import { itemCatalogFile, traitCatalogFile } from "./system-content.js";
+import { systemOrThrow } from "./systems.js";
+import { roomSystemConfiguration } from "./system-composition.js";
+import { resolveSystemConfiguration } from "@devils-toys/shared";
 
 /** Reads socket names from parentheticals such as "2 Leg Sockets" or "Internal & Skin Sockets". */
 export function allowedSlotTypes(spec: string) {
@@ -138,7 +141,16 @@ export function itemTraitsFor(system: SystemId) {
  * the system's catalogue is what it has always been.
  */
 export function characterItemsFor(system: SystemId, roomId?: number) {
-  return applyRoomOverlay(itemCatalogOf(system).lists, roomId);
+  const composition = systemOrThrow(system).composition;
+  const configuration = roomId === undefined ? undefined : roomSystemConfiguration(roomId)?.resolved.configuration;
+  const enabled = new Set(composition ? resolveSystemConfiguration(composition, configuration).moduleIds : []);
+  const lists = applyRoomOverlay(itemCatalogOf(system).lists, roomId);
+  return Object.fromEntries(
+    Object.entries(lists).map(([key, items]) => [
+      key,
+      items.filter((item) => (item.requires ?? []).every((id) => enabled.has(id)))
+    ])
+  );
 }
 
 /** One item wherever it sits, for anything holding an id rather than a slot's text. */

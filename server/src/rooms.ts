@@ -1,8 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { SystemId, ThemeId } from "@devils-toys/shared";
+import {
+  groupPageForConfiguration,
+  resolveSystemConfiguration,
+  type SystemConfiguration,
+  type SystemId,
+  type ThemeId
+} from "@devils-toys/shared";
 import { all, db, one } from "./db.js";
 import { config } from "./config.js";
+import { systemOrThrow } from "./systems.js";
 
 /**
  * Making a room, handing one to a different GM, and destroying one — the three
@@ -16,6 +23,7 @@ import { config } from "./config.js";
 
 /** A room's GM chair is a membership, so handing it over rewrites memberships. */
 export interface RoomCreation {
+  configuration?: SystemConfiguration;
   name: string;
   system: SystemId;
   theme: ThemeId;
@@ -28,7 +36,11 @@ export interface RoomCreation {
  * through. One transaction, because a room missing any of the three is not a
  * half-made room — it is a broken one.
  */
-export function createRoom({ name, system, theme, gmAccountId }: RoomCreation): number {
+export function createRoom({ name, system, theme, gmAccountId, configuration }: RoomCreation): number {
+  const composition = systemOrThrow(system).composition;
+  if (configuration && !composition) throw new Error("This system does not offer book configuration.");
+  const resolved = composition ? resolveSystemConfiguration(composition, configuration) : undefined;
+  if (resolved) groupPageForConfiguration(systemOrThrow(system), resolved);
   db.exec("BEGIN");
   try {
     const roomId = Number(
@@ -38,6 +50,11 @@ export function createRoom({ name, system, theme, gmAccountId }: RoomCreation): 
     );
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'gm')").run(roomId, gmAccountId);
     db.prepare("INSERT INTO room_state (room_id) VALUES (?)").run(roomId);
+    if (resolved)
+      db.prepare("INSERT INTO room_system_configuration (room_id, configuration_json) VALUES (?, ?)").run(
+        roomId,
+        JSON.stringify(resolved.configuration)
+      );
     db.exec("COMMIT");
     return roomId;
   } catch (error) {

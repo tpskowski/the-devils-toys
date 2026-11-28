@@ -9,6 +9,7 @@ import { all } from "./db.js";
 import { inGameDisplayName, roomDisplayName } from "./display-name.js";
 import { logger } from "./logger.js";
 import { roomConfigAccess } from "./room-config-permissions.js";
+import { characterIsAdmitted } from "./character-context.js";
 
 interface Client {
   socket: WebSocket;
@@ -100,8 +101,12 @@ export function roomMembers(roomId: number) {
   return rows.map((row) => ({
     accountId: row.account_id,
     username: row.username,
-    displayName: inGameDisplayName(row.username, row.character_name),
-    activeCharacterId: row.active_character_id,
+    displayName: inGameDisplayName(
+      row.username,
+      row.active_character_id && characterIsAdmitted(row.active_character_id, roomId) ? row.character_name : null
+    ),
+    activeCharacterId:
+      row.active_character_id && characterIsAdmitted(row.active_character_id, roomId) ? row.active_character_id : null,
     role: row.role,
     online: [...clients].some((client) => client.roomId === roomId && client.accountId === row.account_id)
   }));

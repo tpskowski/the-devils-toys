@@ -13,7 +13,7 @@ import { isSystemOffered } from "./system-registry.js";
 import { logger } from "./logger.js";
 import { THEME_IDS, type ThemeId } from "@devils-toys/shared";
 import { ANY_SYSTEM, type Campaign } from "./campaign-bundles.js";
-import { applyCampaign, incomingBytes } from "./campaign-apply.js";
+import { applyCampaign, campaignWikiFolderPaths, incomingBytes } from "./campaign-apply.js";
 import { exportRoomCampaign } from "./campaign-export.js";
 import { previousImport, type PreviousImport } from "./campaign-ledger.js";
 import {
@@ -26,6 +26,11 @@ import {
 import { broadcastRoom } from "./realtime.js";
 import { configurableRoom, requireRoomConfig } from "./room-config-permissions.js";
 import { createRoom } from "./rooms.js";
+import {
+  configurationForCampaignRoom,
+  campaignRulesPreview,
+  planCampaignConfiguration
+} from "./campaign-configuration.js";
 import { storedUploadBytes } from "./upload-usage.js";
 
 /**
@@ -82,6 +87,8 @@ interface KindCount {
 }
 
 export interface CampaignPreview {
+  rules?: ReturnType<typeof campaignRulesPreview>;
+  assetProfileError?: string;
   token: string;
   campaign: { campaignId: string; name: string; version: string; system: string };
   /** `exact` when the room runs what the campaign names; `agnostic` when it names none. */
@@ -89,6 +96,7 @@ export interface CampaignPreview {
   overview: string;
   bytes: { incoming: number; remaining: number };
   kinds: KindCount[];
+  wiki?: { pages: number; folders: number };
   /** Whether the bundle carries a calendar, which is taken only if asked for. */
   calendar: boolean;
   /** What this room last took from this campaign, so the panel can say "update" rather than "import". */
@@ -132,10 +140,21 @@ function countKinds(campaign: Campaign, roomId: number): KindCount[] {
       row.name.toLocaleLowerCase()
     )
   );
+  const importedNpcPaths = new Set(
+    all<{ path: string }>(
+      `SELECT entry.path FROM room_import_entries entry
+       JOIN room_imports campaign ON campaign.id = entry.import_id
+       JOIN custom_npcs npc ON npc.id = entry.row_id AND npc.room_id = campaign.room_id
+       WHERE campaign.room_id = ? AND campaign.campaign_id = ? AND entry.kind = 'npcs'`,
+      roomId,
+      campaign.manifest.campaignId
+    ).map((entry) => entry.path)
+  );
 
   for (const entry of campaign.media) count(entry.folder, held.has(`${entry.category}/${entry.filename}`));
   for (const playlist of campaign.playlists) count("playlists", playlists.has(playlist.name.toLocaleLowerCase()));
-  for (const npc of campaign.npcs) count("npcs", npcs.has(npc.name.toLocaleLowerCase()));
+  for (const npc of campaign.npcs)
+    count("npcs", importedNpcPaths.has(npc.path) || npcs.has(npc.name.toLocaleLowerCase()));
 
   const fights = new Set(
     all<{ name: string }>("SELECT name FROM encounters WHERE room_id = ?", roomId).map((row) =>
@@ -155,14 +174,22 @@ function countKinds(campaign: Campaign, roomId: number): KindCount[] {
   add("hirelings", campaign.hirelings.length);
   add("assets", campaign.assets.length);
   add("obligations", campaign.obligations.length);
-  add("wiki pages", campaign.wiki.pages.length);
-  add("wiki folders", campaign.wiki.folders.length);
   return [...counts.values()];
 }
 
 /** The preview payload, built where a test can reach it without an HTTP round trip. */
 export function campaignPreview(campaign: Campaign, token: string, roomId: number): CampaignPreview {
   const previous = previousImport(roomId, campaign.manifest.campaignId);
+  const rules = campaignRulesPreview(campaign, roomId);
+  const wiki = { pages: campaign.wiki.pages.length, folders: campaignWikiFolderPaths(campaign.wiki).size };
+  let assetProfileError: string | undefined;
+  if (!rules) {
+    try {
+      planCampaignConfiguration(campaign, roomId);
+    } catch (error) {
+      assetProfileError = (error as Error).message;
+    }
+  }
   return {
     token,
     campaign: {
@@ -172,6 +199,8 @@ export function campaignPreview(campaign: Campaign, token: string, roomId: numbe
       system: campaign.manifest.system
     },
     systemMatch: campaign.manifest.system === ANY_SYSTEM ? "agnostic" : "exact",
+    rules,
+    assetProfileError,
     overview: campaign.overview,
     bytes: {
       // Portraits included, because the import counts them against the same
@@ -181,6 +210,7 @@ export function campaignPreview(campaign: Campaign, token: string, roomId: numbe
       remaining: Math.max(0, config.uploadLimitMb * 1024 * 1024 - storedUploadBytes())
     },
     kinds: countKinds(campaign, roomId),
+    ...(wiki.pages || wiki.folders ? { wiki } : {}),
     calendar: Boolean(campaign.calendar),
     ...(previous ? { previous } : {}),
     guessed: campaign.guessed,
@@ -252,7 +282,13 @@ campaignRouter.post(
       const themeAsked = campaign.room.theme ?? systemOrThrow(system).defaultTheme;
       const theme = ((THEME_IDS as readonly string[]).includes(themeAsked) ? themeAsked : "grim") as ThemeId;
 
-      const roomId = createRoom({ name, system, theme, gmAccountId: req.account.id });
+      let roomId: number;
+      try {
+        const configuration = configurationForCampaignRoom(campaign, system);
+        roomId = createRoom({ name, system, theme, gmAccountId: req.account.id, configuration });
+      } catch (error) {
+        return res.status(400).json({ error: (error as Error).message });
+      }
 
       let result;
       try {
@@ -426,7 +462,19 @@ campaignRouter.post(
     discardStage(staged.record.token);
     broadcastRoom(roomId, { type: "media-updated" });
     if (result.playlists.added || result.playlists.replaced) broadcastRoom(roomId, { type: "audio-updated" });
+    if (result.npcs.added || result.npcs.replaced) broadcastRoom(roomId, { type: "npcs-updated" });
+    if (result.wiki.added || result.wiki.replaced || result.wikiFoldersAdded)
+      broadcastRoom(roomId, { type: "wiki-updated" });
     if (result.room.length) broadcastRoom(roomId, { type: "room-updated" });
+    const rulesChanged = result.room.includes("required book configuration applied");
+    if (rulesChanged) broadcastRoom(roomId, { type: "characters-updated" });
+    if (
+      rulesChanged ||
+      result.group.added ||
+      result.group.replaced ||
+      result.room.includes("shared group sheet taken from the campaign")
+    )
+      broadcastRoom(roomId, { type: "group-updated" });
 
     logger.info("Campaign imported", {
       room: roomId,

@@ -118,7 +118,8 @@ export const markerSchema = z.union([markerV1Schema, markerV2Schema]).transform(
 }));
 
 /** The files a system repository carries that the application actually reads. */
-const REPO_ENTRY = /^(devilsystem\.json|system\.json|items\.json|traits\.json|(rules|tables)\/[^/]+)$/;
+const REPO_ENTRY =
+  /^(devilsystem\.json|system\.json|items\.json|traits\.json|(rules|tables)\/[^/]+|sounds\/[a-z0-9][a-z0-9_-]*\.(mp3|wav|ogg))$/;
 
 export function isSystemRepoEntry(name: string) {
   return REPO_ENTRY.test(name);
@@ -144,7 +145,12 @@ export function buildSystemRepoMarker(
     formatVersion: SYSTEM_REPO_VERSION,
     systemId: system.id,
     systemName: system.name,
-    licenses: [...new Set(system.sourceDocuments.map((document) => document.license))],
+    licenses: [
+      ...new Set([
+        ...system.sourceDocuments.map((document) => document.license),
+        ...(system.sounds ?? []).map((sound) => sound.license)
+      ])
+    ],
     ...normalizeSystemRelease(release)
   };
 }
@@ -238,7 +244,7 @@ export function readSystemRepoDirectory(directory: string): SystemRepo {
     const file = path.join(directory, name);
     if (fs.existsSync(file)) files[name] = fs.readFileSync(file);
   }
-  for (const folder of ["rules", "tables"]) {
+  for (const folder of ["rules", "tables", "sounds"]) {
     const root = path.join(directory, folder);
     if (!fs.existsSync(root)) continue;
     for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
@@ -266,9 +272,10 @@ export function writeSystemRepoDirectory(
   const { system, items, traits, rules, tables } = content;
   fs.mkdirSync(path.join(directory, "rules"), { recursive: true });
   fs.mkdirSync(path.join(directory, "tables"), { recursive: true });
+  if (Object.keys(content.sounds ?? {}).length) fs.mkdirSync(path.join(directory, "sounds"), { recursive: true });
 
   const written: string[] = [];
-  const write = (name: string, body: string) => {
+  const write = (name: string, body: string | Uint8Array) => {
     fs.writeFileSync(path.join(directory, name), body);
     written.push(name);
   };
@@ -280,8 +287,11 @@ export function writeSystemRepoDirectory(
   for (const [name, markdown] of Object.entries(rules)) write(`rules/${name}`, markdown);
   for (const [name, json] of Object.entries(tables)) write(`tables/${name}`, json);
 
+  for (const [name, bytes] of Object.entries(content.sounds ?? {})) write(`sounds/${name}`, bytes);
+
   const stale: string[] = [];
-  for (const folder of ["rules", "tables"]) {
+  for (const folder of ["rules", "tables", "sounds"]) {
+    if (!fs.existsSync(path.join(directory, folder))) continue;
     for (const entry of fs.readdirSync(path.join(directory, folder), { withFileTypes: true })) {
       const name = `${folder}/${entry.name}`;
       if (entry.isFile() && !written.includes(name)) stale.push(name);

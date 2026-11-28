@@ -168,6 +168,7 @@ const charactersColumns = `
     name TEXT NOT NULL,
     sheet_json TEXT NOT NULL DEFAULT '{}',${portraitColumns},
     creation_json TEXT,
+    rule_context_json TEXT,
     created_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`;
 
@@ -217,6 +218,19 @@ function initializeDatabase() {
   );
   CREATE TABLE IF NOT EXISTS characters (${charactersColumns}
   );
+  CREATE TABLE IF NOT EXISTS character_links (
+    id INTEGER PRIMARY KEY,
+    real_character_id INTEGER NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
+    avatar_character_id INTEGER NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
+    module_id TEXT NOT NULL,
+    mode_id TEXT NOT NULL,
+    mode_value TEXT NOT NULL,
+    label TEXT NOT NULL,
+    shared_fields_json TEXT NOT NULL,
+    shared_json TEXT NOT NULL DEFAULT '{}',
+    revision INTEGER NOT NULL DEFAULT 0,
+    CHECK(real_character_id <> avatar_character_id)
+  );
   CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -225,6 +239,15 @@ function initializeDatabase() {
     body TEXT NOT NULL,
     detail TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS meter_checks (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL UNIQUE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL,
+    field_key TEXT NOT NULL,
+    result_json TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS room_easter_eggs (
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -240,6 +263,55 @@ function initializeDatabase() {
     result TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS core_roll_spends (
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    response_json TEXT NOT NULL,
+    PRIMARY KEY (room_id, account_id, request_id)
+  );
+  CREATE TABLE IF NOT EXISTS core_spotlight_actions (
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    PRIMARY KEY (room_id, account_id, request_id)
+  );
+  CREATE TABLE IF NOT EXISTS core_advancement_grants (
+    id INTEGER PRIMARY KEY,
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    milestone TEXT NOT NULL CHECK(milestone IN ('turning-point', 'showdown', 'between-campaigns')),
+    label TEXT NOT NULL COLLATE NOCASE,
+    applied_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    choice_json TEXT,
+    result_json TEXT,
+    UNIQUE (room_id, character_id, milestone, label)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS core_advancement_one_pending
+    ON core_advancement_grants(character_id) WHERE result_json IS NULL;
+  CREATE TABLE IF NOT EXISTS core_time_outs (
+    room_id INTEGER PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS core_plan_b_heroes (
+    character_id INTEGER PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    identity TEXT NOT NULL UNIQUE
+  );
+  CREATE TABLE IF NOT EXISTS core_roulette_outcomes (
+    check_id TEXT PRIMARY KEY,
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    bullets INTEGER NOT NULL,
+    heat_bullets INTEGER NOT NULL DEFAULT 0,
+    resolution TEXT CHECK(resolution IN ('rescued', 'left-for-dead')),
+    resolved_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+    result_json TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS core_roulette_one_pending
+    ON core_roulette_outcomes(character_id) WHERE resolution IS NULL;
   CREATE TABLE IF NOT EXISTS invitations (
     id INTEGER PRIMARY KEY,
     token_hash TEXT NOT NULL UNIQUE,
@@ -459,6 +531,41 @@ function initializeDatabase() {
     initiative INTEGER,
     PRIMARY KEY (encounter_id, side)
   );
+  CREATE TABLE IF NOT EXISTS core_punch_reloads (
+    encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    PRIMARY KEY (encounter_id, character_id)
+  );
+  CREATE TABLE IF NOT EXISTS core_covering_fire (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS core_covering_fire_recipients ON core_covering_fire(encounter_id, character_id);
+  CREATE TABLE IF NOT EXISTS core_accurate_aims (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    target_id INTEGER REFERENCES encounter_combatants(id) ON DELETE SET NULL,
+    weapon_index INTEGER NOT NULL,
+    weapon_label TEXT NOT NULL,
+    action_turn INTEGER NOT NULL,
+    UNIQUE (encounter_id, character_id)
+  );
+  CREATE TABLE IF NOT EXISTS core_encounter_action_commits (
+    encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    action_turn INTEGER NOT NULL,
+    PRIMARY KEY (encounter_id, character_id)
+  );
+  CREATE TABLE IF NOT EXISTS core_combat_cover (
+    encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    level TEXT NOT NULL DEFAULT 'none' CHECK(level IN ('none', 'partial', 'total')),
+    quick_turn INTEGER,
+    full_turn INTEGER,
+    PRIMARY KEY (encounter_id, character_id)
+  );
   CREATE TABLE IF NOT EXISTS encounter_zones (
     id INTEGER PRIMARY KEY,
     encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
@@ -490,6 +597,11 @@ function initializeDatabase() {
     source_digest TEXT NOT NULL,
     state_digest TEXT NOT NULL,
     PRIMARY KEY (import_id, kind, path)
+  );
+  CREATE TABLE IF NOT EXISTS room_system_configuration (
+    room_id INTEGER PRIMARY KEY REFERENCES rooms(id) ON DELETE CASCADE,
+    configuration_json TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS room_system_rules (
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -655,6 +767,7 @@ function initializeDatabase() {
       "portrait_mime_type",
       "portrait_size",
       "creation_json",
+      "rule_context_json",
       "created_by",
       "updated_at"
     ].filter((column) => hasColumn("characters", column));
@@ -676,6 +789,8 @@ function initializeDatabase() {
     }
   }
 
+  if (!hasColumn("core_roulette_outcomes", "heat_bullets"))
+    db.exec("ALTER TABLE core_roulette_outcomes ADD COLUMN heat_bullets INTEGER NOT NULL DEFAULT 0");
   if (!hasColumn("accounts", "account_role")) {
     db.exec("ALTER TABLE accounts ADD COLUMN account_role TEXT NOT NULL DEFAULT 'player'");
     db.exec(`UPDATE accounts SET account_role = CASE
@@ -718,6 +833,8 @@ function initializeDatabase() {
     db.exec("ALTER TABLE accounts ADD COLUMN created_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL");
   if (!hasColumn("characters", "created_by"))
     db.exec("ALTER TABLE characters ADD COLUMN created_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL");
+  if (!hasColumn("characters", "rule_context_json"))
+    db.exec("ALTER TABLE characters ADD COLUMN rule_context_json TEXT");
   if (!hasColumn("characters", "portrait_filename"))
     db.exec("ALTER TABLE characters ADD COLUMN portrait_filename TEXT");
   if (!hasColumn("characters", "portrait_stored_name"))
@@ -918,6 +1035,10 @@ function initializeDatabase() {
   // the GM laid out. Existing encounters keep showing their image.
   if (!hasColumn("encounters", "display"))
     db.exec("ALTER TABLE encounters ADD COLUMN display TEXT NOT NULL DEFAULT 'map'");
+  if (!hasColumn("encounters", "core_adrenaline"))
+    db.exec("ALTER TABLE encounters ADD COLUMN core_adrenaline INTEGER NOT NULL DEFAULT 0 CHECK(core_adrenaline >= 0)");
+  if (!hasColumn("encounters", "core_reaction_round"))
+    db.exec("ALTER TABLE encounters ADD COLUMN core_reaction_round INTEGER NOT NULL DEFAULT 0");
   if (!hasColumn("encounter_combatants", "zone_id"))
     db.exec(
       "ALTER TABLE encounter_combatants ADD COLUMN zone_id INTEGER REFERENCES encounter_zones(id) ON DELETE SET NULL"

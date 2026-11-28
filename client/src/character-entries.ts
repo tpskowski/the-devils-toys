@@ -15,8 +15,8 @@ export function readEntries(value: unknown): CharacterEntry[] {
   return value.flatMap((item) => {
     if (typeof item === "string") return item.trim() ? [{ title: "", text: item }] : [];
     if (!item || typeof item !== "object") return [];
-    const { title, text } = item as Record<string, unknown>;
-    return [{ title: asText(title), text: asText(text) }];
+    const { title, text, catalogueId } = item as Record<string, unknown>;
+    return [{ title: asText(title), text: asText(text), ...(typeof catalogueId === "string" ? { catalogueId } : {}) }];
   });
 }
 

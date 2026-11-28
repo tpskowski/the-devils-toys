@@ -3,6 +3,7 @@ import type { CharacterItem, SystemId } from "@devils-toys/shared";
 import { classifyItem } from "@devils-toys/shared";
 import { all, db, one } from "./db.js";
 import { systemOrThrow } from "./systems.js";
+import { systemForRoom } from "./system-composition.js";
 
 /**
  * A room's own additions to its system's gear.
@@ -68,7 +69,7 @@ export type RoomItemInput = z.infer<typeof roomItemInput>;
  * looser reading kept for hand-written gear.
  */
 export function readRoomItem(system: SystemId, roomId: number, input: RoomItemInput): CharacterItem {
-  const definition = systemOrThrow(system).characterSheet.lists.find((list) => list.key === input.listKey);
+  const definition = systemForRoom(roomId).characterSheet.lists.find((list) => list.key === input.listKey);
   const reading = classifyItem({
     name: input.name,
     category: input.category,

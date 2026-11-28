@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Dices, Eraser, Shield } from "lucide-react";
-import type { ChatMessage, ItemTrait, RoomRole } from "@devils-toys/shared";
+import { Dices, Eraser, Shield, Swords } from "lucide-react";
+import type { ChatMessage, CoreAttackTarget, ItemTrait, RoomRole } from "@devils-toys/shared";
 import { api } from "./api";
 import { AttributeDamageModal } from "./AttributeDamageModal";
 import { canEditCharacter, canRollAttack } from "./character-permissions";
 import { CombatantAvatar } from "./CombatantAvatar";
 import type { EncounterCombatant, EncounterRecord } from "./EncounterPage";
 import { StatStepper } from "./StatStepper";
+import { SheetMeter } from "./SheetMeter";
+import "./SheetFolio.css";
 import { WeaponMark } from "./WeaponMark";
 import { rollableDamage, rollWeapon } from "./weapon-roll";
 import { useStatDrafts } from "./stat-drafts";
@@ -20,7 +22,9 @@ export function CombatTracker({
   roomId,
   encounter,
   viewer,
+  readOnly = false,
   onInspect,
+  onAttack,
   onRolled,
   traits,
   onChanged
@@ -30,14 +34,16 @@ export function CombatTracker({
   encounter?: EncounterRecord;
   /** Who is looking, which decides whose hit points they may step. */
   viewer: { accountId: number; role: RoomRole };
+  readOnly?: boolean;
   onInspect: (combatant: EncounterCombatant) => void;
+  onAttack?: (target: CoreAttackTarget) => void;
   /** Notes a save rolled from the attribute dialog in the room's log. */
   onRolled: (message: ChatMessage) => void;
   /** What this system's weapon words mean, for the marks in the rows. */
   traits: readonly ItemTrait[];
   onChanged: () => void;
 }) {
-  const isGm = viewer.role === "gm";
+  const isGm = !readOnly && viewer.role === "gm";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // The combatant whose attributes are open, held by id so the dialog reads the
@@ -58,6 +64,24 @@ export function CombatTracker({
         method: "PATCH",
         body: JSON.stringify({ hpCurrent: target })
       }).then(onChanged),
+    onError: setError
+  });
+  const resources = useStatDrafts({
+    current: (key) => {
+      const [combatantId, fieldKey] = JSON.parse(key) as [number, string];
+      const value = encounter?.combatants
+        .find((combatant) => combatant.id === combatantId)
+        ?.resources?.find((resource) => resource.field.key === fieldKey)?.value;
+      return typeof value === "number" ? value : undefined;
+    },
+    revision: encounter,
+    write: (key, target) => {
+      const [combatantId, fieldKey] = JSON.parse(key) as [number, string];
+      return api(`/api/rooms/${roomId}/encounters/${encounter!.id}/combatants/${combatantId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ resourceValues: { [fieldKey]: target } })
+      }).then(onChanged);
+    },
     onError: setError
   });
 
@@ -169,6 +193,7 @@ export function CombatTracker({
     const failed = combatant.actsFirstTurn === false;
     // A hireling's sheet is the group's, so only the GM steps one.
     const steppable =
+      !readOnly &&
       combatant.hpCurrent !== undefined &&
       (isGm ||
         (combatant.kind === "character" && !!combatant.character && canEditCharacter(viewer, combatant.character)));
@@ -186,6 +211,17 @@ export function CombatTracker({
         >
           {combatant.name}
         </button>
+        {onAttack && combatant.kind === "npc" && combatant.included && combatant.side === "enemies" && (
+          <button
+            className="combat-tracker-attack"
+            type="button"
+            aria-label={`Attack ${combatant.name}`}
+            title={`Attack ${combatant.name}`}
+            onClick={() => onAttack({ id: combatant.id, name: combatant.name })}
+          >
+            <Swords aria-hidden="true" />
+          </button>
+        )}
         {combatant.armor !== undefined && (
           <span
             className="combat-tracker-armor"
@@ -210,7 +246,7 @@ export function CombatTracker({
                   traits={traits}
                   rangedIcon={rangedIcon}
                   onRoll={
-                    canRollAttack(viewer, attackHolder(combatant)) && rollableDamage(weapon)
+                    !readOnly && canRollAttack(viewer, attackHolder(combatant)) && rollableDamage(weapon)
                       ? () => void rollAttack(combatant, weapon)
                       : undefined
                   }
@@ -239,6 +275,35 @@ export function CombatTracker({
             {saveMark(combatant, false, "✕")}
           </span>
         )}
+        {combatant.resources?.map((resource) => {
+          const key = JSON.stringify([combatant.id, resource.field.key]);
+          const canEdit =
+            !readOnly &&
+            combatant.kind === "character" &&
+            !!combatant.character &&
+            canEditCharacter(viewer, combatant.character);
+          return (
+            <div
+              className="combat-tracker-resource"
+              role="group"
+              aria-label={`${combatant.name}: ${resource.field.label}`}
+              key={key}
+            >
+              <strong>{resource.field.label}</strong>
+              <SheetMeter
+                id={`encounter-${combatant.id}-${resource.field.key}`}
+                field={resource.field}
+                value={resources.draft(key) ?? resource.value}
+                capacityValue={resource.capacityValue}
+                editing={false}
+                canEdit={canEdit}
+                onChange={(value) => {
+                  if (typeof value === "number") resources.step(key, value);
+                }}
+              />
+            </div>
+          );
+        })}
       </div>
     );
   }

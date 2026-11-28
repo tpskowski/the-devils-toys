@@ -4,11 +4,15 @@ import path from "node:path";
 import { zipSync, strToU8, type Zippable } from "fflate";
 import { config } from "./config.js";
 import { all, one } from "./db.js";
-import { CAMPAIGN_BUNDLE_APP, CAMPAIGN_BUNDLE_VERSION, type MediaFolder } from "./campaign-bundles.js";
+import { CAMPAIGN_BUNDLE_APP, type MediaFolder } from "./campaign-bundles.js";
 import { isRoomItemId, roomItemRows, retiredIds } from "./room-items.js";
-import { parseRollTables } from "@devils-toys/shared";
+import { DIRECTOR_GROUP_PREFIX, parseRollTables } from "@devils-toys/shared";
 import { rewriteCampaignWikiDirectives, withCampaignWikiDirectiveTarget } from "./campaign-wiki-mentions.js";
 import { assertSafeWikiFolderName } from "./wiki-paths.js";
+import { roomSystemConfiguration } from "./system-composition.js";
+import { hasSystem, systemOrThrow } from "./systems.js";
+import { editableEncounterNpcTextFields } from "./npc-statblocks.js";
+import { CORE_CHASE_STATE } from "./core-chase.js";
 
 /**
  * A room, written back out as a campaign.
@@ -137,9 +141,13 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
       .replace(/^-+|-+$/g, "")
       .slice(0, 64) || "campaign";
 
+  const groupState = parseJson(
+    one<{ group_json: string }>("SELECT group_json FROM room_state WHERE room_id = ?", roomId)?.group_json
+  );
+  delete groupState[CORE_CHASE_STATE];
   files["manifest.json"] = json({
     app: CAMPAIGN_BUNDLE_APP,
-    bundleVersion: CAMPAIGN_BUNDLE_VERSION,
+    bundleVersion: Object.keys(groupState).some((key) => key.startsWith(DIRECTOR_GROUP_PREFIX)) ? 4 : 3,
     campaignId,
     name: room.name,
     version: "",
@@ -156,7 +164,9 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
     mapNotationEnabled: Boolean(room.map_notation_enabled),
     wikiEnabled: Boolean(room.wiki_enabled),
     dice3dEnabled: Boolean(room.dice_3d_enabled),
-    dice3dTheme: room.dice_3d_theme
+    dice3dTheme: room.dice_3d_theme,
+    systemConfiguration: roomSystemConfiguration(roomId)?.resolved.configuration,
+    ...(Object.keys(groupState).length ? { groupState } : {})
   });
 
   // Through the same forgiving reader as every other stored blob: a calendar
@@ -221,15 +231,16 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
 
   /* ---- the cast ---------------------------------------------------------- */
 
-  const npcPaths = new Map<number, string>();
+  const npcSources = new Map<number, { path: string; statblock: Record<string, unknown> }>();
   const npcSlug = slugger();
   for (const npc of all<{ id: number; name: string; notes: string; statblock_json: string }>(
     "SELECT id, name, notes, statblock_json FROM custom_npcs WHERE room_id = ? ORDER BY id",
     roomId
   )) {
     const relative = `npcs/${npcSlug(npc.name, ".json")}`;
-    files[relative] = json({ name: npc.name, notes: npc.notes, statblock: parseJson(npc.statblock_json) });
-    npcPaths.set(npc.id, relative);
+    const statblock = parseJson(npc.statblock_json);
+    files[relative] = json({ name: npc.name, notes: npc.notes, statblock });
+    npcSources.set(npc.id, { path: relative, statblock });
   }
 
   /* ---- the party --------------------------------------------------------- */
@@ -303,6 +314,9 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
   /* ---- encounters -------------------------------------------------------- */
 
   const encounterSlug = slugger();
+  const editableNpcFields = hasSystem(room.system)
+    ? editableEncounterNpcTextFields(systemOrThrow(room.system).npcStatblock)
+    : [];
   for (const encounter of all<{
     id: number;
     name: string;
@@ -324,8 +338,9 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
       side: string;
       sort_order: number;
       zone_id: number | null;
+      statblock_json: string;
     }>(
-      `SELECT kind, npc_id, hireling_id, name, side, sort_order, zone_id
+      `SELECT kind, npc_id, hireling_id, name, side, sort_order, zone_id, statblock_json
        FROM encounter_combatants WHERE encounter_id = ? ORDER BY sort_order, id`,
       encounter.id
     )
@@ -333,10 +348,19 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
       // exports intact rather than the encounter being dropped over one of them.
       .filter((combatant) => combatant.kind !== "character")
       .map((combatant) => {
-        const source = combatant.npc_id ? npcPaths.get(combatant.npc_id) : hirelingPaths.get(combatant.hireling_id!);
+        const npc = combatant.npc_id ? npcSources.get(combatant.npc_id) : undefined;
+        const source = combatant.npc_id ? npc?.path : hirelingPaths.get(combatant.hireling_id!);
         if (!source) return undefined;
+        const snapshot = npc ? parseJson(combatant.statblock_json) : {};
+        const statblockText = Object.fromEntries(
+          editableNpcFields.flatMap((key) => {
+            const value = snapshot[key];
+            return typeof value === "string" && value !== npc?.statblock[key] ? [[key, value]] : [];
+          })
+        );
         return {
           ...(combatant.npc_id ? { npc: source } : { hireling: source }),
+          ...(Object.keys(statblockText).length ? { statblockText } : {}),
           name: combatant.name,
           side: combatant.side,
           ...(combatant.zone_id && zoneNames.has(combatant.zone_id) ? { zone: zoneNames.get(combatant.zone_id) } : {}),
@@ -472,7 +496,6 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
     const wikiPaths = new Map<number, string>();
     for (const page of wikiPages)
       wikiPaths.set(page.id, `wiki/${folderPath(page.folder_id)}${wikiSlug(page.slug || page.title, ".md")}`);
-    const npcById = npcPaths;
     const hirelingById = hirelingPaths;
     const portable = (markdown: string, source: string) =>
       rewriteCampaignWikiDirectives(markdown, "id", (directive) => {
@@ -483,7 +506,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
         }
         const pathFor =
           kind === "npc"
-            ? npcById.get(Number(target))
+            ? npcSources.get(Number(target))?.path
             : kind === "follower"
               ? hirelingById.get(Number(target))
               : kind === "asset"

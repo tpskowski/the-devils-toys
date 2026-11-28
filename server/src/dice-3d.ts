@@ -7,7 +7,10 @@ import {
   DICE_THEME_IDS,
   standardDie,
   type DicePreferences,
+  type DicePose,
   type DicePresentation,
+  type FixedDice,
+  type MatchingPoolResult,
   type ThemeId,
   type DiceThemeId
 } from "@devils-toys/shared";
@@ -18,7 +21,12 @@ import { findSystem } from "./systems.js";
 import type { DiceResult } from "./dice.js";
 import { withPhysicalDice } from "./dice-physics.js";
 
-export async function withRoomDice<T>(roomId: number, accountId: number, action: () => T): Promise<T> {
+export async function withRoomDice<T>(
+  roomId: number,
+  accountId: number,
+  action: () => T,
+  fixed?: FixedDice
+): Promise<T> {
   const role = roomRole(accountId, roomId);
   if (!role) throw new Error("Room access is no longer available.");
   const enabled = one<{ enabled: number }>(
@@ -29,7 +37,7 @@ export async function withRoomDice<T>(roomId: number, accountId: number, action:
     if (roomRole(accountId, roomId) !== role) throw new Error("Room access changed while the dice were rolling.");
     return action();
   };
-  const result = enabled ? await withPhysicalDice(evaluate) : evaluate();
+  const result = enabled ? await withPhysicalDice(evaluate, fixed) : evaluate();
   if (roomRole(accountId, roomId) !== role) throw new Error("Room access changed while the dice were rolling.");
   return result;
 }
@@ -97,21 +105,53 @@ dice3dRouter.get("/rooms/:roomId/dice", requireAuth, (req: AuthedRequest, res) =
 });
 
 export type DiceAudience = "room" | "roller" | "roller-and-gms";
+export type DiceContinuation = { id: string; fixed: FixedDice };
+
+export function keepDiceOnTray(
+  animation: DicePresentation | undefined,
+  result: MatchingPoolResult
+): DiceContinuation | undefined {
+  const physics = animation?.physics;
+  if (!animation || !physics) return;
+  const { width, height, radius, frames } = physics;
+  const final = frames.at(-1)!;
+  return {
+    id: animation.id,
+    fixed: {
+      width,
+      height,
+      radius,
+      dice: animation.dice.flatMap((die, index) =>
+        result.successes.some(({ face }) => face === die.value)
+          ? [{ die, pose: final.slice(index * 7, index * 7 + 7) as DicePose }]
+          : []
+      )
+    }
+  };
+}
+
 /** This must be called at the route's visibility boundary, never by the RNG. */
 export function presentDice(
   roomId: number,
   accountId: number,
   roll: Pick<DiceResult, "dice" | "total" | "modifier" | "expression" | "physics">,
   audience: DiceAudience,
-  label = roll.expression
+  label = roll.expression,
+  continuation?: DiceContinuation
 ): DicePresentation[] {
   const room = one<{ dice_3d_enabled: number; theme: ThemeId; dice_3d_theme: DiceThemeId | "room"; system: string }>(
     "SELECT dice_3d_enabled, theme, dice_3d_theme, system FROM rooms WHERE id = ?",
     roomId
   );
   if (!room?.dice_3d_enabled || !roll.dice.length) return [];
+  const fixed = roll.physics ? (continuation?.fixed.dice ?? []) : [];
+  const fixedPoses = fixed.flatMap(({ pose }) => pose);
   const policy = findSystem(room.system)?.dice3d?.presentation;
-  let { dice, physics } = roll;
+  let dice = [...fixed.map(({ die }) => die), ...roll.dice];
+  let physics =
+    roll.physics && fixed.length
+      ? { ...roll.physics, frames: roll.physics.frames.map((frame) => [...fixedPoses, ...frame]) }
+      : roll.physics;
   if (policy) {
     const allowed = dice.map((die) => {
       if (die.custom) return policy.customDice !== false;
@@ -146,7 +186,7 @@ export function presentDice(
       room.dice_3d_theme === "room" ? room.theme : room.dice_3d_theme
     ),
     dice,
-    ...(physics ? { physics } : {})
+    ...(physics ? { physics, continues: continuation?.id } : {})
   };
   const event = { type: "dice-roll", animation };
   if (audience === "room") broadcastRoom(roomId, event);

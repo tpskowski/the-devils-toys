@@ -1,0 +1,51 @@
+.books-configuration {
+  min-width: 0;
+}
+.books-configuration fieldset {
+  min-width: 0;
+  padding: 12px;
+}
+.books-configuration .toggle-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.books-configuration .toggle-row span {
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.books-configuration .toggle-row input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.books-configuration select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.books-configuration select option {
+  background: var(--surface);
+  color: var(--text);
+}
+.books-configuration .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -63,6 +63,19 @@ describe("dice themes", () => {
     expect(html).not.toContain("Preview roll");
   });
 
+  it.each(THEME_IDS)("keeps each matching-dice color readable on %s", (theme) => {
+    const declaration = themeStyles.match(new RegExp(`\\.theme-${theme}\\s*\\{([^}]*--surface:[^}]*)\\}`))?.[1] ?? "";
+    const tokens = new Map([...declaration.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, key, value]) => [key, value]));
+    const surface = tokens.get("--surface")!;
+    const colors = [1, 2, 3, 4].map((group) => {
+      const color = tokens.get(`--dice-match-${group}`)!;
+      const alias = /^var\((--[\w-]+)\)$/.exec(color)?.[1];
+      return alias ? tokens.get(alias)! : color;
+    });
+    expect(new Set(colors).size).toBe(4);
+    for (const color of colors) expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+  });
+
   it.each(THEME_IDS)("distinguishes %s dice from their room and keeps the numbers and edges readable", (theme) => {
     const background = themeStyles.match(new RegExp(`\\.theme-${theme}\\s*\\{\\s*--bg:\\s*(#[0-9a-f]{6})`))?.[1];
     expect(background).toBeDefined();

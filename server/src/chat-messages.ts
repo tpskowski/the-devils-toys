@@ -1,0 +1,59 @@
+import { roomDisplayName } from "./display-name.js";
+import { meterCheckForMessage } from "./meter-checks.js";
+
+/** Public/history readers must not resurrect a stale, incompatible active identity. */
+export function publicMessage(row: {
+  id: number;
+  room_id: number;
+  account_id: number;
+  username: string;
+  character_name?: string | null;
+  kind: "chat" | "roll" | "system";
+  body: string;
+  detail?: string;
+  created_at: string;
+}) {
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    accountId: row.account_id,
+    username: row.username,
+    displayName: roomDisplayName(row.room_id, row.account_id, row.username),
+    meterCheck: meterCheckForMessage(row.id),
+    kind: row.kind,
+    body: row.body,
+    detail: row.detail,
+    createdAt: row.created_at
+  };
+}
+
+export function privateRollMessage(row: {
+  id: number;
+  room_id: number;
+  account_id: number;
+  username: string;
+  character_name?: string | null;
+  expression: string;
+  result: string;
+  created_at: string;
+}) {
+  const result = JSON.parse(row.result) as {
+    total: number;
+    detail?: string;
+    matchingPool?: { label: string };
+    visibility?: "private" | "invisible";
+  };
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    accountId: row.account_id,
+    username: row.username,
+    displayName: roomDisplayName(row.room_id, row.account_id, row.username),
+    kind: "roll" as const,
+    body: `${row.expression} → ${result.matchingPool?.label ?? result.total}`,
+    detail: result.detail,
+    private: true,
+    rollVisibility: result.visibility ?? "private",
+    createdAt: row.created_at
+  };
+}

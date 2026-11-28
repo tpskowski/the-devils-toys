@@ -1,5 +1,5 @@
 import path from "node:path";
-import { parseRollTables, type GameSystem, type RollTable, type RollTableSource } from "../shared/src/index.ts";
+import { parseRollTables, type GameSystem, type RollTable, type RollTableSource } from "../shared/src/index.js";
 
 export interface JsonTable extends Omit<RollTable, "source"> {
   classification?: "player" | "gm";
@@ -29,12 +29,14 @@ function tableOrigin(table: RollTable, markdownFile: string) {
   return { ...table.source, markdownFile };
 }
 
-export function jsonTable(system: GameSystem | undefined, table: RollTable): JsonTable {
+export function jsonTable(system: GameSystem | undefined, table: RollTable, sourceDocument?: string): JsonTable {
   const { source, ...rest } = table;
   return {
     ...rest,
     ...(system ? { classification: classificationFor(system, table) } : {}),
-    ...(source && system ? { origin: tableOrigin(table, system.sourceDocuments[0]?.markdownFile ?? "") } : {})
+    ...(source && system
+      ? { origin: tableOrigin(table, sourceDocument ?? system.sourceDocuments[0]?.markdownFile ?? "") }
+      : {})
   };
 }
 
@@ -52,7 +54,7 @@ export function parseSet(
     formatVersion: 1,
     setName: options.setName,
     ...(options.sourceDocument ? { sourceDocument: options.sourceDocument } : {}),
-    tables: parsed.map((table) => jsonTable(options.system, table))
+    tables: parsed.map((table) => jsonTable(options.system, table, options.sourceDocument))
   };
 }
 

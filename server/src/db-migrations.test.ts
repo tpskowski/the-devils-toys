@@ -488,6 +488,84 @@ afterEach(() => {
 });
 
 describe("database migrations", () => {
+  it("adds linked-sheet storage to an existing database and preserves its one shared record on restart", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory, THEME_IDS, legacySystemColumns.unconstrained);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    legacy.exec(`INSERT INTO characters (id, system, owner_account_id, name, sheet_json)
+      VALUES (1, 'cairn', 1, 'Real', '{"strength":3}'), (2, 'cairn', 1, 'Avatar', '{"strength":9}');`);
+    legacy.close();
+    const loaded = await openDatabase(directory);
+    loaded.db
+      .prepare(
+        `INSERT INTO character_links (real_character_id, avatar_character_id, module_id, mode_id, mode_value, label, shared_fields_json, shared_json)
+      VALUES (1, 2, 'crossover', 'online', 'in-and-out', 'Avatar', '["experiences"]', '{"experiences":["Escape"]}')`
+      )
+      .run();
+    const reopened = await openDatabase(directory);
+    expect(reopened.all("SELECT real_character_id, avatar_character_id, shared_json FROM character_links")).toEqual([
+      { real_character_id: 1, avatar_character_id: 2, shared_json: '{"experiences":["Escape"]}' }
+    ]);
+    expect(reopened.all("SELECT sheet_json FROM characters ORDER BY id")).toEqual([
+      { sheet_json: '{"strength":3}' },
+      { sheet_json: '{"strength":9}' }
+    ]);
+    expect(reopened.all("PRAGMA foreign_key_check")).toEqual([]);
+  });
+
+  it("adds character rule contexts to an existing registry-backed table without changing its sheets", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory, THEME_IDS, legacySystemColumns.unconstrained);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    legacy.exec(`PRAGMA foreign_keys = OFF;
+      DROP TABLE characters;
+      CREATE TABLE characters (
+        id INTEGER PRIMARY KEY, system TEXT NOT NULL REFERENCES systems(id),
+        owner_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
+        pool_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
+        name TEXT NOT NULL, sheet_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      INSERT INTO characters (id, system, owner_account_id, name, sheet_json)
+        VALUES (1, 'cairn', 1, 'Travelling Hero', '{"adrenaline":5,"bullets":3}');`);
+    legacy.close();
+    const loaded = await openDatabase(directory);
+    expect(loaded.all("SELECT name, owner_account_id, sheet_json, rule_context_json FROM characters")).toEqual([
+      {
+        name: "Travelling Hero",
+        owner_account_id: 1,
+        sheet_json: '{"adrenaline":5,"bullets":3}',
+        rule_context_json: null
+      }
+    ]);
+    loaded.db
+      .prepare("UPDATE characters SET rule_context_json = ? WHERE id = 1")
+      .run('{"profile":"core","modules":[],"resolutions":{}}');
+    const reopened = await openDatabase(directory);
+    expect(reopened.all("SELECT rule_context_json FROM characters")).toEqual([
+      { rule_context_json: '{"profile":"core","modules":[],"resolutions":{}}' }
+    ]);
+  });
+
+  it("preserves saved character rule contexts through a legacy systems-reference rebuild", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory, THEME_IDS, legacySystemColumns.unconstrained);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    legacy.exec(`ALTER TABLE characters ADD COLUMN rule_context_json TEXT;
+      INSERT INTO characters (id, system, name, sheet_json, rule_context_json)
+        VALUES (1, 'cairn', 'Armored Hero', '{"power":2}', '{"profile":"super","modules":["powers"],"resolutions":{}}');`);
+    legacy.close();
+    const loaded = await openDatabase(directory);
+    expect(loaded.all("SELECT name, sheet_json, rule_context_json FROM characters")).toEqual([
+      {
+        name: "Armored Hero",
+        sheet_json: '{"power":2}',
+        rule_context_json: '{"profile":"super","modules":["powers"],"resolutions":{}}'
+      }
+    ]);
+    expect(storedSchemaFor(loaded, "characters")).toMatch(/system\s+TEXT[^,]*REFERENCES\s+systems/i);
+  });
+
   it("preserves a legacy character's creator when adding the systems reference", async () => {
     const directory = dataDir();
     seedLegacyDatabase(directory);

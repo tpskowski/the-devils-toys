@@ -2,6 +2,7 @@ import type { RangedWeaponIcon, WeaponRangeRules } from "./character-items.js";
 import type { CharacterWarningRule } from "./character-warnings.js";
 import type { CharacterCreationDefinition } from "./system-creation.js";
 import type { RoomRuleSettings, SystemOptionalRule } from "./system-rules.js";
+import { groupAssetDefinitions } from "./group-assets.js";
 
 export * from "./character-items.js";
 export * from "./character-warnings.js";
@@ -14,8 +15,34 @@ export * from "./room-tags.js";
 export * from "./system-rules.js";
 export * from "./system-creation.js";
 export * from "./system-versions.js";
+export * from "./system-composition.js";
+export * from "./group-composition.js";
+export * from "./group-privacy.js";
+export * from "./group-assets.js";
+export * from "./character-context.js";
+export * from "./sheet-field-values.js";
 export * from "./calendar.js";
 export * from "./dice-3d.js";
+export * from "./core-dice-pool.js";
+export * from "./core-difficulty.js";
+export * from "./core-grit.js";
+export * from "./core-spotlight.js";
+export * from "./core-time-out.js";
+export * from "./core-heat.js";
+export * from "./core-plan-b.js";
+export * from "./core-chase.js";
+export * from "./core-supporting.js";
+export * from "./core-hero-creation.js";
+export * from "./core-hero-feats.js";
+export * from "./core-advancement.js";
+export * from "./core-combat.js";
+
+export interface CoreRoulettePending {
+  checkId: string;
+  characterId: number;
+  messageId?: number;
+  rescuerName?: string;
+}
 export * from "./wiki-markdown.js";
 
 /**
@@ -101,6 +128,7 @@ export interface RoomSummary {
  * deep-links to them by name, so the two must agree on the spelling.
  */
 export const ROOM_CONFIG_SECTIONS = [
+  "books",
   "library",
   "wiki",
   "npcs",
@@ -352,6 +380,19 @@ export function playlistTracks(
   return chosen.trackIds.flatMap((id) => tracks.filter((track) => track.id === id));
 }
 
+export interface MeterCheckResult {
+  characterName: string;
+  label: string;
+  roll: number;
+  before: number;
+  after: number;
+  maximum: number;
+  passed: boolean;
+  outcome: string;
+  spinSound?: string;
+  resultSound: string;
+}
+
 export interface ChatMessage {
   id: number;
   roomId: number;
@@ -363,6 +404,7 @@ export interface ChatMessage {
   detail?: string;
   private?: boolean;
   rollVisibility?: "private" | "invisible";
+  meterCheck?: MeterCheckResult;
   createdAt: string;
 }
 
@@ -378,8 +420,28 @@ export type CharacterFieldKind = "text" | "number" | "checkbox" | "textarea" | "
 
 /** One item of an `entries` field: a short title and free-form rules text. */
 export interface CharacterEntry {
+  catalogueId?: string;
   title: string;
   text: string;
+}
+
+export interface CharacterEntryOption {
+  id: string;
+  title: string;
+  text: string;
+  sourceLabel?: string;
+  requires?: string[];
+  /** Any one provider suffices: a whole book or an isolated Role offering this entry. */
+  providers?: string[];
+}
+
+/** A declarative bestiary entry; its effects are resolved by the GM. */
+export interface NpcCatalogueEntry {
+  id: string;
+  name: string;
+  markdown: string;
+  statblock: Record<string, string | number>;
+  requires?: string[];
 }
 
 /** A Monolith vice, retaining each column of the authoritative VICES table. */
@@ -394,7 +456,40 @@ export interface CharacterFieldDefinition {
   key: string;
   label: string;
   kind: CharacterFieldKind;
+  rulesQuery?: string;
   placeholder?: string;
+  /** Fixed text choices declared by the system; an empty value remains allowed. */
+  options?: readonly { value: string; label: string; rulesQuery?: string }[];
+  /** Starting value for a new character, never reapplied to existing sheets. */
+  defaultValue?: string | number | boolean;
+  /** Offer this clickable numeric meter as a manual encounter resource. */
+  inEncounter?: boolean;
+  /** Visual counter only; direct numeric editing remains available. */
+  meter?: {
+    max: number;
+    /** Optional number field holding usable boxes. Missing/disabled fields leave the full track available. */
+    capacityKey?: string;
+    /** Allow direct track edits while keeping the numeric editor hidden. */
+    clickable?: boolean;
+    /** Hide the visible field label when the section already identifies the track. */
+    hideLabel?: boolean;
+    shape: "diamond" | "box" | "circle" | "shield" | "bolt" | "dollar";
+    presentation?: "badge" | "strip" | "cylinder";
+    /** Id of an imported sound to play while a cylinder spins. */
+    spinSound?: string;
+    /** Roll one die above the current count, then increment the counter once. */
+    check?: {
+      label: string;
+      sides: number;
+      successLabel: string;
+      failureLabel: string;
+      successSound: string;
+      failureSound: string;
+    };
+    caption?: string;
+    hint?: string;
+    markers?: readonly { at: number; label: string; reminder?: string }[];
+  };
   /** A number field that can open a configured system roll with this value as its target. */
   roll?: {
     kind: "save";
@@ -405,13 +500,16 @@ export interface CharacterFieldDefinition {
 export interface CharacterSheetSection {
   id: string;
   label: string;
-  layout?: "paired-current-max";
+  rulesQuery?: string;
+  layout?: "paired-current-max" | "meters";
+  hideHeader?: boolean;
   fields: readonly CharacterFieldDefinition[];
 }
 
 export interface CharacterListDefinition {
   key: string;
   label: string;
+  rulesQuery?: string;
   slots: readonly string[];
   /** Stable type for each slot, used when catalogue entries name compatible slots. */
   slotTypes?: readonly string[];
@@ -437,6 +535,7 @@ export interface CharacterListDefinition {
 
 /** One entry from a system's priced tables, offered when filling a slot. */
 export interface CharacterItem {
+  requires?: string[];
   /**
    * Stable across regenerations, so anything that needs to point at an item —
    * a combatant's weapon, a shop, a loot table — has something to point at that
@@ -493,7 +592,16 @@ export interface CharacterSheetRailsLayout {
 export interface CharacterSheetDefinition {
   sections: readonly CharacterSheetSection[];
   lists: readonly CharacterListDefinition[];
-  layout?: CharacterSheetRailsLayout;
+  layout?:
+    | CharacterSheetRailsLayout
+    | {
+        kind: "folio";
+        title: string;
+        identity: string;
+        stats: readonly string[];
+        main: readonly string[];
+        aside: readonly string[];
+      };
 }
 
 /**
@@ -535,6 +643,8 @@ export interface GroupFieldDefinition extends CharacterFieldDefinition {
 export interface GroupSheetSection {
   id: string;
   label: string;
+  /** Director-only group controls. Their keys must use the reserved $director. prefix. */
+  visibility?: "gm";
   fields: readonly GroupFieldDefinition[];
 }
 
@@ -589,27 +699,12 @@ export interface GroupAssetDefinition {
   singularLabel: string;
   /** What an empty roster of them says. */
   emptyHint?: string;
+  rulesQuery?: string;
+  /** Alternative rules for this asset; the selected id lives in sheet.$profile. */
+  profiles?: { id: string; label: string; requires: string[]; sheet: StarshipSheetDefinition }[];
+  defaultProfile?: string;
+  defaultProfilesByBase?: Record<string, string>;
   sheet: StarshipSheetDefinition;
-}
-
-/**
- * The asset kinds a system declares, in the order they should be offered.
- * Reads `groupAssets` where a system states one and falls back to the older
- * `starshipSheet`, so no system package has to change on the day a second kind
- * arrives.
- */
-export function groupAssetDefinitions(definition: GroupPageDefinition | undefined): GroupAssetDefinition[] {
-  if (definition?.groupAssets?.length) return [...definition.groupAssets];
-  if (!definition?.starshipSheet) return [];
-  return [
-    {
-      kind: "starship",
-      label: "Starships",
-      singularLabel: "Starship",
-      emptyHint: "The party has no ship yet.",
-      sheet: definition.starshipSheet
-    }
-  ];
 }
 
 /** One tab of the group page. */
@@ -636,16 +731,15 @@ export const HIRELINGS_VIEW = "group";
  */
 export function groupViewsForDefinition(definition: GroupPageDefinition | undefined): GroupViewOption[] {
   const views = [PARTY_VIEW];
-  if (definition?.hirelings) views.push({ id: HIRELINGS_VIEW, label: definition.hirelings.label });
+  if (definition?.hirelings || definition?.sections.length)
+    views.push({ id: HIRELINGS_VIEW, label: definition.label ?? definition.hirelings?.label ?? "Group" });
   if (definition?.obligations) views.push({ id: "obligations", label: definition.obligations.label });
-  // GroupPage currently has a complete editor only for starships. Do not offer
-  // an asset tab whose declared kind has no matching page yet.
-  for (const asset of groupAssetDefinitions(definition))
-    if (asset.kind === "starship") views.push({ id: asset.kind, label: asset.label });
+  for (const asset of groupAssetDefinitions(definition)) views.push({ id: asset.kind, label: asset.label });
   return views;
 }
 
 export interface GroupPageDefinition {
+  label?: string;
   sections: readonly GroupSheetSection[];
   hirelings?: {
     label: string;
@@ -706,8 +800,59 @@ export interface SaveOutcomeLabels {
   failure: string;
 }
 
+export type MatchingRollMove = "reroll" | "free-reroll" | "all-in";
+
+export interface MatchingPoolResult {
+  successes: { face: number; count: number; level: string }[];
+  label: string;
+  snakeEyes: number;
+}
+
+export interface MatchingRollProgress extends MatchingPoolResult {
+  pool: number[];
+  moves: MatchingRollMove[];
+  nextToken?: string;
+  expiresAt?: number;
+  gamble: boolean;
+  improved?: boolean;
+  lostFace?: number;
+  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
+  gambleHero?: string;
+  shootingGamble?: { melee: string[]; nearby: string[] };
+  dangerous?: boolean;
+  dangerHero?: string;
+  attackTarget?: import("./core-combat.js").CoreAttackTarget;
+  encounterReaction?: boolean;
+  combatFeats?: { combo?: boolean; punchReload?: boolean };
+  coverMove?: { actionTurn: number; budget: number; options: import("./core-combat.js").CoreCoverOptions };
+  protection?: boolean;
+  chase?: { turn: import("./core-chase.js").CoreChaseTurn; actionTurn: number; special?: string };
+  treatment?: { name: string };
+  heroHealing?: { name: string; condition: string };
+  repair?: { name: string };
+  supporting?: { name: string };
+}
+
+export interface PendingMatchingResult extends MatchingPoolResult {
+  token: string;
+  accountId: number;
+  displayName: string;
+  turn: "action" | "reaction";
+  pool: number[];
+  moves: MatchingRollMove[];
+  expiresAt: number;
+  gamble: boolean;
+  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
+}
+
 export interface DiceRules {
-  save: {
+  /** Default free-roll die and guidance, without interpreting a game's results. */
+  defaultSides?: number;
+  rollHint?: string;
+  /** Optional d6 pool mode that reads each group of matching faces as a success. */
+  matchingPool?: "directors-cut";
+  /** Omit for systems without d20 saving throws. */
+  save?: {
     sides: 20;
     success: "equal-or-under" | "equal-or-over";
     automaticSuccess: number;
@@ -746,6 +891,8 @@ export interface SystemSourceDocument {
   correctionsFile?: string;
   /** Extracted rollable tables for this document, under raw/tables/. */
   tablesFile?: string;
+  /** Modules required by every table in this document. */
+  tablesRequires?: string[];
   license: string;
 }
 
@@ -918,6 +1065,8 @@ export interface NpcStatblockField {
   label: string;
   kind: "number" | "text";
   inSummary?: boolean;
+  /** Allows the GM to revise this text on an individual encounter snapshot. */
+  editableInEncounter?: boolean;
 }
 
 /**
@@ -1012,6 +1161,10 @@ export interface TableRollResult {
 }
 
 export interface GameSystem {
+  coreHeroCreation?: import("./core-hero-creation.js").CoreHeroCreation;
+  /** Room-scoped bases, books and dependencies, resolved without executing system content. */
+  composition?: import("./system-composition.js").SystemComposition;
+  entryCatalogues?: { fieldKey: string; options: CharacterEntryOption[] }[];
   /** Numeric custom dice, declarative and validated on install. */
   dice3d?: {
     version: 1;
@@ -1027,6 +1180,16 @@ export interface GameSystem {
   /** Heading to focus when the dice builder links to this system's rolling rules. */
   rollRulesQuery: string;
   sourceDocuments: readonly SystemSourceDocument[];
+  /** Inert audio assets carried by a repository or bundle, with portable credits. */
+  sounds?: readonly {
+    id: string;
+    file: string;
+    title: string;
+    attribution: string;
+    sourceUrl: string;
+    license: string;
+    licenseUrl: string;
+  }[];
   contentModules: readonly GameSystemContentModule[];
   /** Compiled cross-system module references. Empty until imports are supported. */
   imports: readonly string[];
@@ -1061,6 +1224,7 @@ export interface GameSystem {
     heading: string;
     entryLevel: number;
     exclude: readonly string[];
+    entries?: NpcCatalogueEntry[];
   };
   /**
    * The table this system's vices are chosen from, named by its first column.

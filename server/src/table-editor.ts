@@ -22,7 +22,7 @@ import {
   readBundle,
   type BundleSet
 } from "./table-bundles.js";
-import { customSets, findSet, storedTags, type TableSetRow } from "./table-sets.js";
+import { customSets, findSet, readableSet, storedTags, type TableSetRow } from "./table-sets.js";
 import { knownTags, tagVocabulary } from "./table-tags.js";
 
 /**
@@ -47,7 +47,7 @@ tableEditorRouter.get("/table-templates/sample.csv", requireAuth, (req: AuthedRe
 
 tableEditorRouter.get("/table-sets/:setId/tables/:tableId/csv", requireAuth, (req: AuthedRequest, res) => {
   if (!requireTableRead(req, res)) return;
-  const found = findSet(String(req.params.setId));
+  const found = readableSet(findSet(String(req.params.setId)), req.account!.role);
   const table = found?.tables.find((entry) => entry.id === req.params.tableId);
   if (!table) return res.status(404).json({ error: "Table not found." });
   attachment(res, "text/csv", `${table.id}.csv`);

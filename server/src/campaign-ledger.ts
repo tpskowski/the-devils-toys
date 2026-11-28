@@ -115,12 +115,26 @@ export class CampaignLedger {
    * arrived is a conflict whether or not the campaign also changed it, and the
    * import has no business deciding that on its own.
    */
-  verdict(kind: string, path: string, source: string, held: (rowId: number) => string | undefined): LedgerVerdict {
+  verdict(
+    kind: string,
+    path: string,
+    source: string,
+    held: (rowId: number) => string | undefined,
+    legacy?: { source: string; held: (rowId: number) => string | undefined }
+  ): LedgerVerdict {
     const entry = this.previous.get(`${kind}\u0000${path}`);
     if (!entry) return { state: "fresh" };
     const current = held(entry.rowId);
     if (current === undefined) return { state: "fresh" };
-    if (current !== entry.state) return { state: "edited", rowId: entry.rowId };
+    if (current !== entry.state) {
+      if (!legacy || legacy.held(entry.rowId) !== entry.state) return { state: "edited", rowId: entry.rowId };
+      return legacy.source === entry.source
+        ? { state: "unchanged", rowId: entry.rowId }
+        : { state: "updatable", rowId: entry.rowId };
+    }
+    // A matching older source carried a portrait, but the room's current
+    // state matches the portrait-free digest. Respect the local removal.
+    if (legacy?.source === entry.source) return { state: "edited", rowId: entry.rowId };
     return source === entry.source
       ? { state: "unchanged", rowId: entry.rowId }
       : { state: "updatable", rowId: entry.rowId };

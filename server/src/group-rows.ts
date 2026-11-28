@@ -48,6 +48,10 @@ export const groupSheetSchema = z.record(z.unknown()).refine((value) => JSON.str
   message: "That sheet is too large."
 });
 
+export const groupStateSchema = z.record(z.unknown()).refine((value) => JSON.stringify(value).length <= 250_000, {
+  message: "Group data is too large."
+});
+
 function parseSheet(json: string | null | undefined) {
   try {
     const parsed: unknown = JSON.parse(json ?? "{}");
@@ -152,8 +156,12 @@ export function touchRow(table: GroupRowTable, id: number) {
  * room are ignored rather than refused: a reorder is a presentation change, and
  * one arriving beside a deletion made elsewhere should still place the rest.
  */
-export function reorderRows(table: GroupRowTable, roomId: number, ids: number[]) {
-  const present = new Set(all<{ id: number }>(`SELECT id FROM ${table} WHERE room_id = ?`, roomId).map((r) => r.id));
+export function reorderRows(table: GroupRowTable, roomId: number, ids: number[], allowedIds?: number[]) {
+  const present = new Set(
+    all<{ id: number }>(`SELECT id FROM ${table} WHERE room_id = ?`, roomId)
+      .map((r) => r.id)
+      .filter((id) => !allowedIds || allowedIds.includes(id))
+  );
   const ordered = ids.filter((id) => present.has(id));
   const update = db.prepare(`UPDATE ${table} SET sort_order = ? WHERE id = ? AND room_id = ?`);
   db.exec("BEGIN IMMEDIATE");

@@ -6,7 +6,7 @@ import {
   diceGeometry,
   type CustomDie
 } from "@devils-toys/shared";
-import { rollDice, rollCustomDie } from "./dice.js";
+import { evaluateMatchingPool, rollDice, rollCustomDie } from "./dice.js";
 import { gameSystemSchema } from "./system-schema.js";
 import { installToybox, toyboxDefinition } from "./test-fixture.js";
 import { readSystemRepoDirectory } from "./system-repo.js";
@@ -15,7 +15,8 @@ import { buildSystemBundle, readSystemBundle } from "./system-bundles.js";
 import { systemContentFor, writeSystemBundle } from "./system-install.js";
 import { db } from "./db.js";
 import { registerSystem } from "./systems.js";
-import { dicePreferencesSchema, presentDice, readDicePreferences } from "./dice-3d.js";
+import { dicePreferencesSchema, keepDiceOnTray, presentDice, readDicePreferences } from "./dice-3d.js";
+import { withPhysicalDice } from "./dice-physics.js";
 import { broadcastRoom, sendToRoomAccount, sendToRoomGms } from "./realtime.js";
 vi.mock("./realtime.js", () => ({ broadcastRoom: vi.fn(), sendToRoomAccount: vi.fn(), sendToRoomGms: vi.fn() }));
 
@@ -197,5 +198,30 @@ describe("audience and preference boundaries", () => {
     } finally {
       writeSystemBundle(original, () => registerSystem(original.system));
     }
+  });
+
+  it("continues a textured matching roll with the same dice fixed in the same tray", async () => {
+    db.exec("UPDATE rooms SET dice_3d_enabled=1, dice_3d_theme='chinese-cigarettes' WHERE id=920");
+    const draws = [0.4, 0.1, 0.4];
+    const prior = rollDice("3d6", () => draws.shift()!);
+    const pose = (x: number) => [x, 0, 0.31754, 0, 0, 0, 1];
+    const priorFrame = [...pose(-3), ...pose(0), ...pose(3)];
+    const physics = { width: 13, height: 9, radius: 0.55, stepMs: 1000 / 30, frames: [priorFrame] };
+    const [initial] = presentDice(920, 920, { ...prior, physics }, "room");
+    const continuation = keepDiceOnTray(initial, evaluateMatchingPool(prior.rolls))!;
+    expect(continuation.fixed.dice.map(({ die }) => die.value)).toEqual([3, 3]);
+
+    const reroll = await withPhysicalDice(() => rollDice("1d6"), continuation.fixed);
+    const [animation] = presentDice(920, 920, reroll, "room", "Re-roll", continuation);
+    expect(reroll.rolls).toHaveLength(1);
+    expect(animation.continues).toBe(initial.id);
+    expect(animation.appearance.texture).toBe("chinese-cigarettes-v1");
+    expect(animation.dice.map(({ value }) => value)).toEqual([3, 3, reroll.rolls[0]]);
+    expect(animation.physics).toMatchObject({ width: 13, height: 9, radius: 0.55 });
+    const frames = animation.physics!.frames;
+    expect(
+      frames.every((frame) => frame.slice(0, 14).every((value, i) => value === [...pose(-3), ...pose(3)][i]))
+    ).toBe(true);
+    expect(frames[0].slice(14)).not.toEqual(frames.at(-1)!.slice(14));
   });
 });

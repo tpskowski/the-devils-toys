@@ -125,6 +125,33 @@ describe("importing the same campaign a second time", () => {
     );
   });
 
+  it("uses a renamed NPC for later encounters and preserves the import identity across retries", () => {
+    const file = "npcs/guide.json";
+    importBundle({ [file]: { name: "Guide", notes: "First." } });
+    const original = one<{ id: number }>("SELECT id FROM custom_npcs WHERE room_id = ?", roomId)!;
+    db.prepare("UPDATE custom_npcs SET name = ?, notes = ? WHERE id = ?").run(
+      "Director's guide",
+      "Locally edited.",
+      original.id
+    );
+
+    const updated = {
+      [file]: { name: "Campaign guide", notes: "Second." },
+      "encounters/arrival.json": { name: "Arrival", combatants: [{ npc: file }] }
+    };
+    expect(importBundle(updated).npcs).toEqual({ added: 0, replaced: 0, skipped: 1, unchanged: 0 });
+    expect(one("SELECT npc_id FROM encounter_combatants")).toEqual({ npc_id: original.id });
+    expect(importBundle(updated).npcs).toEqual({ added: 0, replaced: 0, skipped: 1, unchanged: 0 });
+    expect(all("SELECT id, name, notes FROM custom_npcs WHERE room_id = ?", roomId)).toEqual([
+      { id: original.id, name: "Director's guide", notes: "Locally edited." }
+    ]);
+
+    expect(importBundle(updated, { policy: "replace" }).npcs.replaced).toBe(1);
+    expect(all("SELECT id, name, notes FROM custom_npcs WHERE room_id = ?", roomId)).toEqual([
+      { id: original.id, name: "Campaign guide", notes: "Second." }
+    ]);
+  });
+
   it("takes the GM's word for it when they ask for replace", () => {
     importBundle({ "npcs/vane.json": { name: "Vane", notes: "First." } });
     db.prepare("UPDATE custom_npcs SET notes = 'Mine now.' WHERE room_id = ?").run(roomId);

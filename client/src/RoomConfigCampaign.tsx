@@ -24,12 +24,22 @@ interface KindCount {
 }
 
 interface Preview {
+  assetProfileError?: string;
+  rules?: {
+    base: string;
+    books: string[];
+    resolutions: Record<string, string>;
+    modes: Record<string, string>;
+    additions: string[];
+    error?: string;
+  };
   token: string;
   campaign: { campaignId: string; name: string; version: string; system: string };
   systemMatch: "exact" | "agnostic";
   overview: string;
   bytes: { incoming: number; remaining: number };
   kinds: KindCount[];
+  wiki?: { pages: number; folders: number };
   calendar: boolean;
   previous?: { name: string; version: string; importedAt: string };
   guessed: string[];
@@ -52,6 +62,8 @@ interface ImportResult {
   tables: Tally;
   items: Tally;
   group: Tally;
+  wiki: Tally;
+  wikiFoldersAdded: number;
   room: string[];
   bytes: number;
   skipped: string[];
@@ -209,24 +221,39 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
             </p>
           )}
 
-          <table className="campaign-kinds">
-            <thead>
-              <tr>
-                <th scope="col">What</th>
-                <th scope="col">New</th>
-                <th scope="col">Already here</th>
-              </tr>
-            </thead>
-            <tbody>
-              {preview.kinds.map((kind) => (
-                <tr key={kind.kind}>
-                  <th scope="row">{KIND_LABELS[kind.kind] ?? kind.kind}</th>
-                  <td>{kind.new}</td>
-                  <td>{kind.conflict || ""}</td>
+          {preview.kinds.length > 0 && (
+            <table className="campaign-kinds">
+              <thead>
+                <tr>
+                  <th scope="col">What</th>
+                  <th scope="col">New</th>
+                  <th scope="col">Already here</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {preview.kinds.map((kind) => (
+                  <tr key={kind.kind}>
+                    <th scope="row">{KIND_LABELS[kind.kind] ?? kind.kind}</th>
+                    <td>{kind.new}</td>
+                    <td>{kind.conflict || ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {preview.wiki && (
+            <p>
+              The Wiki archive includes{" "}
+              {[
+                preview.wiki.pages && `${preview.wiki.pages} ${preview.wiki.pages === 1 ? "page" : "pages"}`,
+                preview.wiki.folders && `${preview.wiki.folders} ${preview.wiki.folders === 1 ? "folder" : "folders"}`
+              ]
+                .filter(Boolean)
+                .join(" and ")}
+              .
+            </p>
+          )}
 
           <p className={fits ? "campaign-bytes" : "campaign-bytes campaign-error"}>
             {formatSize(preview.bytes.incoming)} to store, and {formatSize(preview.bytes.remaining)} left in this
@@ -234,6 +261,30 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
             {!fits && " It will not fit: free some space, or split the campaign into parts."}
           </p>
 
+          {preview.rules && (
+            <div className="campaign-rules">
+              <p>
+                Required rules: <strong>{preview.rules.base}</strong>
+                {preview.rules.books.length ? ` · ${preview.rules.books.join(", ")}` : ""}.
+              </p>
+              {Object.entries({ ...preview.rules.resolutions, ...preview.rules.modes }).map(([key, value]) => (
+                <p key={key}>
+                  {key.replaceAll("-", " ")}: {value.replaceAll("-", " ")}
+                </p>
+              ))}
+              {preview.rules.additions.length > 0 && (
+                <p>
+                  Importing permanently enables: {preview.rules.additions.join(", ")}. Existing selections remain
+                  enabled.
+                </p>
+              )}
+              {preview.rules.error && (
+                <p className="form-error" role="alert">
+                  {preview.rules.error} Import this campaign as a new room to preserve its rules.
+                </p>
+              )}
+            </div>
+          )}
           {preview.guessed.map((line) => (
             <p key={line} className="campaign-guessed">
               {line}
@@ -277,11 +328,21 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
               checked={takeRoomSettings}
               onChange={(event) => setTakeRoomSettings(event.target.checked)}
             />
-            Also take this campaign’s room name, theme{preview.calendar ? ", calendar" : ""} and switches
+            Also take this campaign’s room name, theme{preview.calendar ? ", calendar" : ""}, switches and shared group
+            sheet
           </label>
 
+          {preview.assetProfileError && (
+            <p className="form-error" role="alert">
+              {preview.assetProfileError}
+            </p>
+          )}
           <div className="campaign-actions">
-            <button type="button" disabled={Boolean(busy) || !fits} onClick={confirm}>
+            <button
+              type="button"
+              disabled={Boolean(busy) || !fits || Boolean(preview.rules?.error || preview.assetProfileError)}
+              onClick={confirm}
+            >
               Import into this room
             </button>
             <button type="button" className="campaign-secondary" disabled={Boolean(busy)} onClick={discard}>
@@ -302,12 +363,18 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
               tallyLine("Encounters", result.encounters),
               tallyLine("Items", result.items),
               tallyLine("The party", result.group),
-              tallyLine("Table sets", result.tables)
+              tallyLine("Table sets", result.tables),
+              tallyLine("Wiki pages", result.wiki)
             ]
               .filter(Boolean)
               .map((line) => (
                 <li key={line}>{line}</li>
               ))}
+            {result.wikiFoldersAdded > 0 && (
+              <li>
+                {result.wikiFoldersAdded} Wiki {result.wikiFoldersAdded === 1 ? "folder" : "folders"} added.
+              </li>
+            )}
             {result.room.length > 0 && <li>The room was {result.room.join(", ")}.</li>}
           </ul>
           {result.skipped.length > 0 && (

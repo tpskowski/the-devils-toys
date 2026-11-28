@@ -16,6 +16,25 @@ installToybox();
  * always being tested — a system contributes nothing here but its choice.
  */
 describe("NPC statblock parsers", () => {
+  it("reads declared text difficulties and Hot Boxes without treating prose as stats", () => {
+    const parsed = parseCairnNpcStatblock(
+      "9 grit, 3 featPoints\n\nAttack difficulty: 2 Critical\nDefense difficulty: Critical\nHot Boxes: 4, 8\nSecret: keep in notes",
+      ["grit", "featPoints"],
+      [
+        { key: "attack", label: "Attack difficulty" },
+        { key: "defense", label: "Defense difficulty" },
+        { key: "hotBoxes", label: "Hot Boxes" }
+      ]
+    );
+    expect(parsed.fields).toMatchObject({
+      grit: 9,
+      featPoints: 3,
+      attack: "2 Critical",
+      defense: "Critical",
+      hotBoxes: "4, 8"
+    });
+    expect(parsed.fields).not.toHaveProperty("Secret");
+  });
   it.each([
     ["inline", "*12 HP, 2 Armor, 14 STR, 1 DEX, 8 WIL, bite (d10)*"],
     ["inline", "12 HP, 2 Armor, 14 STR, 8 DEX, 4 WIL, plasma-saw (D10)"],

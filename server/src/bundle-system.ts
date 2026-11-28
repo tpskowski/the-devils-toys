@@ -56,7 +56,12 @@ try {
     : path.join(directory, `${repo.system.id}.devilsystem.zip`);
   if (!output.endsWith(".devilsystem.zip")) throw new Error("The bundle output must end in .devilsystem.zip.");
 
-  const archive = buildSystemBundle(repo, repo.marker);
+  const epoch = process.env.SOURCE_DATE_EPOCH;
+  const buildDate = epoch === undefined ? undefined : new Date(Number(epoch) * 1000);
+  if (epoch !== undefined && (!/^\d+$/.test(epoch) || !Number.isFinite(buildDate?.getTime()))) {
+    throw new Error("SOURCE_DATE_EPOCH must be a Unix timestamp in whole seconds.");
+  }
+  const archive = buildSystemBundle(repo, repo.marker, buildDate);
   // Read the bytes back before writing them so this command cannot emit an
   // archive that the file installer itself would refuse.
   readSystemBundle(archive);

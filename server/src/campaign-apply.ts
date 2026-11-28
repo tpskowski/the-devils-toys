@@ -6,11 +6,12 @@ import { config } from "./config.js";
 import { db, all, one } from "./db.js";
 import { isMp3File } from "./audio.js";
 import { imageSignatureMatches, isUtf8Markdown, removeCachedThumbnails } from "./media.js";
-import { validateStatblock } from "./npcs.js";
-import { nextSortOrder } from "./group-rows.js";
+import { npcStatblockIssues } from "./npcs.js";
+import { editableEncounterNpcTextFields } from "./npc-statblocks.js";
+import { groupStateSchema, nextSortOrder } from "./group-rows.js";
 import { readRoomItem, writeRoomItem, retireForRoom } from "./room-items.js";
 import { readItemCatalog } from "./item-catalog.js";
-import { systemOrThrow } from "./systems.js";
+import { systemForRoom } from "./system-composition.js";
 import { CampaignLedger, digestOf, digestOfFile } from "./campaign-ledger.js";
 import { bundleSetMarkdown } from "./table-bundles.js";
 import { parseCustomSet } from "./table-json.js";
@@ -20,6 +21,11 @@ import type { Campaign, CampaignMedia } from "./campaign-bundles.js";
 import { wikiMentions } from "@devils-toys/shared";
 import { replaceWikiMentions, type ResolvedWikiMention } from "./wiki-mentions.js";
 import { rewriteCampaignWikiDirectives, withCampaignWikiDirectiveTarget } from "./campaign-wiki-mentions.js";
+import {
+  planCampaignConfiguration,
+  applyCampaignConfiguration,
+  validateCampaignAssetProfiles
+} from "./campaign-configuration.js";
 
 /**
  * Landing a staged campaign in a room.
@@ -63,6 +69,7 @@ export interface ApplyResult {
   items: ApplyTally;
   group: ApplyTally;
   wiki: ApplyTally;
+  wikiFoldersAdded: number;
   /** Which room settings were taken, for the confirmation to name them. */
   room: string[];
   bytes: number;
@@ -177,6 +184,7 @@ export function applyCampaign(
   accountId: number,
   options: ApplyOptions
 ): ApplyResult {
+  planCampaignConfiguration(campaign, roomId);
   /**
    * What the last import of this campaign into this room left behind. A campaign
    * this room has never taken has an empty one, and every path in it is fresh —
@@ -248,6 +256,7 @@ export function applyCampaign(
   const tables = tally();
   const items = tally();
   const wiki = tally();
+  let wikiFoldersAdded = 0;
   /** Bundle path to the row it became, which is what an encounter resolves through. */
   const npcIds = new Map<string, number>();
   const hirelingIds = new Map<string, number>();
@@ -256,7 +265,7 @@ export function applyCampaign(
   const room: string[] = [];
   const skipped: string[] = [];
   /** Portraits, moved beside the media so a failure walks all of them back together. */
-  const portraits = new Map<string, { storedName: string; mimeType: string; bytes: number }>();
+  const portraits = new Map<string, { storedName: string; mimeType: string; bytes: number; digest: string }>();
   const system = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId)?.system ?? "";
 
   try {
@@ -284,13 +293,15 @@ export function applyCampaign(
       if (!mimeType.startsWith("image/") || !imageSignatureMatches(from, mimeType))
         throw new Error(`The campaign's "${wearer.portrait}" is not an image this application stores.`);
       const bytes = fs.statSync(from).size;
+      const digest = digestOfFile(from);
       const move = moveIntoUploads(from, path.extname(wearer.portrait).toLowerCase());
       moved.push(move);
-      portraits.set(wearer.path, { storedName: move.storedName, mimeType, bytes });
+      portraits.set(wearer.path, { storedName: move.storedName, mimeType, bytes, digest });
     }
 
     db.exec("BEGIN IMMEDIATE");
     try {
+      if (applyCampaignConfiguration(campaign, roomId)) room.push("required book configuration applied");
       for (const item of planned) {
         if (item.action === "skip" || item.action === "unchanged") continue;
         const { entry } = item;
@@ -351,11 +362,23 @@ export function applyCampaign(
       }
 
       applyPlaylists(campaign, roomId, mediaIds, options.policy, playlists, ledger);
-      applyNpcs(campaign, roomId, accountId, system, options.policy, npcs, skipped, npcIds, ledger);
+      applyNpcs(campaign, roomId, accountId, options.policy, npcs, skipped, npcIds, ledger);
       const itemIds = new Map<string, string>();
       applyItems(campaign, roomId, accountId, system, items, skipped, itemIds);
-      applyGroup(campaign, roomId, system, group, skipped, portraits, hirelingIds, ledger);
-      applyWiki(campaign, roomId, accountId, mediaIds, npcIds, hirelingIds, wikiIds, itemIds, wiki, skipped, ledger);
+      applyGroup(campaign, roomId, system, group, skipped, portraits, superseded, hirelingIds, ledger);
+      wikiFoldersAdded = applyWiki(
+        campaign,
+        roomId,
+        accountId,
+        mediaIds,
+        npcIds,
+        hirelingIds,
+        wikiIds,
+        itemIds,
+        wiki,
+        skipped,
+        ledger
+      );
       applyEncounters(campaign, roomId, accountId, system, mediaIds, npcIds, hirelingIds, encounters, skipped);
       applyTables(campaign, accountId, options.policy, tables, skipped);
       if (options.takeRoomSettings) room.push(...applyRoomSettings(campaign, roomId));
@@ -393,6 +416,17 @@ export function applyCampaign(
   for (const stored of superseded) {
     if (path.basename(stored) !== stored) continue;
     try {
+      const stillUsed = one(
+        `SELECT 1 FROM media WHERE stored_name = ?
+         UNION ALL SELECT 1 FROM characters WHERE portrait_stored_name = ?
+         UNION ALL SELECT 1 FROM group_hirelings WHERE portrait_stored_name = ?
+         UNION ALL SELECT 1 FROM group_assets WHERE portrait_stored_name = ? LIMIT 1`,
+        stored,
+        stored,
+        stored,
+        stored
+      );
+      if (stillUsed) continue;
       fs.rmSync(path.join(uploadsDir(), stored), { force: true });
     } catch {
       // The row already points at the new file; an undeletable old one is litter.
@@ -400,7 +434,33 @@ export function applyCampaign(
   }
   for (const mediaId of supersededMediaIds) removeCachedThumbnails(mediaId);
 
-  return { media, playlists, npcs, encounters, tables, items, group, wiki, room, bytes: incoming, skipped };
+  return {
+    media,
+    playlists,
+    npcs,
+    encounters,
+    tables,
+    items,
+    group,
+    wiki,
+    wikiFoldersAdded,
+    room,
+    bytes: incoming,
+    skipped
+  };
+}
+
+export function campaignWikiFolderPaths(wiki: Campaign["wiki"]) {
+  const paths = new Set<string>();
+  for (const folder of wiki.folders) {
+    const parts = folder.path.split("/");
+    for (let index = 1; index <= parts.length; index++) paths.add(parts.slice(0, index).join("/"));
+  }
+  for (const page of wiki.pages) {
+    const parent = page.path.slice("wiki/".length).split("/").slice(0, -1);
+    for (let index = 1; index <= parent.length; index++) paths.add(parent.slice(0, index).join("/"));
+  }
+  return paths;
 }
 
 function applyWiki(
@@ -416,19 +476,11 @@ function applyWiki(
   skipped: string[],
   ledger: CampaignLedger
 ) {
-  if (!campaign.wiki.pages.length && !campaign.wiki.folders.length) return;
+  if (!campaign.wiki.pages.length && !campaign.wiki.folders.length) return 0;
+  let foldersAdded = 0;
   const folderIds = new Map<string, number>();
   const writable = new Set<string>();
-  const paths = new Set<string>();
-  for (const folder of campaign.wiki.folders) {
-    const parts = folder.path.split("/");
-    for (let index = 1; index <= parts.length; index++) paths.add(parts.slice(0, index).join("/"));
-  }
-  for (const page of campaign.wiki.pages) {
-    const parent = page.path.slice("wiki/".length).split("/").slice(0, -1);
-    for (let index = 1; index <= parent.length; index++) paths.add(parent.slice(0, index).join("/"));
-  }
-  for (const folderPath of [...paths].sort(
+  for (const folderPath of [...campaignWikiFolderPaths(campaign.wiki)].sort(
     (left, right) => left.split("/").length - right.split("/").length || left.localeCompare(right)
   )) {
     const parts = folderPath.split("/");
@@ -455,6 +507,7 @@ function applyWiki(
             )
             .run(roomId, parent, name, declared?.sortOrder ?? 0, accountId).lastInsertRowid
         );
+    if (!held) foldersAdded += 1;
     folderIds.set(folderPath, id);
   }
   const pageSlug = (path: string, title: string) => {
@@ -625,6 +678,7 @@ function applyWiki(
       )
     );
   }
+  return foldersAdded;
 }
 
 function applyPlaylists(
@@ -725,7 +779,6 @@ function applyNpcs(
   campaign: Campaign,
   roomId: number,
   accountId: number,
-  system: string,
   policy: ConflictPolicy,
   counts: ApplyTally,
   skipped: string[],
@@ -733,6 +786,7 @@ function applyNpcs(
   ledger: CampaignLedger
 ) {
   if (!campaign.npcs.length) return;
+  const definition = systemForRoom(roomId).npcStatblock;
   const rows = all<{ id: number; name: string; notes: string; statblock_json: string }>(
     "SELECT id, name, notes, statblock_json FROM custom_npcs WHERE room_id = ?",
     roomId
@@ -743,64 +797,68 @@ function applyNpcs(
     digestOf(row.name, row.notes, row.statblock_json);
 
   for (const npc of campaign.npcs) {
-    const source = digestOf(npc.name, npc.notes, JSON.stringify(npc.statblock));
+    const sourceStatblock = JSON.stringify(npc.statblock);
+    const source = digestOf(npc.name, npc.notes, sourceStatblock);
+    const issues = npcStatblockIssues(definition, npc.statblock);
+    const statblockJson = issues.size
+      ? JSON.stringify(Object.fromEntries(Object.entries(npc.statblock).filter(([key]) => !issues.has(key))))
+      : sourceStatblock;
     const verdict = ledger.verdict("npcs", npc.path, source, (rowId) => {
       const row = byId.get(rowId);
       return row && npcState(row);
     });
-    if (verdict.state === "unchanged") {
+    if (verdict.state === "unchanged" && byId.get(verdict.rowId)!.statblock_json === statblockJson) {
       npcIds.set(npc.path, verdict.rowId);
       ledger.record("npcs", npc.path, verdict.rowId, source, npcState(byId.get(verdict.rowId)!));
       counts.unchanged += 1;
       continue;
     }
 
-    // A row this campaign made and the room has not touched is this campaign's to
-    // correct, whatever the policy says about things it did not make.
-    const match = verdict.state === "updatable" ? verdict.rowId : existing.get(npc.name.toLocaleLowerCase());
-    const effective = verdict.state === "updatable" ? "replace" : policy;
+    // Also repair a previous import that kept wrongly typed fields, provided
+    // the row still matches the state left by that import.
+    const canUpdate = verdict.state === "updatable" || verdict.state === "unchanged";
+    const match = verdict.state === "fresh" ? existing.get(npc.name.toLocaleLowerCase()) : verdict.rowId;
+    const effective = canUpdate ? "replace" : policy;
     if (match && effective === "skip") {
       // Resolves to the row the room already held, so an encounter naming this
       // NPC still finds one rather than losing a combatant to a decision that
       // was about something else.
       npcIds.set(npc.path, match);
+      if (verdict.state === "edited") ledger.keep("npcs", npc.path);
       counts.skipped += 1;
       continue;
     }
 
-    let statblock = npc.statblock;
-    const complaint = validateStatblock(system, statblock);
-    if (complaint) {
-      const declared = new Set(systemOrThrow(system).npcStatblock.fields.map((field) => field.key));
-      statblock = Object.fromEntries(Object.entries(statblock).filter(([key]) => declared.has(key)));
-      skipped.push(`${npc.path}: ${complaint} The rest of the NPC was imported.`);
+    if (issues.size) {
+      const details = [...issues].map(([key, issue]) => `${key}: ${issue}`).join(" ");
+      skipped.push(`${npc.path}: ${details} The rest of the NPC was imported.`);
     }
 
     if (match && effective === "replace") {
       db.prepare(
         "UPDATE custom_npcs SET name = ?, notes = ?, statblock_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-      ).run(npc.name, npc.notes, JSON.stringify(statblock), match);
+      ).run(npc.name, npc.notes, statblockJson, match);
       npcIds.set(npc.path, match);
       ledger.record(
         "npcs",
         npc.path,
         match,
         source,
-        npcState({ name: npc.name, notes: npc.notes, statblock_json: JSON.stringify(statblock) })
+        npcState({ name: npc.name, notes: npc.notes, statblock_json: statblockJson })
       );
       counts.replaced += 1;
       continue;
     }
     const row = db
       .prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json) VALUES (?, ?, ?, ?, ?)")
-      .run(roomId, accountId, npc.name, npc.notes, JSON.stringify(statblock));
+      .run(roomId, accountId, npc.name, npc.notes, statblockJson);
     npcIds.set(npc.path, Number(row.lastInsertRowid));
     ledger.record(
       "npcs",
       npc.path,
       Number(row.lastInsertRowid),
       source,
-      npcState({ name: npc.name, notes: npc.notes, statblock_json: JSON.stringify(statblock) })
+      npcState({ name: npc.name, notes: npc.notes, statblock_json: statblockJson })
     );
     counts.added += 1;
   }
@@ -831,7 +889,7 @@ function applyItems(
 ) {
   const { added, retired } = campaign.items;
   if (!added.length && !retired.length) return;
-  const definition = systemOrThrow(system);
+  const definition = systemForRoom(roomId);
   const lists = new Set(definition.characterSheet.lists.map((list) => list.key));
   const held = new Set(
     Object.values(readItemCatalog(system).lists).flatMap((entries) => entries.map((item) => item.id))
@@ -873,7 +931,8 @@ function applyGroup(
   system: string,
   counts: ApplyTally,
   skipped: string[],
-  portraits: Map<string, { storedName: string; mimeType: string; bytes: number }>,
+  portraits: Map<string, { storedName: string; mimeType: string; bytes: number; digest: string }>,
+  superseded: string[],
   hirelingIds: Map<string, number>,
   ledger: CampaignLedger
 ) {
@@ -889,13 +948,19 @@ function applyGroup(
     // Taken rather than read: what is left in the map when this is done is what
     // was moved for a wearer that never landed, and is cleaned up after commit.
     portraits.delete(wearer);
+    const previous = one<{ portrait_stored_name: string | null }>(
+      `SELECT portrait_stored_name FROM ${table} WHERE id = ?`,
+      Number(row)
+    )?.portrait_stored_name;
+    if (previous) superseded.push(previous);
     db.prepare(
       `UPDATE ${table} SET portrait_filename = ?, portrait_stored_name = ?, portrait_mime_type = ?, portrait_size = ?
        WHERE id = ?`
     ).run(path.basename(filename ?? ""), portrait.storedName, portrait.mimeType, portrait.bytes, Number(row));
   };
 
-  const { groupPage } = systemOrThrow(system);
+  const { groupPage } = systemForRoom(roomId);
+  validateCampaignAssetProfiles(campaign, { groupPage });
 
   /**
    * Hirelings, ships, and debts have no identity of their own — nothing about a
@@ -904,12 +969,43 @@ function applyGroup(
    * second import of the same campaign lays down a second Brann, and a third
    * lays down a third.
    */
-  const rowState = (table: string, id: number) => {
-    const row = one<{ name: string; sheet_json?: string; owed_to?: string; amount?: string; details?: string }>(
-      `SELECT * FROM ${table} WHERE id = ?`,
-      id
+  const rowState = (table: string, id: number, legacyImageDigest?: string) => {
+    const row = one<{
+      name: string;
+      sheet_json?: string;
+      owed_to?: string;
+      amount?: string;
+      details?: string;
+      portrait_stored_name?: string | null;
+    }>(`SELECT * FROM ${table} WHERE id = ?`, id);
+    if (!row) return;
+    const state = digestOf(row.name, row.sheet_json ?? "", row.owed_to ?? "", row.amount ?? "", row.details ?? "");
+    const portrait = row.portrait_stored_name;
+    if (!portrait) return state;
+    if (legacyImageDigest === undefined) return digestOf(state, portrait);
+    // Older imports did not record the portrait state. Adopt their baseline
+    // when the incoming image matches the copy the room already holds.
+    if (path.basename(portrait) !== portrait) return;
+    const file = path.join(uploadsDir(), portrait);
+    return fs.existsSync(file) && digestOfFile(file) === legacyImageDigest ? state : undefined;
+  };
+
+  const groupImport = (
+    kind: "hirelings" | "assets",
+    table: "group_hirelings" | "group_assets",
+    entryPath: string,
+    legacySource: string
+  ) => {
+    const digest = portraits.get(entryPath)?.digest;
+    const source = digest ? digestOf(legacySource, digest) : legacySource;
+    const verdict = ledger.verdict(
+      kind,
+      entryPath,
+      source,
+      (id) => rowState(table, id),
+      digest ? { source: legacySource, held: (id) => rowState(table, id, digest) } : undefined
     );
-    return row && digestOf(row.name, row.sheet_json ?? "", row.owed_to ?? "", row.amount ?? "", row.details ?? "");
+    return { source, verdict };
   };
 
   for (const hireling of campaign.hirelings) {
@@ -918,8 +1014,12 @@ function applyGroup(
       counts.skipped += 1;
       continue;
     }
-    const source = digestOf(hireling.name, JSON.stringify(hireling.sheet), hireling.portrait ?? "");
-    const verdict = ledger.verdict("hirelings", hireling.path, source, (id) => rowState("group_hirelings", id));
+    const { source, verdict } = groupImport(
+      "hirelings",
+      "group_hirelings",
+      hireling.path,
+      digestOf(hireling.name, JSON.stringify(hireling.sheet), hireling.portrait ?? "")
+    );
     if (verdict.state === "unchanged" || verdict.state === "edited") {
       // Untouched needs nothing; edited belongs to whoever edited it, and its
       // ledger entry is carried forward rather than rewritten so it keeps
@@ -938,7 +1038,9 @@ function applyGroup(
     const id =
       verdict.state === "updatable"
         ? (db
-            .prepare("UPDATE group_hirelings SET name = ?, sheet_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .prepare(
+              "UPDATE group_hirelings SET name = ?, sheet_json = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )
             .run(hireling.name, JSON.stringify(hireling.sheet), verdict.rowId),
           verdict.rowId)
         : Number(
@@ -955,14 +1057,18 @@ function applyGroup(
   }
 
   const kinds = new Set(groupAssetDefinitions(groupPage).map((asset) => asset.kind));
-  for (const asset of campaign.assets) {
+  for (const asset of [...campaign.assets].sort((a, b) => a.sortOrder - b.sortOrder)) {
     if (!kinds.has(asset.kind)) {
       skipped.push(`${asset.path}: this system has no shared property of the kind "${asset.kind}".`);
       counts.skipped += 1;
       continue;
     }
-    const source = digestOf(asset.kind, asset.name, JSON.stringify(asset.sheet), asset.portrait ?? "");
-    const verdict = ledger.verdict("assets", asset.path, source, (id) => rowState("group_assets", id));
+    const { source, verdict } = groupImport(
+      "assets",
+      "group_assets",
+      asset.path,
+      digestOf(asset.kind, asset.name, JSON.stringify(asset.sheet), asset.portrait ?? "")
+    );
     if (verdict.state === "unchanged" || verdict.state === "edited") {
       if (verdict.state === "unchanged") {
         ledger.record("assets", asset.path, verdict.rowId, source, rowState("group_assets", verdict.rowId)!);
@@ -977,14 +1083,21 @@ function applyGroup(
     const id =
       verdict.state === "updatable"
         ? (db
-            .prepare("UPDATE group_assets SET name = ?, sheet_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-            .run(asset.name, JSON.stringify(asset.sheet), verdict.rowId),
+            .prepare(
+              "UPDATE group_assets SET kind = ?, name = ?, sheet_json = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+            )
+            .run(asset.kind, asset.name, JSON.stringify(asset.sheet), verdict.rowId),
           verdict.rowId)
         : Number(
             db
               .prepare("INSERT INTO group_assets (room_id, kind, name, sort_order, sheet_json) VALUES (?, ?, ?, ?, ?)")
-              .run(roomId, asset.kind, asset.name, nextSortOrder("group_assets", roomId), JSON.stringify(asset.sheet))
-              .lastInsertRowid
+              .run(
+                roomId,
+                asset.kind,
+                asset.name,
+                Math.max(asset.sortOrder, nextSortOrder("group_assets", roomId)),
+                JSON.stringify(asset.sheet)
+              ).lastInsertRowid
           );
     wearing(id, "group_assets", asset.path, asset.portrait);
     ledger.record("assets", asset.path, id, source, rowState("group_assets", id)!);
@@ -1016,7 +1129,7 @@ function applyGroup(
       verdict.state === "updatable"
         ? (db
             .prepare(
-              `UPDATE group_obligations SET name = ?, owed_to = ?, amount = ?, details = ?, updated_at = CURRENT_TIMESTAMP
+              `UPDATE group_obligations SET name = ?, owed_to = ?, amount = ?, details = ?, revision = revision + 1, updated_at = CURRENT_TIMESTAMP
                WHERE id = ?`
             )
             .run(obligation.name, obligation.owedTo, obligation.amount, obligation.details, verdict.rowId),
@@ -1066,9 +1179,10 @@ function applyEncounters(
   skipped: string[]
 ) {
   if (!campaign.encounters.length) return;
-  const definition = systemOrThrow(system);
+  const definition = systemForRoom(roomId);
   const declaredSides = new Set((definition.initiative.sides ?? []).map((side) => side.id));
   const hitPointsKey = definition.npcStatblock.hitPointsKey;
+  const editableNpcFields = new Set(editableEncounterNpcTextFields(definition.npcStatblock));
   const held = new Set(
     all<{ name: string }>("SELECT name FROM encounters WHERE room_id = ?", roomId).map((row) =>
       row.name.toLocaleLowerCase()
@@ -1150,9 +1264,15 @@ function applyEncounters(
         continue;
       }
 
-      const snapshot = npcId
+      const template = npcId
         ? statblockOf(one<{ statblock_json: string }>("SELECT statblock_json FROM custom_npcs WHERE id = ?", npcId))
         : {};
+      const overrides = Object.entries(combatant.statblockText ?? {}).filter(([key]) => {
+        if (editableNpcFields.has(key)) return true;
+        skipped.push(`${encounter.path}: this system does not allow editing NPC field "${key}" in an encounter.`);
+        return false;
+      });
+      const snapshot = { ...template, ...Object.fromEntries(overrides) };
       // From the key the system declares rather than a hardcoded "hp", so a
       // system that calls it something else still arrives with its hit points.
       const hp = typeof snapshot[hitPointsKey] === "number" ? Number(snapshot[hitPointsKey]) : null;
@@ -1285,6 +1405,25 @@ function applyRoomSettings(campaign: Campaign, roomId: number) {
   };
 
   const { room } = campaign;
+  if (room.groupState !== undefined) {
+    const stored = one<{ group_json: string }>("SELECT group_json FROM room_state WHERE room_id = ?", roomId);
+    let previous: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(stored?.group_json ?? "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) previous = parsed as Record<string, unknown>;
+    } catch {
+      /* A malformed legacy record is treated as empty. */
+    }
+    const merged = groupStateSchema.parse({ ...previous, ...room.groupState });
+    if (JSON.stringify(previous) !== JSON.stringify(merged)) {
+      db.prepare(
+        `INSERT INTO room_state (room_id, group_json, group_revision) VALUES (?, ?, 1)
+        ON CONFLICT(room_id) DO UPDATE SET group_json = excluded.group_json,
+          group_revision = room_state.group_revision + 1, updated_at = CURRENT_TIMESTAMP`
+      ).run(roomId, JSON.stringify(merged));
+      taken.push("shared group sheet taken from the campaign");
+    }
+  }
   // The calendar is a room setting in every sense: it is one column beside the
   // switch that shows it, and taking a campaign's dates without being asked would
   // move a running game's clock.

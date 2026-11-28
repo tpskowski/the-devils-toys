@@ -15,6 +15,23 @@
   display: none;
 }
 
+.group-page select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-family: Inter, sans-serif;
+}
+
+.group-page option {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .group-page-header,
 .group-starship-header,
 .group-starship-header > div {
@@ -95,7 +112,20 @@
 }
 
 .group-page .character-sheet-fields > .narrow-field {
-  flex-basis: 92px;
+  flex-basis: 180px;
+}
+
+.group-page .character-field-label {
+  align-items: start;
+}
+
+.group-page .character-field-label > label {
+  overflow: visible;
+  white-space: normal;
+}
+
+.group-page .group-rules-link {
+  flex: none;
 }
 
 .group-page textarea {

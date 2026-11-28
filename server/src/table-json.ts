@@ -13,7 +13,7 @@ import { systemTablesJsonFile } from "./system-content.js";
 import { projectFile } from "./paths.js";
 
 export type TableClassification = "player" | "gm";
-export type CatalogRollTable = RollTable & { classification?: TableClassification };
+export type CatalogRollTable = RollTable & { classification?: TableClassification; requires?: string[] };
 export type StoredCustomTable = RollTable & { notesBefore?: string };
 
 export interface CustomSetDocument {
@@ -37,6 +37,7 @@ interface RepositorySetRegistry {
 
 interface StoredTable extends Omit<RollTable, "source"> {
   classification?: TableClassification;
+  requires?: string[];
   origin?: RollTableSource & { markdownFile?: string };
 }
 
@@ -85,6 +86,7 @@ const storedSetSchema = z.object({
           })
         ),
         classification: z.enum(["player", "gm"]).optional(),
+        requires: z.array(z.string().min(1)).optional(),
         origin: sourceSchema.optional()
       })
       .superRefine((table, ctx) => {

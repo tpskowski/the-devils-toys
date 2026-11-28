@@ -8,6 +8,7 @@ import { TagField } from "./TagField";
 import { npcRevealCopy } from "./npc-visibility";
 
 interface BuiltInNpc {
+  id?: string;
   name: string;
   markdown: string;
 }
@@ -262,11 +263,13 @@ export function RoomConfigNpcs({
           />
           <ul className="rc-list">
             {bestiary.map((entry) => (
-              <li key={entry.name} className="rc-bestiary-row">
+              <li key={entry.id ?? entry.name} className="rc-bestiary-row">
                 <button
                   type="button"
-                  className={reading === entry.name ? "is-current" : ""}
-                  onClick={() => setReading(reading === entry.name ? undefined : entry.name)}
+                  className={reading === (entry.id ?? entry.name) ? "is-current" : ""}
+                  onClick={() =>
+                    setReading(reading === (entry.id ?? entry.name) ? undefined : (entry.id ?? entry.name))
+                  }
                 >
                   <span>{entry.name}</span>
                   <small>
@@ -281,7 +284,7 @@ export function RoomConfigNpcs({
                     act(`Adding ${entry.name}…`, async () => {
                       const result = await api<{ npc: { id: number } }>(`/api/rooms/${roomId}/npcs/from-catalog`, {
                         method: "POST",
-                        body: JSON.stringify({ name: entry.name })
+                        body: JSON.stringify(entry.id ? { id: entry.id } : { name: entry.name })
                       });
                       setSelectedId(result.npc.id);
                     })
@@ -302,14 +305,14 @@ export function RoomConfigNpcs({
         {reading ? (
           <>
             <header>
-              <h3>{reading}</h3>
+              <h3>{catalog.find((entry) => (entry.id ?? entry.name) === reading)?.name}</h3>
               <button type="button" onClick={() => setReading(undefined)}>
                 Close
               </button>
             </header>
             <div className="rc-reading">
               <RulesMarkdown
-                markdown={catalog.find((entry) => entry.name === reading)?.markdown ?? ""}
+                markdown={catalog.find((entry) => (entry.id ?? entry.name) === reading)?.markdown ?? ""}
                 idPrefix="room-config-bestiary"
                 roomId={roomId}
                 isGm

@@ -30,9 +30,11 @@ import { RoomConfigNpcs } from "./RoomConfigNpcs";
 import { RoomConfigPlaylists } from "./RoomConfigPlaylists";
 import { RoomConfigRoster } from "./RoomConfigRoster";
 import { RoomConfigWiki } from "./RoomConfigWiki";
+import { BooksConfiguration } from "./BooksConfiguration";
 import "./room-config.css";
 
 const sectionIcons: Record<RoomConfigSectionId, typeof Images> = {
+  books: BookOpen,
   wiki: BookOpen,
   library: Images,
   npcs: UserRound,
@@ -320,6 +322,10 @@ export function RoomConfigPage() {
             <button type="button" disabled={busy} onClick={() => setToggle(current.enabledBy!, true)}>
               {toggleLabels[current.enabledBy]}
             </button>
+          </div>
+        ) : current?.id === "books" ? (
+          <div className="room-config-section">
+            <BooksConfiguration key={config.room.id} roomId={config.room.id} />
           </div>
         ) : current?.id === "library" ? (
           <div className="room-config-section">
