@@ -4,10 +4,12 @@ import { z } from "zod";
 import {
   DEFAULT_DICE_PREFERENCES,
   diceAppearance,
-  THEME_IDS,
+  DICE_THEME_IDS,
+  standardDie,
   type DicePreferences,
   type DicePresentation,
-  type ThemeId
+  type ThemeId,
+  type DiceThemeId
 } from "@devils-toys/shared";
 import { requireAuth, roomRole, type AuthedRequest } from "./auth.js";
 import { db, one } from "./db.js";
@@ -36,7 +38,7 @@ const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 export const dicePreferencesSchema = z
   .object({
     enabled: z.boolean(),
-    theme: z.enum([...THEME_IDS, "room", "custom"]),
+    theme: z.enum(["room", "custom", ...DICE_THEME_IDS]),
     custom: z.object({ body: color, ink: color, accent: color, finish: z.enum(["matte", "satin", "gloss"]) }).strict()
   })
   .strict();
@@ -80,11 +82,32 @@ export function presentDice(
   audience: DiceAudience,
   label = roll.expression
 ): DicePresentation[] {
-  const room = one<{ dice_3d_enabled: number; theme: ThemeId; dice_3d_theme: ThemeId | "room" }>(
-    "SELECT dice_3d_enabled, theme, dice_3d_theme FROM rooms WHERE id = ?",
+  const room = one<{ dice_3d_enabled: number; theme: ThemeId; dice_3d_theme: DiceThemeId | "room"; system: string }>(
+    "SELECT dice_3d_enabled, theme, dice_3d_theme, system FROM rooms WHERE id = ?",
     roomId
   );
   if (!room?.dice_3d_enabled || !roll.dice.length) return [];
+  const policy = systemOrThrow(room.system).dice3d?.presentation;
+  let { dice, physics } = roll;
+  if (policy) {
+    const allowed = dice.map((die) => {
+      if (die.custom) return policy.customDice !== false;
+      return policy.shapes === "standard"
+        ? standardDie(die) !== undefined
+        : (policy.shapes?.includes(die.shape) ?? true);
+    });
+    const excludedGroups = new Set(dice.flatMap((die, index) => (die.role && !allowed[index] ? [die.group] : [])));
+    const indexes = dice.flatMap((die, index) => (allowed[index] && !excludedGroups.has(die.group) ? [index] : []));
+    if (!indexes.length) return [];
+    if (indexes.length !== dice.length) {
+      dice = indexes.map((index) => dice[index]);
+      if (physics)
+        physics = {
+          ...physics,
+          frames: physics.frames.map((frame) => indexes.flatMap((index) => frame.slice(index * 7, index * 7 + 7)))
+        };
+    }
+  }
   const animation: DicePresentation = {
     version: 1,
     id: randomUUID(),
@@ -99,8 +122,8 @@ export function presentDice(
       readDicePreferences(accountId),
       room.dice_3d_theme === "room" ? room.theme : room.dice_3d_theme
     ),
-    dice: roll.dice,
-    ...(roll.physics ? { physics: roll.physics } : {})
+    dice,
+    ...(physics ? { physics } : {})
   };
   const event = { type: "dice-roll", animation };
   if (audience === "room") broadcastRoom(roomId, event);

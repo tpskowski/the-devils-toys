@@ -547,6 +547,47 @@ describe("database migrations", () => {
     expect(await lock.exited).toBe(0);
   });
 
+  it.each([false, true])(
+    "upgrades Chinese Cigarettes from dice to room theme when already available for dice: %s",
+    async (hadTexturedDice) => {
+      const directory = dataDir();
+      const old = await openDatabase(directory);
+      const oldThemeIds = THEME_IDS.filter((theme) => theme !== "chinese-cigarettes");
+      const quoted = (ids: readonly string[]) => ids.map((theme) => `'${theme}'`).join(",");
+      const oldSchema = roomsSchema(old)
+        .replace(/^CREATE TABLE\s+"?rooms"?\s*\(/i, "CREATE TABLE old_rooms (")
+        .replace(/CHECK\s*\(\s*theme\s+IN\s*\([^)]*\)/i, `CHECK(theme IN (${quoted(oldThemeIds)})`)
+        .replace(
+          /CHECK\s*\(\s*dice_3d_theme\s+IN\s*\([^)]*\)/i,
+          `CHECK(dice_3d_theme IN ('room', ${quoted(hadTexturedDice ? THEME_IDS : oldThemeIds)})`
+        );
+      old.db.exec(`PRAGMA foreign_keys = OFF;
+      ${oldSchema};
+      DROP TABLE rooms;
+      ALTER TABLE old_rooms RENAME TO rooms;
+      PRAGMA foreign_keys = ON;
+      INSERT INTO accounts (id, username, password_hash) VALUES (1, 'texture-migration', 'unused');
+      INSERT INTO systems (id, name, origin) VALUES ('texture-test', 'Test', 'installed');
+      INSERT INTO rooms (id, name, system, theme, dice_3d_enabled, dice_3d_theme, created_by)
+        VALUES (1, 'Test', 'texture-test', 'used', 1, '${hadTexturedDice ? "chinese-cigarettes" : "grim"}', 1);
+      INSERT INTO memberships (room_id, account_id, role) VALUES (1, 1, 'gm');`);
+      expect(() => old.db.exec("UPDATE rooms SET theme='chinese-cigarettes'")).toThrow();
+      old.db.close();
+      opened.splice(opened.indexOf(old), 1);
+      const migrated = await openDatabase(directory);
+      expect(migrated.all("SELECT theme, dice_3d_enabled, dice_3d_theme FROM rooms")).toEqual([
+        { theme: "used", dice_3d_enabled: 1, dice_3d_theme: hadTexturedDice ? "chinese-cigarettes" : "grim" }
+      ]);
+      migrated.db.exec("UPDATE rooms SET theme='chinese-cigarettes', dice_3d_theme='chinese-cigarettes'");
+      const reopened = await openDatabase(directory);
+      expect(reopened.all("SELECT theme, dice_3d_theme FROM rooms")).toEqual([
+        { theme: "chinese-cigarettes", dice_3d_theme: "chinese-cigarettes" }
+      ]);
+      expect(reopened.all("PRAGMA foreign_key_check")).toEqual([]);
+      expect(reopened.all("SELECT room_id, account_id FROM memberships")).toEqual([{ room_id: 1, account_id: 1 }]);
+    }
+  );
+
   // Seeded with the current themes so the theme half of the rebuild predicate is
   // already satisfied. Only the system CHECK is stale, so these two fail if the
   // system half is removed — which the theme migration would otherwise mask.

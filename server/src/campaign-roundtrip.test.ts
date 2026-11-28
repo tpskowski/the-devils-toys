@@ -208,6 +208,7 @@ function projection(roomId: number) {
 describe("a room exported and imported again", () => {
   it.each([
     { enabled: true, theme: "digital" },
+    { enabled: true, theme: "chinese-cigarettes" },
     { enabled: false, theme: "shinji" },
     { enabled: true, theme: "room" }
   ])("preserves dice settings: $enabled / $theme", ({ enabled, theme }) => {

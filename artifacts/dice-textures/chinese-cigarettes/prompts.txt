@@ -1,0 +1,17 @@
+Chinese Cigarettes • dice texture generation prompts
+
+Generated with Codex's built-in ImageGen from two user-supplied packaging references. Supply the same references as color, material, and era cues if regenerating the images.
+
+BODY — body.webp
+
+Use case: stylized-concept. Asset type: seamless tileable color/albedo game texture, for the body of the “Chinese Cigarettes” tabletop dice set. Attached images are reference for the color and age of vintage printed packaging only. Generate an original square edge-to-edge flat scan of nicotine-yellow mustard-ochre dyed paperboard (#c8b46b), with warm cream fibers, faint rubbed pale flecks, extremely restrained uneven ink density and a few small age marks. Medium: authentic matte 1990s printed carton paper, shown straight on at real texture scale. Keep the mean color and wear evenly distributed from center to corners. Opposite edges should meet inconspicuously when tiled. Very low contrast, readable dark dice labels will sit over it. Pure material scan, no photographed object, no folds or creases that imply a box, no perspective, no reflections or shadows, no edge vignette, no distinct border, no lettering, numbers, logos, watermark or background. Square 1:1. Fill the entire canvas.
+
+FACE — face.webp
+
+Use case: stylized-concept. Asset type: square repeating blank die-face color/albedo texture for “Chinese Cigarettes”, an original 1990s tabletop dice set. Use the attached pack references only for faded yellow cardstock, brick-red printed ornament and era; make an original print layout. Flat orthographic scan of one square print panel, edge-to-edge mustard ochre paperboard (#c8b46b), cream (#e9dfc5) and faded brick red (#a13b30), lightly worn letterpress ink. One centered blank parchment-yellow round medallion, approximately 58 percent of the canvas width, with a thin faded red ring. Keep the central circle smooth, quiet and completely empty so dark numbers can be drawn by software. Just outside that circle put four small balanced geometric printer's flourishes and faint thin concentric cream/red keylines. Let graphics fall away toward the outside, with the outermost 10 percent plain mustard paper. Bold simple print details should read when shrunk to 64 px. No actual tobacco logos, printed words, Chinese characters, numbers, pips, watermark, photographic object, 3D lighting, deep shadows, perspective, or background. Square 1:1, entire canvas is a single flat texture, no mockup or grid.
+
+Runtime export
+
+Resize both source images to 256 × 256, convert to opaque sRGB WebP, strip metadata, and use high-effort encoding. The supplied body uses quality 92 (4,706 bytes) and the face uses quality 84 (7,022 bytes). The body map is for compact percentile and multiply labelled faces. The face map is a blank printed panel for a centered numeral.
+
+Build the numbered atlas with node --import tsx scripts/build-cigarette-dice.mjs from the repository root. The build overlays the Bricolage Grotesque display figures (weight 800, optical size 32) from numerals.json. Use mustard fill and a thick brick-red outline, matching the type treatment of the reference pack. The generated atlas is the app asset. Both source textures stay blank.

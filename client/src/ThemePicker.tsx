@@ -1,5 +1,18 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { DICE_THEMES, THEME_IDS, type ThemeId } from "@devils-toys/shared";
+import { diceTexturePreviewStyle } from "./dice-texture-assets";
+import {
+  DICE_THEMES,
+  DICE_THEME_IDS,
+  THEME_IDS,
+  type DiceAppearance,
+  type DiceThemeId,
+  type ThemeId
+} from "@devils-toys/shared";
+
+const diceThemeNames = Object.fromEntries(DICE_THEME_IDS.map((id) => [id, DICE_THEMES[id].name])) as Record<
+  DiceThemeId,
+  string
+>;
 
 export function ThemePalette({ theme }: { theme: ThemeId }) {
   return (
@@ -38,32 +51,52 @@ export function ThemePicker({
 export function DiceThemePicker({
   value,
   roomTheme,
+  standardTextures = true,
   onChange
 }: {
-  value: ThemeId | "room";
+  value: DiceThemeId | "room";
   roomTheme: ThemeId;
-  onChange: (theme: ThemeId | "room") => void;
+  standardTextures?: boolean;
+  onChange: (theme: DiceThemeId | "room") => void;
 }) {
-  const names = Object.fromEntries(THEME_IDS.map((id) => [id, DICE_THEMES[id].name])) as Record<ThemeId, string>;
   return (
     <PalettePicker
       value={value}
-      names={{ room: "Match room theme", ...names }}
-      options={["room", ...THEME_IDS]}
+      names={{ room: "Match room theme", ...diceThemeNames }}
+      options={["room", ...DICE_THEME_IDS]}
       onChange={onChange}
       label="Dice theme"
       menuLabel="Dice themes"
-      palette={(theme) => {
-        const set = DICE_THEMES[theme === "room" ? roomTheme : theme];
-        return (
-          <span className="theme-palette dice-theme-palette" aria-hidden="true">
-            <span style={{ background: set.body, color: set.ink }}>{theme === "room" && "Match room theme"}</span>
-            <span style={{ background: set.ink }} />
-            <span style={{ background: set.accent }} />
-          </span>
-        );
-      }}
+      palette={(theme) => (
+        <DicePalette
+          appearance={DICE_THEMES[theme === "room" ? roomTheme : theme]}
+          caption={theme === "room" ? "Match room theme" : undefined}
+          standardTextures={standardTextures}
+        />
+      )}
     />
+  );
+}
+
+function DicePalette({
+  appearance,
+  caption,
+  standardTextures
+}: {
+  appearance: DiceAppearance & { name: string };
+  caption?: string;
+  standardTextures: boolean;
+}) {
+  const textureStyle = standardTextures && diceTexturePreviewStyle(appearance.texture);
+  return (
+    <span className="theme-palette dice-theme-palette" aria-hidden="true">
+      <span style={{ background: appearance.body, color: appearance.ink }}>
+        {textureStyle && <span className="dice-theme-face" style={textureStyle} />}
+        {caption ?? (textureStyle ? appearance.name : undefined)}
+      </span>
+      <span style={{ background: appearance.ink }} />
+      <span style={{ background: appearance.accent }} />
+    </span>
   );
 }
 

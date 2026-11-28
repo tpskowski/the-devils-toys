@@ -53,16 +53,31 @@ settle, the roll fails with a request to try again rather than inventing a resul
 Turning animations off personally does not change how the room rolls. With the
 room switch off, rolls use the ordinary random-number generator.
 
+A short dice sound plays once when a 3D throw starts. It follows the same private
+roll visibility and personal 3D-dice switch as the animation. Hidden tabs and
+text-only fallbacks stay quiet. Your browser may require a click or key press in
+the room before allowing sound. The recording is credited under **Credits**.
+
 Open the dice box and expand **Your 3D dice** to turn animations off for yourself,
 choose a set, or customize the body, numbers, accent, and finish. Press **Save dice
 preferences** to remember the choice for your account across rooms and devices.
 The GM has the same personal controls. Disabling and re-enabling the room does
 not reset anyone's preference.
 
-The six sets match the app themes with their light/dark balance reversed: dark
-themes have pale dice, and light themes have dark dice. **Use room dice theme** follows
-the default set chosen in room settings; selecting a named set keeps it fixed. Other viewers see the
-roller's set. Your on/off preference only affects your screen.
+Players can also pick a set in **Your view** alongside the app themes while 3D
+dice are enabled. Each named dice set borrows colors from its room theme and
+uses contrasting numbers and edges. Selecting **Match the room** in the Dice
+column follows the GM’s dice theme. A named set stays selected when the GM
+changes themes. Other viewers see the roller’s set. Your on/off preference only
+affects your screen.
+
+**Chinese Cigarettes** is an app-wide textured set with printed numbers for
+d4, d6, d8, d10, d12, d20, and d00. Other animated dice use its solid palette.
+Use `/r d00` or `/r d%10` for the percentile tens die.
+
+The **Preview** eye in **Your view** temporarily applies the row’s appearance
+and rolls one of every standard die in the dialog. The preview stays in your
+browser and your saved theme returns when you close the dialog.
 
 Available dice are d3, d4, d5, d6, d7, d8, d10, d12, d14, d16, d20, d24, d30,
 d44, d66, d100, and the percentile tens die d%10. All faces are numeric. The

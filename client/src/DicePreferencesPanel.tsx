@@ -3,9 +3,9 @@ import {
   contrastingDiceInk,
   diceAppearance,
   DICE_THEMES,
-  THEME_IDS,
+  DICE_THEME_IDS,
   type DicePreferences,
-  type ThemeId
+  type DiceThemeId
 } from "@devils-toys/shared";
 import { api } from "./api";
 import type { DiceRenderer } from "./dice-renderer";
@@ -15,30 +15,33 @@ export function DicePreferencesPanel({
   preferences,
   onChanged,
   theme,
-  roomEnabled
+  roomEnabled,
+  standardTextures = true
 }: {
   preferences: DicePreferences;
   onChanged: (value: DicePreferences) => void;
-  theme: ThemeId;
+  theme: DiceThemeId;
   roomEnabled: boolean;
+  standardTextures?: boolean;
 }) {
   const [draft, setDraft] = useState(preferences),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false),
     [preview, setPreview] = useState(0);
   const host = useRef<HTMLDivElement>(null);
-  const appearance = diceAppearance(draft, theme);
+  const { texture, ...colors } = diceAppearance(draft, theme);
+  const appearance = { ...colors, ...(standardTextures && texture ? { texture } : {}) };
   useEffect(() => {
     if (!host.current) return;
     let stopped = false,
       renderer: DiceRenderer | undefined;
     const element = host.current;
     void import("./dice-renderer")
-      .then(({ DiceRenderer }) => {
+      .then(async ({ DiceRenderer }) => {
         if (stopped) return;
         try {
           renderer = new DiceRenderer(element);
-          renderer.play(
+          await renderer.play(
             {
               version: 1,
               id: "preview",
@@ -65,7 +68,7 @@ export function DicePreferencesPanel({
       stopped = true;
       renderer?.dispose();
     };
-  }, [appearance.body, appearance.ink, appearance.accent, appearance.finish, preview]);
+  }, [appearance.body, appearance.ink, appearance.accent, appearance.finish, appearance.texture, preview]);
   async function save() {
     setSaving(true);
     setError("");
@@ -114,7 +117,7 @@ export function DicePreferencesPanel({
               onChange={(e) => setDraft({ ...draft, theme: e.target.value as DicePreferences["theme"] })}
             >
               <option value="room">Use room dice theme</option>
-              {THEME_IDS.map((id) => (
+              {DICE_THEME_IDS.map((id) => (
                 <option key={id} value={id}>
                   {DICE_THEMES[id].name}
                 </option>
@@ -130,7 +133,7 @@ export function DicePreferencesPanel({
                   type="color"
                   value={appearance[key]}
                   onChange={(e) =>
-                    setDraft({ ...draft, theme: "custom", custom: { ...appearance, [key]: e.target.value } })
+                    setDraft({ ...draft, theme: "custom", custom: { ...colors, [key]: e.target.value } })
                   }
                 />
               </label>
@@ -142,7 +145,7 @@ export function DicePreferencesPanel({
               setDraft({
                 ...draft,
                 theme: "custom",
-                custom: { ...appearance, ink: contrastingDiceInk(appearance.body) }
+                custom: { ...colors, ink: contrastingDiceInk(appearance.body) }
               })
             }
           >
@@ -156,7 +159,7 @@ export function DicePreferencesPanel({
                 setDraft({
                   ...draft,
                   theme: "custom",
-                  custom: { ...appearance, finish: e.target.value as typeof appearance.finish }
+                  custom: { ...colors, finish: e.target.value as typeof appearance.finish }
                 })
               }
             >

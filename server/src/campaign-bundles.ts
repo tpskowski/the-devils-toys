@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { SYSTEM_ID_PATTERN, THEME_IDS } from "@devils-toys/shared";
+import { DICE_THEME_IDS, SYSTEM_ID_PATTERN, THEME_IDS } from "@devils-toys/shared";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { calendarInput, calendarSchema } from "./calendar.js";
@@ -742,7 +742,7 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
   if (
     room.dice3dTheme !== undefined &&
     room.dice3dTheme !== "room" &&
-    !(THEME_IDS as readonly string[]).includes(room.dice3dTheme)
+    !(DICE_THEME_IDS as readonly string[]).includes(room.dice3dTheme)
   ) {
     warnings.push(
       'room.json names the dice theme "' +

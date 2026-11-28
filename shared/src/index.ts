@@ -28,7 +28,16 @@ export * from "./wiki-markdown.js";
  * what a server offers — ask the server, which reports that at `/api/status`.
  */
 export const BUILTIN_SYSTEM_IDS = [] as const;
-export const THEME_IDS = ["heroic", "digital", "used", "grim", "shinji", "production-type"] as const;
+export const THEME_IDS = [
+  "heroic",
+  "digital",
+  "used",
+  "grim",
+  "shinji",
+  "production-type",
+  "roanapur-1995",
+  "chinese-cigarettes"
+] as const;
 
 export type BuiltinSystemId = (typeof BUILTIN_SYSTEM_IDS)[number];
 
@@ -76,7 +85,8 @@ export interface RoomSummary {
   wikiEnabled: boolean;
   dice3dEnabled?: boolean;
   /** Default set used when a person follows the room dice theme. */
-  dice3dTheme?: ThemeId | "room";
+  dice3dTheme?: import("./dice-3d.js").DiceThemeId | "room";
+  dice3dPresentation?: import("./dice-3d.js").DicePresentationPolicy;
   /**
    * Where this room stands on each of its system's optional rules, already
    * resolved: the room's own setting, the rule's default, or on regardless for a
@@ -1003,7 +1013,11 @@ export interface TableRollResult {
 
 export interface GameSystem {
   /** Numeric custom dice, declarative and validated on install. */
-  dice3d?: { version: 1; dice: import("./dice-3d.js").CustomDie[] };
+  dice3d?: {
+    version: 1;
+    dice?: import("./dice-3d.js").CustomDie[];
+    presentation?: import("./dice-3d.js").DicePresentationPolicy;
+  };
   id: SystemId;
   name: string;
   shortName: string;

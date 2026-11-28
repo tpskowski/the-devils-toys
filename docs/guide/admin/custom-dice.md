@@ -38,6 +38,12 @@ expression, save, skill check, or attack. Standard expression syntax, table
 expressions, and character-creation declarations are unchanged; this release
 does not introduce custom-die expression syntax or symbol resolution rules.
 
+Systems can also set `dice3d.presentation` to limit 3D display. Set `shapes` to
+`"standard"` for d4, d6, d8, d10, d12, d20, and the percentile tens die, or
+provide an explicit list of supported geometry sizes. Set `customDice` to
+`false` to omit authored dice from the animation. The roll result and chat
+entry still use the normal room mechanics. Either setting can be omitted.
+
 ## Authored shapes
 
 For a new shape, replace `shape` with `geometry` and `resultFaces`:

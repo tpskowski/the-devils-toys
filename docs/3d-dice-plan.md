@@ -11,7 +11,7 @@ Status: Phase 1 implemented, 2026-09-23. The original design rationale follows; 
 - The overlay is clipped to the main media panel. Phones use the active Chat/Combat panel when the scene is hidden, excluding the composer. It remains visible over dialogs while allowing all pointer input through.
 - Roll groups play sequentially with a bounded visual queue. Stale effects are discarded using local receipt time, so mismatched device clocks cannot hide fresh rolls. Text and game-state writes occur after the server simulation finishes and do not wait for client animation.
 - Custom dice are declarative numeric definitions: built-in templates or validated convex geometry, with repeated numeric values supported. Each roll carries a validated definition snapshot so an in-flight roll survives a system update. Selection is through the dice picker or roll API; custom expression syntax and symbol rules are outside Phase 1.
-- Reduced motion, unavailable WebGL, and context loss preserve textual results. There are no dice sounds or image textures in this phase.
+- Reduced motion, unavailable WebGL, and context loss preserve textual results. A bundled Pixabay dice sound plays once per visible animated throw; see `NOTICE.md` for its separate licence. Image textures remain Phase 2.
 
 See [the player guide](guide/rolling-dice.md) and [custom-dice authoring](guide/admin/custom-dice.md) for the supported controls and data format.
 
@@ -48,17 +48,17 @@ Before committing to the motion implementation, demonstrate a convincing d6, rea
 - Turning a room off does not erase anyone's colors or opt-out. Turning it back on does not override an explicit opt-out.
 - Propose account-level persistence across rooms and devices, subject to the user's answer. Store preferences in the configured database and validate writes against the signed-in account.
 - Provide body color, number color, automatic contrasting numbers, and one initial dice set for each existing app theme. A live sample die makes the choice visible. The user confirmed theme-matched sets with inverted light/dark balance instead of the originally proposed generic presets.
-- Derive the sets from the authoritative palettes in `shared/styles/theme.css`: light themes get dark dice, and dark themes get light dice. Use the theme's text color for the body, background color for numerals, and accent color for restrained edge/trim details. This is a palette-role swap, not an RGB complement; it preserves the theme's character and readable numbers.
+- Use `shared/styles/theme.css` as the color reference. Keep the die bodies lighter than dark room palettes and darker than light room palettes. Each set has a distinct body color, contrasting numerals, and an edge color drawn from or adapted to the room palette.
 - Keep all six sets available to everyone alongside custom colors. Proposed initial selection: the set matching the roller's effective app theme. Once explicitly selected/customized, a dice appearance stays selected when the room theme changes. A shared roll carries that resolved appearance rather than allowing each recipient's theme to recolor it.
 
-| App theme / initial dice set | Body                      | Numerals              | Accent              | Proposed finish |
-| ---------------------------- | ------------------------- | --------------------- | ------------------- | --------------- |
-| Heroic Tales                 | Near-black `#191914`      | Parchment `#e7e3d7`   | Brick red `#b63e2e` | Satin           |
-| Digital Future               | Ice white `#e9f9ff`       | Deep navy `#071018`   | Cyan `#18e1d1`      | Gloss           |
-| Used Universe                | Dark brown-grey `#2d2b25` | Warm sand `#c9c0ad`   | Rust `#9a4c2f`      | Matte           |
-| Grim Adventure               | Bone `#e4e0d7`            | Charcoal `#171717`    | Crimson `#9f2634`   | Matte           |
-| Get in the VTT Shinji        | Pale lavender `#ebe6f7`   | Deep violet `#1d1a2f` | Lime `#8bd450`      | Gloss           |
-| Production Type              | Pale blush `#fbe5e5`      | Dark plum `#291d2d`   | Orange `#ea8532`    | Satin           |
+| App theme / dice set  | Body                    | Numerals            | Accent               | Finish |
+| --------------------- | ----------------------- | ------------------- | -------------------- | ------ |
+| Heroic Tales          | Dark mahogany `#4a251e` | Parchment `#f3ead0` | Brick red `#b63e2e`  | Satin  |
+| Digital Future        | Steel blue `#285b73`    | Ice white `#e9f9ff` | Cyan `#18e1d1`       | Gloss  |
+| Used Universe         | Field khaki `#5e5340`   | Warm sand `#fff1d2` | Copper `#c47751`     | Matte  |
+| Grim Adventure        | Ash grey `#a9ada6`      | Charcoal `#202020`  | Crimson `#9f2634`    | Matte  |
+| Get in the VTT Shinji | Violet `#614298`        | Lavender `#f2e8ff`  | Lime `#8bd450`       | Gloss  |
+| Production Type       | Amber `#f3ab73`         | Dark plum `#291d2d` | Signal red `#ec2323` | Satin  |
 
 These are Phase 1 colors and material finishes only. Check number readability under the actual 3D lighting and use a subtle outline/shadow so light or dark scene artwork does not swallow the dice. Accent details must not replace contrasting numerals. Phase 2 textures can extend the same six sets.
 
@@ -135,29 +135,40 @@ Proposed Phase 1 scope, pending clarification: numeric custom dice, including ne
 - Include the new definitions in install cache invalidation. An in-flight roll uses a definition revision/hash to avoid landing against a newly replaced face map; if the matching definition is unavailable, fall back to text rather than show a wrong die.
 - Extend the published JSON Schema and author documentation. Toybox declares custom dice and plainbox omits them; both go through real installs. Test install replacement, rejection, export/import, and fallback after an update removes a definition.
 
-## Phase 2: texture packs
+## Phase 2: app-wide textured dice sets
 
-Separate three concerns from day one: geometry, face labels, and surface material. This lets one texture work across many shapes and keeps generated artwork from controlling outcome labels.
+The tabletop ships the texture sets as versioned application assets. Any room can select a compatible set, including rooms on systems installed before textures were introduced. Systems declare dice geometry and presentation eligibility in `system.json`. Their repositories and bundles carry no texture artwork.
 
-Proposed portable texture standard:
+### Dice coverage profiles
 
-- A seamless square PNG or WebP base-color image, normally 1024 × 1024, with no numbers, lighting, perspective, shadows, or painted highlights.
-- Optional roughness, normal, and metallic maps with documented channel and color-space conventions. These are separate assets, not assumed to be correct because the color image looks good.
-- A small versioned manifest with id, name, author/license, local asset paths, scale/orientation, default number color, and material defaults.
-- Defined UV coordinates for every supported geometry and test renders on multiple shapes. A seamless source image still needs seam and distortion review on the actual die.
-- Generate/render numerals separately, with sufficient contrast and safe margins. Per-face illustrations or logos require a shape-specific face atlas and can follow later.
-- Validate file signatures, decoded dimensions, total pack bytes, and local paths at import. Extend repository discovery, bundles, staging, export, serving, and cache invalidation together when images are introduced. Preserve redirect checks and existing archive protections.
+- **Standard** is the app-wide baseline: **d4, d6, d8, d10, d12, d20, and d00**. A dice set declaring `standard` covers every entry. Systems and other app features can use that profile as a single requirement.
+- **d00** is the percentile tens die, with faces labeled `00, 10, …, 90`. It shares the d10 mesh and is a separate coverage entry because the labels differ. Roll expressions accept `d00` and `d%10`. Full `d100` uses d00 plus a d10 units die labeled `0–9`. `d44` and `d66` are pairs of standard dice.
+- **Broader coverage** can require `standard` plus specific extra dice (`d3`, `d5`, `d7`, `d14`, `d16`, `d24`, or `d30`), the full built-in list, or named custom definitions. Each requirement is explicit. Supporting all built-in dice does not imply support for every system's custom geometry.
+- For a feature that requires coverage, check that the set supports every requested entry. For ordinary rolls, retain the solid-color fallback for eligible dice outside the set's coverage.
 
-GPT Image 2.5 can produce texture artwork; elsewhere-authored artwork should use the same pack standard. Image generation here does not expose an explicit model selector, so an exact GPT Image 2.5 model cannot be promised through that tool. If exact selection matters, the OpenAI API documents `gpt-image-2.5-sunburst` and `gpt-image-2.5-flare`. Generation is an authoring workflow, not a runtime connection from the tabletop server.
+### System controls and compatibility
+
+- Add an optional `dice3d.presentation` declaration with an allowlist of standard 3D shapes and a switch for presenting system-defined custom dice. Omitted settings preserve current behavior. An empty standard-shape list plus custom presentation off gives a system a text-only room experience.
+- Check system geometry restrictions against the rendered mesh. Check texture coverage against the die's coverage entry, including d00. Custom dice follow the custom rule even when they reuse a stock mesh.
+- Apply the system restriction on the server for every roll entry point. A die excluded from 3D presentation still rolls and appears in the text result. Keep compound rolls together visually, with a text result when a required mesh is excluded.
+- The set declares which coverage entries and custom geometry it can texture. If a room has no compatible dice for a set, hide that set from its picker and keep any saved preference available in other rooms. The GM and personal animation switches still apply.
+
+### Artwork and rendering
+
+- Give each app set a stable ID, asset revision, display name, attribution, supported geometry, and fallback palette. Keep these IDs separate from room theme IDs so an app-wide dice set needs no matching room theme.
+- Start with a base-color map and an optional blank face panel. Apply UVs to the rendered geometry and draw numbers separately so the same maps can cover more than one shape. Map faces with unusual label layouts, such as d4 tips, with the base-color image until a dedicated panel fits.
+- Use compact sRGB WebP maps and check image signatures, dimensions, and total size when building the app. Load once per asset revision and reuse the GPU texture across dice. Texture latency or a missing image falls back to the solid palette without delaying the result.
+- Resolve the set and its asset revision for the roll and share them with authorized viewers through the existing dice presentation. Keep physics, labels, scoring, and roll visibility independent of the material.
+- [Chinese Cigarettes](../artifacts/dice-textures/chinese-cigarettes/prompts.txt) uses two blank 256 × 256 source maps. Its build adds outlined Bricolage Grotesque numerals and ships one WebP atlas with compact percentile labels and all three d4 tip numbers on each face. Regenerate it with `node --import tsx scripts/build-cigarette-dice.mjs`.
 
 ## Delivery order and validation
 
 1. **Motion/geometry spike:** representative shapes, fixed outcome mapping, bounded scene, viewport resize, readable numerals, and phone performance. Exit only once the difficult shapes and prescribed landings look acceptable.
 2. **Roll contract and preferences:** structured per-die results, strong server RNG, recipient filtering, deduplication, room switch, personal settings, and guarded/idempotent database changes. Old clients/messages remain usable.
-3. **Complete standard set and integration:** all requested sizes, percentile and compound dice, keep/drop, every scoped roll entry point, presets, mobile behavior, reduced motion, and rendering fallbacks.
+3. **Complete built-in shapes and integration:** all requested sizes, percentile and compound dice, keep/drop, every scoped roll entry point, presets, mobile behavior, reduced motion, and rendering fallbacks.
 4. **Declarative system dice:** shared resolver, import validation, generated schema, real fixture installs, export round-trip, definition-update behavior, and author examples. This is part of Phase 1, not postponed behind textures.
 5. **Phase 1 release checks:** targeted shared/server tests and browser tests, migration regression, typecheck/build, then relevant project checks. Update `changelog.md` and the rolling-dice guide.
-6. **Phase 2 texture packs:** implement the agreed pack format and end-to-end import/export/serving path; generate sample materials and inspect them on the actual meshes.
+6. **Phase 2 textured dice:** build the application asset registry and material renderer, add room and personal set selection, and connect declarative system restrictions through validation and roll delivery. Verify mixed shapes, custom definitions, asset failures, and phone rendering with Chinese Cigarettes.
 
 Required regression coverage includes every face of every die mapping to the correct settled result; d100 boundaries; d44/d66; tied keep/drop values; mixed audiences and hidden table chains; HTTP/socket duplicate delivery; reconnection without history replay; room toggle and persistent opt-out; cross-system custom definition rejection; invalid imports preserving the installed version; rendering failure preserving the textual result; phone layout and nonblocking pointer interaction.
 

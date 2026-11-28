@@ -6,6 +6,15 @@ describe("client system options", () => {
     // A theme is the application's; a system is not. The client learns which
     // systems a server has from `/api/status`, never from a list compiled in.
     expect(BUILTIN_SYSTEM_IDS).toEqual([]);
-    expect(THEME_IDS).toEqual(["heroic", "digital", "used", "grim", "shinji", "production-type"]);
+    expect(THEME_IDS).toEqual([
+      "heroic",
+      "digital",
+      "used",
+      "grim",
+      "shinji",
+      "production-type",
+      "roanapur-1995",
+      "chinese-cigarettes"
+    ]);
   });
 });

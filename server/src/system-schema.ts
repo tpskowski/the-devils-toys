@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  DICE_SHAPES,
   NPC_STATBLOCK_PARSERS,
   SYSTEM_CREATION_DERIVE_OPS,
   SYSTEM_CREATION_STEPS,
@@ -35,6 +36,12 @@ import {
  */
 
 const nonEmpty = z.string().min(1);
+const [firstDieShape, secondDieShape, ...otherDieShapes] = DICE_SHAPES;
+const dicePresentationShape = z.union([
+  z.literal(firstDieShape),
+  z.literal(secondDieShape),
+  ...otherDieShapes.map((shape) => z.literal(shape))
+]);
 
 const characterFieldKind = z.enum(["text", "number", "checkbox", "textarea", "entries", "vices"]);
 
@@ -746,6 +753,22 @@ export const gameSystemSchema = z
           .array(customDie)
           .max(24)
           .refine((dice) => new Set(dice.map((die) => die.id)).size === dice.length, "Custom dice ids must be unique.")
+          .optional(),
+        presentation: z
+          .object({
+            shapes: z
+              .union([
+                z.literal("standard"),
+                z
+                  .array(dicePresentationShape)
+                  .max(DICE_SHAPES.length)
+                  .refine((shapes) => new Set(shapes).size === shapes.length, "Presentation shapes must be unique.")
+              ])
+              .optional(),
+            customDice: z.boolean().optional()
+          })
+          .strict()
+          .optional()
       })
       .strict()
       .optional(),

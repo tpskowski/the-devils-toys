@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import { sampleDiceMotion } from "./dice-motion";
+import { cigaretteFaceUvs } from "./chinese-cigarettes-atlas";
+import { diceAtlasUrls } from "./dice-texture-assets";
 import { physicalGeometry, simulateDice } from "@devils-toys/shared/dice-physics";
 import {
   diceResultFaces,
+  standardDie,
   faceCenter,
   faceNormal,
   type DiceAppearance,
@@ -40,18 +43,27 @@ interface DieObject {
   size: number;
   kept: boolean;
 }
-function buildDie(die: PresentedDie, appearance: DiceAppearance): THREE.Group {
+function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: THREE.Texture): THREE.Group {
   const geometry = geometryFor(die),
     group = new THREE.Group();
   const positions: number[] = [];
-  for (const face of geometry.faces)
-    for (let i = 1; i < face.length - 1; i++)
-      for (const index of [face[0], face[i], face[i + 1]]) positions.push(...geometry.vertices[index]);
+  const uvs: number[] = [];
+  const faceUvs = atlas ? cigaretteFaceUvs(die, geometry) : undefined;
+  for (const [faceIndex, face] of geometry.faces.entries()) {
+    for (let i = 1; i < face.length - 1; i++) {
+      for (const index of [0, i, i + 1]) {
+        positions.push(...geometry.vertices[face[index]]);
+        if (faceUvs) uvs.push(...faceUvs[faceIndex][index]);
+      }
+    }
+  }
   const solid = new THREE.BufferGeometry();
   solid.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  if (faceUvs) solid.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   solid.computeVertexNormals();
   const material = new THREE.MeshStandardMaterial({
-    color: appearance.body,
+    color: faceUvs ? 0xffffff : appearance.body,
+    map: faceUvs ? atlas : null,
     roughness: appearance.finish === "matte" ? 0.82 : appearance.finish === "gloss" ? 0.22 : 0.48,
     metalness: 0.08,
     flatShading: true
@@ -59,6 +71,7 @@ function buildDie(die: PresentedDie, appearance: DiceAppearance): THREE.Group {
   group.add(new THREE.Mesh(solid, material));
   const edgeMaterial = new THREE.LineBasicMaterial({ color: appearance.accent, transparent: true, opacity: 0.48 });
   group.add(new THREE.LineSegments(new THREE.EdgesGeometry(solid, 8), edgeMaterial));
+  if (faceUvs) return group;
   const results = die.custom?.resultFaces ?? diceResultFaces(die.shape, geometry);
   const values = die.labels ?? Array.from({ length: die.shape }, (_, i) => i + 1);
   const labels = new Map<number, THREE.CanvasTexture>();
@@ -103,7 +116,7 @@ function buildDie(die: PresentedDie, appearance: DiceAppearance): THREE.Group {
   });
   return group;
 }
-function disposeObject(object: THREE.Object3D) {
+function disposeObject(object: THREE.Object3D, atlas?: THREE.Texture) {
   const textures = new Set<THREE.Texture>();
   object.traverse((child) => {
     const mesh = child as THREE.Mesh;
@@ -111,7 +124,7 @@ function disposeObject(object: THREE.Object3D) {
     if (mesh.material)
       for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
         const map = (material as THREE.MeshBasicMaterial).map;
-        if (map) textures.add(map);
+        if (map && map !== atlas) textures.add(map);
         material.dispose();
       }
   });
@@ -139,7 +152,11 @@ export class DiceRenderer {
   private width = 1;
   private height = 1;
   private disposed = false;
+  private playId = 0;
+  private atlasLoads = new Map<string, Promise<THREE.Texture | undefined>>();
+  private atlases = new Set<THREE.Texture>();
   private cleanup?: () => void;
+  private redraw?: () => void;
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
@@ -167,9 +184,46 @@ export class DiceRenderer {
     this.camera.top = this.height / 2;
     this.camera.bottom = -this.height / 2;
     this.camera.updateProjectionMatrix();
+    this.redraw?.();
   }
-  play(presentation: DicePresentation, onDone: () => void, staticOnly = false, hold = false) {
+  private async loadAtlas(url: string) {
+    let load = this.atlasLoads.get(url);
+    if (!load) {
+      load = new THREE.TextureLoader().loadAsync(url).then(
+        (map) => {
+          if (this.disposed) {
+            map.dispose();
+            return undefined;
+          }
+          map.flipY = false;
+          map.colorSpace = THREE.SRGBColorSpace;
+          map.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+          this.atlases.add(map);
+          return map;
+        },
+        () => {
+          this.atlasLoads.delete(url);
+          return undefined;
+        }
+      );
+      this.atlasLoads.set(url, load);
+    }
+    // The result is already in chat. Start the animation in solid colors if the image is slow.
+    let timer: number | undefined;
+    try {
+      return await Promise.race([
+        load,
+        new Promise<undefined>((resolve) => {
+          timer = window.setTimeout(resolve, 750);
+        })
+      ]);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  async play(presentation: DicePresentation, onDone: () => void, staticOnly = false, hold = false) {
     this.clear();
+    const playId = this.playId;
     const dice = presentation.dice;
     // Only the appearance preview runs local physics. Real rolls always replay
     // the authoritative server trajectory, even when this device is a phone.
@@ -178,8 +232,12 @@ export class DiceRenderer {
       onDone();
       return;
     }
+    const texture = presentation.appearance.texture;
+    const atlasUrl = texture && diceAtlasUrls[texture];
+    const atlas = atlasUrl && dice.some(standardDie) ? await this.loadAtlas(atlasUrl) : undefined;
+    if (this.disposed || this.playId !== playId) return;
     const objects: DieObject[] = dice.map((die) => {
-      const object = buildDie(die, presentation.appearance),
+      const object = buildDie(die, presentation.appearance, atlas),
         geometry = geometryFor(die);
       const shadow = new THREE.Mesh(
         new THREE.PlaneGeometry(1, 1),
@@ -197,16 +255,15 @@ export class DiceRenderer {
     this.cleanup = () =>
       objects.forEach(({ object, shadow }) => {
         this.scene.remove(object, shadow);
-        disposeObject(object);
+        disposeObject(object, atlas);
         disposeObject(shadow);
       });
     const started = performance.now(),
       replayDuration = (motion.frames.length - 1) * motion.stepMs,
       duration = staticOnly ? 0 : replayDuration;
-    const update = (now: number) => {
-      if (this.disposed) return;
-      const elapsed = now - started,
-        settled = elapsed >= duration;
+    let elapsed = 0;
+    this.redraw = () => {
+      const settled = elapsed >= duration;
       const fade = hold ? 1 : Math.max(0, Math.min(1, (duration + 3650 - elapsed) / 350));
       this.host.style.opacity = String(fade);
       for (const [index, die] of objects.entries()) {
@@ -232,7 +289,12 @@ export class DiceRenderer {
         });
       }
       this.renderer.render(this.scene, this.camera);
-      if (elapsed < duration + 3650) this.frame = requestAnimationFrame(update);
+    };
+    const update = (now: number) => {
+      if (this.disposed) return;
+      elapsed = now - started;
+      this.redraw?.();
+      if (elapsed < duration + (hold ? 0 : 3650)) this.frame = requestAnimationFrame(update);
       else {
         if (!hold) this.clear();
         onDone();
@@ -241,7 +303,9 @@ export class DiceRenderer {
     this.frame = requestAnimationFrame(update);
   }
   clear() {
+    this.playId++;
     cancelAnimationFrame(this.frame);
+    this.redraw = undefined;
     this.cleanup?.();
     this.cleanup = undefined;
     this.renderer.clear();
@@ -250,6 +314,9 @@ export class DiceRenderer {
   dispose() {
     this.disposed = true;
     this.clear();
+    this.atlases.forEach((atlas) => atlas.dispose());
+    this.atlases.clear();
+    this.atlasLoads.clear();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
