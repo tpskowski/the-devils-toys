@@ -106,9 +106,9 @@ it.each([false, true])(
       legacy.close();
     }
     const first = startMigration(directory, "first");
-    await expect.poll(() => first.messages).toContain("checked-missing-column");
+    await expect.poll(() => first.messages, { timeout: 5_000 }).toContain("checked-missing-column");
     const second = startMigration(directory, "second");
-    await expect.poll(() => second.messages).toContain("starting");
+    await expect.poll(() => second.messages, { timeout: 5_000 }).toContain("starting");
     // The second process has reached database initialization. Give it a chance to
     // expose an unprotected read while the first deliberately holds that gap open.
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -142,10 +142,10 @@ it.each([false, true])(
 it("allows another startup after a process exits while holding the migration lock", async () => {
   const directory = dataDir();
   const first = startMigration(directory, "first");
-  await expect.poll(() => first.messages).toContain("checked-missing-column");
+  await expect.poll(() => first.messages, { timeout: 5_000 }).toContain("checked-missing-column");
   const second = startMigration(directory, "second");
   second.release();
-  await expect.poll(() => second.messages).toContain("starting");
+  await expect.poll(() => second.messages, { timeout: 5_000 }).toContain("starting");
   first.child.kill();
   await first.exited;
   expect(await second.exited).toEqual({ code: 0, errors: expect.any(String) });

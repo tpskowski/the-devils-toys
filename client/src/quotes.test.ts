@@ -65,11 +65,7 @@ describe("the quotes file", () => {
   it("keeps the speaker and source beneath the quote", () => {
     for (const [text, speaker, work] of [
       ["He’s going home in a shoebox!", "Thunder", "Mechcommander, 1998"],
-      [
-        "The war is still coming, Charles, and I intend to fight it, by any means necessary.",
-        "Magneto",
-        "X-Men, 2000"
-      ],
+      ["The war is still coming, Charles, and I intend to fight it, by any means necessary.", "Magneto", "X-Men, 2000"],
       ["Let's just say God works too slowly.", "Magneto", "X-Men, 2000"],
       ["Only a coward feels mighty when stepping on ants.", "Apocalypse", "X-Men '97, 2026"]
     ]) {
