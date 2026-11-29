@@ -1,3 +1,5 @@
+import type { CharacterItem } from "./index.js";
+
 /**
  * Telling a weapon from the rest of a character's gear, and reading what it does.
  *
@@ -253,6 +255,8 @@ export function classifyItemLabel(label: string, reading: WeaponReading = {}): I
  * its own notation says. Every field is optional: an absent one defers to the
  * reading, so a slot only stores what someone actually changed.
  */
+export type CoreWeaponAmmo = { loaded: boolean; reserve: number } | { shots: number };
+
 export interface SlotWeaponDetail {
   /** Whether this is a weapon at all, when the reading gets it wrong. */
   weapon?: boolean;
@@ -266,6 +270,104 @@ export interface SlotWeaponDetail {
   range?: string;
   /** Free notes about this weapon, which no system parses. */
   notes?: string;
+  coreAmmo?: CoreWeaponAmmo;
+}
+
+export function coreWeaponAmmo(
+  detail: SlotWeaponDetail | undefined,
+  singleShot: boolean,
+  startingShots = 1
+): CoreWeaponAmmo {
+  const ammo = detail?.coreAmmo;
+  if (singleShot) return ammo && "shots" in ammo ? ammo : { shots: startingShots };
+  return ammo && "loaded" in ammo ? ammo : { loaded: true, reserve: 0 };
+}
+
+export const CORE_COMBAT_RANGES = ["melee", "close", "medium", "long", "out-of-range"] as const;
+export const CORE_CAREFREE_WEAPONS = ["one-handed", "two-handed"] as const;
+export type CoreCombatRange = (typeof CORE_COMBAT_RANGES)[number];
+export type CoreCarefreeWeapon = (typeof CORE_CAREFREE_WEAPONS)[number];
+export type CoreWeaponRanges = Partial<Record<CoreCombatRange, { modifier: number; gamble: boolean } | false>>;
+
+export const CORE_COMBAT_RANGE_LABELS: Record<CoreCombatRange, string> = {
+  melee: "Melee",
+  close: "Close",
+  medium: "Medium",
+  long: "Long",
+  "out-of-range": "Out of Range"
+};
+
+export function coreShotRange(
+  weapon: { ranges: CoreWeaponRanges; explosive: boolean },
+  range?: CoreCombatRange,
+  carefree?: CoreCarefreeWeapon
+) {
+  if (carefree) return { modifier: Number(carefree === "two-handed"), gamble: false };
+  const adjustment = range ? weapon.ranges[range] : undefined;
+  if (adjustment === false) return false;
+  return {
+    modifier: adjustment?.modifier ?? 0,
+    gamble: Boolean(adjustment?.gamble || (weapon.explosive && (range === "melee" || range === "close")))
+  };
+}
+
+export function coreMayUseFullAuto(
+  weapon: { fullAutoRanges: readonly CoreCombatRange[]; singleShot: boolean; shortRange: boolean },
+  range: CoreCombatRange,
+  carefree?: CoreCarefreeWeapon
+) {
+  return carefree ? !weapon.singleShot && !weapon.shortRange : weapon.fullAutoRanges.includes(range);
+}
+
+export function coreShootingTraits(label: string, weapon: ItemClassification, catalogueItem?: CharacterItem) {
+  const traits = weapon.traits?.map((trait) => trait.trim().toLowerCase()) ?? [];
+  const jam = traits.includes("jam");
+  const rangeText = `${catalogueItem?.spec ?? ""} ${label} ${weapon.range ?? ""}`;
+  if (
+    !weapon.weapon ||
+    (!jam &&
+      catalogueItem?.category !== "Guns" &&
+      !/\b(?:Melee|Close|Medium|Long)\s+(?:[+−-]?\d|X\b)/i.test(rangeText) &&
+      !traits.some((trait) => ["single shot", "short range", "slow reload", "rapid fire"].includes(trait)))
+  )
+    return;
+  const singleShot = traits.includes("single shot");
+  const shortRange = traits.includes("short range");
+  const ranges: CoreWeaponRanges = {
+    "out-of-range": traits.includes("precision shot") ? { modifier: 0, gamble: false } : false
+  };
+  for (const range of CORE_COMBAT_RANGES) {
+    if (range === "out-of-range") continue;
+    const pattern = new RegExp(`\\b${range}\\s+([+−-]?\\d+\\s*G?|X)\\b`, "i");
+    const entry = (weapon.range?.match(pattern) ?? catalogueItem?.spec.match(pattern) ?? label.match(pattern))?.[1];
+    if (!entry) continue;
+    ranges[range] =
+      entry.toLowerCase() === "x"
+        ? false
+        : {
+            modifier: Number.parseInt(entry.replace("−", "-"), 10),
+            gamble: /g$/i.test(entry)
+          };
+  }
+  const startsWithMunitions = !catalogueItem || jam || /\bgrenade\b/i.test(catalogueItem.name);
+  const startingShots = /throwing knives/i.test(catalogueItem?.name ?? label) ? 3 : Number(startsWithMunitions);
+  const fullAutoRanges = singleShot
+    ? []
+    : CORE_COMBAT_RANGES.filter(
+        (range) => !(shortRange && range !== "melee" && range !== "close") && ranges[range] !== false
+      );
+  return {
+    singleShot,
+    shortRange,
+    startingShots,
+    jam,
+    ranges,
+    fullAutoRanges,
+    accurate: traits.includes("accurate"),
+    explosive: traits.includes("explosive"),
+    rapidFire: traits.includes("rapid fire"),
+    bulky: traits.some((trait) => /\b(?:bulky|two[- ]handed)\b/i.test(trait))
+  };
 }
 
 /**
@@ -377,6 +479,19 @@ function readDetail(value: unknown): SlotWeaponDetail | undefined {
   }
   if (typeof record.range === "string" && record.range.trim()) detail.range = record.range.trim();
   if (typeof record.notes === "string" && record.notes.trim()) detail.notes = record.notes.trim();
+  if (record.coreAmmo && typeof record.coreAmmo === "object") {
+    const ammo = record.coreAmmo as Partial<{ shots: number; loaded: boolean; reserve: number }>;
+    if (typeof ammo.shots === "number" && Number.isSafeInteger(ammo.shots) && ammo.shots >= 0)
+      detail.coreAmmo = { shots: ammo.shots };
+    else if (
+      typeof ammo.loaded === "boolean" &&
+      typeof ammo.reserve === "number" &&
+      Number.isInteger(ammo.reserve) &&
+      ammo.reserve >= 0 &&
+      ammo.reserve <= 3
+    )
+      detail.coreAmmo = { loaded: ammo.loaded, reserve: ammo.reserve };
+  }
   return Object.keys(detail).length ? detail : undefined;
 }
 

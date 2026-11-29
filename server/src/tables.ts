@@ -14,9 +14,10 @@ import { db, one } from "./db.js";
 import { availableSets, findSet, tablesForSystem } from "./table-sets.js";
 import { rollDice, type DiceResult } from "./dice.js";
 import { presentDice, withRoomDice, type DiceAudience } from "./dice-3d.js";
-import { inGameDisplayName } from "./display-name.js";
+import { roomDisplayName } from "./display-name.js";
 import { rowForRoll, rowText } from "./roll-tables.js";
 import { broadcastRoom, sendToRoomGms, sendToRoomPlayers } from "./realtime.js";
+import { roomSystemConfiguration } from "./system-composition.js";
 
 /** Browsing and rolling on the catalogue from inside a room, for the room's GM. */
 export const tableRouter = express.Router();
@@ -63,7 +64,7 @@ function publicTableMessage(roomId: number, accountId: number, body: string, det
     roomId: row.room_id,
     accountId: row.account_id,
     username: row.username,
-    displayName: inGameDisplayName(row.username, row.character_name),
+    displayName: roomDisplayName(row.room_id, row.account_id, row.username),
     kind: row.kind,
     body: row.body,
     detail: row.detail ?? undefined,
@@ -121,7 +122,7 @@ function privateTableMessage(
     roomId: privateRow.room_id,
     accountId: privateRow.account_id,
     username: privateRow.username,
-    displayName: inGameDisplayName(privateRow.username, privateRow.character_name),
+    displayName: roomDisplayName(privateRow.room_id, privateRow.account_id, privateRow.username),
     kind: "roll" as const,
     body: headline ?? `${privateRow.expression} → ${result.total}`,
     detail: result.detail,
@@ -177,13 +178,13 @@ tableRouter.get("/rooms/:roomId/tables", requireAuth, (req: AuthedRequest, res) 
   const roomId = gmRoom(req, res);
   if (!roomId) return;
   const system = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!.system;
-  res.json({ sets: availableSets().map((entry) => entry.set), roomSetId: `system:${system}` });
+  res.json({ sets: availableSets(roomId).map((entry) => entry.set), roomSetId: `system:${system}` });
 });
 
 tableRouter.get("/rooms/:roomId/tables/:setId/:tableId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = gmRoom(req, res);
   if (!roomId) return;
-  const found = findSet(String(req.params.setId));
+  const found = findSet(String(req.params.setId), roomId);
   const table = found?.tables.find((entry) => entry.id === req.params.tableId);
   if (!table) return res.status(404).json({ error: "Table not found." });
   // Where the table sits in its Markdown is the editor's business, not the roller's.
@@ -198,7 +199,9 @@ tableRouter.get("/rooms/:roomId/rules-tables/:setId/:tableId", requireAuth, (req
   const room = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId);
   if (!room || req.params.setId !== `system:${room.system}`)
     return res.status(404).json({ error: "Rules table not found." });
-  const table = tablesForSystem(room.system).find((entry) => entry.id === req.params.tableId);
+  const table = tablesForSystem(room.system, roomSystemConfiguration(roomId)?.resolved.configuration).find(
+    (entry) => entry.id === req.params.tableId
+  );
   if (!table) return res.status(404).json({ error: "Rules table not found." });
   if (role === "player" && (table as { classification?: string }).classification !== "player")
     return res.status(403).json({ error: "That rules table is not available to players." });
@@ -224,7 +227,7 @@ tableRouter.post("/rooms/:roomId/tables/roll", requireAuth, async (req: AuthedRe
     })
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a table and how the roll is shared." });
-  const found = findSet(parsed.data.setId);
+  const found = findSet(parsed.data.setId, roomId);
   const table = found?.tables.find((entry) => entry.id === parsed.data.tableId);
   if (!found || !table) return res.status(404).json({ error: "Table not found." });
 

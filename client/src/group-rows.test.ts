@@ -47,4 +47,11 @@ describe("a roster row on the sheet", () => {
   it("treats a row with no picture as having none rather than as having an empty one", () => {
     expect(flattenRow({ ...row, imageUrl: null }).imageUrl).toBeNull();
   });
+
+  it("keeps an asset's kind separate from its sheet, including a conflicting manual field", () => {
+    const asset = flattenRow({ ...row, kind: "mount", sheet: { kind: "starship", speed: 2 } });
+    expect(asset.kind).toBe("mount");
+    expect(splitRow(asset, true)).toEqual({ name: "Vetch", sheet: { speed: 2 } });
+    expect(splitRow(flattenRow({ ...row, sheet: { kind: "Narrative detail" } })).sheet.kind).toBe("Narrative detail");
+  });
 });

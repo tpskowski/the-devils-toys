@@ -9,7 +9,13 @@ import {
   remarkWikiTableBreaks,
   type WikiMentionKind
 } from "@devils-toys/shared";
-import { extractRuleHeadings, headingSlug, stripMarkdownMetadata } from "./rules";
+import {
+  extractRuleHeadings,
+  headingSlug,
+  ruleSubsectionIdPrefix,
+  stripMarkdownMetadata,
+  type RuleHeading
+} from "./rules";
 import { TableRollModal } from "./TableRollModal";
 
 export interface WikiMentionTarget {
@@ -43,6 +49,7 @@ export function isExternalMarkdownHref(href: string) {
 }
 export function RulesMarkdown({
   markdown,
+  headings,
   idPrefix,
   roomId,
   isGm,
@@ -50,6 +57,7 @@ export function RulesMarkdown({
   wikiMentions = false
 }: {
   markdown: string;
+  headings?: readonly RuleHeading[];
   idPrefix: string;
   roomId?: number;
   isGm?: boolean;
@@ -60,10 +68,14 @@ export function RulesMarkdown({
 }) {
   const [tableLink, setTableLink] = useState<{ setId: string; tableId: string }>();
   const isWiki = Boolean(onWikiMention) || wikiMentions;
-  const visibleMarkdown = stripMarkdownMetadata(isWiki ? normalizeWikiBreaks(markdown) : markdown);
+  // Search results already have metadata removed and headings mapped to their new lines.
+  const visibleMarkdown = headings
+    ? markdown
+    : stripMarkdownMetadata(isWiki ? normalizeWikiBreaks(markdown) : markdown);
   const headingIds = new globalThis.Map(
-    extractRuleHeadings(visibleMarkdown).map((heading) => [heading.line, heading.id])
+    (headings ?? extractRuleHeadings(visibleMarkdown)).map((heading) => [heading.line, heading.id])
   );
+  const knownHeadingIds = new Set(headingIds.values());
   const headingId = (line: number | undefined) => {
     const id = line ? headingIds.get(line) : undefined;
     return id ? `${idPrefix}-${id}` : undefined;
@@ -103,6 +115,11 @@ export function RulesMarkdown({
                 {children}
               </h3>
             ),
+            h4: ({ node, children, ...props }: any) => (
+              <h4 {...props} id={headingId(node?.position?.start.line)}>
+                {children}
+              </h4>
+            ),
             a: ({ node: _node, href = "", children, ...props }: any) => {
               if (href.startsWith("devils-table:")) {
                 const match = /^devils-table:([^/]+)\/([^/]+)$/.exec(href);
@@ -122,7 +139,13 @@ export function RulesMarkdown({
                 return <span>{children}</span>;
               }
               if (href.startsWith("#")) {
-                const targetId = `${idPrefix}-${headingSlug(decodeFragment(href.slice(1)))}`;
+                const fragment = decodeFragment(href.slice(1));
+                const slug = headingSlug(fragment);
+                const id =
+                  [fragment, slug, `${ruleSubsectionIdPrefix}${slug}`].find((candidate) =>
+                    knownHeadingIds.has(candidate)
+                  ) ?? slug;
+                const targetId = `${idPrefix}-${id}`;
                 return (
                   <a
                     {...props}

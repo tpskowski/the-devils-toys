@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, Swords, X } from "lucide-react";
 import type { CharacterItem, ItemClassification, SlotWeaponDetail, WeaponRangeRules } from "@devils-toys/shared";
-import { classifyItemLabel, UNKNOWN_RANGE } from "@devils-toys/shared";
+import { classifyItemLabel, coreShootingTraits, coreWeaponAmmo, UNKNOWN_RANGE } from "@devils-toys/shared";
 import { ALL_WEAPONS, allWeapons } from "./character-items";
 
 /** Traits are held as text while being edited, so a half-typed comma is not a trait. */
@@ -29,6 +29,7 @@ export function CharacterItemEditor({
   currentWeapon,
   weaponCategories,
   weaponRange,
+  coreCombatAmmo,
   traitSuggestions = [],
   onCancel,
   onSubmit
@@ -40,6 +41,7 @@ export function CharacterItemEditor({
   currentWeapon: SlotWeaponDetail | undefined;
   weaponCategories?: readonly string[];
   weaponRange?: WeaponRangeRules;
+  coreCombatAmmo?: boolean;
   traitSuggestions?: readonly string[];
   onCancel: () => void;
   onSubmit: (value: string, weapon: SlotWeaponDetail | undefined) => void;
@@ -54,6 +56,7 @@ export function CharacterItemEditor({
   const [range, setRange] = useState(currentWeapon?.range ?? "");
   const [notes, setNotes] = useState(currentWeapon?.notes ?? "");
   const [notesTouched, setNotesTouched] = useState(false);
+  const [savedAmmo, setAmmo] = useState(currentWeapon?.coreAmmo);
   const panel = useRef<HTMLDivElement>(null);
   const traitListId = useId();
   const categories = [...new Set(items.map((item) => item.category))];
@@ -61,16 +64,26 @@ export function CharacterItemEditor({
   // them under, since a weapon is what someone is usually reaching for.
   const weapons = allWeapons(items);
   const chosen = items.find((item) => item.label === value);
+  const known =
+    chosen ??
+    (coreCombatAmmo ? items.find(({ name }) => name.toLowerCase() === value.trim().toLowerCase()) : undefined);
 
-  const read: ItemClassification = chosen
+  const read: ItemClassification = known
     ? {
-        weapon: chosen.weapon,
-        ...(chosen.damage ? { damage: chosen.damage } : {}),
-        ...(chosen.traits?.length ? { traits: chosen.traits } : {}),
-        ...(chosen.range ? { range: chosen.range } : {})
+        weapon: known.weapon,
+        ...(known.damage ? { damage: known.damage } : {}),
+        ...(known.traits?.length ? { traits: known.traits } : {}),
+        ...(known.range ? { range: known.range } : {})
       }
     : classifyItemLabel(value, { weaponCategories, weaponRange });
   const isWeapon = weapon ?? read.weapon;
+  const effectiveTraits = (
+    traitsTouched || (value === current && currentWeapon?.traits) ? parseTraits(traits) : (read.traits ?? [])
+  ).map((trait) => trait.toLowerCase());
+  const shooting = coreCombatAmmo
+    ? coreShootingTraits(value, { weapon: isWeapon, traits: effectiveTraits, range: range || read.range }, known)
+    : undefined;
+  const ammo = coreWeaponAmmo({ coreAmmo: savedAmmo }, shooting?.singleShot ?? false, shooting?.startingShots);
 
   // The editor opens below a list that can be long enough to scroll, so bring it
   // into view rather than leaving the pencil looking like it did nothing.
@@ -88,6 +101,7 @@ export function CharacterItemEditor({
     setRange("");
     setNotes("");
     setNotesTouched(false);
+    setAmmo(undefined);
   }
 
   /**
@@ -101,9 +115,13 @@ export function CharacterItemEditor({
     if (isWeapon) {
       const typed = parseTraits(traits);
       if (damage.trim() && damage.trim() !== read.damage) detail.damage = damage.trim();
-      const hasTraitOverride = currentWeapon && Object.hasOwn(currentWeapon, "traits");
+      const hasTraitOverride = value === current && currentWeapon && Object.hasOwn(currentWeapon, "traits");
       if ((traitsTouched || hasTraitOverride) && !sameTraits(typed, read.traits ?? [])) detail.traits = typed;
-      if (!typed.length && (read.traits?.length || currentWeapon?.traitsCleared)) {
+      if (
+        !typed.length &&
+        (traitsTouched || hasTraitOverride) &&
+        (read.traits?.length || currentWeapon?.traitsCleared)
+      ) {
         detail.traits = [];
         detail.traitsCleared = true;
       }
@@ -111,6 +129,7 @@ export function CharacterItemEditor({
       if (notes.trim()) detail.notes = notes.trim();
       // Omitting a note from a newly written record clears one that was stored.
       if (notesTouched && !notes.trim()) delete detail.notes;
+      if (shooting && savedAmmo) detail.coreAmmo = ammo;
     }
     return Object.keys(detail).length ? detail : undefined;
   }
@@ -207,6 +226,50 @@ export function CharacterItemEditor({
               ))}
             </datalist>
           )}
+          {shooting &&
+            ("shots" in ammo ? (
+              <label>
+                Munitions
+                <input
+                  type="number"
+                  min={0}
+                  value={ammo.shots}
+                  onChange={(event) => setAmmo({ shots: Math.max(0, Math.trunc(Number(event.target.value))) })}
+                />
+              </label>
+            ) : (
+              <>
+                <label>
+                  Loaded mag
+                  <input
+                    type="checkbox"
+                    checked={ammo.loaded}
+                    onChange={(event) => setAmmo({ ...ammo, loaded: event.target.checked })}
+                  />
+                </label>
+                <label>
+                  Spare mags
+                  <input
+                    type="number"
+                    min={0}
+                    max={3}
+                    value={ammo.reserve}
+                    onChange={(event) =>
+                      setAmmo({ ...ammo, reserve: Math.min(3, Math.max(0, Math.trunc(Number(event.target.value)))) })
+                    }
+                  />
+                </label>
+                {!ammo.loaded && ammo.reserve > 0 && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setAmmo({ loaded: true, reserve: ammo.reserve - 1 })}
+                  >
+                    Reload ({effectiveTraits.includes("slow reload") ? "Full Action" : "Quick Action"})
+                  </button>
+                )}
+              </>
+            ))}
           <label className="character-item-weapon-notes">
             Notes
             <textarea

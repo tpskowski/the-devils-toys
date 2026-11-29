@@ -2,11 +2,13 @@ import express from "express";
 import { z } from "zod";
 import {
   classifyItem,
+  encounterResources,
   itemDamage,
   itemRange,
   splitItemLabel,
   weaponsInHand,
   type ItemClassification,
+  type CharacterSheetDefinition,
   type SystemId
 } from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
@@ -26,9 +28,11 @@ import { roomHirelings } from "./group.js";
 import { groupRow, publicHireling, type SheetRow } from "./group-rows.js";
 import { broadcastRoom } from "./realtime.js";
 import { presentDice, withRoomDice } from "./dice-3d.js";
-import { npcCatalog, validateStatblock } from "./npcs.js";
-import { parseNpcStatblock } from "./npc-statblocks.js";
+import { findCatalogNpc, validateStatblock } from "./npcs.js";
+import { editableEncounterNpcTextFields, parseNpcStatblock } from "./npc-statblocks.js";
 import { systemOrThrow } from "./systems.js";
+import { isCoreCombatRoom } from "./core-combat.js";
+import { coreHeatStatus, readCoreMission } from "./core-heat.js";
 
 export const encounterRouter = express.Router();
 
@@ -44,6 +48,8 @@ interface EncounterRow {
   notes: string;
   display: "map" | "zones";
   individual_initiative: number;
+  core_adrenaline: number;
+  core_reaction_round: number;
   created_by: number;
   created_at: string;
   updated_at: string;
@@ -130,10 +136,10 @@ function validateMedia(roomId: number, mediaId: number | null | undefined) {
   return { media };
 }
 
-function hpKeys(system: SystemId, hireling: boolean) {
-  const definition = hireling
-    ? systemOrThrow(system).groupPage?.hirelings?.sheet
-    : systemOrThrow(system).characterSheet;
+function hpKeys(system: SystemId, hireling: boolean, characterSheet?: CharacterSheetDefinition) {
+  const definition =
+    characterSheet ??
+    (hireling ? systemOrThrow(system).groupPage?.hirelings?.sheet : systemOrThrow(system).characterSheet);
   const fields = definition?.sections.flatMap((section) => section.fields) ?? [];
   return {
     current: fields.some((field) => field.key === "hpCurrent") ? "hpCurrent" : undefined,
@@ -340,6 +346,8 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
   const encounter = one<EncounterRow>("SELECT * FROM encounters WHERE id = ? AND room_id = ?", encounterId, roomId);
   if (!encounter || (context.role === "player" && !encounter.active)) return;
   const hirelings = hirelingsById(roomId);
+  const coreDirector = context.role === "gm" && isCoreCombatRoom(roomId, context.system);
+  const heatFeatBonus = coreDirector ? coreHeatStatus(roomId, readCoreMission(roomId).group).featBonus : 0;
   // Built once here rather than per weapon per combatant: resolving the room's
   // overlay costs two queries and a copy of the whole catalogue, and a fight
   // with a dozen creatures asked for it two dozen times.
@@ -373,14 +381,17 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
       const visible = findVisibleCharacter(accountId, roomId, row.character_id);
       if (!visible) return [];
       const character = publicCharacter(visible.row as CharacterRow, roomId);
+      const definition = character.sheetDefinition ?? systemOrThrow(context.system).characterSheet;
+      const keys = hpKeys(context.system, false, definition);
       return [
         {
           ...common,
           sourceId: row.character_id,
           name: character.name,
           imageUrl: character.portraitUrl,
-          hpCurrent: character.sheet.hpCurrent ?? null,
-          hpMax: character.sheet.hpMax ?? null,
+          hpCurrent: keys.current ? (character.sheet[keys.current] ?? null) : undefined,
+          hpMax: keys.maximum ? (character.sheet[keys.maximum] ?? null) : undefined,
+          resources: encounterResources(definition, character.sheet),
           armor: sheetArmor(context.system, character.sheet as Record<string, unknown>, false),
           criticalDamage: markedCritical(context.system, character.sheet as Record<string, unknown>),
           ...sheetWeapons(context.system, character.sheet as Record<string, unknown>, false),
@@ -426,6 +437,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
         criticalDamage: markedCritical(context.system, statblock(row.statblock_json)),
         ...statblockWeapons(context.system, catalogue, statblock(row.statblock_json)),
         statblock: context.role === "gm" ? statblock(row.statblock_json) : undefined,
+        heatFeatBonus: row.side === "enemies" && heatFeatBonus ? heatFeatBonus : undefined,
         npcId: context.role === "gm" ? row.npc_id : undefined
       }
     ];
@@ -435,6 +447,8 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     id: encounter.id,
     name: encounter.name,
     active: Boolean(encounter.active),
+    coreAdrenaline: coreDirector ? encounter.core_adrenaline : undefined,
+    coreReactionRound: coreDirector ? encounter.core_reaction_round : undefined,
     media,
     notes: context.role === "gm" ? encounter.notes : undefined,
     display: encounter.display === "zones" ? "zones" : "map",
@@ -538,11 +552,14 @@ encounterRouter.patch("/rooms/:roomId/encounters/:encounterId", requireAuth, (re
       notes: z.string().max(10000).optional(),
       mediaId: z.number().int().positive().nullable().optional(),
       display: z.enum(["map", "zones"]).optional(),
-      individualInitiative: z.boolean().optional()
+      individualInitiative: z.boolean().optional(),
+      coreAdrenalineDelta: z.union([z.literal(-1), z.literal(1)]).optional()
     })
     .refine((value) => Object.keys(value).length > 0)
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid encounter update." });
+  if (parsed.data.coreAdrenalineDelta !== undefined && !isCoreCombatRoom(roomId, existing.context.system))
+    return res.status(400).json({ error: "Director Adrenaline is available in Core encounters." });
   if (parsed.data.individualInitiative && !systemOrThrow(existing.context.system).initiative.allowIndividualVariant)
     return res.status(400).json({ error: "Individual initiative is not available for this system." });
   const media = validateMedia(roomId, parsed.data.mediaId);
@@ -550,6 +567,7 @@ encounterRouter.patch("/rooms/:roomId/encounters/:encounterId", requireAuth, (re
   db.prepare(
     `UPDATE encounters SET name = COALESCE(?, name), notes = COALESCE(?, notes), media_id = CASE WHEN ? THEN ? ELSE media_id END,
        display = COALESCE(?, display), individual_initiative = COALESCE(?, individual_initiative),
+       core_adrenaline = MAX(0, core_adrenaline + ?),
        updated_at = CURRENT_TIMESTAMP WHERE id = ? AND room_id = ?`
   ).run(
     parsed.data.name ?? null,
@@ -558,6 +576,7 @@ encounterRouter.patch("/rooms/:roomId/encounters/:encounterId", requireAuth, (re
     parsed.data.mediaId ?? null,
     parsed.data.display ?? null,
     parsed.data.individualInitiative === undefined ? null : parsed.data.individualInitiative ? 1 : 0,
+    parsed.data.coreAdrenalineDelta ?? 0,
     existing.encounter.id,
     roomId
   );
@@ -591,10 +610,10 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/activate", requireA
     return res.status(409).json({ error: `Another encounter is active: ${active.name}.`, requiresConfirmation: true });
   db.exec("BEGIN IMMEDIATE");
   try {
-    db.prepare("UPDATE encounters SET active = 0 WHERE room_id = ? AND active = 1 AND id <> ?").run(
-      roomId,
-      existing.encounter.id
-    );
+    db.prepare(
+      `UPDATE encounters SET active = 0, core_reaction_round = -ABS(core_reaction_round)
+      WHERE room_id = ? AND active = 1 AND id <> ?`
+    ).run(roomId, existing.encounter.id);
     db.prepare("UPDATE encounters SET active = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND room_id = ?").run(
       existing.encounter.id,
       roomId
@@ -612,12 +631,42 @@ encounterRouter.delete("/rooms/:roomId/encounters/:encounterId/activate", requir
   const roomId = gmRoom(req, res);
   if (!roomId) return;
   const result = db
-    .prepare("UPDATE encounters SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND room_id = ?")
+    .prepare(
+      `UPDATE encounters SET active = 0, core_reaction_round = -ABS(core_reaction_round),
+      updated_at = CURRENT_TIMESTAMP WHERE id = ? AND room_id = ?`
+    )
     .run(Number(req.params.encounterId), roomId);
   if (!result.changes) return res.status(404).json({ error: "Encounter not found." });
   broadcastRoom(roomId, { type: "encounters-updated" });
   res.status(204).end();
 });
+
+encounterRouter.post(
+  "/rooms/:roomId/encounters/:encounterId/core-reaction-turn",
+  requireAuth,
+  (req: AuthedRequest, res) => {
+    const roomId = gmRoom(req, res);
+    if (!roomId) return;
+    const existing = encounterForGm(req.account!.id, roomId, Number(req.params.encounterId));
+    if (!existing || !isCoreCombatRoom(roomId, existing.context.system))
+      return res.status(404).json({ error: "Core Reaction Turns are unavailable in this encounter." });
+    const input = z.object({ open: z.boolean(), expectedRound: z.number().int() }).strict().safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: "Choose whether to open or close the Reaction Turn." });
+    const { open, expectedRound } = input.data;
+    if (open === expectedRound > 0)
+      return res.status(409).json({ error: "The Reaction Turn is already in that state." });
+    const next = open ? Math.abs(expectedRound) + 1 : -expectedRound;
+    const changed = db
+      .prepare(
+        `UPDATE encounters SET core_reaction_round = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE room_id = ? AND id = ? AND active = 1 AND core_reaction_round = ?`
+      )
+      .run(next, roomId, existing.encounter.id, expectedRound);
+    if (!changed.changes) return res.status(409).json({ error: "The active encounter or Reaction Turn changed." });
+    broadcastRoom(roomId, { type: "encounters-updated" });
+    res.json({ encounter: visibleEncounter(req.account!.id, roomId, existing.encounter.id) });
+  }
+);
 
 encounterRouter.patch("/rooms/:roomId/encounters/:encounterId/sides/:side", requireAuth, (req: AuthedRequest, res) => {
   const roomId = gmRoom(req, res);
@@ -748,6 +797,7 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
       hirelingId: z.number().int().positive().optional(),
       npcId: z.number().int().positive().optional(),
       catalogName: z.string().trim().min(1).max(200).optional(),
+      catalogId: z.string().trim().min(1).max(240).optional(),
       newNpc: z
         .object({
           name: z.string().trim().min(1).max(100),
@@ -769,11 +819,14 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
     return res.status(400).json({ error: "Choose a character." });
   if (body.kind === "hireling" && body.hirelingId === undefined)
     return res.status(400).json({ error: "Choose a hireling." });
-  if (body.kind === "npc" && body.npcId === undefined && body.catalogName === undefined && body.newNpc === undefined)
-    return res.status(400).json({ error: "Choose an NPC." });
+  const npcSources = [
+    body.npcId !== undefined,
+    body.catalogId !== undefined || body.catalogName !== undefined,
+    body.newNpc !== undefined
+  ].filter(Boolean).length;
+  if ((body.kind === "npc" && npcSources !== 1) || (body.kind !== "npc" && npcSources))
+    return res.status(400).json({ error: "Choose one NPC source." });
   if (body.newNpc) {
-    if (body.kind !== "npc" || body.npcId !== undefined || body.catalogName !== undefined)
-      return res.status(400).json({ error: "Choose one NPC source." });
     const error = validateStatblock(existing.context.system, body.newNpc.statblock);
     if (error) return res.status(400).json({ error });
   }
@@ -800,13 +853,12 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
     if (body.newNpc) {
       sourceName = body.newNpc.name;
       snapshot = body.newNpc.statblock;
-    } else if (body.catalogName !== undefined) {
-      const entry = npcCatalog(existing.context.system).find((candidate) => candidate.name === body.catalogName);
+    } else if (body.catalogId !== undefined || body.catalogName !== undefined) {
+      const entry = findCatalogNpc(existing.context.system, roomId, { id: body.catalogId, name: body.catalogName });
       if (!entry) return res.status(404).json({ error: "Built-in bestiary entry not found." });
-      const parsedNpc = parseNpcStatblock(existing.context.system, entry.markdown);
       catalogMarkdown = entry.markdown;
       sourceName = body.name ?? entry.name;
-      snapshot = parsedNpc.fields;
+      snapshot = entry.statblock ?? parseNpcStatblock(existing.context.system, entry.markdown).fields;
     } else {
       const npc = one<{ id: number; name: string; statblock_json: string }>(
         "SELECT id, name, statblock_json FROM custom_npcs WHERE id = ? AND room_id = ?",
@@ -846,7 +898,8 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
         npcId = Number(result.lastInsertRowid);
       }
     }
-    const hp = body.kind === "npc" && typeof snapshot.hp === "number" ? Number(snapshot.hp) : null;
+    const hpKey = systemOrThrow(existing.context.system).npcStatblock.hitPointsKey;
+    const hp = body.kind === "npc" && typeof snapshot[hpKey] === "number" ? Number(snapshot[hpKey]) : null;
     const result = db
       .prepare(
         `INSERT INTO encounter_combatants (encounter_id, kind, character_id, npc_id, hireling_id, name, side, sort_order, hp_current, hp_max, statblock_json)
@@ -911,7 +964,16 @@ encounterRouter.patch(
         sortOrder: z.number().int().optional(),
         included: z.boolean().optional(),
         conditions: z.string().max(2000).optional(),
+        statblockText: z
+          .object({ key: z.string(), value: z.string().max(10000) })
+          .strict()
+          .optional(),
         hpCurrent: z.number().int().optional(),
+        /** Manual values for meters explicitly offered by this Hero's sheet. */
+        resourceValues: z
+          .record(z.string(), z.number().finite())
+          .refine((value) => Object.keys(value).length > 0)
+          .optional(),
         /** Scores spent past 0 HP, keyed by the system's attribute ids. */
         attributes: z.record(z.string(), z.number().int().min(0)).optional(),
         /** Which zone they are standing in, or null for none. */
@@ -924,6 +986,7 @@ encounterRouter.patch(
         /** Monolith's mark for failing the save that follows a spent attribute. */
         criticalDamage: z.boolean().optional()
       })
+      .strict()
       .refine((value) => Object.keys(value).length > 0)
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid combatant update." });
@@ -937,6 +1000,7 @@ encounterRouter.patch(
       const ownScores = keys.every(
         (key) =>
           key === "hpCurrent" ||
+          key === "resourceValues" ||
           key === "attributes" ||
           key === "zoneId" ||
           key === "mapPosition" ||
@@ -949,6 +1013,38 @@ encounterRouter.patch(
       // the sheet answers it: as one they cannot see.
       if (row.kind === "character" && !findAccessibleCharacter(req.account!.id, roomId, row.character_id!))
         return res.status(404).json({ error: "Character not found." });
+    }
+    if (parsed.data.statblockText) {
+      const { key, value } = parsed.data.statblockText;
+      if (
+        row.kind !== "npc" ||
+        Object.keys(parsed.data).length !== 1 ||
+        !editableEncounterNpcTextFields(systemOrThrow(context.system).npcStatblock).includes(key)
+      )
+        return res.status(400).json({ error: "This NPC field cannot be edited here." });
+      const fields = { ...statblock(row.statblock_json), [key]: value };
+      db.prepare("UPDATE encounter_combatants SET statblock_json = ? WHERE id = ?").run(JSON.stringify(fields), row.id);
+      broadcastRoom(roomId, { type: "encounters-updated" });
+      return res.json({ encounter: visibleEncounter(req.account!.id, roomId, existing.encounter.id) });
+    }
+    if (parsed.data.resourceValues) {
+      // Resource-only requests use the sheet's atomic writer. Combining encounter
+      // metadata here would allow one half to commit before the other failed.
+      if (Object.keys(parsed.data).length !== 1 || row.kind !== "character")
+        return res.status(400).json({ error: "Update character resources separately from encounter details." });
+      const accessible = findAccessibleCharacter(req.account!.id, roomId, row.character_id!);
+      if (!accessible) return res.status(404).json({ error: "Character not found." });
+      const character = publicCharacter(accessible.row as CharacterRow, roomId);
+      const definition = character.sheetDefinition ?? systemOrThrow(context.system).characterSheet;
+      const allowed = new Set(encounterResources(definition, character.sheet).map((resource) => resource.field.key));
+      if (Object.keys(parsed.data.resourceValues).some((key) => !allowed.has(key)))
+        return res.status(400).json({ error: "This Hero does not offer that encounter resource." });
+      const result = updateCharacter(req.account!.id, roomId, row.character_id!, {
+        sheetPatch: parsed.data.resourceValues
+      });
+      if ("error" in result) return res.status(result.status).json({ error: result.error });
+      broadcastRoom(roomId, { type: "encounters-updated" });
+      return res.json({ encounter: visibleEncounter(req.account!.id, roomId, existing.encounter.id) });
     }
     if (parsed.data.side !== undefined && !validSide(existing.context.system, parsed.data.side))
       return res.status(400).json({ error: "Unknown encounter side." });
@@ -976,7 +1072,14 @@ encounterRouter.patch(
       scores[mark.key] = parsed.data.criticalDamage;
     }
     if (parsed.data.hpCurrent !== undefined && row.kind !== "npc") {
-      const keys = hpKeys(existing.context.system, row.kind === "hireling");
+      const accessible =
+        row.kind === "character" ? findAccessibleCharacter(req.account!.id, roomId, row.character_id!) : undefined;
+      if (row.kind === "character" && !accessible) return res.status(404).json({ error: "Character not found." });
+      const keys = hpKeys(
+        existing.context.system,
+        row.kind === "hireling",
+        accessible ? publicCharacter(accessible.row as CharacterRow, roomId).sheetDefinition : undefined
+      );
       if (!keys.current) return res.status(400).json({ error: `This system has no ${row.kind} HP field.` });
       scores[keys.current] = parsed.data.hpCurrent;
     }
@@ -1092,28 +1195,32 @@ encounterRouter.post(
     if (rules.sideOrder !== "roll" || !rules.roll)
       return res.status(400).json({ error: "This system does not roll for initiative." });
 
-    const combatants = all<CombatantRow>(
-      "SELECT * FROM encounter_combatants WHERE encounter_id = ? AND included = 1",
-      existing.encounter.id
-    );
-    const bestPartyDex = combatants.reduce((best, row) => {
-      if (row.kind !== "character" || row.character_id === null) return best;
-      const visible = findVisibleCharacter(req.account!.id, roomId, row.character_id);
-      const sheet = visible
-        ? (publicCharacter(visible.row as CharacterRow, roomId).sheet as Record<string, unknown>)
-        : {};
-      const modifier = Number(sheet.dexModifier);
-      return Number.isFinite(modifier) && modifier > best ? modifier : best;
-    }, 0);
-
-    // Resolve every side before writing any of them: a failed throw changes none.
-    const rolledSides = await withRoomDice(roomId, req.account!.id, () =>
-      sidesFor(existing.context.system).map((side) => {
-        const modifier = side.id === "party" && rules.roll!.modifierFrom === "best-dex" ? bestPartyDex : 0;
+    const partyModifier = () => {
+      if (rules.roll?.modifierFrom !== "best-dex") return 0;
+      const combatants = all<CombatantRow>(
+        "SELECT * FROM encounter_combatants WHERE encounter_id = ? AND included = 1",
+        existing.encounter.id
+      );
+      return combatants.reduce((best, row) => {
+        if (row.kind !== "character" || row.character_id === null) return best;
+        const visible = findVisibleCharacter(req.account!.id, roomId, row.character_id);
+        if (!visible) return best;
+        const modifier = Number(publicCharacter(visible.row, roomId).sheet.dexModifier);
+        return Number.isFinite(modifier) && modifier > best ? modifier : best;
+      }, 0);
+    };
+    // Physical dice replay the same expression while their faces are prepared.
+    let rolledModifier: number | undefined;
+    const rolledSides = await withRoomDice(roomId, req.account!.id, () => {
+      const bestPartyDex = (rolledModifier ??= partyModifier());
+      return sidesFor(existing.context.system).map((side) => {
+        const modifier = side.id === "party" ? bestPartyDex : 0;
         const expression = `${rules.roll!.dice}${modifier ? (modifier > 0 ? `+${modifier}` : String(modifier)) : ""}`;
         return { side, rolled: rollDice(expression) };
-      })
-    );
+      });
+    });
+    if (partyModifier() !== rolledModifier)
+      return res.status(409).json({ error: "Party initiative changed while the dice were rolling. Roll again." });
     const update = db.prepare("UPDATE encounter_sides SET initiative = ? WHERE encounter_id = ? AND side = ?");
     const diceAnimations = [];
     for (const { side, rolled } of rolledSides) {

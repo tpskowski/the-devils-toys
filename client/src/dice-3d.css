@@ -117,8 +117,7 @@
   border: 1px solid var(--line);
   cursor: pointer;
 }
-.dice-preferences button,
-.dice-appearance-toggle {
+.dice-preferences button {
   min-height: 38px;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -130,14 +129,8 @@
     sans-serif;
   cursor: pointer;
 }
-.dice-preferences button:hover,
-.dice-appearance-toggle:hover {
+.dice-preferences button:hover {
   border-color: var(--accent);
-}
-.dice-appearance-toggle {
-  width: 100%;
-  text-align: left;
-  margin-top: 12px;
 }
 .dice-custom-select {
   display: grid;

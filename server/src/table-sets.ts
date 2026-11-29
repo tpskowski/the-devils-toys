@@ -6,6 +6,8 @@ import {
   tableLinkProblems,
   tableSummary,
   TABLE_TAG_SLUG,
+  resolveSystemConfiguration,
+  type SystemConfiguration,
   type RollTable,
   type RollTableSet,
   type SystemId,
@@ -25,6 +27,7 @@ import {
   tablesForSetJson,
   type CatalogRollTable
 } from "./table-json.js";
+import { roomSystemConfiguration } from "./system-composition.js";
 
 /**
  * The table catalogue itself: what sets exist, and how a set is created, edited,
@@ -49,17 +52,36 @@ export function forgetSystemTables(system?: SystemId) {
   else systemTables.delete(system);
 }
 
-export function tablesForSystem(system: SystemId) {
+export function allTablesForSystem(system: SystemId) {
   const cached = systemTables.get(system);
   if (cached) return cached;
-  const source = systemOrThrow(system).sourceDocuments[0];
-  if (!source?.tablesFile) throw new Error(`${systemOrThrow(system).name} has no sourceDocument.tablesFile.`);
-  const parsed = tablesForSetJson(system, source.tablesFile).map((table) => ({
-    ...table,
-    tags: mergeTags(systemOrThrow(system).tableCatalog.tags, table.tags, tagVocabulary())
-  }));
+  const documents = systemOrThrow(system).sourceDocuments;
+  const files = [...new Set(documents.flatMap((source) => (source.tablesFile ? [source.tablesFile] : [])))];
+  if (!files.length) throw new Error(`${systemOrThrow(system).name} has no sourceDocument.tablesFile.`);
+  const parsed = files
+    .flatMap((file) =>
+      tablesForSetJson(system, file).map((table) => {
+        const requires = [
+          ...new Set([
+            ...(table.requires ?? []),
+            ...documents.filter((source) => source.tablesFile === file).flatMap((source) => source.tablesRequires ?? [])
+          ])
+        ];
+        return { ...table, ...(requires.length ? { requires } : {}) };
+      })
+    )
+    .map((table) => ({
+      ...table,
+      tags: mergeTags(systemOrThrow(system).tableCatalog.tags, table.tags, tagVocabulary())
+    }));
   systemTables.set(system, parsed);
   return parsed;
+}
+
+export function tablesForSystem(system: SystemId, configuration?: SystemConfiguration) {
+  const composition = systemOrThrow(system).composition;
+  const enabled = new Set(composition ? resolveSystemConfiguration(composition, configuration).moduleIds : []);
+  return allTablesForSystem(system).filter((table) => (table.requires ?? []).every((id) => enabled.has(id)));
 }
 
 export function customSets() {
@@ -90,10 +112,16 @@ function mergeTags(
 }
 
 /** Every set a GM can switch between: installed systems, repository sets, then custom sets. */
-export function availableSets(): { set: RollTableSet; tables: RollTable[] }[] {
+export function availableSets(roomId?: number): { set: RollTableSet; tables: CatalogRollTable[] }[] {
   const vocabulary = tagVocabulary();
+  const roomSystem =
+    roomId === undefined ? undefined : one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId)?.system;
+  const configuration = roomId === undefined ? undefined : roomSystemConfiguration(roomId)?.resolved.configuration;
   const system = allSystems().map((entry) => {
-    const tables = tablesForSystem(entry.id);
+    const tables =
+      roomId === undefined
+        ? allTablesForSystem(entry.id)
+        : tablesForSystem(entry.id, entry.id === roomSystem ? configuration : undefined);
     return {
       set: {
         id: `system:${entry.id}`,
@@ -138,8 +166,15 @@ export function availableSets(): { set: RollTableSet; tables: RollTable[] }[] {
   return [...system, ...repository, ...custom];
 }
 
-export function findSet(setId: string) {
-  return availableSets().find((entry) => entry.set.id === setId);
+export function findSet(setId: string, roomId?: number) {
+  return availableSets(roomId).find((entry) => entry.set.id === setId);
+}
+
+/** System classifications are a boundary in the editor as well as in a room. */
+export function readableSet(entry: ReturnType<typeof findSet>, role: "player" | "gm" | "admin") {
+  if (!entry || role !== "player" || entry.set.origin !== "system") return entry;
+  const tables = entry.tables.filter((table) => table.classification === "player");
+  return { set: { ...entry.set, tables: tables.map(tableSummary) }, tables };
 }
 
 /**
@@ -181,7 +216,10 @@ tableSetRouter.get("/table-sets", requireAuth, (req: AuthedRequest, res) => {
   refreshInstalledSystems();
   const updated = new Map(customSets().map((row) => [`custom:${row.id}`, row.updated_at]));
   res.json({
-    sets: availableSets().map((entry) => ({ ...entry.set, updatedAt: updated.get(entry.set.id) })),
+    sets: availableSets()
+      .map((entry) => readableSet(entry, req.account!.role)!)
+      .filter((entry) => req.account!.role !== "player" || entry.set.origin !== "system" || entry.tables.length)
+      .map((entry) => ({ ...entry.set, updatedAt: updated.get(entry.set.id) })),
     canEdit: req.account!.role !== "player",
     canAdminister: req.account!.role === "admin"
   });
@@ -200,7 +238,7 @@ tableSetRouter.get("/table-sets/:setId", requireAuth, (req: AuthedRequest, res) 
       set: {
         id: setId,
         name: system.tableCatalog.label,
-        tables: tablesForSystem(system.id),
+        tables: readableSet(findSet(setId), req.account!.role)!.tables,
         tags: knownTags(system.tableCatalog.tags),
         updatedAt: null,
         readOnly: true

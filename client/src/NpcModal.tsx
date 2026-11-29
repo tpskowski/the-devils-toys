@@ -8,6 +8,7 @@ import { TagChips, TagField } from "./TagField";
 import { npcRevealCopy } from "./npc-visibility";
 
 interface BuiltInNpc {
+  id?: string;
   name: string;
   markdown: string;
 }
@@ -33,14 +34,23 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
     const result = await api<{ catalog: BuiltInNpc[]; custom: CustomNpc[] }>(`/api/rooms/${roomId}/npcs`);
     setCatalog(result.catalog);
     setCustom(result.custom);
-    setSelected(preferred ?? selected ?? (result.catalog[0] ? `builtin:${result.catalog[0].name}` : undefined));
+    setSelected(
+      preferred ??
+        selected ??
+        (result.catalog[0] ? `builtin:${result.catalog[0].id ?? result.catalog[0].name}` : undefined)
+    );
   }
   useEffect(() => {
     load().catch((cause: Error) => setError(cause.message));
   }, [roomId, revision]);
 
   const items = [
-    ...catalog.map((npc) => ({ key: `builtin:${npc.name}`, name: npc.name, kind: "System", tags: [] as string[] })),
+    ...catalog.map((npc) => ({
+      key: `builtin:${npc.id ?? npc.name}`,
+      name: npc.name,
+      kind: "System",
+      tags: [] as string[]
+    })),
     ...custom.map((npc) => ({
       key: `custom:${npc.id}`,
       name: npc.name,
@@ -51,7 +61,7 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
     // rather than the cast gaining a second box beside the first.
   ].filter((npc) => npc.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || tagsMatch(npc.tags, query));
   const builtIn = selected?.startsWith("builtin:")
-    ? catalog.find((npc) => `builtin:${npc.name}` === selected)
+    ? catalog.find((npc) => `builtin:${npc.id ?? npc.name}` === selected)
     : undefined;
   const customNpc = selected?.startsWith("custom:") ? custom.find((npc) => `custom:${npc.id}` === selected) : undefined;
 

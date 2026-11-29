@@ -42,6 +42,7 @@ const dicePresentationShape = z.union([
   z.literal(secondDieShape),
   ...otherDieShapes.map((shape) => z.literal(shape))
 ]);
+const fieldOption = z.object({ value: nonEmpty, label: nonEmpty, rulesQuery: nonEmpty.optional() }).strict();
 
 const characterFieldKind = z.enum(["text", "number", "checkbox", "textarea", "entries", "vices"]);
 
@@ -50,7 +51,44 @@ const characterField = z
     key: nonEmpty,
     label: z.string(),
     kind: characterFieldKind,
+    rulesQuery: z.string().optional(),
     placeholder: z.string().optional(),
+    options: z.array(fieldOption).min(1).optional(),
+    defaultValue: z.union([z.string(), z.number().finite(), z.boolean()]).optional(),
+    inEncounter: z.boolean().optional(),
+    meter: z
+      .object({
+        max: z.number().int().min(1).max(24),
+        capacityKey: nonEmpty.optional(),
+        clickable: z.boolean().optional(),
+        hideLabel: z.boolean().optional(),
+        shape: z.enum(["diamond", "box", "circle", "shield", "bolt", "dollar"]),
+        presentation: z.enum(["badge", "strip", "cylinder"]).optional(),
+        spinSound: z
+          .string()
+          .regex(/^[a-z][a-z0-9-]*$/)
+          .optional(),
+        caption: nonEmpty.optional(),
+        check: z
+          .object({
+            label: nonEmpty,
+            sides: z.number().int().min(2).max(100),
+            successLabel: nonEmpty,
+            failureLabel: nonEmpty,
+            successSound: z.string().regex(/^[a-z][a-z0-9-]*$/),
+            failureSound: z.string().regex(/^[a-z][a-z0-9-]*$/)
+          })
+          .strict()
+          .optional(),
+        hint: nonEmpty.optional(),
+        markers: z
+          .array(
+            z.object({ at: z.number().int().min(1).max(24), label: nonEmpty, reminder: nonEmpty.optional() }).strict()
+          )
+          .optional()
+      })
+      .strict()
+      .optional(),
     roll: z
       .object({ kind: z.literal("save"), label: z.string() })
       .strict()
@@ -64,12 +102,16 @@ const characterSection = z
   .object({
     id: nonEmpty,
     label: z.string(),
-    layout: z.literal("paired-current-max").optional(),
+    layout: z.enum(["paired-current-max", "meters"]).optional(),
+    hideHeader: z.boolean().optional(),
+    rulesQuery: z.string().optional(),
     fields: z.array(characterField)
   })
   .strict();
 
-const groupSection = z.object({ id: nonEmpty, label: z.string(), fields: z.array(groupField) }).strict();
+const groupSection = z
+  .object({ id: nonEmpty, label: z.string(), visibility: z.literal("gm").optional(), fields: z.array(groupField) })
+  .strict();
 
 const weaponRange = z.object({ melee: z.array(z.string()), ranged: z.array(z.string()) }).strict();
 
@@ -78,6 +120,7 @@ const characterList = z
     key: nonEmpty,
     label: z.string(),
     slots: z.array(z.string()),
+    rulesQuery: z.string().optional(),
     slotTypes: z.array(z.string()).optional(),
     groupStarts: z.array(z.number().int().nonnegative()).optional(),
     editInDialog: z.boolean().optional(),
@@ -89,7 +132,7 @@ const characterList = z
   .strict();
 
 /** A named arrangement the client knows how to draw, chosen rather than shipped. */
-const sheetLayout = z
+const railsLayout = z
   .object({
     kind: z.literal("rails"),
     left: z.array(z.string()).optional(),
@@ -102,7 +145,25 @@ const sheetLayout = z
   .strict();
 
 const characterSheet = z
-  .object({ sections: z.array(characterSection), lists: z.array(characterList), layout: sheetLayout.optional() })
+  .object({
+    sections: z.array(characterSection),
+    lists: z.array(characterList),
+    layout: z
+      .union([
+        railsLayout,
+        z
+          .object({
+            kind: z.literal("folio"),
+            title: nonEmpty,
+            identity: nonEmpty,
+            stats: z.array(nonEmpty),
+            main: z.array(nonEmpty),
+            aside: z.array(nonEmpty)
+          })
+          .strict()
+      ])
+      .optional()
+  })
   .strict();
 
 const starshipSize = z
@@ -145,6 +206,13 @@ const groupAsset = z
     label: z.string(),
     singularLabel: z.string(),
     emptyHint: z.string().optional(),
+    rulesQuery: z.string().optional(),
+    profiles: z
+      .array(z.object({ id: nonEmpty, label: nonEmpty, requires: z.array(nonEmpty), sheet: starshipSheet }).strict())
+      .min(1)
+      .optional(),
+    defaultProfile: nonEmpty.optional(),
+    defaultProfilesByBase: z.record(nonEmpty).optional(),
     sheet: starshipSheet
   })
   .strict();
@@ -153,6 +221,7 @@ const abilityRoll = z.object({ currentKey: nonEmpty, maximumKey: nonEmpty, dice:
 
 const groupPage = z
   .object({
+    label: nonEmpty.optional(),
     sections: z.array(groupSection),
     hirelings: z
       .object({
@@ -200,6 +269,11 @@ const saveOutcomes = z.object({ success: z.string(), failure: z.string() }).stri
 
 const dice = z
   .object({
+    defaultSides: z
+      .union([z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(20)])
+      .optional(),
+    rollHint: z.string().optional(),
+    matchingPool: z.literal("directors-cut").optional(),
     save: z
       .object({
         sides: z.literal(20),
@@ -215,7 +289,8 @@ const dice = z
           })
           .strict()
       })
-      .strict(),
+      .strict()
+      .optional(),
     damage: z
       .object({
         impairedSides: z.literal(4),
@@ -278,7 +353,8 @@ const npcStatblock = z
             key: nonEmpty,
             label: z.string(),
             kind: z.enum(["number", "text"]),
-            inSummary: z.boolean().optional()
+            inSummary: z.boolean().optional(),
+            editableInEncounter: z.boolean().optional()
           })
           .strict()
       )
@@ -314,6 +390,7 @@ const sourceDocument = z
     canonicalFile: z.string().optional(),
     correctionsFile: z.string().optional(),
     tablesFile: z.string().optional(),
+    tablesRequires: z.array(z.string().min(1)).optional(),
     // Required, and never inspected. The operator is responsible for what they
     // upload; this only makes them write down what it is.
     license: nonEmpty
@@ -576,6 +653,11 @@ const creationTextStep = z
     kind: z.literal(kind.text),
     field: nonEmpty,
     placeholder: z.string().optional(),
+    options: z
+      .array(z.object({ value: nonEmpty, label: nonEmpty }).strict())
+      .min(1)
+      .optional(),
+    defaultValue: z.union([z.string(), z.number().finite(), z.boolean()]).optional(),
     multiline: z.boolean().optional()
   })
   .strict();
@@ -703,8 +785,247 @@ const customDie = z
     }
   });
 
+export const systemConfigurationSchema = z
+  .object({
+    base: nonEmpty,
+    modules: z.array(nonEmpty),
+    resolutions: z.record(nonEmpty),
+    modes: z.record(nonEmpty).optional()
+  })
+  .strict();
+
+export const characterRuleContextSchema = z
+  .object({
+    profile: nonEmpty,
+    modules: z.array(nonEmpty).max(256),
+    resolutions: z.record(nonEmpty)
+  })
+  .strict();
+
+const composition = z
+  .object({
+    defaultBase: nonEmpty,
+    modes: z
+      .array(
+        z
+          .object({
+            id: nonEmpty,
+            label: nonEmpty,
+            moduleId: nonEmpty,
+            default: nonEmpty,
+            choices: z
+              .array(
+                z
+                  .object({
+                    id: nonEmpty,
+                    label: nonEmpty,
+                    characterResolutions: z.record(nonEmpty).optional(),
+                    characterLink: z
+                      .object({
+                        label: nonEmpty,
+                        sharedFields: z.array(nonEmpty).min(1),
+                        characterResolutions: z.record(nonEmpty).optional()
+                      })
+                      .strict()
+                      .optional()
+                  })
+                  .strict()
+              )
+              .min(1)
+          })
+          .strict()
+      )
+      .optional(),
+    bases: z
+      .array(
+        z
+          .object({
+            id: nonEmpty,
+            label: nonEmpty,
+            modules: z.array(nonEmpty).min(1),
+            characterRequires: z.array(nonEmpty).optional(),
+            characterSignature: z.array(nonEmpty).optional(),
+            mechanics: z.record(nonEmpty).optional(),
+            characterSheet: characterSheet.optional(),
+            groupPage: groupPage.optional(),
+            dice: dice.optional()
+          })
+          .strict()
+      )
+      .min(1),
+    modules: z.array(
+      z
+        .object({
+          id: nonEmpty,
+          label: nonEmpty,
+          kind: z.enum(["base", "book", "flick", "crossover", "role", "mechanic"]),
+          requires: z.array(nonEmpty),
+          conflictsWith: z.array(nonEmpty).optional(),
+          contentModules: z.array(nonEmpty),
+          crossoverOnly: z.boolean().optional(),
+          mechanics: z
+            .array(z.object({ id: nonEmpty, variant: nonEmpty, scope: z.enum(["room", "character"]) }).strict())
+            .optional(),
+          characterOptions: z
+            .array(
+              z
+                .object({
+                  id: nonEmpty,
+                  label: nonEmpty,
+                  fieldKey: nonEmpty,
+                  requires: z.array(nonEmpty),
+                  rulesQuery: nonEmpty.optional(),
+                  sourceLabel: nonEmpty.optional(),
+                  combinesWith: z
+                    .object({ fieldKey: nonEmpty, additionalFields: z.array(nonEmpty).optional(), label: nonEmpty })
+                    .strict()
+                    .optional(),
+                  additionalChoice: z
+                    .object({ fieldKey: nonEmpty, key: nonEmpty, label: nonEmpty })
+                    .strict()
+                    .optional(),
+                  aliases: z.array(nonEmpty).optional()
+                })
+                .strict()
+            )
+            .optional(),
+          characterSheet: z
+            .object({
+              sections: z.array(characterSection).optional(),
+              lists: z.array(characterList).optional(),
+              scope: z.enum(["room", "character"]).optional(),
+              defaultValues: z.record(nonEmpty, z.union([z.string(), z.number().finite(), z.boolean()])).optional(),
+              meterMarkerOverrides: z
+                .array(
+                  z
+                    .object({
+                      fieldKey: nonEmpty,
+                      whenChecked: nonEmpty,
+                      at: z.number().int().min(1).max(24),
+                      label: nonEmpty,
+                      reminder: nonEmpty.optional()
+                    })
+                    .strict()
+                )
+                .optional()
+            })
+            .strict()
+            .optional(),
+          groupPage: groupPage.optional(),
+          groupFieldOptions: z
+            .array(
+              z
+                .object({
+                  key: nonEmpty,
+                  options: z.array(fieldOption),
+                  removeValues: z.array(nonEmpty).optional()
+                })
+                .strict()
+            )
+            .optional()
+        })
+        .strict()
+    ),
+    mechanicVariants: z
+      .array(
+        z
+          .object({
+            mechanic: nonEmpty,
+            variant: nonEmpty,
+            requires: z.array(nonEmpty),
+            characterSheet: z
+              .object({
+                removeFields: z.array(nonEmpty).optional(),
+                removeSections: z.array(nonEmpty).optional(),
+                sections: z.array(characterSection).optional(),
+                fields: z.array(z.object({ sectionId: nonEmpty, field: characterField }).strict()).optional(),
+                placements: z
+                  .array(z.object({ sectionId: nonEmpty, region: z.enum(["stats", "main", "aside"]) }).strict())
+                  .optional()
+              })
+              .strict()
+              .optional(),
+            groupPage: groupPage.optional(),
+            groupPageChanges: z
+              .object({
+                removeSections: z.array(nonEmpty).optional(),
+                removeFields: z.array(nonEmpty).optional(),
+                sections: z.array(groupSection).optional(),
+                fields: z.array(z.object({ sectionId: nonEmpty, field: groupField }).strict()).optional()
+              })
+              .strict()
+              .optional()
+          })
+          .strict()
+      )
+      .optional()
+  })
+  .strict();
+
+const coreHeroOption = z.object({
+  id: nonEmpty,
+  label: nonEmpty,
+  attributes: z.array(nonEmpty),
+  skills: z.array(nonEmpty),
+  feats: z.array(nonEmpty)
+});
+const coreHeroCreation = z
+  .object({
+    attributes: z.array(z.object({ key: nonEmpty, label: nonEmpty }).strict()).length(5),
+    skills: z.array(z.object({ key: nonEmpty, label: nonEmpty }).strict()).length(20),
+    roles: z
+      .array(
+        coreHeroOption
+          .extend({
+            attributes: z.array(nonEmpty).length(1),
+            skills: z.array(nonEmpty).length(10),
+            feats: z.array(nonEmpty).length(6),
+            gear: z
+              .array(
+                z
+                  .object({
+                    label: nonEmpty,
+                    choices: z
+                      .array(
+                        z
+                          .object({
+                            label: nonEmpty,
+                            rideSpeed: z.number().int().min(0).max(1).optional(),
+                            nameRequired: z.boolean().optional(),
+                            mag: nonEmpty.optional()
+                          })
+                          .strict()
+                      )
+                      .min(1)
+                  })
+                  .strict()
+              )
+              .min(1)
+              .max(16)
+          })
+          .strict()
+      )
+      .min(1),
+    tropes: z
+      .array(
+        coreHeroOption
+          .extend({
+            attributes: z.array(nonEmpty).length(2),
+            skills: z.array(nonEmpty).length(8),
+            feats: z.array(nonEmpty).length(4)
+          })
+          .strict()
+      )
+      .min(1),
+    feats: z.array(z.object({ catalogueId: nonEmpty, title: nonEmpty }).strict()).min(1),
+    youngFeat: nonEmpty
+  })
+  .strict();
+
 export const gameSystemSchema = z
   .object({
+    coreHeroCreation: coreHeroCreation.optional(),
+    composition: composition.optional(),
     id: z.string().regex(SYSTEM_ID_PATTERN, "A system id is lowercase, starts with a letter, and is 2-32 characters."),
     name: nonEmpty,
     shortName: nonEmpty,
@@ -712,12 +1033,55 @@ export const gameSystemSchema = z
     defaultTheme: z.enum(THEME_IDS),
     tagline: z.string(),
     rollRulesQuery: z.string(),
+    sounds: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(/^[a-z][a-z0-9-]*$/),
+            file: z.string().regex(/^[a-z0-9][a-z0-9_-]*\.(mp3|wav|ogg)$/),
+            title: nonEmpty,
+            attribution: nonEmpty,
+            sourceUrl: z
+              .string()
+              .url()
+              .regex(/^https?:\/\//),
+            license: nonEmpty,
+            licenseUrl: z
+              .string()
+              .url()
+              .regex(/^https?:\/\//)
+          })
+          .strict()
+      )
+      .refine((sounds) => new Set(sounds.map((s) => s.id)).size === sounds.length, "Sound ids must be unique.")
+      .optional(),
     sourceDocuments: z.array(sourceDocument).min(1, "A system needs at least one source document."),
     contentModules: z.array(contentModule),
     imports: z.array(z.string()),
     compatibility: compatibility.optional(),
     partyLabel: nonEmpty,
     characterSheet,
+    entryCatalogues: z
+      .array(
+        z
+          .object({
+            fieldKey: nonEmpty,
+            options: z.array(
+              z
+                .object({
+                  id: nonEmpty,
+                  title: nonEmpty,
+                  text: nonEmpty,
+                  sourceLabel: nonEmpty.optional(),
+                  requires: z.array(nonEmpty).optional(),
+                  providers: z.array(nonEmpty).min(1).optional()
+                })
+                .strict()
+            )
+          })
+          .strict()
+      )
+      .optional(),
     groupPage: groupPage.optional(),
     warningRules: z.array(warningRule),
     initiative,
@@ -734,7 +1098,20 @@ export const gameSystemSchema = z
       .object({
         heading: z.string(),
         entryLevel: z.number().int().min(1).max(6),
-        exclude: z.array(z.string())
+        exclude: z.array(z.string()),
+        entries: z
+          .array(
+            z
+              .object({
+                id: nonEmpty,
+                name: nonEmpty,
+                markdown: z.string(),
+                statblock: z.record(z.union([z.string(), z.number()])),
+                requires: z.array(nonEmpty).optional()
+              })
+              .strict()
+          )
+          .optional()
       })
       .strict(),
     viceCatalog: z.object({ column: nonEmpty }).strict().optional(),

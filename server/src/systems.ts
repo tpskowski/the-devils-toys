@@ -1,6 +1,12 @@
 import fs from "node:fs";
 import { z } from "zod";
-import { evaluateCharacterWarnings, type GameSystem, type SystemId } from "@devils-toys/shared";
+import {
+  evaluateCharacterWarnings,
+  resolveSystemConfiguration,
+  type GameSystem,
+  type SystemId,
+  type SystemConfiguration
+} from "@devils-toys/shared";
 import { builtinSystems, isBuiltinSystem } from "./builtin-systems.js";
 import { systemRulesFile } from "./system-content.js";
 import { tablesForSetJson } from "./table-json.js";
@@ -83,11 +89,54 @@ export function filterPlayerRules(markdown: string, gmOnlyHeadings: readonly str
   return visible.join("\n");
 }
 
-export function systemMarkdown(system: SystemId) {
+/** Keep only sections owned by enabled modules; descendants inherit their root. */
+export function ownedRules(markdown: string, headings: readonly string[]) {
+  const wanted = new Set(headings.map((heading) => heading.trim().toLocaleLowerCase()));
+  const lines: string[] = [];
+  let ownerLevel = 0;
+  for (const line of markdown.split("\n")) {
+    const heading = /^(#{1,6})\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      const level = heading[1].length;
+      if (ownerLevel && level <= ownerLevel) ownerLevel = 0;
+      if (!ownerLevel && wanted.has(heading[2].trim().toLocaleLowerCase())) ownerLevel = level;
+    }
+    if (ownerLevel) lines.push(line);
+  }
+  return lines.join("\n");
+}
+
+function ruleDocuments(system: SystemId, configuration?: SystemConfiguration, role: "gm" | "player" = "gm") {
   const definition = systemOrThrow(system);
-  const source = definition.sourceDocuments[0];
-  if (!source) throw new Error(`${definition.name} has no rules source.`);
-  return fs.readFileSync(systemRulesFile(system, source.markdownFile), "utf8");
+  const resolved = definition.composition
+    ? resolveSystemConfiguration(definition.composition, configuration)
+    : undefined;
+  return definition.sourceDocuments.flatMap((source) => {
+    const owners = definition.contentModules.filter(
+      (module) =>
+        module.sourceDocumentId === source.id &&
+        (!resolved || resolved.contentModuleIds.includes(module.id)) &&
+        (role === "gm" || module.classification === "player")
+    );
+    if (resolved && !owners.length) return [];
+    const markdown = fs.readFileSync(systemRulesFile(system, source.markdownFile), "utf8");
+    const headings = resolved ? owners.flatMap((owner) => [...owner.rootHeadings]) : undefined;
+    const selected = headings ? ownedRules(markdown, headings) : markdown;
+    return [
+      {
+        source,
+        rawMarkdown: markdown,
+        headings,
+        markdown: role === "gm" ? selected : filterPlayerRules(selected, definition.gmOnlyHeadings)
+      }
+    ];
+  });
+}
+
+export function systemMarkdown(system: SystemId, configuration?: SystemConfiguration) {
+  return ruleDocuments(system, configuration)
+    .map((document) => document.markdown)
+    .join("\n\n");
 }
 
 export function systemTablesFile(system: SystemId) {
@@ -97,22 +146,34 @@ export function systemTablesFile(system: SystemId) {
   return source.tablesFile;
 }
 
-const linkedRules = new Map<SystemId, string>();
+const linkedRules = new Map<SystemId, Map<string, string>>();
 
 export function forgetLinkedRules(system?: SystemId) {
   if (system === undefined) linkedRules.clear();
   else linkedRules.delete(system);
 }
 
-export function rulesMarkdown(system: SystemId, role: "gm" | "player") {
-  let linked = linkedRules.get(system);
-  if (!linked) {
-    linked = substituteTableLinks(
-      systemMarkdown(system),
-      `system:${system}`,
-      tablesForSetJson(system, systemTablesFile(system))
-    );
-    linkedRules.set(system, linked);
+export function rulesMarkdown(system: SystemId, role: "gm" | "player", configuration?: SystemConfiguration) {
+  const definition = systemOrThrow(system);
+  const key = JSON.stringify([
+    role,
+    definition.composition ? resolveSystemConfiguration(definition.composition, configuration).cacheKey : "all"
+  ]);
+  const cache = linkedRules.get(system) ?? new Map<string, string>();
+  let linked = cache.get(key);
+  if (linked === undefined) {
+    linked = ruleDocuments(system, configuration, role)
+      .map(({ source, rawMarkdown, headings }) => {
+        // Table offsets refer to the original source, before visibility filtering.
+        let markdown = source.tablesFile
+          ? substituteTableLinks(rawMarkdown, `system:${system}`, tablesForSetJson(system, source.tablesFile))
+          : rawMarkdown;
+        if (headings) markdown = ownedRules(markdown, headings);
+        return role === "gm" ? markdown : filterPlayerRules(markdown, definition.gmOnlyHeadings);
+      })
+      .join("\n\n");
+    cache.set(key, linked);
+    linkedRules.set(system, cache);
   }
-  return role === "gm" ? linked : filterPlayerRules(linked, systemOrThrow(system).gmOnlyHeadings);
+  return linked;
 }

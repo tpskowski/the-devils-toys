@@ -54,6 +54,13 @@ export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
       enabledBy: "wikiEnabled"
     }
   ];
+  if (systemOrThrow(room.system).composition)
+    sections.unshift({
+      id: "books",
+      label: "Books & Roles",
+      hint: "Base rules, Flicks, crossover modes and individual Roles",
+      enabled: true
+    });
   if (groupPage?.hirelings)
     sections.push({
       id: "hirelings",

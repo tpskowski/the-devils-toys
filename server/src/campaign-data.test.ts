@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import { applyCampaign, type ApplyOptions } from "./campaign-apply.js";
+import { digestOf } from "./campaign-ledger.js";
 import { stageCampaignArchive, type StagedCampaign } from "./campaign-staging.js";
 import { config } from "./config.js";
 import { all, db, one } from "./db.js";
@@ -100,6 +101,55 @@ describe("the room's cast", () => {
     const npc = one<{ statblock_json: string }>("SELECT statblock_json FROM custom_npcs WHERE room_id = ?", roomId)!;
     expect(JSON.parse(npc.statblock_json)).not.toHaveProperty("wingspan");
     expect(JSON.parse(npc.statblock_json)).toHaveProperty(statField.key);
+  });
+
+  it("drops wrongly typed fields and repairs an unchanged import made before that validation", () => {
+    const numeric = toybox.npcStatblock.fields.find((field) => field.kind === "number")!;
+    const textual = toybox.npcStatblock.fields.find((field) => field.kind === "text")!;
+    const valid = toybox.npcStatblock.fields.find((field) => field.kind === "number" && field !== numeric)!;
+    const file = "npcs/guide.json";
+    const npc = {
+      name: "Guide",
+      notes: "Keep these notes.",
+      statblock: { [numeric.key]: "7", [textual.key]: 2, [valid.key]: 0, wingspan: 4 }
+    };
+    const archive = {
+      "manifest.json": {
+        app: "devils-toys-campaign",
+        bundleVersion: 1,
+        campaignId: "statblock-qa",
+        name: "QA",
+        system: "toybox"
+      },
+      [file]: npc
+    };
+    const read = () =>
+      one<{ id: number; notes: string; statblock_json: string }>(
+        "SELECT id, notes, statblock_json FROM custom_npcs WHERE room_id = ?",
+        roomId
+      )!;
+
+    const first = apply(archive);
+    expect(first.npcs.added).toBe(1);
+    expect(first.skipped[0]).toContain(`${numeric.label} must be a number.`);
+    expect(first.skipped[0]).toContain(`${textual.label} must be text.`);
+    expect(first.skipped[0]).toContain("wingspan");
+    const imported = read();
+    expect(imported.notes).toBe(npc.notes);
+    expect(JSON.parse(imported.statblock_json)).toEqual({ [valid.key]: 0 });
+
+    const oldStatblock = JSON.stringify({ [numeric.key]: "7", [textual.key]: 2, [valid.key]: 0 });
+    db.prepare("UPDATE custom_npcs SET statblock_json = ? WHERE id = ?").run(oldStatblock, imported.id);
+    db.prepare("UPDATE room_import_entries SET state_digest = ? WHERE kind = 'npcs' AND row_id = ?").run(
+      digestOf(npc.name, npc.notes, oldStatblock),
+      imported.id
+    );
+
+    expect(apply(archive).npcs.replaced).toBe(1);
+    expect(read()).toEqual(imported);
+    const repeated = apply(archive);
+    expect(repeated.npcs.unchanged).toBe(1);
+    expect(repeated.skipped).toEqual([]);
   });
 
   it("skips or replaces an NPC of the same name, as the policy says", () => {

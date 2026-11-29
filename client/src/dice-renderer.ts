@@ -221,13 +221,18 @@ export class DiceRenderer {
       window.clearTimeout(timer);
     }
   }
-  async play(presentation: DicePresentation, onDone: () => void, staticOnly = false, hold = false) {
+  async play(
+    presentation: DicePresentation,
+    onDone: () => void,
+    staticOnly = false,
+    hold: boolean | (() => boolean) = false
+  ) {
     this.clear();
     const playId = this.playId;
     const dice = presentation.dice;
     // Only the appearance preview runs local physics. Real rolls always replay
     // the authoritative server trajectory, even when this device is a phone.
-    const motion = presentation.physics ?? (hold ? simulateDice(dice, Math.random).replay : undefined);
+    const motion = presentation.physics ?? (hold === true ? simulateDice(dice, Math.random).replay : undefined);
     if (!motion) {
       onDone();
       return;
@@ -261,10 +266,11 @@ export class DiceRenderer {
     const started = performance.now(),
       replayDuration = (motion.frames.length - 1) * motion.stepMs,
       duration = staticOnly ? 0 : replayDuration;
-    let elapsed = 0;
-    this.redraw = () => {
+    const shouldHold = () => (typeof hold === "function" ? hold() : hold);
+    let lastElapsed = 0;
+    const draw = (elapsed: number) => {
       const settled = elapsed >= duration;
-      const fade = hold ? 1 : Math.max(0, Math.min(1, (duration + 3650 - elapsed) / 350));
+      const fade = shouldHold() ? 1 : Math.max(0, Math.min(1, (duration + 3650 - elapsed) / 350));
       this.host.style.opacity = String(fade);
       for (const [index, die] of objects.entries()) {
         const scale = Math.max(0.01, Math.min((this.width - 24) / motion.width, (this.height - 24) / motion.height));
@@ -290,16 +296,18 @@ export class DiceRenderer {
       }
       this.renderer.render(this.scene, this.camera);
     };
+    this.redraw = () => draw(lastElapsed);
     const update = (now: number) => {
       if (this.disposed) return;
-      elapsed = now - started;
-      this.redraw?.();
-      if (elapsed < duration + (hold ? 0 : 3650)) this.frame = requestAnimationFrame(update);
+      lastElapsed = now - started;
+      draw(lastElapsed);
+      if (lastElapsed < (shouldHold() ? duration : duration + 3650)) this.frame = requestAnimationFrame(update);
       else {
-        if (!hold) this.clear();
+        if (!shouldHold()) this.clear();
         onDone();
       }
     };
+    draw(0);
     this.frame = requestAnimationFrame(update);
   }
   clear() {

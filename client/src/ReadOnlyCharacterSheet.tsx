@@ -5,6 +5,7 @@ import { entryName, readEntries, singularLabel } from "./character-entries";
 import { InlineMarkdown } from "./InlineMarkdown";
 import { PortraitImage } from "./PortraitImage";
 import { WeaponMark } from "./WeaponMark";
+import { fieldDisplayValue, meterCapacity, meterCapacityValue } from "./sheet-field-values";
 import "./ReadOnlyCharacterSheet.css";
 
 export interface ReadOnlyCharacter {
@@ -13,6 +14,7 @@ export interface ReadOnlyCharacter {
   ownerUsername: string | null;
   name: string;
   sheet: Record<string, unknown>;
+  sheetDefinition?: CharacterSheetDefinition;
   portraitUrl: string | null;
   warnings: string[];
   activeBy: { accountId: number; username: string; displayName: string }[];
@@ -125,8 +127,22 @@ export function ReadOnlyCharacterSheet({
                     {field.kind === "text" || field.kind === "textarea" ? (
                       <InlineMarkdown>{fixedValue(character.sheet[field.key])}</InlineMarkdown>
                     ) : (
-                      fixedValue(character.sheet[field.key])
+                      fixedValue(fieldDisplayValue(field, character.sheet[field.key]))
                     )}
+                    {field.meter?.capacityKey &&
+                      (() => {
+                        const capacity = meterCapacity(
+                          field.meter.max,
+                          meterCapacityValue(field, definition, character.sheet)
+                        );
+                        return capacity.configured ? (
+                          <small>
+                            {" "}
+                            ({capacity.available} of {field.meter.max} boxes available
+                            {capacity.invalid ? "; correct the capacity value" : ""})
+                          </small>
+                        ) : null;
+                      })()}
                   </dd>
                 </div>
               );

@@ -1,6 +1,14 @@
 import { randomInt } from "node:crypto";
 import { DIE_SIDES_PATTERN } from "@devils-toys/shared";
-import type { CustomDie, DiceRules, DiceShape, PresentedDie, SavePosition } from "@devils-toys/shared";
+import type {
+  CustomDie,
+  DiceRules,
+  DiceShape,
+  MatchingPoolResult,
+  MatchingRollMove,
+  PresentedDie,
+  SavePosition
+} from "@devils-toys/shared";
 import type { DicePhysicsReplay } from "@devils-toys/shared";
 import { physicalRandom, physicalResult } from "./dice-physics.js";
 
@@ -25,6 +33,61 @@ export interface SaveOutcome {
   label: string;
   target: number;
   position: SavePosition;
+}
+
+const matchingSuccessLabels = ["Basic", "Critical", "Extreme", "Impossible", "Jackpot!"] as const;
+
+export function evaluateMatchingPool(rolls: readonly number[]): MatchingPoolResult {
+  const faces = new Map<number, number>();
+  for (const die of rolls) faces.set(die, (faces.get(die) ?? 0) + 1);
+  const successes = [...faces]
+    .filter(([, count]) => count >= 2)
+    .sort(([leftFace, leftCount], [rightFace, rightCount]) => rightCount - leftCount || leftFace - rightFace)
+    .map(([face, count]) => ({ face, count, level: matchingSuccessLabels[Math.min(count, 6) - 2] }));
+  return {
+    successes,
+    label: matchingLabel(successes),
+    snakeEyes: faces.get(1) ?? 0
+  };
+}
+
+function matchingLabel(successes: MatchingPoolResult["successes"]) {
+  return successes.map(({ level }) => level).join(" + ") || "No success";
+}
+
+export function keepMatchedDice(pool: readonly number[], result: MatchingPoolResult) {
+  return pool.filter((die) => result.successes.some(({ face }) => face === die));
+}
+
+export function matchingRollMoves(
+  pool: number[],
+  result: MatchingPoolResult,
+  move?: MatchingRollMove,
+  improved?: boolean
+): MatchingRollMove[] {
+  if (keepMatchedDice(pool, result).length === pool.length) return [];
+  if (!move) return result.successes.length ? ["reroll", "free-reroll"] : ["free-reroll"];
+  return move !== "all-in" && improved ? ["all-in"] : [];
+}
+
+export function resolveMatchingRoll(
+  prior: MatchingPoolResult,
+  pool: number[],
+  move: MatchingRollMove,
+  riskFace?: number
+) {
+  const result = evaluateMatchingPool(pool);
+  const improved = result.successes.some(
+    ({ face, level }) => prior.successes.find((success) => success.face === face)?.level !== level
+  );
+  if (!improved && move === "all-in") result.successes = [];
+  if (!improved && move === "reroll") result.successes = result.successes.filter(({ face }) => face !== riskFace);
+  return {
+    ...result,
+    label: matchingLabel(result.successes),
+    improved,
+    lostFace: !improved && move === "reroll" ? riskFace : undefined
+  };
 }
 
 function selectedIndexes(rolls: number[], selector?: string, selectorCount = 1) {
@@ -209,6 +272,7 @@ export function rollCustomDie(systemId: string, die: CustomDie, count = 1, rando
 }
 
 export function evaluateSave(roll: number, target: number, position: SavePosition, rules: DiceRules): SaveOutcome {
+  if (!rules.save) throw new Error("This system does not define saving throws.");
   if (!Number.isInteger(target) || target < 1 || target > rules.save.sides)
     throw new Error(`Save targets must be between 1 and ${rules.save.sides}.`);
   if (!Number.isInteger(roll) || roll < 1 || roll > rules.save.sides) throw new Error("Invalid save roll.");

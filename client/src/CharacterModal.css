@@ -371,6 +371,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
@@ -391,6 +393,7 @@
 }
 
 .character-legend-add {
+  flex-shrink: 0;
   width: 22px;
   height: 20px;
   /* Sized so the legend keeps its text height. */
@@ -1544,6 +1547,13 @@
     gap: 4px;
   }
 
+  /* Narrow field captions sit at the left edge of a phone sheet. Anchoring a
+     full-width reading to their right edge would put most of it off-screen. */
+  .character-field-label .character-rule-popover {
+    left: 0;
+    right: auto;
+  }
+
   .character-section-band {
     gap: 16px;
   }
@@ -1588,4 +1598,61 @@
   .character-save {
     width: 100%;
   }
+}
+.character-rule-context {
+  min-width: 0;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.character-rule-context label {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+}
+.character-rule-context select,
+.character-index > label select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.character-rule-context option,
+.character-index > label option {
+  background: var(--surface);
+  color: var(--text);
+}
+.character-entry-picker {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.character-entry-picker select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.character-entry-picker option {
+  background: var(--surface);
+  color: var(--text);
+}
+.core-hero-builder,
+.core-hero-builder label,
+.core-hero-builder fieldset,
+.core-hero-builder fieldset > div {
+  display: grid;
+  gap: 8px;
+}
+.core-hero-builder {
+  gap: 12px;
 }

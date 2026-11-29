@@ -3,18 +3,23 @@ import { Worker } from "node:worker_threads";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import type { DicePhysicsReplay, PresentedDie } from "@devils-toys/shared";
+import type { DicePhysicsReplay, FixedDice, PresentedDie } from "@devils-toys/shared";
 import type { DiceResult } from "./dice.js";
 
 type Simulation = { faces: number[]; replay: DicePhysicsReplay };
-type Job = { dice: PresentedDie[]; resolve: (result: Simulation) => void; reject: (error: Error) => void };
+type Job = {
+  dice: PresentedDie[];
+  fixed?: FixedDice;
+  resolve: (result: Simulation) => void;
+  reject: (error: Error) => void;
+};
 export class DicePhysicsError extends Error {}
 const queue: Job[] = [];
 let running = 0;
 /** Two isolated simulations at a time; a crowded throw cannot block room/chat I/O. */
-function simulate(dice: PresentedDie[]): Promise<Simulation> {
+function simulate(dice: PresentedDie[], fixed?: FixedDice): Promise<Simulation> {
   return new Promise((resolve, reject) => {
-    queue.push({ dice, resolve, reject });
+    queue.push({ dice, fixed, resolve, reject });
     drain();
   });
 }
@@ -66,7 +71,7 @@ function drain() {
     worker.once("exit", () => {
       if (!finished) finish(new DicePhysicsError("The dice simulation stopped. Please roll again."));
     });
-    worker.postMessage(job.dice);
+    worker.postMessage({ dice: job.dice, fixed: job.fixed });
   }
 }
 
@@ -112,7 +117,7 @@ export function physicalResult(
  * action must do all rolling before any write. PendingPhysics escapes before a
  * result exists; previously prepared rolls and non-dice choices replay unchanged.
  */
-export async function withPhysicalDice<T>(action: () => T): Promise<T> {
+export async function withPhysicalDice<T>(action: () => T, fixed?: FixedDice): Promise<T> {
   const state: RollContext = { rolls: [], cursor: 0, choices: [], choiceCursor: 0 };
   for (;;) {
     state.cursor = 0;
@@ -121,7 +126,7 @@ export async function withPhysicalDice<T>(action: () => T): Promise<T> {
       return context.run(state, action);
     } catch (error) {
       if (!(error instanceof PendingPhysics)) throw error;
-      const simulation = await simulate(error.dice);
+      const simulation = await simulate(error.dice, fixed);
       // Build mechanics outside the context so this does not request another throw.
       const result = error.complete(simulation.faces);
       Object.defineProperty(result, "physics", { value: simulation.replay, enumerable: false });

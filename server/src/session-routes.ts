@@ -54,6 +54,7 @@ const systemStatus = ({
   rollRulesQuery,
   dice,
   groupPage,
+  composition,
   optionalRules
 }: ReturnType<typeof systemOrThrow>) => ({
   id,
@@ -65,6 +66,9 @@ const systemStatus = ({
   rollRulesQuery,
   dice,
   groupPage: Boolean(groupPage),
+  ...(composition
+    ? { baseProfiles: composition.bases.map(({ id, label }) => ({ id, label })), defaultBase: composition.defaultBase }
+    : {}),
   // What the system offers rather than imposes. A room's own settings come
   // with the room; these are the labels a switch needs to be drawn with.
   optionalRules: optionalRules ?? [],

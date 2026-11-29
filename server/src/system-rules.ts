@@ -45,10 +45,12 @@ export function roomRules(roomId: number, system: SystemId): RoomRuleSettings {
 }
 
 /** Whether the room has an application behaviour switched on. The one gate every feature asks. */
-export function roomHasFeature(roomId: number, feature: SystemRuleFeature): boolean {
+export function roomHasFeature(roomId: number, feature: SystemRuleFeature, undeclaredDefault = false): boolean {
   const room = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId);
   if (!room) return false;
-  return hasRuleFeature(systemRules(room.system), storedRoomRules(roomId), feature);
+  const rules = systemRules(room.system);
+  if (!rules.some((rule) => rule.feature === feature)) return undeclaredDefault;
+  return hasRuleFeature(rules, storedRoomRules(roomId), feature);
 }
 
 /**

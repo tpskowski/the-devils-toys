@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { DICE_THEME_IDS, SYSTEM_ID_PATTERN, THEME_IDS } from "@devils-toys/shared";
+import { DICE_THEME_IDS, DIRECTOR_GROUP_PREFIX, SYSTEM_ID_PATTERN, THEME_IDS } from "@devils-toys/shared";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { calendarInput, calendarSchema } from "./calendar.js";
+import { systemConfigurationSchema } from "./system-schema.js";
+import { groupStateSchema } from "./group-rows.js";
 import type { ZipEntry } from "./zip-safety.js";
 import { isSafeWikiPathComponent } from "./wiki-paths.js";
 
@@ -29,8 +31,8 @@ import { isSafeWikiPathComponent } from "./wiki-paths.js";
  * is wrong with it.
  */
 
-/** Version 2 reserves `wiki/`; version 1 bundles remain readable. */
-export const CAMPAIGN_BUNDLE_VERSION = 2;
+/** Version 4 protects Director group values from older readers; versions 1–3 remain readable. */
+export const CAMPAIGN_BUNDLE_VERSION = 4;
 export const CAMPAIGN_BUNDLE_APP = "devils-toys-campaign";
 
 /** A campaign that carries only these needs no system, and imports into any room. */
@@ -96,7 +98,9 @@ const roomSchema = z
     mapNotationEnabled: z.boolean().optional(),
     wikiEnabled: z.boolean().optional(),
     dice3dEnabled: z.boolean().optional(),
-    dice3dTheme: z.string().optional()
+    dice3dTheme: z.string().optional(),
+    systemConfiguration: systemConfigurationSchema.optional(),
+    groupState: groupStateSchema.optional()
   })
   .strict();
 
@@ -235,7 +239,8 @@ const encounterSchema = z
             name: z.string().trim().min(1).max(120).optional(),
             side: z.string().min(1).max(40).optional(),
             zone: z.string().trim().min(1).max(60).optional(),
-            sortOrder: z.number().int().min(0).max(9999).default(0)
+            sortOrder: z.number().int().min(0).max(9999).default(0),
+            statblockText: z.record(z.string()).optional()
           })
           .strict()
       )
@@ -674,6 +679,8 @@ function refuseUnresolvedEncounters(
     for (const combatant of encounter.combatants) {
       if (Boolean(combatant.npc) === Boolean(combatant.hireling))
         throw new Error(`${names("a combatant")} that is neither one NPC nor one hireling.`);
+      if (combatant.statblockText && !combatant.npc)
+        throw new Error(`${names("statblock text")} for a combatant that is not an NPC.`);
       if (combatant.npc && !npcPaths.has(combatant.npc))
         throw new Error(`${names(`"${combatant.npc}"`)}, which the bundle does not contain.`);
       if (combatant.hireling && !hirelingPaths.has(combatant.hireling))
@@ -732,6 +739,20 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
   }
 
   const room = exists(directory, "room.json") ? readJsonFile(directory, "room.json", roomSchema, "the room") : {};
+  if (room.groupState !== undefined) {
+    if (manifest.bundleVersion < 4 && Object.keys(room.groupState).some((key) => key.startsWith(DIRECTOR_GROUP_PREFIX)))
+      throw new Error(
+        "Director group values require campaign bundleVersion 4. Older readers would expose them as shared data."
+      );
+    if (manifest.bundleVersion < 3) throw new Error("room.json groupState requires campaign bundleVersion 3.");
+    if (manifest.system === ANY_SYSTEM)
+      throw new Error("A campaign with groupState must name its game system in manifest.json.");
+  }
+  if (room.systemConfiguration) {
+    if (manifest.bundleVersion < 3) throw new Error("room.json systemConfiguration requires campaign bundleVersion 3.");
+    if (manifest.system === ANY_SYSTEM)
+      throw new Error("A campaign with systemConfiguration must name its game system in manifest.json.");
+  }
   if (room.theme && !(THEME_IDS as readonly string[]).includes(room.theme)) {
     warnings.push(
       `room.json names the theme "${room.theme}", which this server does not have. The room keeps its own.`

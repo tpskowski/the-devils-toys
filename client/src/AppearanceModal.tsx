@@ -16,6 +16,8 @@ import { Modal } from "./Modal";
 import { diceTexturePreviewStyle } from "./dice-texture-assets";
 import { AppearanceDicePreview, type AppearancePreview } from "./AppearanceDicePreview";
 
+const themes = ["room", ...THEME_IDS] as const;
+
 /**
  * A player's app theme is local to this room and browser. Their dice set is
  * saved to their account and travels with their rolls.

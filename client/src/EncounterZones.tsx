@@ -21,12 +21,14 @@ export function EncounterZones({
   roomId,
   encounter,
   isGm,
+  readOnly = false,
   viewerId,
   onChanged
 }: {
   roomId: number;
   encounter: EncounterRecord;
   isGm: boolean;
+  readOnly?: boolean;
   viewerId: number;
   onChanged: () => void;
 }) {
@@ -57,7 +59,7 @@ export function EncounterZones({
    * A player moves their own characters and the party's hirelings; the GM moves
    * anyone, including whatever they are running.
    */
-  const canMove = (combatant: EncounterCombatant) => canControlCombatant(combatant, isGm, viewerId);
+  const canMove = (combatant: EncounterCombatant) => !readOnly && canControlCombatant(combatant, isGm, viewerId);
 
   async function act(run: () => Promise<unknown>) {
     setBusy(true);
@@ -181,7 +183,8 @@ export function EncounterZones({
   // The bench is the GM's staging area, so they always have it. A player is only
   // shown one while something of theirs is still off the board — or while they
   // are carrying someone, since that is the only way back off it.
-  const bench = isGm || carried !== undefined || waiting.some(canMove);
+  const bench =
+    isGm || carried !== undefined || waiting.some((combatant) => canControlCombatant(combatant, isGm, viewerId));
 
   return (
     <div className="encounter-zones">

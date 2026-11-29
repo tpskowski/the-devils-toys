@@ -18,9 +18,14 @@ function writeOrCheck(
   setName: string,
   sourceDocument?: string,
   exclude: readonly string[] = [],
-  system?: GameSystem
+  system?: GameSystem,
+  requires: readonly string[] = []
 ) {
-  const document = parseSet(markdown, { setName, sourceDocument, exclude, system });
+  const parsed = parseSet(markdown, { setName, sourceDocument, exclude, system });
+  const document = {
+    ...parsed,
+    tables: parsed.tables.map((table) => ({ ...table, ...(requires.length ? { requires } : {}) }))
+  };
   const rendered = `${JSON.stringify(document, null, 2)}\n`;
   if (has("--check")) {
     const existing = fs.readFileSync(output, "utf8");
@@ -58,7 +63,8 @@ function systemRepo(directory: string) {
       system.tableCatalog.label,
       source.markdownFile,
       system.tableCatalog.exclude,
-      system
+      system,
+      source.tablesRequires ?? []
     );
   }
 }

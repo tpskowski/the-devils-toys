@@ -18,6 +18,10 @@ import {
   canHoldRoomGm
 } from "./room-management-permissions.js";
 import { assignRoomGm, createRoom, deleteRoom } from "./rooms.js";
+import { characterSheetDefaults } from "./sheet-choices.js";
+import { characterAdmission, characterRules, newRoomCharacterRules } from "./character-context.js";
+import { characterRuleContextSchema } from "./system-schema.js";
+import { linkedCharacterIds, detachCharacterForDeletion } from "./character-links.js";
 
 export const managementRouter = express.Router();
 
@@ -54,6 +58,7 @@ interface ManagedPlayer {
 }
 
 interface ManagedCharacter {
+  rule_context_json?: string | null;
   id: number;
   system: SystemId;
   owner_account_id: number | null;
@@ -565,17 +570,41 @@ managementRouter.post("/management/characters", requireAuth, (req: AuthedRequest
       name: z.string().trim().min(1).max(80),
       system: systemIdSchema,
       ownerAccountId: z.number().int().positive().nullable().default(null),
-      roomId: z.number().int().positive().nullable().default(null)
+      roomId: z.number().int().positive().nullable().default(null),
+      ruleContext: characterRuleContextSchema.optional()
     })
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
   if (!validateAssignments(context, parsed.data.system, parsed.data.ownerAccountId, parsed.data.roomId, res)) return;
+  const targetRoom = parsed.data.roomId ?? undefined;
+  let initial = characterSheetDefaults(systemOrThrow(parsed.data.system).characterSheet);
+  let ruleContext;
+  try {
+    if (parsed.data.ruleContext && !systemOrThrow(parsed.data.system).composition)
+      return res.status(400).json({ error: "This system does not offer character rule contexts." });
+    ruleContext = parsed.data.ruleContext ?? newRoomCharacterRules(parsed.data.system, targetRoom);
+    const rules = characterRules({ id: 0, system: parsed.data.system, sheet_json: "{}" }, targetRoom, {}, ruleContext);
+    if (targetRoom !== undefined && rules.missingModules.length)
+      return res.status(409).json({ error: "Enable this character’s required rules in the target room first." });
+    initial = characterSheetDefaults(rules.sheetDefinition);
+    ruleContext = rules.context;
+  } catch (error) {
+    return res.status(400).json({ error: (error as Error).message });
+  }
   const result = db
     .prepare(
-      `INSERT INTO characters (system, owner_account_id, pool_room_id, created_by, name, sheet_json)
-       VALUES (?, ?, ?, ?, ?, '{}')`
+      `INSERT INTO characters (system, owner_account_id, pool_room_id, created_by, name, sheet_json, rule_context_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(parsed.data.system, parsed.data.ownerAccountId, parsed.data.roomId, req.account!.id, parsed.data.name);
+    .run(
+      parsed.data.system,
+      parsed.data.ownerAccountId,
+      parsed.data.roomId,
+      req.account!.id,
+      parsed.data.name,
+      JSON.stringify(initial),
+      ruleContext ? JSON.stringify(ruleContext) : null
+    );
   const row = one<ManagedCharacter>(
     `SELECT c.*, a.username AS owner_username, r.name AS room_name FROM characters c
      LEFT JOIN accounts a ON a.id = c.owner_account_id LEFT JOIN rooms r ON r.id = c.pool_room_id
@@ -605,14 +634,26 @@ managementRouter.patch("/management/characters/:characterId", requireAuth, (req:
     parsed.data.ownerAccountId === undefined ? original.owner_account_id : parsed.data.ownerAccountId;
   const roomId = parsed.data.roomId === undefined ? original.pool_room_id : parsed.data.roomId;
   if (!validateAssignments(context, original.system, ownerAccountId, roomId, res)) return;
+  const assignmentIds = linkedCharacterIds(characterId);
+  const manageable = manageableCharacterRows(context, req.account!);
+  for (const id of assignmentIds) {
+    const linked = manageable.find((character) => character.id === id);
+    if (!linked) return res.status(403).json({ error: "You must be able to manage both linked sheets." });
+    if (roomId !== null) {
+      const admission = characterAdmission(linked, roomId);
+      if (!admission.allowed) return res.status(409).json({ error: admission.reason });
+    }
+  }
   db.exec("BEGIN");
   try {
-    if (ownerAccountId !== original.owner_account_id || roomId !== original.pool_room_id)
-      db.prepare("UPDATE memberships SET active_character_id = NULL WHERE active_character_id = ?").run(characterId);
-    db.prepare(
-      `UPDATE characters SET name = COALESCE(?, name), owner_account_id = ?, pool_room_id = ?,
+    for (const id of assignmentIds) {
+      if (ownerAccountId !== original.owner_account_id || roomId !== original.pool_room_id)
+        db.prepare("UPDATE memberships SET active_character_id = NULL WHERE active_character_id = ?").run(id);
+      db.prepare(
+        `UPDATE characters SET name = COALESCE(?, name), owner_account_id = ?, pool_room_id = ?,
        updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-    ).run(parsed.data.name ?? null, ownerAccountId, roomId, characterId);
+      ).run(id === characterId ? (parsed.data.name ?? null) : null, ownerAccountId, roomId, id);
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -638,6 +679,7 @@ managementRouter.delete("/management/characters/:characterId", requireAuth, (req
   db.exec("BEGIN");
   try {
     db.prepare("UPDATE memberships SET active_character_id = NULL WHERE active_character_id = ?").run(characterId);
+    detachCharacterForDeletion(characterId);
     db.prepare("DELETE FROM characters WHERE id = ?").run(characterId);
     db.exec("COMMIT");
   } catch (error) {

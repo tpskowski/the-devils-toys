@@ -3,7 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { applyCampaign, type ApplyOptions } from "./campaign-apply.js";
-import { CAMPAIGN_BUNDLE_VERSION, refuseUnacceptableEntries, WIKI_MARKDOWN_LIMIT_BYTES } from "./campaign-bundles.js";
+import { refuseUnacceptableEntries, WIKI_MARKDOWN_LIMIT_BYTES } from "./campaign-bundles.js";
 import { exportRoomCampaign } from "./campaign-export.js";
 import { campaignWikiDirectives, withCampaignWikiDirectiveTarget } from "./campaign-wiki-mentions.js";
 import { stageCampaignArchive, type StagedCampaign } from "./campaign-staging.js";
@@ -433,11 +433,11 @@ describe("wiki campaign round trips", () => {
     expect(() => exportRoomCampaign(roomId)).toThrow(/cannot be represented safely/);
   });
 
-  it("exports version 2 while retaining compatibility with a version 1 bundle", () => {
+  it("exports the current version while retaining compatibility with a version 1 bundle", () => {
     const exported = JSON.parse(
       Buffer.from(unzipSync(exportRoomCampaign(roomId).archive)["manifest.json"]!).toString("utf8")
     );
-    expect(exported.bundleVersion).toBe(CAMPAIGN_BUNDLE_VERSION);
+    expect(exported.bundleVersion).toBe(3);
     expect(
       apply({
         "manifest.json": text(

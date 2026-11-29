@@ -48,9 +48,14 @@ import type {
   Account,
   CharacterSheetDefinition,
   ChatMessage,
+  CoreAttackTarget,
+  CoreHeroCreation,
+  CoreRoulettePending,
+  DicePresentation,
   ItemTrait,
   DiceRules,
   MapNotationEvent,
+  PendingMatchingResult,
   PresenceMember,
   RoomSummary,
   RoomCalendar,
@@ -68,8 +73,11 @@ import { shouldSubmitChatOnEnter } from "./chat";
 import { InlineMarkdown } from "./InlineMarkdown";
 import type { AudioPlaybackState, RoomAudioState } from "@devils-toys/shared";
 import { InviteScreen } from "./InviteScreen";
+import { MeterCheckMessage } from "./MeterCheckMessage";
+import { unlockMeterCheckAudio } from "./meter-check-audio";
+import { BooksConfiguration } from "./BooksConfiguration";
 import { CharacterModal } from "./CharacterModal";
-import { extractRuleTocHeadings, filterRules, rulesPath } from "./rules";
+import { filterRuleReference, rulesPath } from "./rules";
 import { roomConfigPath } from "./room-config";
 import { helpPath } from "./help";
 import { MediaModal, type RoomMediaState } from "./MediaModal";
@@ -90,6 +98,7 @@ import { SpawnedNpcModal } from "./SpawnedNpcModal";
 import { TablesModal } from "./TablesModal";
 import { DiceModal as SystemDiceModal } from "./DiceModal";
 import type { SaveRollSetup } from "./save-roll";
+import type { CoreSupportingRollSource } from "@devils-toys/shared";
 import { CalendarModal } from "./CalendarModal";
 import { EncounterPage, type EncounterCombatant, type EncounterRecord } from "./EncounterPage";
 import { CombatTracker } from "./CombatTracker";
@@ -103,7 +112,10 @@ import { ThemePicker, DiceThemePicker } from "./ThemePicker";
 import { DEFAULT_DICE_PREFERENCES, supportsStandardDiceTextures, type DicePreferences } from "@devils-toys/shared";
 import { DiceOverlay } from "./DiceOverlay";
 import { receiveDice } from "./dice-events";
+import { SharedMatchingRollCard } from "./MatchingRollCard";
 interface SystemStatus {
+  baseProfiles?: { id: string; label: string }[];
+  defaultBase?: string;
   id: SystemId;
   name: string;
   shortName: string;
@@ -812,11 +824,37 @@ function TableRoom({
 }) {
   const [detail, setDetail] = useState<RoomDetail>();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const liveMeterChecks = useRef(new Set<number>());
+  const playedMeterChecks = useRef(new Set<number>());
+  useEffect(() => {
+    window.addEventListener("pointerdown", unlockMeterCheckAudio);
+    window.addEventListener("keydown", unlockMeterCheckAudio);
+    return () => {
+      window.removeEventListener("pointerdown", unlockMeterCheckAudio);
+      window.removeEventListener("keydown", unlockMeterCheckAudio);
+    };
+  }, []);
+  useEffect(() => {
+    liveMeterChecks.current.clear();
+    playedMeterChecks.current.clear();
+  }, [room.id]);
   const [presence, setPresence] = useState<PresenceMember[]>([]);
   const [panel, setPanel] = useState<"scene" | "chat" | "combat">("chat");
-  const [rulesFocus, setRulesFocus] = useState("");
-  const [diceOpen, setDiceOpen] = useState(false);
+  const [diceRoomId, setDiceRoomId] = useState<number>();
+  const [heldDice, setHeldDice] = useState<DicePresentation>();
+  const diceOpen = diceRoomId === room.id;
+  const [chatRollHost, setChatRollHost] = useState<HTMLDivElement | null>(null);
+  const [localRollToken, setLocalRollToken] = useState<string>();
+  const localRollTokenRef = useRef(localRollToken);
+  localRollTokenRef.current = localRollToken;
+  const [closedResults, setClosedResults] = useState<string[]>([]);
+  const [rollRevision, setRollRevision] = useState(0);
+  const [pendingResults, setPendingResults] = useState<{ roomId: number; rolls: PendingMatchingResult[] }>();
+  const currentRoomId = useRef(room.id);
+  currentRoomId.current = room.id;
   const [diceInitialSave, setDiceInitialSave] = useState<SaveRollSetup>();
+  const [diceInitialTarget, setDiceInitialTarget] = useState<CoreAttackTarget>();
+  const [diceSupporting, setDiceSupporting] = useState<CoreSupportingRollSource>();
   const [dicePreferences, setDicePreferences] = useState<DicePreferences>();
   useEffect(() => {
     let stopped = false;
@@ -839,6 +877,10 @@ function TableRoom({
   const [charactersOpen, setCharactersOpen] = useState(false);
   const [characterToOpen, setCharacterToOpen] = useState<number>();
   const [charactersRevision, setCharactersRevision] = useState(0);
+  const [rouletteRescues, setRouletteRescues] = useState<{ roomId: number; pending: CoreRoulettePending[] }>();
+  const [heroPrompt, setHeroPrompt] = useState<{ roomId: number; definition: CoreHeroCreation }>();
+  const [heroPromptDismissed, setHeroPromptDismissed] = useState(false);
+  const [startingHero, setStartingHero] = useState<{ roomId: number; definition: CoreHeroCreation }>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [media, setMedia] = useState<RoomMediaState>({ map: null, scene: null, references: [] });
   const [mediaOpen, setMediaOpen] = useState(false);
@@ -864,6 +906,7 @@ function TableRoom({
   const [sheetDefinitions, setSheetDefinitions] = useState<{
     character?: CharacterSheetDefinition;
     hireling?: CharacterSheetDefinition;
+    coreHero?: boolean;
   }>({});
   const [mapNotationSyncRevision, setMapNotationSyncRevision] = useState(0);
   const [mapNotationChange, setMapNotationChange] = useState<MapNotationEvent>();
@@ -877,6 +920,46 @@ function TableRoom({
 
   const socketRef = useRef<WebSocket | null>(null);
   const preview = previewSelection();
+  const previewing = Boolean(preview);
+  const matchingEnabled = Boolean(systemDefinition.dice.matchingPool);
+  useEffect(() => {
+    if (previewing || systemDefinition.id !== "outgunned") return;
+    let active = true;
+    void api<{ pending: CoreRoulettePending[] }>(`/api/rooms/${room.id}/roulette`)
+      .then(({ pending }) => {
+        if (active) setRouletteRescues({ roomId: room.id, pending });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [room.id, previewing, systemDefinition.id, charactersRevision]);
+  function refreshPendingRolls() {
+    setRollRevision((current) => current + 1);
+  }
+  useEffect(() => {
+    if (previewing || !matchingEnabled) return;
+    let cancelled = false;
+    const localToken = localRollTokenRef.current;
+    void api<{ rolls: PendingMatchingResult[] }>(`/api/rooms/${room.id}/rolls/pending`)
+      .then(({ rolls }) => {
+        if (cancelled || currentRoomId.current !== room.id) return;
+        setPendingResults({ roomId: room.id, rolls });
+        if (localToken && !rolls.some(({ token }) => token === localToken)) {
+          setClosedResults((current) => (current.includes(localToken) ? current : [...current.slice(-31), localToken]));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [room.id, previewing, matchingEnabled, rollRevision]);
+  const sharedRolls =
+    pendingResults?.roomId === room.id && !previewing
+      ? pendingResults.rolls.filter(({ token }) => token !== localRollToken && !closedResults.includes(token))
+      : [];
+  const canPromptForHero = room.role === "player" && !preview;
+  const rosterRevision = canPromptForHero ? charactersRevision : 0;
   const [previewPlayer, setPreviewPlayer] = useState(preview?.player ?? "generic");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewFailure, setPreviewFailure] = useState<string>();
@@ -889,24 +972,38 @@ function TableRoom({
 
   /** A roll arrives both in its response and over the socket; take it once. */
   function noteMessage(message: ChatMessage) {
+    if (message.roomId !== room.id) return;
+    if (message.meterCheck) liveMeterChecks.current.add(message.id);
     setMessages((current) =>
       current.some(
         (currentMessage) =>
           currentMessage.id === message.id && Boolean(currentMessage.private) === Boolean(message.private)
       )
-        ? current
+        ? [...current]
         : [...current, message]
     );
   }
 
-  function openDice(initialSave?: SaveRollSetup) {
+  function openDice(initialSave?: SaveRollSetup, supporting?: CoreSupportingRollSource, target?: CoreAttackTarget) {
+    if (diceOpen || sharedRolls.some((roll) => roll.accountId === accountId)) {
+      setPanel("chat");
+      chatRollHost?.querySelector(".chat-roll-follow-up")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     setDiceInitialSave(initialSave);
-    setDiceOpen(true);
+    setDiceInitialTarget(target);
+    setDiceSupporting(supporting);
+    setDiceRoomId(room.id);
   }
 
   function closeDice() {
-    setDiceOpen(false);
+    setDiceRoomId(undefined);
+    setLocalRollToken(undefined);
+    setHeldDice(undefined);
     setDiceInitialSave(undefined);
+    setDiceInitialTarget(undefined);
+    setDiceSupporting(undefined);
+    refreshPendingRolls();
   }
 
   /** Wiki pages own page navigation; room-level targets reopen the surface the
@@ -978,21 +1075,49 @@ function TableRoom({
     }
   }
 
-  /** Sheet shapes for the combat tracker's inspector, read from the room's own definitions. */
-  async function loadSheetDefinitions() {
-    const [characters, group] = await Promise.all([
-      api<{ sheetDefinition?: CharacterSheetDefinition }>(`/api/rooms/${room.id}/characters`).catch(() => ({
-        sheetDefinition: undefined
-      })),
-      api<{ definition?: { hirelings?: { sheet?: CharacterSheetDefinition } } }>(`/api/rooms/${room.id}/group`).catch(
-        () => ({ definition: undefined })
-      )
-    ]);
-    setSheetDefinitions({
-      character: characters.sheetDefinition,
-      hireling: group.definition?.hirelings?.sheet
-    });
-  }
+  useEffect(() => {
+    let current = true;
+    api<{
+      sheetDefinition?: CharacterSheetDefinition;
+      coreHeroCreation?: CoreHeroCreation;
+      activeCharacterId: number | null;
+    }>(`/api/rooms/${room.id}/characters`)
+      .then((result) => {
+        if (!current) return;
+        setSheetDefinitions((definitions) => ({
+          ...definitions,
+          character: result.sheetDefinition,
+          coreHero: Boolean(result.coreHeroCreation)
+        }));
+        const needsHero = result.activeCharacterId == null;
+        if (canPromptForHero && !needsHero) setHeroPromptDismissed(true);
+        setHeroPrompt(
+          canPromptForHero && result.coreHeroCreation && needsHero
+            ? { roomId: room.id, definition: result.coreHeroCreation }
+            : undefined
+        );
+      })
+      .catch(() => {
+        if (current) setHeroPrompt(undefined);
+      });
+    return () => {
+      current = false;
+    };
+  }, [room.id, accountId, canPromptForHero, rosterRevision]);
+
+  useEffect(() => {
+    let current = true;
+    api<{ definition?: { hirelings?: { sheet?: CharacterSheetDefinition } } }>(`/api/rooms/${room.id}/group`)
+      .then(({ definition }) => {
+        if (current) setSheetDefinitions((definitions) => ({ ...definitions, hireling: definition?.hirelings?.sheet }));
+      })
+      .catch(() => {
+        if (current) setSheetDefinitions((definitions) => ({ ...definitions, hireling: undefined }));
+      });
+    return () => {
+      current = false;
+    };
+  }, [room.id]);
 
   async function updatePlayback(state: Omit<AudioPlaybackState, "updatedAt">) {
     const result = await api<{ playback: AudioPlaybackState }>(`/api/rooms/${room.id}/audio/playback`, {
@@ -1019,7 +1144,9 @@ function TableRoom({
     load();
     loadMedia();
     loadEncounters();
-    loadSheetDefinitions();
+    setHeroPromptDismissed(false);
+    setStartingHero(undefined);
+    closeDice();
     setGroupView(defaultGroupView());
     setGroupViews([PARTY_VIEW]);
   }, [room.id]);
@@ -1069,13 +1196,25 @@ function TableRoom({
       socketRef.current = socket;
       socket.onopen = () => {
         socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+        refreshPendingRolls();
         setMapNotationSyncRevision((current) => current + 1);
       };
       socket.onmessage = (event) => {
         const data = JSON.parse(event.data);
         if (data.type === "dice-roll") receiveDice(data.animation);
+        if (data.type === "matching-rolls-changed" && data.roomId === room.id) {
+          if (typeof data.closedToken === "string")
+            setClosedResults((current) =>
+              current.includes(data.closedToken) ? current : [...current.slice(-31), data.closedToken]
+            );
+          refreshPendingRolls();
+        }
         if (data.type === "message" || data.type === "presence-notice") noteMessage(data.message);
-        if (data.type === "messages-cleared") setMessages((current) => current.filter((message) => message.private));
+        if (data.type === "messages-cleared") {
+          liveMeterChecks.current.clear();
+          playedMeterChecks.current.clear();
+          setMessages((current) => current.filter((message) => message.private));
+        }
         if (data.type === "presence") setPresence(data.members);
         if (data.type === "characters-updated") {
           setCharactersRevision((current) => current + 1);
@@ -1134,6 +1273,7 @@ function TableRoom({
           window.setTimeout(() => setPings((current) => current.filter((item) => item.id !== ping.id)), 2500);
         }
         if (data.type === "room-updated") {
+          if (canPromptForHero) setCharactersRevision((current) => current + 1);
           load();
           onRoomChange();
         }
@@ -1149,7 +1289,7 @@ function TableRoom({
       clearTimeout(retry);
       socketRef.current?.close();
     };
-  }, [room.id]);
+  }, [room.id, canPromptForHero]);
 
   // The rail's combat tab carries the encounter switcher, in the same drop-down
   // the table's own tabs use: click the active tab again to choose.
@@ -1178,13 +1318,31 @@ function TableRoom({
         </a>
       </div>
     );
-  if (!detail) return <div className="table-loading">Opening {room.name}…</div>;
+  if (!detail || detail.room.id !== room.id) return <div className="table-loading">Opening {room.name}…</div>;
+  const showHeroPrompt =
+    canPromptForHero &&
+    detail.room.role === "player" &&
+    !detail.room.archived &&
+    !heroPromptDismissed &&
+    !charactersOpen &&
+    heroPrompt?.roomId === room.id &&
+    detail.members.find((member) => member.accountId === accountId)?.activeCharacterId == null;
   const selectedEncounter = encounters.find((encounter) => encounter.id === selectedEncounterId);
   // The combat rail is live-only. The GM may still select and edit an inactive
   // encounter in the central tab without replacing the table's active tracker.
   const railEncounter = selectedEncounter?.active
     ? selectedEncounter
     : encounters.find((encounter) => encounter.active);
+  const activeHeroId = detail.members.find((member) => member.accountId === accountId)?.activeCharacterId;
+  const canStartAttack = Boolean(
+    !preview &&
+    sheetDefinitions.coreHero &&
+    activeHeroId &&
+    railEncounter?.combatants.some(
+      (entry) =>
+        entry.kind === "character" && entry.sourceId === activeHeroId && entry.included && entry.side === "party"
+    )
+  );
   const hasAudioDock = detail.room.musicEnabled && audio.tracks.length > 0;
   const roomDiceTheme =
     detail.room.dice3dTheme && detail.room.dice3dTheme !== "room" ? detail.room.dice3dTheme : detail.room.theme;
@@ -1193,13 +1351,14 @@ function TableRoom({
       <DiceOverlay
         roomId={room.id}
         enabled={Boolean(detail.room.dice3dEnabled && dicePreferences?.enabled && !preview)}
+        retained={heldDice?.roomId === room.id ? heldDice : undefined}
       />
       <header className="table-header">
         <div>
           <p className="eyebrow">
             {room.system} · {preview ? "Player · Read-only" : detail.room.role === "gm" ? "Game master" : "Player"}
           </p>
-          <h1>{room.name}</h1>
+          <h1 title={room.name}>{room.name}</h1>
         </div>
         <div className="header-actions">
           {(detail.room.role === "gm" || preview) && (
@@ -1290,15 +1449,7 @@ function TableRoom({
             wikiRevision={wikiRevision}
             requestedTab={requestedTableTab}
             onOpenWikiMention={openWikiMention}
-            rulesPage={
-              <Rules
-                roomId={room.id}
-                system={room.system}
-                isGm={detail.room.role === "gm"}
-                focusQuery={rulesFocus}
-                onFocused={() => setRulesFocus("")}
-              />
-            }
+            rulesPage={<Rules roomId={room.id} system={room.system} isGm={detail.room.role === "gm"} />}
             pings={pings}
             groupPage={
               hasGroupPage ? (
@@ -1310,6 +1461,9 @@ function TableRoom({
                   hidden={false}
                   viewerId={accountId}
                   role={detail.room.role}
+                  readOnly={Boolean(preview)}
+                  onOpenDice={() => openDice()}
+                  onSupportingRoll={(supporting) => openDice(undefined, supporting)}
                   onOpenCharacter={(characterId) => {
                     setCharacterToOpen(characterId);
                     setCharactersOpen(true);
@@ -1341,6 +1495,7 @@ function TableRoom({
                 roomId={room.id}
                 encounter={selectedEncounter}
                 isGm={detail.room.role === "gm"}
+                readOnly={Boolean(preview)}
                 viewerId={accountId}
                 maps={sortMediaByLabel(media.library ?? [])
                   .filter((asset) => asset.kind === "map")
@@ -1398,7 +1553,9 @@ function TableRoom({
                     roomId={room.id}
                     encounter={railEncounter}
                     viewer={{ accountId, role: detail.room.role }}
+                    readOnly={Boolean(preview)}
                     onInspect={setInspecting}
+                    onAttack={canStartAttack ? (target) => openDice(undefined, undefined, target) : undefined}
                     onRolled={noteMessage}
                     traits={systemDefinition.traits}
                     onChanged={loadEncounters}
@@ -1411,9 +1568,26 @@ function TableRoom({
           <Chat
             roomId={room.id}
             messages={messages}
+            liveMeterChecks={liveMeterChecks.current}
+            playedMeterChecks={playedMeterChecks.current}
             canClear={detail.room.role === "gm"}
+            readOnly={Boolean(preview)}
             traits={systemDefinition.traits}
             onDice={() => openDice()}
+            onRollHost={setChatRollHost}
+            pendingRolls={sharedRolls}
+            canActOnRoll={(roll) => detail.room.role === "gm" || roll.accountId === accountId}
+            onRollChanged={refreshPendingRolls}
+            roulettePending={rouletteRescues?.roomId === room.id && !previewing ? rouletteRescues.pending : []}
+            onRouletteRescued={(message, checkId) => {
+              if (message.roomId !== currentRoomId.current) return;
+              noteMessage(message);
+              setRouletteRescues((current) =>
+                current?.roomId === message.roomId
+                  ? { ...current, pending: current.pending.filter((roll) => roll.checkId !== checkId) }
+                  : current
+              );
+            }}
           />
         </aside>
       </div>
@@ -1442,10 +1616,12 @@ function TableRoom({
           <FileText />
           <span>Sheet</span>
         </button>
-        <button onClick={() => openDice()}>
-          <Dices />
-          <span>Dice</span>
-        </button>
+        {!preview && (
+          <button onClick={() => openDice()}>
+            <Dices />
+            <span>Dice</span>
+          </button>
+        )}
         <button onClick={() => setMediaOpen(true)}>
           <Eye />
           <span>Refs</span>
@@ -1491,17 +1667,46 @@ function TableRoom({
           </div>
         </Modal>
       )}
+      {showHeroPrompt && heroPrompt && (
+        <Modal title="Build a hero" onClose={() => setHeroPromptDismissed(true)}>
+          <div className="stack-form hero-entry-prompt">
+            <p>You don’t have a Hero assigned at this table yet.</p>
+            <div className="hero-entry-actions">
+              <button type="button" className="secondary-button" onClick={() => setHeroPromptDismissed(true)}>
+                Later
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                autoFocus
+                onClick={() => {
+                  setHeroPromptDismissed(true);
+                  setStartingHero(heroPrompt);
+                  setCharacterToOpen(undefined);
+                  setCharactersOpen(true);
+                }}
+              >
+                Build a hero
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {charactersOpen && (
         <CharacterModal
+          key={room.id}
           roomId={room.id}
           system={room.system}
           role={detail.room.role}
+          readOnly={Boolean(preview)}
           accountId={accountId}
           revision={charactersRevision}
           initialCharacterId={characterToOpen}
+          initialCoreHeroCreation={startingHero?.roomId === room.id ? startingHero.definition : undefined}
           onRollSave={(setup) => {
             setCharactersOpen(false);
             setCharacterToOpen(undefined);
+            setStartingHero(undefined);
             openDice(setup);
           }}
           onRolled={noteMessage}
@@ -1509,6 +1714,7 @@ function TableRoom({
           onClose={() => {
             setCharactersOpen(false);
             setCharacterToOpen(undefined);
+            setStartingHero(undefined);
           }}
         />
       )}
@@ -1628,19 +1834,27 @@ function TableRoom({
           theme={roomDiceTheme}
           room3dEnabled={Boolean(detail.room.dice3dEnabled)}
           presentation={detail.room.dice3dPresentation}
+          groupRevision={groupRevision}
+          encounterRevision={encounterRevision}
+          characterRevision={charactersRevision}
+          readOnly={Boolean(preview)}
           diceRules={systemDefinition.dice}
           isGm={detail.room.role === "gm"}
           initialSave={diceInitialSave}
-          onRolled={(message) => {
+          initialTarget={diceInitialTarget}
+          supporting={diceSupporting}
+          resultHost={chatRollHost}
+          closedResults={closedResults}
+          onResultToken={setLocalRollToken}
+          onRolled={(message, keepOpen, retained) => {
+            if (message.roomId !== currentRoomId.current) return;
             noteMessage(message);
-            closeDice();
+            refreshPendingRolls();
+            setHeldDice(retained);
+            if (!keepOpen) closeDice();
             setPanel("chat");
           }}
-          onRules={() => {
-            closeDice();
-            setRulesFocus(systemDefinition.rollRulesQuery);
-            setRequestedTableTab((current) => ({ tab: "rules", revision: (current?.revision ?? 0) + 1 }));
-          }}
+          rollRulesQuery={systemDefinition.rollRulesQuery}
           onClose={closeDice}
         />
       )}
@@ -1648,6 +1862,7 @@ function TableRoom({
         <RoomSettings
           room={detail.room}
           optionalRules={systemDefinition.optionalRules}
+          hasComposition={Boolean(systemDefinition.baseProfiles?.length)}
           isAdmin={isAdmin}
           onChanged={async () => {
             await load();
@@ -1693,22 +1908,40 @@ function RollTraits({ traits, written }: { traits: readonly ItemTrait[]; written
 function Chat({
   roomId,
   messages,
+  liveMeterChecks,
+  playedMeterChecks,
   canClear,
+  readOnly,
   traits,
-  onDice
+  onDice,
+  onRollHost,
+  pendingRolls,
+  canActOnRoll,
+  onRollChanged,
+  roulettePending,
+  onRouletteRescued
 }: {
   roomId: number;
   messages: ChatMessage[];
+  liveMeterChecks: Set<number>;
+  playedMeterChecks: Set<number>;
   canClear: boolean;
+  readOnly: boolean;
   /** The system's own definitions, so a roll's bracketed words can be read. */
   traits: readonly ItemTrait[];
   onDice: () => void;
+  onRollHost: (host: HTMLDivElement | null) => void;
+  pendingRolls: PendingMatchingResult[];
+  canActOnRoll: (roll: PendingMatchingResult) => boolean;
+  onRollChanged: () => void;
+  roulettePending: CoreRoulettePending[];
+  onRouletteRescued: (message: ChatMessage, checkId: string) => void;
 }) {
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView?.({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [messages.length, pendingRolls.length]);
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -1743,7 +1976,7 @@ function Chat({
   return (
     <div className="chat">
       <div className="message-list">
-        {canClear && messages.some((message) => !message.private) && (
+        {!readOnly && canClear && messages.some((message) => !message.private) && (
           <button className="chat-clear" type="button" onClick={clearChat}>
             <Trash2 size={13} /> Clear chat permanently
           </button>
@@ -1752,9 +1985,11 @@ function Chat({
           <div className="empty-copy">
             <MessageSquare />
             <h3>No words yet</h3>
-            <p>
-              Say something, or type <code>/r d20</code>.
-            </p>
+            {!readOnly && (
+              <p>
+                Say something, or type <code>/r d20</code>.
+              </p>
+            )}
           </div>
         )}
         {messages.map((message) => (
@@ -1763,7 +1998,7 @@ function Chat({
             key={`${message.private ? "private" : "public"}-${message.id}`}
           >
             <div>
-              <strong>{message.displayName}</strong>
+              <strong>{message.meterCheck ? "Game bot" : message.displayName}</strong>
               <span className="message-meta">
                 {message.private && (
                   <span
@@ -1792,6 +2027,15 @@ function Chat({
                 <InlineMarkdown>{message.body}</InlineMarkdown>
               )}
             </p>
+            {message.meterCheck && (
+              <MeterCheckMessage
+                message={message}
+                live={liveMeterChecks.has(message.id)}
+                played={playedMeterChecks}
+                rescue={readOnly ? undefined : roulettePending.find(({ messageId }) => messageId === message.id)}
+                onRescued={onRouletteRescued}
+              />
+            )}
             {message.detail && (
               <small>
                 <InlineMarkdown>{message.detail}</InlineMarkdown>
@@ -1799,45 +2043,46 @@ function Chat({
             )}
           </article>
         ))}
+        <div ref={onRollHost} className="chat-roll-host">
+          {pendingRolls.map((roll) => (
+            <SharedMatchingRollCard
+              key={roll.token}
+              roomId={roomId}
+              roll={roll}
+              canAct={!readOnly && canActOnRoll(roll)}
+              onChanged={onRollChanged}
+            />
+          ))}
+        </div>
         <div ref={end} />
       </div>
-      <form className="chat-form" onSubmit={send}>
-        <textarea
-          name="body"
-          rows={1}
-          maxLength={2000}
-          aria-label="Chat message"
-          onKeyDown={handleChatKeyDown}
-          onInput={(event) => {
-            event.currentTarget.style.height = "auto";
-            event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 120)}px`;
-          }}
-        />
-        <button className="chat-send-button" aria-label="Send message" title="Send message">
-          <CornerDownRight size={18} />
-        </button>
-        <button className="chat-dice-button" type="button" onClick={onDice} aria-label="Roll dice" title="Roll dice">
-          <Dices size={18} />
-        </button>
-        {error && <p className="form-error">{error}</p>}
-      </form>
+      {!readOnly && (
+        <form className="chat-form" onSubmit={send}>
+          <textarea
+            name="body"
+            rows={1}
+            maxLength={2000}
+            aria-label="Chat message"
+            onKeyDown={handleChatKeyDown}
+            onInput={(event) => {
+              event.currentTarget.style.height = "auto";
+              event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 120)}px`;
+            }}
+          />
+          <button className="chat-send-button" aria-label="Send message" title="Send message">
+            <CornerDownRight size={18} />
+          </button>
+          <button className="chat-dice-button" type="button" onClick={onDice} aria-label="Roll dice" title="Roll dice">
+            <Dices size={18} />
+          </button>
+          {error && <p className="form-error">{error}</p>}
+        </form>
+      )}
     </div>
   );
 }
 
-function Rules({
-  roomId,
-  system,
-  isGm,
-  focusQuery,
-  onFocused
-}: {
-  roomId: number;
-  system: SystemId;
-  isGm: boolean;
-  focusQuery: string;
-  onFocused: () => void;
-}) {
+function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isGm: boolean }) {
   const [markdown, setMarkdown] = useState("");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -1862,20 +2107,15 @@ function Rules({
     };
   }, [roomId]);
 
-  useEffect(() => {
-    if (!focusQuery) return;
-    setQuery(focusQuery);
-    onFocused();
-  }, [focusQuery, onFocused]);
-  const filtered = filterRules(markdown, query);
-  const headings = extractRuleTocHeadings(filtered);
+  const { markdown: filtered, headings } = useMemo(() => filterRuleReference(markdown, query), [markdown, query]);
+  const toc = headings.filter((heading) => heading.level <= 2);
   const renderRulesContent = (idPrefix: string) =>
     loading ? (
       <p className="rules-status">Loading rules…</p>
     ) : loadError ? (
       <p className="form-error rules-status">Rules could not be loaded: {loadError}</p>
     ) : filtered ? (
-      <RulesMarkdown markdown={filtered} idPrefix={idPrefix} roomId={roomId} isGm={isGm} />
+      <RulesMarkdown markdown={filtered} headings={headings} idPrefix={idPrefix} roomId={roomId} isGm={isGm} />
     ) : (
       <p className="rules-status">{query ? "No matching sections." : "This rules reference is empty."}</p>
     );
@@ -1897,8 +2137,8 @@ function Rules({
       <div className="rules-reference-layout">
         <nav className="rules-toc" aria-label="Rules headings">
           <p className="rules-toc-label">On this page</p>
-          {headings.length > 0 ? (
-            headings.map((heading) => (
+          {toc.length > 0 ? (
+            toc.map((heading) => (
               <button
                 type="button"
                 className={`rules-toc-level-${heading.level}`}
@@ -2019,6 +2259,9 @@ function CreateRoom({
   // Whatever the server offered first, rather than a system this build happens
   // to ship — an installation may not have that one, or may not offer it.
   const [system, setSystem] = useState<SystemId>(status.systems[0]?.id ?? "");
+  const [base, setBase] = useState(status.systems[0]?.defaultBase ?? "");
+  const selectedSystem = status.systems.find((item) => item.id === system);
+  useEffect(() => setBase(selectedSystem?.defaultBase ?? ""), [system]);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2027,7 +2270,11 @@ function CreateRoom({
     try {
       const result = await api<{ room: RoomSummary }>("/api/rooms", {
         method: "POST",
-        body: JSON.stringify({ name: data.get("name"), system })
+        body: JSON.stringify({
+          name: data.get("name"),
+          system,
+          ...(selectedSystem?.baseProfiles ? { configuration: { base, modules: [], resolutions: {} } } : {})
+        })
       });
       onCreated(result.room);
     } catch (cause) {
@@ -2066,6 +2313,19 @@ function CreateRoom({
             </p>
           )}
         </fieldset>
+        {selectedSystem?.baseProfiles && (
+          <label>
+            Base rules
+            <select value={base} onChange={(event) => setBase(event.target.value)}>
+              {selectedSystem.baseProfiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.label}
+                </option>
+              ))}
+            </select>
+            <small>The base is fixed when the room is created.</small>
+          </label>
+        )}
         {error && <p className="form-error">{error}</p>}
         <button className="primary-button" disabled={!status.systems.length}>
           Create room
@@ -2168,6 +2428,7 @@ function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void
 
 export function RoomSettings({
   room,
+  hasComposition = false,
   optionalRules,
   isAdmin,
   onChanged,
@@ -2176,6 +2437,7 @@ export function RoomSettings({
   onClose
 }: {
   room: RoomSummary;
+  hasComposition?: boolean;
   /** What the room's system offers rather than imposes, straight from its definition. */
   optionalRules: readonly SystemOptionalRule[];
   isAdmin: boolean;
@@ -2273,6 +2535,12 @@ export function RoomSettings({
           </div>
         )}
         <p className="modal-intro">The game system is fixed as {room.system}. Themes can change at any time.</p>
+        {hasComposition && (
+          <details>
+            <summary>Books, Flicks & Roles</summary>
+            <BooksConfiguration roomId={room.id} onChanged={onChanged} />
+          </details>
+        )}
         <label className={`toggle-row ${calendarEnabled ? "enabled" : ""}`}>
           <span className="toggle-copy">
             <strong>Calendar</strong>

@@ -8,6 +8,9 @@ export function createGroupStateSaver(
     readRevision(value: number) {
       revision = value;
     },
+    currentRevision() {
+      return revision;
+    },
     save(state: Record<string, unknown>) {
       const saved = chain.then(async () => {
         revision = (await write(state, revision)).revision;

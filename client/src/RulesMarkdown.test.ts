@@ -13,6 +13,13 @@ it("renders generated table links as roll buttons only in a room", () => {
   expect(outsideRoom).toContain("Names</span>");
 });
 
+it("renders subsection anchors and resolves Markdown links to them", () => {
+  const markdown = "[At Camp](#at-camp)\n\n### Travel\n#### At Camp";
+  const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "rules" }));
+  expect(html).toContain('href="#rules-subsection--at-camp"');
+  expect(html).toContain('<h4 id="rules-subsection--at-camp">At Camp</h4>');
+});
+
 describe("RulesMarkdown wiki grammar boundary", () => {
   it("leaves ordinary Markdown readers on GFM alone", () => {
     expect(rulesMarkdownPlugins(false)).toHaveLength(1);

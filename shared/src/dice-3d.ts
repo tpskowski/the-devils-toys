@@ -126,7 +126,13 @@ export interface DicePresentation {
   appearance: DiceAppearance;
   dice: PresentedDie[];
   physics?: DicePhysicsReplay;
+  continues?: string;
 }
+
+export type DicePose = [number, number, number, number, number, number, number];
+export type FixedDice = Pick<DicePhysicsReplay, "width" | "height" | "radius"> & {
+  dice: { die: PresentedDie; pose: DicePose }[];
+};
 
 /** Positions are in a single shared tray; clients only scale its recorded replay. */
 export interface DicePhysicsReplay {

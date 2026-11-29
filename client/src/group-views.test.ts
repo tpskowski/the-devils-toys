@@ -45,7 +45,7 @@ describe("the group page's tabs", () => {
     ]);
   });
 
-  it("does not offer an asset view until GroupPage renders and saves that asset kind", () => {
+  it("offers every declared shared asset kind through the generic editor", () => {
     const definition: GroupPageDefinition = {
       sections: [],
       groupAssets: [
@@ -53,10 +53,19 @@ describe("the group page's tabs", () => {
         { kind: "caravan", label: "Caravans", singularLabel: "Caravan", sheet }
       ]
     };
-    expect(groupViewsForDefinition(definition).map((view) => view.id)).toEqual(["party"]);
+    expect(groupViewsForDefinition(definition).map((view) => view.id)).toEqual(["party", "stronghold", "caravan"]);
   });
 
   it("defaults every group page to the party", () => {
     expect(defaultGroupView()).toBe("party");
+  });
+
+  it("offers a named group sheet even when the system has no hirelings", () => {
+    expect(
+      groupViewsForDefinition({ label: "Travel Journal", sections: [{ id: "journal", label: "Journal", fields: [] }] })
+    ).toEqual([
+      { id: "party", label: "Party Members" },
+      { id: "group", label: "Travel Journal" }
+    ]);
   });
 });

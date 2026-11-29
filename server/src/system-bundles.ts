@@ -12,7 +12,7 @@ import { unzipBounded } from "./zip-memory.js";
 import { config } from "./config.js";
 
 /**
- * An installable system: one zip of JSON and Markdown, and nothing else.
+ * An installable system: one zip of JSON, Markdown and declared audio assets.
  *
  * Everything in here is data. Nothing read from a bundle is evaluated, imported,
  * or executed — the whole reason `characterWarnings` became `warningRules` was
@@ -27,6 +27,7 @@ import { config } from "./config.js";
  *     traits.json        what its weapon words mean
  *     rules/<file>.md    every file a sourceDocument names
  *     tables/<file>.json its extracted tables
+ *     sounds/<file>     declared MP3, WAV or Ogg audio with credits in system.json
  */
 
 /** Every newly written bundle uses this format; readers still accept v1. */
@@ -101,6 +102,7 @@ export interface SystemBundle {
   rules: Record<string, string>;
   /** Table set JSON by filename, unparsed — `readSetJson` validates it on read. */
   tables: Record<string, string>;
+  sounds?: Record<string, Uint8Array>;
 }
 
 export interface SystemBundleContent {
@@ -109,6 +111,7 @@ export interface SystemBundleContent {
   traits: SystemTraitCatalog;
   rules: Record<string, string>;
   tables: Record<string, string>;
+  sounds?: Record<string, Uint8Array>;
 }
 
 const releaseNoteSchema = z
@@ -176,9 +179,65 @@ export function renameSystem(content: SystemBundleContent, nextId: string, nextN
   const renameNamespace = (value: string) =>
     value === previous || value.startsWith(`${previous}.`) ? `${nextId}${value.slice(previous.length)}` : value;
 
+  const renameField = (field: import("@devils-toys/shared").CharacterFieldDefinition) => ({
+    ...field,
+    ...(field.options
+      ? { options: field.options.map((option) => ({ ...option, value: renameReference(option.value) })) }
+      : {}),
+    ...(typeof field.defaultValue === "string" ? { defaultValue: renameReference(field.defaultValue) } : {})
+  });
+  const renameSection = (section: GameSystem["characterSheet"]["sections"][number]) => ({
+    ...section,
+    fields: section.fields.map(renameField)
+  });
+  const renameSheet = (sheet: GameSystem["characterSheet"]) => ({
+    ...sheet,
+    sections: sheet.sections.map(renameSection)
+  });
+  const renameGroup = (page: NonNullable<GameSystem["groupPage"]>) => ({
+    ...page,
+    sections: page.sections.map(renameSection),
+    ...(page.hirelings ? { hirelings: { ...page.hirelings, sheet: renameSheet(page.hirelings.sheet) } } : {}),
+    ...(page.starshipSheet ? { starshipSheet: renameSheet(page.starshipSheet) } : {}),
+    ...(page.groupAssets
+      ? {
+          groupAssets: page.groupAssets.map((asset) => ({
+            ...asset,
+            sheet: renameSheet(asset.sheet),
+            ...(asset.defaultProfile ? { defaultProfile: renameReference(asset.defaultProfile) } : {}),
+            ...(asset.defaultProfilesByBase
+              ? {
+                  defaultProfilesByBase: Object.fromEntries(
+                    Object.entries(asset.defaultProfilesByBase).map(([key, value]) => [
+                      renameReference(key),
+                      renameReference(value)
+                    ])
+                  )
+                }
+              : {}),
+            ...(asset.profiles
+              ? {
+                  profiles: asset.profiles.map((profile) => ({
+                    ...profile,
+                    id: renameReference(profile.id),
+                    requires: profile.requires.map(renameReference),
+                    sheet: renameSheet(profile.sheet)
+                  }))
+                }
+              : {})
+          }))
+        }
+      : {})
+  });
   const system: GameSystem = {
     ...content.system,
     id: nextId,
+    sourceDocuments: content.system.sourceDocuments.map((source) => ({
+      ...source,
+      ...(source.tablesRequires ? { tablesRequires: source.tablesRequires.map(renameReference) } : {})
+    })),
+    characterSheet: renameSheet(content.system.characterSheet),
+    ...(content.system.groupPage ? { groupPage: renameGroup(content.system.groupPage) } : {}),
     ...(nextName ? { name: nextName } : {}),
     contentModules: content.system.contentModules.map((module) => ({
       ...module,
@@ -190,6 +249,180 @@ export function renameSystem(content: SystemBundleContent, nextId: string, nextN
     }))
   };
 
+  const renameChoices = (values: Record<string, string> | undefined) =>
+    values &&
+    Object.fromEntries(Object.entries(values).map(([key, value]) => [renameReference(key), renameReference(value)]));
+  if (system.composition)
+    system.composition = {
+      ...system.composition,
+      defaultBase: renameReference(system.composition.defaultBase),
+      bases: system.composition.bases.map((base) => ({
+        ...base,
+        id: renameReference(base.id),
+        modules: base.modules.map(renameReference),
+        ...(base.characterSheet ? { characterSheet: renameSheet(base.characterSheet) } : {}),
+        ...(base.groupPage ? { groupPage: renameGroup(base.groupPage) } : {}),
+        ...(base.characterRequires ? { characterRequires: base.characterRequires.map(renameReference) } : {}),
+        ...(base.mechanics ? { mechanics: renameChoices(base.mechanics) } : {})
+      })),
+      modules: system.composition.modules.map((module) => ({
+        ...module,
+        id: renameReference(module.id),
+        requires: module.requires.map(renameReference),
+        contentModules: module.contentModules.map(renameReference),
+        ...(module.groupPage ? { groupPage: renameGroup(module.groupPage) } : {}),
+        ...(module.groupFieldOptions
+          ? {
+              groupFieldOptions: module.groupFieldOptions.map((entry) => ({
+                ...entry,
+                options: entry.options.map((option) => ({ ...option, value: renameReference(option.value) })),
+                ...(entry.removeValues ? { removeValues: entry.removeValues.map(renameReference) } : {})
+              }))
+            }
+          : {}),
+        ...(module.characterSheet
+          ? {
+              characterSheet: {
+                ...module.characterSheet,
+                ...(module.characterSheet.sections
+                  ? { sections: module.characterSheet.sections.map(renameSection) }
+                  : {})
+              }
+            }
+          : {}),
+        ...(module.conflictsWith ? { conflictsWith: module.conflictsWith.map(renameReference) } : {}),
+        ...(module.mechanics
+          ? {
+              mechanics: module.mechanics.map((mechanic) => ({
+                ...mechanic,
+                id: renameReference(mechanic.id),
+                variant: renameReference(mechanic.variant)
+              }))
+            }
+          : {}),
+        ...(module.characterOptions
+          ? {
+              characterOptions: module.characterOptions.map((option) => ({
+                ...option,
+                id: renameReference(option.id),
+                requires: option.requires.map(renameReference)
+              }))
+            }
+          : {})
+      })),
+      ...(system.composition.mechanicVariants
+        ? {
+            mechanicVariants: system.composition.mechanicVariants.map((variant) => ({
+              ...variant,
+              mechanic: renameReference(variant.mechanic),
+              variant: renameReference(variant.variant),
+              requires: variant.requires.map(renameReference),
+              ...(variant.groupPage ? { groupPage: renameGroup(variant.groupPage) } : {}),
+              ...(variant.groupPageChanges
+                ? {
+                    groupPageChanges: {
+                      ...variant.groupPageChanges,
+                      ...(variant.groupPageChanges.sections
+                        ? { sections: variant.groupPageChanges.sections.map(renameSection) }
+                        : {}),
+                      ...(variant.groupPageChanges.fields
+                        ? {
+                            fields: variant.groupPageChanges.fields.map((entry) => ({
+                              ...entry,
+                              field: renameField(entry.field)
+                            }))
+                          }
+                        : {})
+                    }
+                  }
+                : {}),
+              ...(variant.characterSheet
+                ? {
+                    characterSheet: {
+                      ...variant.characterSheet,
+                      ...(variant.characterSheet.sections
+                        ? { sections: variant.characterSheet.sections.map(renameSection) }
+                        : {}),
+                      ...(variant.characterSheet.fields
+                        ? {
+                            fields: variant.characterSheet.fields.map((entry) => ({
+                              ...entry,
+                              field: renameField(entry.field)
+                            }))
+                          }
+                        : {})
+                    }
+                  }
+                : {})
+            }))
+          }
+        : {}),
+      ...(system.composition.modes
+        ? {
+            modes: system.composition.modes.map((mode) => ({
+              ...mode,
+              id: renameReference(mode.id),
+              moduleId: renameReference(mode.moduleId),
+              default: renameReference(mode.default),
+              choices: mode.choices.map((choice) => ({
+                ...choice,
+                id: renameReference(choice.id),
+                ...(choice.characterResolutions
+                  ? { characterResolutions: renameChoices(choice.characterResolutions) }
+                  : {}),
+                ...(choice.characterLink
+                  ? {
+                      characterLink: {
+                        ...choice.characterLink,
+                        ...(choice.characterLink.characterResolutions
+                          ? { characterResolutions: renameChoices(choice.characterLink.characterResolutions) }
+                          : {})
+                      }
+                    }
+                  : {})
+              }))
+            }))
+          }
+        : {})
+    };
+  if (system.entryCatalogues)
+    system.entryCatalogues = system.entryCatalogues.map((catalogue) => ({
+      ...catalogue,
+      options: catalogue.options.map((option) => ({
+        ...option,
+        id: renameReference(option.id),
+        ...(option.requires ? { requires: option.requires.map(renameReference) } : {}),
+        ...(option.providers ? { providers: option.providers.map(renameReference) } : {})
+      }))
+    }));
+  if (system.coreHeroCreation) {
+    const creation = system.coreHeroCreation;
+    system.coreHeroCreation = {
+      ...creation,
+      roles: creation.roles.map((role) => ({
+        ...role,
+        id: renameReference(role.id),
+        feats: role.feats.map(renameReference)
+      })),
+      tropes: creation.tropes.map((trope) => ({
+        ...trope,
+        id: renameReference(trope.id),
+        feats: trope.feats.map(renameReference)
+      })),
+      feats: creation.feats.map((feat) => ({ ...feat, catalogueId: renameReference(feat.catalogueId) })),
+      youngFeat: renameReference(creation.youngFeat)
+    };
+  }
+  if (system.npcCatalog.entries)
+    system.npcCatalog = {
+      ...system.npcCatalog,
+      entries: system.npcCatalog.entries.map((entry) => ({
+        ...entry,
+        id: renameReference(entry.id),
+        ...(entry.requires ? { requires: entry.requires.map(renameReference) } : {})
+      }))
+    };
+
   // Item ids are `<system>/<slug>`, built by `itemId`. They are stored per room
   // in `room_items`, so an unrewritten one cannot collide — but it would be a
   // lie, and `seedItemCatalog` reads the prefix to decide what is already held.
@@ -198,7 +431,11 @@ export function renameSystem(content: SystemBundleContent, nextId: string, nextN
   const lists: SystemItemCatalog["lists"] = Object.fromEntries(
     Object.entries(content.items.lists).map(([key, entries]) => [
       key,
-      entries.map((item) => ({ ...item, id: renameItemId(item.id) }))
+      entries.map((item) => ({
+        ...item,
+        id: renameItemId(item.id),
+        ...(item.requires ? { requires: item.requires.map(renameReference) } : {})
+      }))
     ])
   );
 
@@ -212,19 +449,45 @@ export function renameSystem(content: SystemBundleContent, nextId: string, nextN
     },
     traits: { ...content.traits, system: nextId },
     rules: content.rules,
-    tables: content.tables
+    tables: Object.fromEntries(
+      Object.entries(content.tables).map(([file, json]) => {
+        const document = JSON.parse(json) as {
+          tables: { id: string; requires?: string[]; rows: { nextTableId?: string }[] }[];
+        };
+        document.tables = document.tables.map((table) => ({
+          ...table,
+          id: renameReference(table.id),
+          ...(table.requires ? { requires: table.requires.map(renameReference) } : {}),
+          rows: table.rows.map((row) => ({
+            ...row,
+            ...(row.nextTableId ? { nextTableId: renameReference(row.nextTableId) } : {})
+          }))
+        }));
+        return [file, JSON.stringify(document, null, 2) + "\n"];
+      })
+    ),
+    sounds: content.sounds
   };
 }
 
-export function buildSystemBundle(content: SystemBundleContent, release: SystemReleaseInput = {}): Uint8Array {
+export function buildSystemBundle(
+  content: SystemBundleContent,
+  release: SystemReleaseInput = {},
+  buildDate?: Date
+): Uint8Array {
   const { system, items, traits, rules, tables } = content;
   const manifest = {
     bundleVersion: SYSTEM_BUNDLE_VERSION,
     app: SYSTEM_BUNDLE_APP,
     systemId: system.id,
     systemName: system.name,
-    exportedAt: new Date().toISOString(),
-    licenses: [...new Set(system.sourceDocuments.map((source) => source.license))],
+    exportedAt: (buildDate ?? new Date()).toISOString(),
+    licenses: [
+      ...new Set([
+        ...system.sourceDocuments.map((source) => source.license),
+        ...(system.sounds ?? []).map((sound) => sound.license)
+      ])
+    ],
     ...systemReleaseFields(release)
   };
 
@@ -234,9 +497,13 @@ export function buildSystemBundle(content: SystemBundleContent, release: SystemR
     "items.json": strToU8(`${JSON.stringify(items, null, 2)}\n`),
     "traits.json": strToU8(`${JSON.stringify(traits, null, 2)}\n`)
   };
-  for (const [name, markdown] of Object.entries(rules)) files[`rules/${name}`] = strToU8(markdown);
-  for (const [name, json] of Object.entries(tables)) files[`tables/${name}`] = strToU8(json);
-  return zipSync(files, { level: 6 });
+  const encodeText = (text: string) => strToU8(buildDate ? text.replace(/\r\n/g, "\n") : text);
+  for (const [name, markdown] of Object.entries(rules)) files[`rules/${name}`] = encodeText(markdown);
+  for (const [name, json] of Object.entries(tables)) files[`tables/${name}`] = encodeText(json);
+  for (const [name, bytes] of Object.entries(content.sounds ?? {})) files[`sounds/${name}`] = bytes;
+  // ZIP stores local wall time. A fixed representable date keeps release bytes
+  // stable across time zones while the manifest carries the source timestamp.
+  return zipSync(files, { level: 6, ...(buildDate && { mtime: new Date(1980, 0, 1) }) });
 }
 
 /**
@@ -248,7 +515,8 @@ export function buildSystemBundle(content: SystemBundleContent, release: SystemR
 export { refuseUnsafePaths };
 
 /** The four places a bundle keeps files, and nothing else. */
-const ALLOWED_ENTRY = /^(manifest\.json|system\.json|items\.json|traits\.json|(rules|tables)\/[^/]+)$/;
+const ALLOWED_ENTRY =
+  /^(manifest\.json|system\.json|items\.json|traits\.json|(rules|tables)\/[^/]+|sounds\/[a-z0-9][a-z0-9_-]*\.(mp3|wav|ogg))$/;
 
 export function refuseUnsafeEntries(names: readonly string[]) {
   refuseUnsafePaths(names);
@@ -294,6 +562,13 @@ export function systemContentFromFiles(files: Record<string, Uint8Array>, source
     throw new Error(`The ${source}'s items.json belongs to "${items.system}", not to "${system.id}".`);
   if (traits.system !== system.id)
     throw new Error(`The ${source}'s traits.json belongs to "${traits.system}", not to "${system.id}".`);
+  const moduleIds = new Set(system.composition?.modules.map((module) => module.id));
+  for (const item of Object.values(items.lists).flat())
+    if (
+      item.requires !== undefined &&
+      (!Array.isArray(item.requires) || item.requires.some((id) => typeof id !== "string" || !moduleIds.has(id)))
+    )
+      throw new Error(`The item ${item.id} names an unknown module dependency.`);
 
   const rules: Record<string, string> = {};
   const tables: Record<string, string> = {};
@@ -309,7 +584,36 @@ export function systemContentFromFiles(files: Record<string, Uint8Array>, source
       throw new Error(`The ${source} names tables/${document.tablesFile} but does not contain it.`);
   }
 
-  return { system, items, traits, rules, tables };
+  const sounds: Record<string, Uint8Array> = {};
+  for (const sound of system.sounds ?? []) {
+    const bytes = files[`sounds/${sound.file}`];
+    if (!bytes) throw new Error(`The ${source} names sounds/${sound.file} but does not contain it.`);
+    const prefix = new TextDecoder().decode(bytes.slice(0, 12));
+    const valid = sound.file.endsWith(".mp3")
+      ? prefix.startsWith("ID3") || (bytes[0] === 255 && (bytes[1] & 224) === 224)
+      : sound.file.endsWith(".wav")
+        ? prefix.startsWith("RIFF") && prefix.slice(8, 12) === "WAVE"
+        : prefix.startsWith("OggS");
+    if (!valid) throw new Error(`sounds/${sound.file} is not a supported audio file.`);
+    sounds[sound.file] = bytes;
+  }
+  for (const name of Object.keys(files)) {
+    if (name.startsWith("sounds/") && !name.endsWith("/") && !sounds[name.slice(7)])
+      throw new Error(`The ${source} contains undeclared sound ${name}.`);
+  }
+  const soundIds = new Set((system.sounds ?? []).map((sound) => sound.id));
+  for (const section of system.characterSheet.sections)
+    for (const field of section.fields) {
+      if (field.meter?.check) {
+        if (field.kind !== "number" || field.meter.presentation !== "cylinder")
+          throw new Error(`The check ${field.key} needs a numeric cylinder meter.`);
+        for (const id of [field.meter.check.successSound, field.meter.check.failureSound])
+          if (!soundIds.has(id)) throw new Error(`The check ${field.key} names an unknown sound ${id}.`);
+      }
+      if (field.meter?.spinSound && !soundIds.has(field.meter.spinSound))
+        throw new Error(`The meter ${field.key} names an unknown sound ${field.meter.spinSound}.`);
+    }
+  return { system, items, traits, rules, tables, ...(Object.keys(sounds).length ? { sounds } : {}) };
 }
 
 /**

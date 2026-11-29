@@ -10,6 +10,7 @@
  */
 
 export interface GroupSheetRow {
+  kind?: string;
   id: number;
   name: string;
   sheet: Record<string, unknown>;
@@ -51,13 +52,20 @@ export type GroupAsset = GroupEntry;
 const rowOwnKeys = ["id", "name", "imageUrl", "sortOrder", "revision", "updatedAt"] as const;
 
 export function flattenRow(row: GroupSheetRow): GroupEntry {
-  return { ...row.sheet, id: row.id, name: row.name, imageUrl: row.imageUrl, revision: row.revision };
+  return {
+    ...row.sheet,
+    ...(row.kind ? { kind: row.kind } : {}),
+    id: row.id,
+    name: row.name,
+    imageUrl: row.imageUrl,
+    revision: row.revision
+  };
 }
 
-export function splitRow(entry: GroupEntry) {
+export function splitRow(entry: GroupEntry, asset = false) {
   const sheet: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(entry))
-    if (!(rowOwnKeys as readonly string[]).includes(key)) sheet[key] = value;
+    if (!(rowOwnKeys as readonly string[]).includes(key) && !(asset && key === "kind")) sheet[key] = value;
   return { name: String(entry.name ?? ""), sheet };
 }
 

@@ -13,6 +13,8 @@ import {
   creationStepRolls,
   creationStepTables,
   creationSteps,
+  validateSystemComposition,
+  validateGroupPage,
   type CreationStep,
   type GameSystem,
   type SystemId
@@ -61,6 +63,12 @@ export function systemContentFor(system: SystemId): SystemBundleContent {
       tables[source.tablesFile] = fs.readFileSync(systemTablesJsonFile(system, source.tablesFile), "utf8");
   }
   return {
+    sounds: Object.fromEntries(
+      (definition.sounds ?? []).map((sound) => [
+        sound.file,
+        fs.readFileSync(path.join(installedSystemRoot(system), "sounds", sound.file))
+      ])
+    ),
     system: definition,
     items: readItemCatalog(system),
     traits: readTraitCatalog(system),
@@ -108,8 +116,173 @@ export class SystemBundleRollbackError extends Error {
  * the schema can see on its own. Each of these is a message an author can act
  * on, which is why they are separate rather than one "invalid bundle".
  */
-export function refuseUninstallableBundle(bundle: Pick<SystemBundleContent, "system">) {
+export function refuseUninstallableBundle(
+  bundle: Pick<SystemBundleContent, "system"> & Partial<Pick<SystemBundleContent, "tables">>
+) {
   const { system } = bundle;
+
+  if (system.composition)
+    validateSystemComposition(
+      system.composition,
+      system.contentModules.map((module) => module.id)
+    );
+
+  const moduleIds = new Set(system.composition?.modules.map((module) => module.id));
+  for (const page of [
+    system.groupPage,
+    ...(system.composition?.bases.map((base) => base.groupPage) ?? []),
+    ...(system.composition?.modules.map((module) => module.groupPage) ?? []),
+    ...(system.composition?.mechanicVariants?.flatMap((variant) => [
+      variant.groupPage,
+      variant.groupPageChanges?.sections ? { sections: variant.groupPageChanges.sections } : undefined
+    ]) ?? [])
+  ])
+    if (page) {
+      validateGroupPage(page);
+      for (const asset of page.groupAssets ?? [])
+        for (const profile of asset.profiles ?? [])
+          for (const id of profile.requires)
+            if (!moduleIds.has(id)) throw new Error(`Unknown asset profile dependency: ${asset.kind}/${id}.`);
+    }
+
+  const profileSheets = [
+    system.characterSheet,
+    ...(system.composition?.bases.flatMap((base) => (base.characterSheet ? [base.characterSheet] : [])) ?? [])
+  ];
+  const catalogueFields = [
+    ...profileSheets.flatMap((sheet) => sheet.sections.flatMap((section) => section.fields)),
+    ...(system.composition?.modules.flatMap(
+      (module) => module.characterSheet?.sections?.flatMap((section) => section.fields) ?? []
+    ) ?? []),
+    ...(system.composition?.mechanicVariants?.flatMap((variant) => [
+      ...(variant.characterSheet?.fields?.map((entry) => entry.field) ?? []),
+      ...(variant.characterSheet?.sections?.flatMap((section) => section.fields) ?? [])
+    ]) ?? [])
+  ];
+  for (const source of system.sourceDocuments) {
+    if (source.tablesRequires?.length && !source.tablesFile)
+      throw new Error(`Source table dependencies need a tablesFile: ${source.id}.`);
+    for (const id of source.tablesRequires ?? [])
+      if (!moduleIds.has(id)) throw new Error(`Unknown source table dependency: ${source.id}/${id}.`);
+  }
+  const tables = Object.entries(bundle.tables ?? {}).flatMap(([file, json]) =>
+    parseSetJson(json, file).tables.map((table) => ({
+      ...table,
+      requires: [
+        ...new Set([
+          ...(table.requires ?? []),
+          ...system.sourceDocuments
+            .filter((source) => source.tablesFile === file)
+            .flatMap((source) => source.tablesRequires ?? [])
+        ])
+      ]
+    }))
+  );
+  const tablesById = new Map(tables.map((table) => [table.id, table]));
+  if (tablesById.size !== tables.length) throw new Error("System table ids must be unique across source documents.");
+  for (const table of tables) {
+    for (const id of table.requires ?? [])
+      if (!moduleIds.has(id)) throw new Error(`Unknown system table dependency: ${table.id}/${id}.`);
+    const requirements = new Set<string>();
+    const include = (id: string) => {
+      if (requirements.has(id)) return;
+      requirements.add(id);
+      for (const dependency of system.composition?.modules.find((module) => module.id === id)?.requires ?? [])
+        include(dependency);
+    };
+    for (const id of table.requires ?? []) include(id);
+    for (const row of table.rows) {
+      if (!row.nextTableId) continue;
+      const target = tablesById.get(row.nextTableId);
+      if (!target) throw new Error(`System table link not found: ${row.nextTableId}.`);
+      if (table.classification === "player" && target.classification !== "player")
+        throw new Error(`Player table links to a restricted table: ${table.id}.`);
+      if ((target.requires ?? []).some((id) => !requirements.has(id)))
+        throw new Error(`System table link needs additional modules: ${table.id}/${target.id}.`);
+    }
+  }
+  const catalogueIds = new Set<string>();
+  const npcIds = new Set<string>();
+  const npcFields = new Map(system.npcStatblock.fields.map((field) => [field.key, field]));
+  for (const entry of system.npcCatalog.entries ?? []) {
+    if (npcIds.has(entry.id)) throw new Error(`Duplicate NPC catalogue id: ${entry.id}.`);
+    npcIds.add(entry.id);
+    for (const id of entry.requires ?? [])
+      if (!moduleIds.has(id)) throw new Error(`Unknown NPC catalogue dependency: ${id}.`);
+    for (const [key, value] of Object.entries(entry.statblock)) {
+      const field = npcFields.get(key);
+      if (!field || (field.kind === "number" ? typeof value !== "number" : typeof value !== "string"))
+        throw new Error(`Invalid NPC catalogue statblock field: ${entry.id}/${key}.`);
+    }
+  }
+  const catalogueKeys = new Set<string>();
+  for (const catalogue of system.entryCatalogues ?? []) {
+    if (catalogueKeys.has(catalogue.fieldKey))
+      throw new Error(`Duplicate entry catalogue field: ${catalogue.fieldKey}.`);
+    catalogueKeys.add(catalogue.fieldKey);
+    if (!catalogueFields.some((field) => field.key === catalogue.fieldKey && field.kind === "entries"))
+      throw new Error(`Entry catalogue needs an entries field: ${catalogue.fieldKey}.`);
+    for (const option of catalogue.options) {
+      if (catalogueIds.has(option.id)) throw new Error(`Duplicate catalogue entry: ${option.id}.`);
+      catalogueIds.add(option.id);
+      for (const id of [...(option.requires ?? []), ...(option.providers ?? [])])
+        if (!moduleIds.has(id)) throw new Error(`Unknown entry catalogue dependency: ${id}.`);
+    }
+  }
+  for (const mode of system.composition?.modes ?? [])
+    for (const choice of mode.choices)
+      for (const key of choice.characterLink?.sharedFields ?? []) {
+        const fields = profileSheets.map((sheet) =>
+          sheet.sections.flatMap((section) => section.fields).find((field) => field.key === key)
+        );
+        if (
+          fields.some((field) => !field || !["text", "textarea", "entries"].includes(field.kind)) ||
+          fields.some((field) => field!.kind !== fields[0]!.kind)
+        )
+          throw new Error(`Shared field "${key}" must have the same supported kind in every character profile.`);
+      }
+
+  for (const field of catalogueFields) {
+    if (
+      field.inEncounter &&
+      (field.kind !== "number" ||
+        !field.meter?.clickable ||
+        field.meter.presentation === "cylinder" ||
+        field.meter.check)
+    )
+      throw new Error(
+        `Encounter resources require a clickable number meter without a cylinder or check: "${field.key}".`
+      );
+    if (field.meter && field.kind !== "number") throw new Error(`Meters require a number field: "${field.key}".`);
+    if (field.meter?.capacityKey) {
+      if (field.meter.presentation === "cylinder" || field.meter.check)
+        throw new Error(`Capacity keys require a non-cylinder meter without a check: "${field.key}".`);
+      if (
+        field.meter.capacityKey === field.key ||
+        !catalogueFields.some((candidate) => candidate.key === field.meter!.capacityKey && candidate.kind === "number")
+      )
+        throw new Error(`Meter capacity must name another number field: "${field.key}".`);
+    }
+    if (field.meter?.markers?.some((marker) => marker.at > field.meter!.max))
+      throw new Error(`Meter marker is outside the track: "${field.key}".`);
+    if (field.options) {
+      if (field.kind !== "text") throw new Error(`Choices require a text field: "${field.key}".`);
+      if (new Set(field.options.map((option) => option.value)).size !== field.options.length)
+        throw new Error(`Choices repeat a value in "${field.key}".`);
+      if (
+        field.defaultValue !== undefined &&
+        field.defaultValue !== "" &&
+        !field.options.some((option) => option.value === field.defaultValue)
+      )
+        throw new Error(`Default is not an enabled choice in "${field.key}".`);
+    }
+    if (field.defaultValue !== undefined) {
+      const expected = field.kind === "number" ? "number" : field.kind === "checkbox" ? "boolean" : "string";
+      if (["entries", "vices"].includes(field.kind) || typeof field.defaultValue !== expected)
+        throw new Error(`Default has the wrong type for "${field.key}".`);
+    }
+    if (field.roll && !system.dice.save) throw new Error(`"${field.key}" declares a save but the system has none.`);
+  }
 
   if (isBuiltinSystem(system.id))
     throw new Error(`"${system.id}" is a system this application ships. Give the bundle another id.`);
@@ -448,7 +621,7 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
         );
   }
 
-  const saveTypes = new Set(system.dice.save.types.map((type) => type.id));
+  const saveTypes = new Set((system.dice.save?.types ?? []).map((type) => type.id));
   for (const step of steps)
     if (step.kind === "save" && !saveTypes.has(step.type))
       throw new Error(
@@ -522,6 +695,7 @@ export function writeSystemBundle(bundle: SystemBundleContent, commit?: () => vo
   fs.rmSync(staging, { recursive: true, force: true });
   fs.mkdirSync(path.join(staging, "rules"), { recursive: true });
   fs.mkdirSync(path.join(staging, "tables"), { recursive: true });
+  if (Object.keys(bundle.sounds ?? {}).length) fs.mkdirSync(path.join(staging, "sounds"), { recursive: true });
 
   try {
     fs.writeFileSync(path.join(staging, "system.json"), `${JSON.stringify(system, null, 2)}\n`);
@@ -529,6 +703,9 @@ export function writeSystemBundle(bundle: SystemBundleContent, commit?: () => vo
     fs.writeFileSync(path.join(staging, "traits.json"), `${JSON.stringify(traits, null, 2)}\n`);
     for (const [name, markdown] of Object.entries(rules)) fs.writeFileSync(path.join(staging, "rules", name), markdown);
     for (const [name, json] of Object.entries(tables)) fs.writeFileSync(path.join(staging, "tables", name), json);
+
+    for (const [name, bytes] of Object.entries(bundle.sounds ?? {}))
+      fs.writeFileSync(path.join(staging, "sounds", name), bytes);
 
     const replaced = fs.existsSync(root);
     if (replaced) {
@@ -573,7 +750,12 @@ export function writeSystemBundle(bundle: SystemBundleContent, commit?: () => vo
       system: system.id,
       name: system.name,
       replaced,
-      licenses: [...new Set(system.sourceDocuments.map((source) => source.license))]
+      licenses: [
+        ...new Set([
+          ...system.sourceDocuments.map((source) => source.license),
+          ...(system.sounds ?? []).map((sound) => sound.license)
+        ])
+      ]
     };
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });

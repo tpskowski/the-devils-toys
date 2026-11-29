@@ -34,12 +34,14 @@ export function EncounterMap({
   roomId,
   encounter,
   isGm,
+  readOnly = false,
   viewerId,
   onChanged
 }: {
   roomId: number;
   encounter: EncounterRecord;
   isGm: boolean;
+  readOnly?: boolean;
   viewerId: number;
   onChanged: () => void;
 }) {
@@ -52,7 +54,7 @@ export function EncounterMap({
   const [dragging, setDragging] = useState<number>();
   const [preview, setPreview] = useState<{ id: number; position: Position }>();
 
-  const canMove = (combatant: EncounterCombatant) => canControlCombatant(combatant, isGm, viewerId);
+  const canMove = (combatant: EncounterCombatant) => !readOnly && canControlCombatant(combatant, isGm, viewerId);
 
   async function place(combatant: EncounterCombatant, mapPosition: Position | null) {
     if (!canMove(combatant) || busy) return;
@@ -126,7 +128,7 @@ export function EncounterMap({
         style={style}
         disabled={!movable}
         aria-pressed={holding}
-        title={movable ? `Move ${combatant.name}` : `${combatant.name} is controlled by someone else`}
+        title={movable ? `Move ${combatant.name}` : combatant.name}
         aria-label={movable ? `Move ${combatant.name}` : combatant.name}
         onPointerDown={(event) => beginPointer(event, combatant)}
         onPointerMove={movePointer}
@@ -196,7 +198,9 @@ export function EncounterMap({
       <aside ref={rosterRef} className="encounter-map-roster" aria-label="Combatants not on the map">
         <div>
           <p className="eyebrow">Not on map</p>
-          <small>{carriedCombatant ? "Choose a point on the map." : "Drag or select a token to place it."}</small>
+          {!readOnly && (
+            <small>{carriedCombatant ? "Choose a point on the map." : "Drag or select a token to place it."}</small>
+          )}
         </div>
         <div className="encounter-map-roster-tokens">
           {unplaced.length ? (

@@ -1,12 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { zipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 import { applyCampaign, type ApplyOptions } from "./campaign-apply.js";
+import { exportRoomCampaign } from "./campaign-export.js";
 import { stageCampaignArchive, type StagedCampaign } from "./campaign-staging.js";
 import { config } from "./config.js";
 import { all, db, one } from "./db.js";
 import { installToybox } from "./test-fixture.js";
+import { registerSystem } from "./systems.js";
 
 const toybox = installToybox();
 
@@ -126,6 +128,52 @@ describe("a prepared encounter", () => {
     expect(combatant.hp_current).toBe(8);
     expect(combatant.hp_max).toBe(8);
     expect(JSON.parse(combatant.statblock_json)[hpKey]).toBe(8);
+  });
+
+  it("round-trips editable NPC text for one combatant without changing its source or carrying live hit points", () => {
+    const activeFeats = { key: "activeFeats", label: "Active Feats", kind: "text", editableInEncounter: true } as const;
+    registerSystem({
+      ...toybox,
+      npcStatblock: { ...toybox.npcStatblock, fields: [...toybox.npcStatblock.fields, activeFeats] }
+    });
+    try {
+      const source = { [hpKey]: 8, activeFeats: "Tactics" };
+      const result = apply({
+        "npcs/vane.json": { name: "Lady Vane", statblock: source },
+        "encounters/gate.json": {
+          name: "Gate",
+          combatants: [
+            { npc: "npcs/vane.json", name: "First", statblockText: { activeFeats: "", [hpKey]: "1" } },
+            { npc: "npcs/vane.json", name: "Second" }
+          ]
+        }
+      });
+      expect(result.skipped).toContain(
+        `encounters/gate.json: this system does not allow editing NPC field "${hpKey}" in an encounter.`
+      );
+      db.prepare("UPDATE encounter_combatants SET hp_current = 2 WHERE name = 'First'").run();
+      const exported = unzipSync(exportRoomCampaign(roomId).archive);
+      const entries = JSON.parse(Buffer.from(exported["encounters/gate.json"]).toString()).combatants;
+      expect(entries[0].statblockText).toEqual({ activeFeats: "" });
+      expect(entries[1]).not.toHaveProperty("statblockText");
+
+      roomId = Number(
+        db
+          .prepare("INSERT INTO rooms (name, system, theme, created_by) VALUES ('Copy', 'toybox', 'grim', ?)")
+          .run(ACCOUNT).lastInsertRowid
+      );
+      apply(exported);
+      const imported = all<{ statblock_json: string; hp_current: number }>(
+        "SELECT statblock_json, hp_current FROM encounter_combatants WHERE encounter_id = ? ORDER BY sort_order, id",
+        encounterRow().id
+      );
+      expect(imported.map((row) => JSON.parse(row.statblock_json))).toEqual([{ ...source, activeFeats: "" }, source]);
+      expect(imported.map((row) => row.hp_current)).toEqual([8, 8]);
+      const npc = one<{ statblock_json: string }>("SELECT statblock_json FROM custom_npcs WHERE room_id = ?", roomId)!;
+      expect(JSON.parse(npc.statblock_json)).toEqual(source);
+    } finally {
+      registerSystem(toybox);
+    }
   });
 
   it("writes its zones in order and puts a combatant in the one it named", () => {

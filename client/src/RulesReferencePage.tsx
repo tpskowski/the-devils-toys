@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen } from "lucide-react";
 import type { RoomSummary, SystemId } from "@devils-toys/shared";
 import { api } from "./api";
 import { previewSelection, playerPreviewUrl } from "./player-preview";
 import { RulesMarkdown } from "./RulesMarkdown";
-import { extractRuleTocHeadings, filterRules, standaloneRuleIdPrefix } from "./rules";
+import { filterRuleReference, roomForRules, standaloneRuleIdPrefix } from "./rules";
 
 export function RulesReferencePage({ system }: { system: SystemId }) {
   const [room, setRoom] = useState<RoomSummary>();
@@ -13,6 +13,10 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const rulesReading = useRef<HTMLDivElement>(null);
+  const preview = previewSelection();
+  const previewRoomId = preview?.roomId;
+  const roomParameter = new URLSearchParams(window.location.search).get("room");
+  const returnPath = preview ? playerPreviewUrl(preview.roomId, preview.player) : room ? `/?room=${room.id}` : "/";
 
   // The system's own name, which arrives with the room rather than from a list
   // kept here — a list could never name a system installed after this build.
@@ -28,22 +32,22 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
 
   useEffect(() => {
     let active = true;
-    const requestedRoomId = Number(new URLSearchParams(window.location.search).get("room"));
-
     setLoading(true);
     setLoadError("");
+    setRoom(undefined);
     const preview = previewSelection();
-    const roomsRequest = preview
-      ? api<{ room: RoomSummary }>(`/api/rooms/${preview.roomId}`).then(({ room }) => ({ rooms: [room] }))
+    const roomsRequest = previewRoomId
+      ? api<{ room: RoomSummary }>(`/api/rooms/${previewRoomId}`).then(({ room }) => ({ rooms: [room] }))
       : api<{ rooms: RoomSummary[] }>("/api/rooms");
     roomsRequest
       .then(({ rooms }) => {
-        const matchingRooms = rooms.filter((candidate) => candidate.system === system);
-        const selectedRoom =
-          matchingRooms.find((candidate) => candidate.id === requestedRoomId) ??
-          matchingRooms.find((candidate) => !candidate.archived) ??
-          matchingRooms[0];
-        if (!selectedRoom) throw new Error(`You do not have access to a ${system} room.`);
+        const selectedRoom = roomForRules(rooms, system, roomParameter);
+        if (!selectedRoom)
+          throw new Error(
+            roomParameter === null
+              ? `You do not have access to a ${system} room.`
+              : "The requested room is unavailable for this rules reference."
+          );
         if (active) setRoom(selectedRoom);
         return api<string>(`/api/rooms/${selectedRoom.id}/rules`);
       })
@@ -60,10 +64,22 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
     return () => {
       active = false;
     };
-  }, [system]);
+  }, [previewRoomId, roomParameter, system]);
 
-  const filtered = filterRules(markdown, query);
-  const headings = extractRuleTocHeadings(filtered);
+  const { markdown: filtered, headings } = useMemo(() => filterRuleReference(markdown, query), [markdown, query]);
+  const toc = headings.filter((heading) => heading.level <= 2);
+  useEffect(() => {
+    if (loading || loadError || query || !filtered) return;
+    const scrollToRule = () => {
+      const anchor = window.location.hash.slice(1);
+      if (!anchor.startsWith(`${standaloneRuleIdPrefix}-`)) return;
+      const heading = document.getElementById(anchor);
+      if (heading && rulesReading.current?.contains(heading)) heading.scrollIntoView({ block: "start" });
+    };
+    scrollToRule();
+    window.addEventListener("hashchange", scrollToRule);
+    return () => window.removeEventListener("hashchange", scrollToRule);
+  }, [filtered, loadError, loading, query]);
   // Until the room answers there is no theme to use, and the default palette is
   // what an unstyled page already falls back to.
   const theme = room?.theme ?? "heroic";
@@ -71,10 +87,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
   return (
     <main className={`standalone-rules theme-${theme}`}>
       <header className="standalone-rules-header">
-        <a
-          href={previewSelection() ? playerPreviewUrl(previewSelection()!.roomId, previewSelection()!.player) : "/"}
-          className="standalone-rules-back"
-        >
+        <a href={returnPath} className="standalone-rules-back">
           <ArrowLeft size={16} />
           Tables
         </a>
@@ -105,8 +118,8 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
         <div className="rules-reference-layout">
           <nav className="rules-toc" aria-label="Rules headings">
             <p className="rules-toc-label">On this page</p>
-            {headings.length > 0 ? (
-              headings.map((heading) => (
+            {toc.length > 0 ? (
+              toc.map((heading) => (
                 <button
                   type="button"
                   className={`rules-toc-level-${heading.level}`}
@@ -133,11 +146,12 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
             ) : loadError ? (
               <div className="standalone-rules-error">
                 <p className="form-error">Rules could not be loaded: {loadError}</p>
-                <a href="/">Return to the tables or sign in</a>
+                <a href={returnPath}>Return to the tables or sign in</a>
               </div>
             ) : filtered ? (
               <RulesMarkdown
                 markdown={filtered}
+                headings={headings}
                 idPrefix={standaloneRuleIdPrefix}
                 roomId={room?.id}
                 isGm={room?.role === "gm"}

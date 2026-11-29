@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { appendEntry, entryName, readEntries, removeEntry, singularLabel, updateEntry } from "./character-entries";
 
 describe("character sheet entry fields", () => {
+  it("keeps source dependencies when a catalogue entry is edited manually", () => {
+    const entries = readEntries([{ title: "Printed feat", text: "Printed effect", catalogueId: "fixture/feat" }]);
+    expect(updateEntry(entries, 0, { text: "Manual annotation" })).toEqual([
+      { title: "Printed feat", text: "Manual annotation", catalogueId: "fixture/feat" }
+    ]);
+  });
   it("reads stored entries and ignores malformed items", () => {
     const stored = [{ title: "Machine Speech", text: "Read machine dialects." }, { title: "Nerve" }, null, 7];
 

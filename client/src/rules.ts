@@ -1,28 +1,48 @@
-import { isSystemId, type SystemId } from "@devils-toys/shared";
+import { isSystemId, type RoomSummary, type SystemId } from "@devils-toys/shared";
 import { previewSelection } from "./player-preview";
 export function stripMarkdownMetadata(markdown: string) {
   const withoutBom = markdown.replace(/^\uFEFF/, "");
   const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(withoutBom);
 
-  if (!frontMatter) return withoutBom;
-  return withoutBom.slice(frontMatter[0].length).replace(/^(?:\r?\n)+/, "");
+  const body = frontMatter ? withoutBom.slice(frontMatter[0].length).replace(/^(?:\r?\n)+/, "") : withoutBom;
+  return body.replace(
+    /^[ \t]*<!-- (?:PDF page \d+(?:; printed page \d+)?|(?:source: [^;\r\n]+|[^;\r\n]+\.pdf); PDF pages? [\d, –-]+) -->[ \t]*$/gm,
+    ""
+  );
 }
 
 export function filterRules(markdown: string, query: string) {
-  const visibleMarkdown = stripMarkdownMetadata(markdown);
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (!normalizedQuery) return visibleMarkdown;
+  return filterRuleReference(markdown, query).markdown;
+}
 
-  return visibleMarkdown
-    .split(/\n(?=#{1,3} )/)
-    .filter((section) => section.toLocaleLowerCase().includes(normalizedQuery))
-    .join("\n");
+export function filterRuleReference(markdown: string, query: string) {
+  const visibleMarkdown = stripMarkdownMetadata(markdown);
+  const headings = extractRuleHeadings(visibleMarkdown);
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  if (!normalizedQuery) return { markdown: visibleMarkdown, headings };
+
+  const sections = ruleSections(visibleMarkdown).filter(({ text }) =>
+    text.toLocaleLowerCase().includes(normalizedQuery)
+  );
+  const originalByLine = new Map(headings.map((heading) => [heading.line, heading]));
+  const filteredHeadings: RuleHeading[] = [];
+  let line = 1;
+  for (const section of sections) {
+    const count = section.text.split("\n").length;
+    for (let offset = 0; offset < count; offset++) {
+      const heading = originalByLine.get(section.startLine + offset);
+      if (heading) filteredHeadings.push({ ...heading, line: line + offset });
+    }
+    line += count;
+  }
+  return { markdown: sections.map(({ text }) => text).join("\n"), headings: filteredHeadings };
 }
 
 /** Splits the reference into heading-led sections, tracking where each one starts. */
-function ruleSections(visibleMarkdown: string) {
+function ruleSections(visibleMarkdown: string, includeSubsections = false) {
   let line = 1;
-  return visibleMarkdown.split(/\n(?=#{1,3} )/).map((text) => {
+  const boundary = includeSubsections ? /\n(?=#{1,4}[ \t])/ : /\n(?=#{1,3} )/;
+  return visibleMarkdown.split(boundary).map((text) => {
     const startLine = line;
     line += text.split("\n").length;
     return { text, startLine };
@@ -35,13 +55,15 @@ function findRuleSection(markdown: string, query: string) {
   if (!normalizedQuery) return undefined;
 
   const sections = ruleSections(visibleMarkdown);
-  const headingFor = ({ text }: { text: string }) => {
-    const match = /^(?:#{1,3})\s+(.+?)\s*(?:\n|$)/.exec(text);
+  const headingFor = ({ text }: { text: string }, subsection = false) => {
+    const pattern = subsection ? /^####[ \t]+(.+?)[ \t\r]*(?:\n|$)/ : /^#{1,3}[ \t]+(.+?)[ \t\r]*(?:\n|$)/;
+    const match = pattern.exec(text);
     return match ? headingText(match[1]).toLocaleLowerCase() : "";
   };
 
   return (
     sections.find((section) => headingFor(section) === normalizedQuery) ??
+    ruleSections(visibleMarkdown, true).find((section) => headingFor(section, true) === normalizedQuery) ??
     sections.find((section) => headingFor(section).includes(normalizedQuery)) ??
     sections.find((section) => section.text.toLocaleLowerCase().includes(normalizedQuery))
   );
@@ -66,7 +88,7 @@ export function findRuleAnchorId(markdown: string, query: string) {
 }
 
 export interface RuleHeading {
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4;
   text: string;
   id: string;
   line: number;
@@ -94,22 +116,28 @@ export function headingSlug(value: string) {
   );
 }
 
+// Slugs for existing headings use single dashes, including duplicate suffixes.
+export const ruleSubsectionIdPrefix = "subsection--";
+
 export function extractRuleHeadings(markdown: string): RuleHeading[] {
   const duplicateCounts = new Map<string, number>();
   const headings: RuleHeading[] = [];
 
   markdown.split("\n").forEach((line, index) => {
-    const match = /^(#{1,3})\s+(.+?)\s*$/.exec(line);
+    const match = /^(#{1,4})[ \t]+(.+?)\s*$/.exec(line);
     if (!match) return;
 
     const text = headingText(match[2]);
-    const baseId = headingSlug(text);
+    const level = match[1].length as RuleHeading["level"];
+    const slug = headingSlug(text);
+    const baseId = level === 4 ? `${ruleSubsectionIdPrefix}${slug}` : slug;
     const count = (duplicateCounts.get(baseId) ?? 0) + 1;
     duplicateCounts.set(baseId, count);
+    const duplicateSeparator = level === 4 ? "--" : "-";
     headings.push({
-      level: match[1].length as RuleHeading["level"],
+      level,
       text,
-      id: count === 1 ? baseId : `${baseId}-${count}`,
+      id: count === 1 ? baseId : `${baseId}${duplicateSeparator}${count}`,
       line: index + 1
     });
   });
@@ -134,6 +162,16 @@ export function rulesPath(system: SystemId, roomId?: number) {
 export function rulesAnchorPath(system: SystemId, roomId: number | undefined, anchorId: string) {
   const base = rulesPath(system, roomId);
   return anchorId ? `${base}#${standaloneRuleIdPrefix}-${anchorId}` : base;
+}
+
+export function roomForRules<T extends Pick<RoomSummary, "system" | "id" | "archived">>(
+  rooms: readonly T[],
+  system: SystemId,
+  roomParameter: string | null
+) {
+  const matching = rooms.filter((room) => room.system === system);
+  if (roomParameter !== null) return matching.find((room) => String(room.id) === roomParameter);
+  return matching.find((room) => !room.archived) ?? matching[0];
 }
 
 /**

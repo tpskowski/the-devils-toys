@@ -7,7 +7,7 @@ import {
   ImagePlus,
   Pencil,
   Plus,
-  Rocket,
+  PackageOpen,
   Trash2,
   UserRound,
   UsersRound
@@ -18,6 +18,10 @@ import type {
   CharacterListDefinition,
   CharacterSheetDefinition,
   ChatMessage,
+  CoreHeatEvent,
+  CoreHeatView,
+  CorePlanBView,
+  CoreSupportingRollSource,
   GroupPageDefinition,
   GroupSheetSection,
   GroupViewOption,
@@ -30,6 +34,12 @@ import type {
 import type { SlotWeaponDetail } from "@devils-toys/shared";
 import {
   groupViewsForDefinition,
+  CORE_HEAT_EVENTS,
+  CORE_HEAT_REASONS,
+  CORE_PLAN_B_OPTIONS,
+  groupAssetDefinitions,
+  groupAssetSheet,
+  GROUP_ASSET_PROFILE_KEY,
   HIRELINGS_VIEW,
   PARTY_VIEW,
   setSlotWeapon,
@@ -41,6 +51,11 @@ import {
 import { api } from "./api";
 import { createGroupStateSaver } from "./group-state-saver";
 import { CharacterItemEditor } from "./CharacterItemEditor";
+import { CoreTimeOutPanel } from "./CoreTimeOutPanel";
+import { CoreFeatPanel } from "./CoreFeatPanel";
+import { CorePlanBPanel } from "./CorePlanBPanel";
+import { CoreChasePanel } from "./CoreChasePanel";
+import { CoreSupportingPanel } from "./CoreSupportingPanel";
 import { characterItemsForSlot, weaponTraitSuggestions } from "./character-items";
 import { WeaponMark } from "./WeaponMark";
 import { WeaponSelector } from "./WeaponSelector";
@@ -70,6 +85,11 @@ import "./GroupPage.css";
 interface GroupResponse {
   state: Record<string, unknown>;
   definition: GroupPageDefinition;
+  coreRecovery?: boolean;
+  coreTimeOut?: boolean;
+  coreHeat?: CoreHeatView;
+  corePlanB?: CorePlanBView;
+  coreChase?: boolean;
   /** The system's own gear, keyed by sheet list, for filling a hireling's slots. */
   itemCatalogue?: Record<string, CharacterItem[]>;
   hirelings?: GroupSheetRow[];
@@ -152,7 +172,10 @@ export function GroupPage({
   hidden,
   viewerId,
   role,
+  readOnly = false,
   onOpenCharacter,
+  onOpenDice,
+  onSupportingRoll,
   onRolled,
   traits,
   presence,
@@ -166,7 +189,10 @@ export function GroupPage({
   hidden: boolean;
   viewerId: number;
   role: RoomRole;
+  readOnly?: boolean;
   onOpenCharacter?: (characterId: number) => void;
+  onOpenDice?: () => void;
+  onSupportingRoll?: (supporting: CoreSupportingRollSource) => void;
   /** Files a hireling's damage roll in the room's log. */
   onRolled: (message: ChatMessage) => void;
   /** What this system's weapon words mean, for the marks beside its slots. */
@@ -180,10 +206,19 @@ export function GroupPage({
    */
   onViewsChange?: (views: GroupViewOption[]) => void;
 }) {
-  const canEditGroup = role === "gm";
+  const canEditGroup = !readOnly && role === "gm";
   // Off in every room whose system does not offer tags, which is most of them.
   const roomTags = useRoomTags(roomId, revision);
   const [definition, setDefinition] = useState<GroupPageDefinition>();
+  const [coreRecovery, setCoreRecovery] = useState(false);
+  const [coreTimeOut, setCoreTimeOut] = useState(false);
+  const [coreHeat, setCoreHeat] = useState<CoreHeatView>();
+  const [corePlanB, setCorePlanB] = useState<CorePlanBView>();
+  const [coreChase, setCoreChase] = useState(false);
+  const [heatEvent, setHeatEvent] = useState<CoreHeatEvent>("defeat");
+  const [savingHeat, setSavingHeat] = useState(false);
+  const [recoveringGrit, setRecoveringGrit] = useState(false);
+  const [recoveryResult, setRecoveryResult] = useState("");
   const [state, setState] = useState<Record<string, unknown>>({});
   const [status, setStatus] = useState<SaveStatus>("Saved");
   const [error, setError] = useState("");
@@ -197,6 +232,7 @@ export function GroupPage({
   });
   const [hirelings, setHirelings] = useState<GroupHireling[]>([]);
   const [starships, setStarships] = useState<GroupStarship[]>([]);
+  const [newAssetProfiles, setNewAssetProfiles] = useState<Record<string, string>>({});
   const [obligations, setObligations] = useState<GroupObligation[]>([]);
   const [busyStarshipImageId, setBusyStarshipImageId] = useState<number>();
   const [partyCharacters, setPartyCharacters] = useState<ReadOnlyCharacter[]>([]);
@@ -248,6 +284,11 @@ export function GroupPage({
     const response = await api<GroupResponse>(`/api/rooms/${roomId}/group`);
     if (stateSaverRef.current !== stateSaver || dirtyRef.current) return;
     setDefinition(response.definition);
+    setCoreRecovery(Boolean(response.coreRecovery));
+    setCoreTimeOut(Boolean(response.coreTimeOut));
+    setCoreHeat(response.coreHeat);
+    setCorePlanB(response.corePlanB);
+    setCoreChase(Boolean(response.coreChase));
     onViewsChange?.(groupViewsForDefinition(response.definition));
     setItemCatalogue(response.itemCatalogue ?? {});
     setState(response.state);
@@ -265,6 +306,49 @@ export function GroupPage({
     stateDirtyRef.current = false;
     setStatus("Saved");
     setError("");
+  }
+
+  async function recoverGroupGrit(reason: "break" | "shot") {
+    setRecoveringGrit(true);
+    setRecoveryResult("");
+    setError("");
+    try {
+      const result = await api<{
+        recovered: { name: string; grit: number }[];
+        supporting: { name: string; grit: number }[];
+      }>(`/api/rooms/${roomId}/group/core-recovery`, {
+        method: "POST",
+        body: JSON.stringify({ reason, revision: stateSaver.currentRevision() })
+      });
+      const restored = [...result.recovered, ...result.supporting];
+      if (result.supporting.length) await load();
+      setRecoveryResult(
+        restored.length
+          ? restored.map(({ name, grit }) => `${name} recovered ${grit} Grit`).join(" · ")
+          : "No one in the party had Grit to recover."
+      );
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setRecoveringGrit(false);
+    }
+  }
+
+  async function applyHeatEvent(event: CoreHeatEvent | "start") {
+    setSavingHeat(true);
+    setError("");
+    try {
+      const result = await api<CoreHeatView>(`/api/rooms/${roomId}/group/core-heat`, {
+        method: "POST",
+        body: JSON.stringify({ event, revision: stateSaver.currentRevision() })
+      });
+      setCoreHeat(result);
+      await load();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setSavingHeat(false);
+    }
   }
 
   useEffect(() => {
@@ -478,7 +562,7 @@ export function GroupPage({
         return saved;
       })
     );
-    queueRowSave(kind, id, () => ({ ...splitRow(saved!), revision: saved!.revision }));
+    queueRowSave(kind, id, () => ({ ...splitRow(saved!, kind === "assets"), revision: saved!.revision }));
   }
 
   function updateObligations(updater: (current: GroupObligation[]) => GroupObligation[]) {
@@ -578,6 +662,7 @@ export function GroupPage({
   /** Slot text and its weapon record move together, as they do on a character sheet. */
   /** Anyone at the table may swing a hireling: they are the party's, not one player's. */
   async function rollHirelingWeapon(holder: string, name: string, held: ItemClassification) {
+    if (readOnly) return;
     setError("");
     try {
       const message = await rollWeapon(roomId, holder, { name, damage: held.damage!, traits: held.traits });
@@ -670,15 +755,30 @@ export function GroupPage({
   }
 
   async function addStarship() {
-    if (!canEditGroup) return;
+    if (!canEditGroup || !activeAsset) return;
     setError("");
     try {
       const result = await api<{ asset: GroupSheetRow }>(`/api/rooms/${roomId}/group/assets`, {
         method: "POST",
-        body: JSON.stringify({ kind: "starship" })
+        body: JSON.stringify({
+          kind: activeAsset.kind,
+          sheet: newAssetProfile ? { [GROUP_ASSET_PROFILE_KEY]: newAssetProfile } : {}
+        })
       });
       setStarships((current) => [...current, flattenRow(result.asset)]);
       setEditingStarshipId(result.asset.id);
+    } catch (cause) {
+      setError((cause as Error).message);
+    }
+  }
+
+  async function removeAsset(id: number) {
+    if (!canEditGroup) return;
+    setError("");
+    try {
+      await api(`/api/rooms/${roomId}/group/assets/${id}`, { method: "DELETE" });
+      setStarships((current) => current.filter((entry) => entry.id !== id));
+      closeStarshipEditor();
     } catch (cause) {
       setError((cause as Error).message);
     }
@@ -724,7 +824,7 @@ export function GroupPage({
     if (!canEditGroup) return;
     if (!file) return;
     if (file.size > groupImageLimitBytes) {
-      setError("Starship images may be at most 5 MB.");
+      setError("Asset images may be at most 5 MB.");
       return;
     }
     if (!groupImageTypes.has(file.type)) {
@@ -806,20 +906,47 @@ export function GroupPage({
     rulesQuery?: string
   ) {
     const fieldId = `group-${section.id}-${field.key}`;
+    const selectedValue = String(values[field.key] ?? field.defaultValue ?? "");
+    const query = field.options?.find((option) => option.value === selectedValue)?.rulesQuery ?? rulesQuery;
     return (
       <div className={`character-sheet-field ${fieldWidthClass(field.kind)}`} key={field.key}>
         <span className="character-field-label">
           <label htmlFor={fieldId}>{field.label}</label>
-          {rulesQuery && rulesLink(rulesQuery)}
+          {query && rulesLink(query)}
         </span>
         {field.kind === "checkbox" ? (
           <input
             id={fieldId}
             type="checkbox"
             checked={values[field.key] === true}
-            disabled={!canEditGroup}
+            disabled={
+              !canEditGroup ||
+              Boolean(
+                corePlanB?.managed &&
+                !corePlanB.replaced &&
+                section.id === "plan-b" &&
+                CORE_PLAN_B_OPTIONS.some((option) => option === field.key)
+              )
+            }
             onChange={(event) => setField(field.key, event.target.checked)}
           />
+        ) : field.options ? (
+          <select
+            id={fieldId}
+            value={selectedValue}
+            disabled={!canEditGroup}
+            onChange={(event) => setField(field.key, event.target.value)}
+          >
+            <option value="">Choose…</option>
+            {values[field.key] && !field.options.some((option) => option.value === values[field.key]) ? (
+              <option value={String(values[field.key])}>Recorded: {String(values[field.key])}</option>
+            ) : null}
+            {field.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         ) : field.kind === "textarea" ? (
           <textarea
             id={fieldId}
@@ -835,7 +962,7 @@ export function GroupPage({
               type={field.kind}
               value={String(values[field.key] ?? "")}
               placeholder={field.placeholder}
-              disabled={!canEditGroup}
+              disabled={!canEditGroup || (section.id === "mission" && field.key === "heat" && coreHeat?.managed)}
               onChange={(event) =>
                 setField(
                   field.key,
@@ -849,6 +976,20 @@ export function GroupPage({
     );
   }
 
+  function assetFor(entry: GroupStarship) {
+    return groupAssetDefinitions(definition).find((asset) => asset.kind === String(entry.kind ?? "starship"));
+  }
+
+  function assetSheet(entry: GroupStarship) {
+    const asset = assetFor(entry);
+    if (!asset) return undefined;
+    try {
+      return groupAssetSheet(asset, entry);
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * Choosing a hull class writes the stats that class fixes. It is a `select`
    * rather than free text because the rules give exactly five sizes.
@@ -858,7 +999,7 @@ export function GroupPage({
     field: CharacterFieldDefinition,
     ship: GroupStarship
   ) {
-    const sheet = definition?.starshipSheet;
+    const sheet = assetSheet(ship);
     const chosen = starshipSizeFor(sheet, ship.size);
     const recorded = String(ship.size ?? "").trim();
     const fieldId = `group-${section.id}-${field.key}`;
@@ -939,9 +1080,15 @@ export function GroupPage({
         ) : (
           <div className="character-sheet-fields">
             {section.fields.map((field) =>
-              field.key === "size" && definition?.starshipSheet?.sizes?.length
+              field.key === "size" && assetSheet(ship)?.sizes?.length
                 ? renderStarshipSize(section, field, ship)
-                : renderField(section, field, ship, (key, value) => setStarshipField(ship.id, key, value))
+                : renderField(
+                    section,
+                    field,
+                    ship,
+                    (key, value) => setStarshipField(ship.id, key, value),
+                    field.rulesQuery
+                  )
             )}
           </div>
         )}
@@ -950,14 +1097,14 @@ export function GroupPage({
   }
 
   function renderStarshipReadout(ship: GroupStarship) {
-    const sheet = definition?.starshipSheet;
+    const sheet = assetSheet(ship);
     const capacity = starshipHolds(sheet, ship.size);
     const imageUrl = ship.imageUrl;
-    const shipName = String(ship.name || "").trim() || "Starship";
+    const shipName = String(ship.name || "").trim() || assetFor(ship)?.singularLabel || "Asset";
     return (
       <div className="group-starship-readout">
         <div className={`group-starship-image-frame${imageUrl ? " has-image" : ""}`}>
-          {imageUrl ? <PortraitImage src={imageUrl} alt={`${shipName} starship`} /> : <Rocket aria-hidden="true" />}
+          {imageUrl ? <PortraitImage src={imageUrl} alt={shipName} /> : <PackageOpen aria-hidden="true" />}
         </div>
         <div className="group-starship-readout-sections">
           {sheet?.sections.map((section) => (
@@ -976,7 +1123,11 @@ export function GroupPage({
                   : section.fields.map((field) => (
                       <div className={field.kind === "textarea" ? "wide" : ""} key={field.key}>
                         <dt>{field.label}</dt>
-                        <dd>{fixedValue(ship[field.key])}</dd>
+                        <dd>
+                          {fixedValue(
+                            field.options?.find((option) => option.value === ship[field.key])?.label ?? ship[field.key]
+                          )}
+                        </dd>
                       </div>
                     ))}
               </dl>
@@ -1001,7 +1152,7 @@ export function GroupPage({
                     ))}
                   </dl>
                 ) : (
-                  <p>No occupied holds.</p>
+                  <p>No recorded items.</p>
                 )}
               </section>
             );
@@ -1018,12 +1169,17 @@ export function GroupPage({
       </div>
     );
 
+  const activeAsset = groupAssetDefinitions(definition).find((asset) => asset.kind === view);
+  const visibleAssets = activeAsset
+    ? starships.filter((entry) => String(entry.kind ?? "starship") === activeAsset.kind)
+    : [];
+  const newAssetProfile = activeAsset ? (newAssetProfiles[activeAsset.kind] ?? activeAsset.defaultProfile ?? "") : "";
   const editingStarship = starships.find((ship) => ship.id === editingStarshipId);
-  const editingHoldCapacity = editingStarship
-    ? starshipHolds(definition.starshipSheet, editingStarship.size)
-    : undefined;
+  const editingAsset = editingStarship ? assetFor(editingStarship) : undefined;
+  const editingSheet = editingStarship ? assetSheet(editingStarship) : undefined;
+  const editingHoldCapacity = editingStarship ? starshipHolds(editingSheet, editingStarship.size) : undefined;
   const editingStarshipImage = editingStarship?.imageUrl ?? undefined;
-  const partsList = definition.starshipSheet?.partsList;
+  const partsList = editingSheet?.partsList;
   const views = groupViewsForDefinition(definition);
   const pageTitle = views.find((option) => option.id === view)?.label ?? "Group";
 
@@ -1031,7 +1187,7 @@ export function GroupPage({
     <div className="group-page character-sheet" hidden={hidden}>
       <header className="group-page-header">
         <h2>{pageTitle}</h2>
-        {view === "party" ? (
+        {view === "party" || readOnly ? (
           <span className="group-save-status">Read only</span>
         ) : (
           <span className={`group-save-status group-save-${status.replace("…", "").toLocaleLowerCase()}`}>
@@ -1041,6 +1197,137 @@ export function GroupPage({
       </header>
       {error && <p className="form-error">{error}</p>}
       {rolled && <p className="character-rolled">{rolled}</p>}
+
+      {view === "party" && coreHeat && (coreHeat.heat !== undefined || canEditGroup) && (
+        <fieldset>
+          <legend>Mission Heat</legend>
+          {coreHeat.heat !== undefined && (
+            <p role="status">
+              Heat {coreHeat.heat}
+              {coreHeat.locked ? " · Locked for the Showdown" : ""}
+              {coreHeat.lastEvent && ` · ${coreHeat.lastEvent}`}
+            </p>
+          )}
+          {canEditGroup && coreHeat.featBonus > 0 && <p>Enemies have one additional Feat Point.</p>}
+          {canEditGroup &&
+            !coreHeat.locked &&
+            (coreHeat.heat === undefined ? (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={savingHeat || status !== "Saved"}
+                onClick={() => void applyHeatEvent("start")}
+              >
+                Start mission Heat
+              </button>
+            ) : (
+              <div className="character-sheet-fields">
+                <label>
+                  Heat event
+                  <select value={heatEvent} onChange={(event) => setHeatEvent(event.target.value as CoreHeatEvent)}>
+                    {CORE_HEAT_EVENTS.map((event) => (
+                      <option key={event} value={event}>
+                        {CORE_HEAT_REASONS[event]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={savingHeat || status !== "Saved" || (coreHeat.heat === 12 && heatEvent !== "showdown")}
+                  onClick={() => void applyHeatEvent(heatEvent)}
+                >
+                  {heatEvent === "showdown" ? "Begin Showdown" : "Raise Heat"}
+                </button>
+              </div>
+            ))}
+        </fieldset>
+      )}
+
+      {view === "party" && coreTimeOut && (
+        <CoreFeatPanel
+          key={`hero-feats-${roomId}`}
+          roomId={roomId}
+          revision={revision}
+          characterRevision={characterRevision}
+          director={canEditGroup}
+          readOnly={readOnly}
+        />
+      )}
+
+      {view === "party" && coreTimeOut && (
+        <CoreTimeOutPanel
+          key={`time-out-${roomId}`}
+          roomId={roomId}
+          revision={revision}
+          characterRevision={characterRevision}
+          director={canEditGroup}
+          readOnly={readOnly}
+          onOpenDice={onOpenDice}
+        />
+      )}
+
+      {view === "party" && coreTimeOut && (
+        <CoreSupportingPanel
+          key={`supporting-${roomId}`}
+          roomId={roomId}
+          revision={revision}
+          characterRevision={characterRevision}
+          director={canEditGroup}
+          readOnly={readOnly}
+          onRoll={onSupportingRoll}
+        />
+      )}
+
+      {view === "party" && corePlanB && (
+        <CorePlanBPanel
+          key={`plan-b-${roomId}`}
+          roomId={roomId}
+          refresh={revision}
+          actorRefresh={characterRevision}
+          readOnly={readOnly}
+          savingGroup={status !== "Saved"}
+        />
+      )}
+
+      {view === "party" && coreChase && (
+        <CoreChasePanel
+          key={`chase-${roomId}`}
+          roomId={roomId}
+          refresh={revision}
+          actorRefresh={characterRevision}
+          director={canEditGroup}
+          readOnly={readOnly}
+        />
+      )}
+
+      {view === "party" && canEditGroup && coreRecovery && (
+        <fieldset>
+          <legend>Grit recovery</legend>
+          <p>
+            A Break restores Hero Grit and gives Supporting Characters with the party 1 Grit. End-of-Shot recovery
+            restores Hero Grit.
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={recoveringGrit || status !== "Saved"}
+            onClick={() => void recoverGroupGrit("break")}
+          >
+            Catch a Break
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={recoveringGrit || status !== "Saved"}
+            onClick={() => void recoverGroupGrit("shot")}
+          >
+            End-of-Shot Grit recovery
+          </button>
+          {recoveryResult && <p role="status">{recoveryResult}</p>}
+        </fieldset>
+      )}
 
       {view === "party" && (
         <section className="group-party" aria-label="Party members">
@@ -1431,7 +1718,7 @@ export function GroupPage({
                                         name={splitItemLabel(value).name || value}
                                         traits={traits}
                                         onRoll={
-                                          rollableDamage(held)
+                                          !readOnly && rollableDamage(held)
                                             ? () =>
                                                 void rollHirelingWeapon(
                                                   String(hireling.name ?? "").trim() || "Hireling",
@@ -1516,15 +1803,18 @@ export function GroupPage({
         </section>
       )}
 
-      {view === "starship" && definition.starshipSheet && (
-        <section className="group-starships" aria-label="Starships">
+      {activeAsset && (
+        <section className="group-starships" aria-label={activeAsset.label}>
           <header className="group-starships-toolbar">
-            <span>{starships.length === 1 ? "1 starship" : `${starships.length} starships`}</span>
-            {rulesLink("Starships", "Starship rules")}
+            <span>
+              {visibleAssets.length}{" "}
+              {visibleAssets.length === 1 ? activeAsset.singularLabel.toLowerCase() : activeAsset.label.toLowerCase()}
+            </span>
+            {activeAsset.rulesQuery && rulesLink(activeAsset.rulesQuery, "Rules")}
           </header>
-          {starships.length ? (
+          {visibleAssets.length ? (
             <div className="group-starship-list">
-              {starships.map((ship, index) => {
+              {visibleAssets.map((ship, index) => {
                 const expanded = starshipExpansion[ship.id] ?? true;
                 return (
                   <article className={`group-starship-entry${expanded ? " expanded" : ""}`} key={ship.id}>
@@ -1536,10 +1826,12 @@ export function GroupPage({
                         aria-expanded={expanded}
                         aria-controls={`group-starship-${ship.id}`}
                       >
-                        <Rocket aria-hidden="true" />
+                        <PackageOpen aria-hidden="true" />
                         <span>
-                          <strong>{String(ship.name || "").trim() || `Starship ${index + 1}`}</strong>
-                          <small>{String(ship.size || "").trim() || "Unclassified hull"}</small>
+                          <strong>
+                            {String(ship.name || "").trim() || `${activeAsset.singularLabel} ${index + 1}`}
+                          </strong>
+                          <small>{String(ship.size || "").trim() || activeAsset.singularLabel}</small>
                         </span>
                         <ChevronDown aria-hidden="true" />
                       </button>
@@ -1548,8 +1840,8 @@ export function GroupPage({
                         className="group-starship-edit"
                         onClick={() => setEditingStarshipId(ship.id)}
                         disabled={!canEditGroup}
-                        aria-label={`Edit ${String(ship.name || "").trim() || `starship ${index + 1}`}`}
-                        title="Edit starship"
+                        aria-label={`Edit ${String(ship.name || "").trim() || `${activeAsset.singularLabel.toLowerCase()} ${index + 1}`}`}
+                        title={`Edit ${activeAsset.singularLabel.toLowerCase()}`}
                       >
                         <Pencil aria-hidden="true" />
                       </button>
@@ -1560,17 +1852,48 @@ export function GroupPage({
               })}
             </div>
           ) : (
-            <p className="group-starships-empty">No starships recorded.</p>
+            <p className="group-starships-empty">
+              {activeAsset.emptyHint ?? `No ${activeAsset.label.toLowerCase()} recorded.`}
+            </p>
           )}
-          <button type="button" className="group-starship-add" onClick={addStarship} disabled={!canEditGroup}>
-            <Plus aria-hidden="true" /> Add starship
+          {activeAsset.profiles?.length ? (
+            <label>
+              Rules for new {activeAsset.singularLabel.toLowerCase()}
+              <select
+                value={newAssetProfile}
+                disabled={!canEditGroup}
+                onChange={(event) =>
+                  setNewAssetProfiles((current) => ({ ...current, [activeAsset.kind]: event.target.value }))
+                }
+              >
+                <option value="">Choose rules…</option>
+                {activeAsset.profiles.map((profile) => (
+                  <option value={profile.id} key={profile.id}>
+                    {profile.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <button
+            type="button"
+            className="group-starship-add"
+            onClick={addStarship}
+            disabled={
+              !canEditGroup ||
+              Boolean(
+                activeAsset.profiles?.length && !activeAsset.profiles.some((profile) => profile.id === newAssetProfile)
+              )
+            }
+          >
+            <Plus aria-hidden="true" /> Add {activeAsset.singularLabel.toLowerCase()}
           </button>
         </section>
       )}
 
-      {editingStarship && definition.starshipSheet && (
+      {editingStarship && editingAsset && (
         <Modal
-          title={`Edit ${String(editingStarship.name || "").trim() || "starship"}`}
+          title={`Edit ${String(editingStarship.name || "").trim() || editingAsset.singularLabel.toLowerCase()}`}
           onClose={closeStarshipEditor}
           wide
         >
@@ -1581,13 +1904,13 @@ export function GroupPage({
               {editingStarshipImage ? (
                 <img
                   src={editingStarshipImage}
-                  alt={`${String(editingStarship.name || "").trim() || "Starship"} starship`}
+                  alt={String(editingStarship.name || "").trim() || editingAsset.singularLabel}
                 />
               ) : (
-                <Rocket aria-hidden="true" />
+                <PackageOpen aria-hidden="true" />
               )}
               <div className="group-image-actions">
-                <label title={editingStarshipImage ? "Replace starship image" : "Upload starship image"}>
+                <label title={editingStarshipImage ? "Replace asset image" : "Upload asset image"}>
                   <ImagePlus aria-hidden="true" />
                   <span>{editingStarshipImage ? "Replace" : "Upload"}</span>
                   <input
@@ -1606,8 +1929,8 @@ export function GroupPage({
                     type="button"
                     onClick={() => void removeStarshipImage(editingStarship.id)}
                     disabled={!canEditGroup || busyStarshipImageId === editingStarship.id}
-                    aria-label={`Remove ${String(editingStarship.name || "").trim() || "starship"} image`}
-                    title="Remove starship image"
+                    aria-label={`Remove ${String(editingStarship.name || "").trim() || editingAsset.singularLabel.toLowerCase()} image`}
+                    title="Remove asset image"
                   >
                     <Trash2 aria-hidden="true" />
                   </button>
@@ -1615,8 +1938,47 @@ export function GroupPage({
               </div>
             </div>
             <p className="modal-intro">Changes save automatically.</p>
-            {definition.starshipSheet.sections.map((section) => renderStarshipSection(section, editingStarship))}
-            {definition.starshipSheet.lists.map((list) => {
+            <button
+              type="button"
+              className="danger-button"
+              disabled={!canEditGroup}
+              onClick={() => {
+                if (window.confirm(`Permanently remove ${String(editingStarship.name || editingAsset.singularLabel)}?`))
+                  void removeAsset(editingStarship.id);
+              }}
+            >
+              Remove {editingAsset.singularLabel.toLowerCase()}
+            </button>
+            {editingAsset.profiles?.length ? (
+              <label>
+                Rules profile
+                <select
+                  aria-label="Asset rules profile"
+                  value={String(editingStarship[GROUP_ASSET_PROFILE_KEY] ?? editingAsset.defaultProfile ?? "")}
+                  disabled={!canEditGroup}
+                  onChange={(event) =>
+                    setStarshipField(editingStarship.id, GROUP_ASSET_PROFILE_KEY, event.target.value)
+                  }
+                >
+                  <option value="" disabled>
+                    Choose rules…
+                  </option>
+                  {!editingSheet && editingStarship[GROUP_ASSET_PROFILE_KEY] ? (
+                    <option value={String(editingStarship[GROUP_ASSET_PROFILE_KEY])}>
+                      Recorded: {String(editingStarship[GROUP_ASSET_PROFILE_KEY])} (unavailable)
+                    </option>
+                  ) : null}
+                  {editingAsset.profiles.map((profile) => (
+                    <option value={profile.id} key={profile.id}>
+                      {profile.label}
+                    </option>
+                  ))}
+                </select>
+                <small>Changing rules keeps existing values. Enter any new stats manually.</small>
+              </label>
+            ) : null}
+            {editingSheet?.sections.map((section) => renderStarshipSection(section, editingStarship))}
+            {editingSheet?.lists.map((list) => {
               const visibleSlots = editingHoldCapacity ? list.slots.slice(0, editingHoldCapacity) : list.slots;
               return (
                 <fieldset key={list.key}>
@@ -1625,7 +1987,9 @@ export function GroupPage({
                     <small>
                       {editingHoldCapacity
                         ? `${editingHoldCapacity} · ${editingStarship.size}`
-                        : "Choose a size · showing max"}
+                        : editingSheet?.sizes?.length
+                          ? "Choose a size · showing max"
+                          : ""}
                     </small>
                   </legend>
                   <div className="character-list">
@@ -1669,7 +2033,7 @@ export function GroupPage({
                   {list.key === partsList && editingHold && (
                     <HoldEditor
                       slotName={list.slots[editingHold.index] ?? `Hold ${editingHold.index + 1}`}
-                      parts={definition.starshipSheet?.parts ?? []}
+                      parts={editingSheet?.parts ?? []}
                       current={String(
                         (Array.isArray(editingStarship[list.key])
                           ? (editingStarship[list.key] as unknown[])[editingHold.index]

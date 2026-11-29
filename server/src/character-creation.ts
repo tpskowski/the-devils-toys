@@ -691,6 +691,7 @@ function performGrant(run: Run, step: CreationGrantStep): PartialOutcome {
 
 function performSave(run: Run, step: CreationSaveStep): PartialOutcome {
   const rules = run.definition().dice;
+  if (!rules.save) throw new Error("This system does not define saving throws.");
   const target = Number(run.context.sheet[step.key]);
   if (!Number.isInteger(target) || target < 1 || target > rules.save.sides)
     throw new Error(`This save is rolled against "${step.key}", which the sheet has no score in yet.`);

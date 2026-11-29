@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Columns3, Map as MapIcon, Pencil, Plus } from "lucide-react";
 import type {
   AttributeDamageDefinition,
+  EncounterResource,
   InitiativeRules,
   MediaAsset,
   NpcStatblockDefinition,
@@ -14,6 +15,7 @@ import { EncounterZones } from "./EncounterZones";
 import type { ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
 
 export interface EncounterCombatant {
+  heatFeatBonus?: number;
   id: number;
   kind: "character" | "hireling" | "npc";
   /** The character, hireling, or NPC record this combatant was made from. */
@@ -26,6 +28,8 @@ export interface EncounterCombatant {
   included: boolean;
   hpCurrent?: number | null;
   hpMax?: number | null;
+  /** Manual meters declared by this character's own effective sheet. */
+  resources?: EncounterResource[];
   /** What they are wearing, where the system records any. */
   armor?: number;
   /** Marked by a failed save, where the system carries such a mark. */
@@ -57,7 +61,7 @@ interface Candidates {
   characters: { id: number; name: string }[];
   hirelings: { id: string; name: string }[];
   npcs: { id: number; name: string }[];
-  catalog: { name: string }[];
+  catalog: { id?: string; name: string }[];
 }
 
 const noCandidates: Candidates = { characters: [], hirelings: [], npcs: [], catalog: [] };
@@ -76,6 +80,8 @@ export interface EncounterRecord {
   id: number;
   name: string;
   active: boolean;
+  coreAdrenaline?: number;
+  coreReactionRound?: number;
   media: MediaAsset | null;
   notes?: string;
   /** What the tab shows above the roster: the chosen map, or the zone board. */
@@ -97,6 +103,7 @@ export function EncounterPage({
   roomId,
   encounter,
   isGm,
+  readOnly = false,
   viewerId,
   maps,
   onChanged,
@@ -105,6 +112,7 @@ export function EncounterPage({
   roomId: number;
   encounter?: EncounterRecord;
   isGm: boolean;
+  readOnly?: boolean;
   /** Who is looking, so a player can move their own character and no one else. */
   viewerId: number;
   /** The room's maps, for the GM to choose what this encounter is fought over. */
@@ -136,9 +144,9 @@ export function EncounterPage({
         characters: []
       })),
       api<{ state: unknown }>(`/api/rooms/${roomId}/group`).catch(() => ({ state: {} })),
-      api<{ catalog: { name: string }[]; custom: { id: number; name: string }[] }>(`/api/rooms/${roomId}/npcs`).catch(
-        () => ({ catalog: [], custom: [] })
-      )
+      api<{ catalog: { id?: string; name: string }[]; custom: { id: number; name: string }[] }>(
+        `/api/rooms/${roomId}/npcs`
+      ).catch(() => ({ catalog: [], custom: [] }))
     ])
       .then(([characterList, group, npcList]) => {
         if (!active) return;
@@ -305,6 +313,50 @@ export function EncounterPage({
         </div>
         {isGm && (
           <div className="encounter-header-actions">
+            {encounter.active && encounter.coreReactionRound !== undefined && (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() =>
+                  void act(() =>
+                    api(`/api/rooms/${roomId}/encounters/${encounter.id}/core-reaction-turn`, {
+                      method: "POST",
+                      body: JSON.stringify({
+                        open: encounter.coreReactionRound! <= 0,
+                        expectedRound: encounter.coreReactionRound
+                      })
+                    })
+                  )
+                }
+              >
+                {encounter.coreReactionRound > 0 ? "Close Reaction Turn" : "Call Reaction Turn"}
+              </button>
+            )}
+            {encounter.coreAdrenaline !== undefined && (
+              <div className="encounter-header-actions" aria-label="Director Adrenaline">
+                <span>Director Adrenaline: {encounter.coreAdrenaline}</span>
+                {([-1, 1] as const).map((delta) => (
+                  <button
+                    key={delta}
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy || (delta < 0 && encounter.coreAdrenaline === 0)}
+                    aria-label={delta < 0 ? "Spend Director Adrenaline" : "Add Director Adrenaline"}
+                    onClick={() =>
+                      void act(() =>
+                        api(`/api/rooms/${roomId}/encounters/${encounter.id}`, {
+                          method: "PATCH",
+                          body: JSON.stringify({ coreAdrenalineDelta: delta })
+                        })
+                      )
+                    }
+                  >
+                    {delta < 0 ? "−" : "+"}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               className="secondary-button"
               disabled={busy}
@@ -436,9 +488,23 @@ export function EncounterPage({
       )}
 
       {encounter.display === "zones" ? (
-        <EncounterZones roomId={roomId} encounter={encounter} isGm={isGm} viewerId={viewerId} onChanged={onChanged} />
+        <EncounterZones
+          roomId={roomId}
+          encounter={encounter}
+          isGm={isGm}
+          readOnly={readOnly}
+          viewerId={viewerId}
+          onChanged={onChanged}
+        />
       ) : encounter.media ? (
-        <EncounterMap roomId={roomId} encounter={encounter} isGm={isGm} viewerId={viewerId} onChanged={onChanged} />
+        <EncounterMap
+          roomId={roomId}
+          encounter={encounter}
+          isGm={isGm}
+          readOnly={readOnly}
+          viewerId={viewerId}
+          onChanged={onChanged}
+        />
       ) : (
         <p className="encounter-zones-empty">
           {isGm ? "Choose a map above, or lay the encounter out in zones." : "The GM has not put up a map."}
@@ -494,10 +560,10 @@ export function EncounterPage({
                 key: "catalog",
                 label: "Bestiary",
                 items: candidates.catalog.map((entry) => ({
-                  key: `catalog-${entry.name}`,
+                  key: `catalog-${entry.id ?? entry.name}`,
                   label: entry.name,
                   taken: false,
-                  body: { kind: "npc", catalogName: entry.name }
+                  body: { kind: "npc", ...(entry.id ? { catalogId: entry.id } : { catalogName: entry.name }) }
                 }))
               }
             ] as const

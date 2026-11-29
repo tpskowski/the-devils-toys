@@ -20,6 +20,10 @@
   --button-text: #fff;
   --friendly: #2f6f4f;
   --hostile: #a33223;
+  --dice-match-1: var(--hostile);
+  --dice-match-2: var(--friendly);
+  --dice-match-3: #275b83;
+  --dice-match-4: #733783;
 }
 /*
  * Which side of a fight a name is on, in the initiative rail and on the encounter
@@ -55,6 +59,10 @@
   --button-text: #031210;
   --friendly: #4fd6a8;
   --hostile: #ff6b8a;
+  --dice-match-1: var(--accent);
+  --dice-match-2: var(--hostile);
+  --dice-match-3: #f4c879;
+  --dice-match-4: #a99dff;
 }
 .theme-used {
   --bg: #c9c0ad;
@@ -68,6 +76,10 @@
   --button-text: #fff8e9;
   --friendly: #3f6b46;
   --hostile: #8f3a22;
+  --dice-match-1: var(--hostile);
+  --dice-match-2: #355e3c;
+  --dice-match-3: #345675;
+  --dice-match-4: #6b416b;
 }
 .theme-grim {
   --bg: #171717;
@@ -81,6 +93,10 @@
   --button-text: #fff;
   --friendly: #7fa07a;
   --hostile: #c4525c;
+  --dice-match-1: #f08690;
+  --dice-match-2: var(--friendly);
+  --dice-match-3: #dfb76d;
+  --dice-match-4: #a9a7e9;
 }
 .theme-shinji {
   --bg: #1d1a2f;
@@ -94,6 +110,10 @@
   --button-text: #1d1a2f;
   --friendly: #8bd450;
   --hostile: #e2557f;
+  --dice-match-1: var(--accent);
+  --dice-match-2: #ff86ac;
+  --dice-match-3: #f0c36b;
+  --dice-match-4: #a9baff;
 }
 .theme-production-type {
   --bg: #291d2d;
@@ -107,6 +127,10 @@
   --button-text: #291d2d;
   --friendly: #f99d53;
   --hostile: #ec2323;
+  --dice-match-1: var(--accent);
+  --dice-match-2: #f48bad;
+  --dice-match-3: #96d6a8;
+  --dice-match-4: #b8aafa;
 }
 
 .theme-roanapur-1995 {
@@ -121,6 +145,10 @@
   --button-text: #e8e0cc;
   --friendly: #30483b;
   --hostile: #6b372b;
+  --dice-match-1: var(--accent);
+  --dice-match-2: var(--hostile);
+  --dice-match-3: #3b5a80;
+  --dice-match-4: #705274;
   --roanapur-olive: #535a4b;
   --roanapur-paper: #d5cbb2;
   --roanapur-teal: #46716d;
@@ -142,6 +170,10 @@
   --button-text: #fff4d6;
   --friendly: #425633;
   --hostile: #882e26;
+  --dice-match-1: var(--accent);
+  --dice-match-2: var(--friendly);
+  --dice-match-3: #345675;
+  --dice-match-4: #713760;
   --cigarette-gold: #c8a84e;
   --cigarette-cream: #fff0c7;
   color-scheme: light;
