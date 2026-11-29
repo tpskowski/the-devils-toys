@@ -1,3 +1,4 @@
+import { setSlotWeapon } from "./character-items.js";
 import { hasCoreHeroFeat } from "./core-hero-feats.js";
 
 export interface CoreStartingGear {
@@ -94,16 +95,20 @@ export function coreStartingSheet(definition: CoreHeroCreation, choices: CoreHer
   });
   if (choices.gear.length !== role.gear.length) throw new Error("Choose all of the Role’s starting gear.");
   const inventory: string[] = [];
-  const mags: string[] = [];
+  let inventoryWeapons: ReturnType<typeof setSlotWeapon> | undefined;
   const ride: Record<string, unknown> = {};
   for (const [index, selection] of choices.gear.entries()) {
     const item = role.gear[index].choices[selection.choice];
     if (!item || (item.nameRequired && !selection.name?.trim()))
       throw new Error(`Complete the gear choice for ${role.gear[index].label}.`);
     const name = item.nameRequired ? selection.name!.trim() : item.label;
-    if (item.mag) mags.push(`1 Mag (${item.mag})`);
-    if (item.rideSpeed === undefined) inventory.push(name);
-    else {
+    if (item.rideSpeed === undefined) {
+      if (item.mag)
+        inventoryWeapons = setSlotWeapon({ inventoryWeapons }, "inventory", inventory.length, {
+          coreAmmo: { loaded: true, reserve: 1 }
+        });
+      inventory.push(name);
+    } else {
       ride["ride.name"] = name;
       ride["ride.speed"] = item.rideSpeed;
     }
@@ -120,7 +125,7 @@ export function coreStartingSheet(definition: CoreHeroCreation, choices: CoreHer
     flaw: choices.flaw,
     feats,
     inventory,
-    ...(mags.length ? { mags: mags.join("\n") } : {}),
+    ...(inventoryWeapons ? { inventoryWeapons } : {}),
     adrenaline: young ? 2 : 1,
     spotlight: 1,
     cash: hasCoreHeroFeat({ feats }, "cash-flow") ? 3 : 1,

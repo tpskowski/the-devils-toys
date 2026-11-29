@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { coreStartingSheet } from "@devils-toys/shared";
+import { coreStartingSheet, coreWeaponAmmo, slotWeapon } from "@devils-toys/shared";
 import { applyCoreFeat, coreFeatInput, coreFeatView } from "./core-hero-feats.js";
 import { applyCoreTimeOut, coreTimeOutView, timeOutInput } from "./core-time-out.js";
 import { readCoreMission } from "./core-heat.js";
@@ -40,6 +40,49 @@ it("starts a Cash Flow Hero with three Cash", () => {
       gear: []
     }).cash
   ).toBe(3);
+});
+
+it("loads starting spares in the matching carried weapon slots", () => {
+  const gear = [
+    { label: "Clothes", choices: [{ label: "Clothes" }] },
+    { label: "Ride", choices: [{ label: "Car", rideSpeed: 0 }] },
+    { label: "Pistol with Silencer", choices: [{ label: "Pistol with Silencer", mag: "Pistol" }] },
+    { label: "Bow or Pistol", choices: [{ label: "Bow" }, { label: "Pistol", mag: "Pistol" }] },
+    { label: "Rifle", choices: [{ label: "Rifle", mag: "Rifle" }] },
+    { label: "Knife", choices: [{ label: "Knife" }] }
+  ];
+  const definition = {
+    attributes: [
+      { key: "focus", label: "Focus" },
+      { key: "smooth", label: "Smooth" }
+    ],
+    skills: [{ key: "know", label: "Know" }],
+    roles: [{ id: "role", label: "Role", attributes: ["focus"], skills: [], feats: ["first", "second"], gear }],
+    tropes: [{ id: "trope", label: "Trope", attributes: ["smooth"], skills: [], feats: ["trope-feat"] }],
+    feats: ["first", "second", "trope-feat"].map((id) => ({ catalogueId: id, title: id })),
+    youngFeat: "young"
+  };
+  const sheet = coreStartingSheet(definition, {
+    role: "role",
+    trope: "trope",
+    tropeAttribute: "smooth",
+    age: "Adult",
+    job: "",
+    catchphrase: "",
+    flaw: "",
+    freeSkills: ["know", "know"],
+    roleFeats: ["first", "second"],
+    tropeFeat: "trope-feat",
+    gear: gear.map(() => ({ choice: 0 }))
+  });
+  expect(sheet.inventory).toEqual(["Clothes", "Pistol with Silencer", "Bow", "Rifle", "Knife"]);
+  expect(sheet).toHaveProperty(["ride.name"], "Car");
+  expect(coreWeaponAmmo(slotWeapon(sheet, "inventory", 1), false)).toEqual({ loaded: true, reserve: 1 });
+  expect(coreWeaponAmmo(slotWeapon(sheet, "inventory", 3), false)).toEqual({ loaded: true, reserve: 1 });
+  expect(slotWeapon(sheet, "inventory", 0)).toBeUndefined();
+  expect(slotWeapon(sheet, "inventory", 2)).toBeUndefined();
+  expect(slotWeapon(sheet, "inventory", 4)).toBeUndefined();
+  expect(sheet).not.toHaveProperty("mags");
 });
 
 it("applies a named session once and pays Cash calls at the following Time-Out", () => {

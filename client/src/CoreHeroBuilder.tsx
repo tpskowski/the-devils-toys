@@ -527,6 +527,11 @@ export function CoreHeroBuilder({
     case "Review":
       if (sheet) {
         const scores: Record<string, unknown> = sheet;
+        const spareMags =
+          role?.gear.flatMap(({ choices }, index) => {
+            const mag = choices[draft.gear[index].choice].mag;
+            return mag ? [`1 Mag (${mag})`] : [];
+          }) ?? [];
         const ride = typeof scores["ride.name"] === "string" ? scores["ride.name"] : "";
         const ageRule =
           draft.age === "Young"
@@ -618,7 +623,7 @@ export function CoreHeroBuilder({
               <dt>Gear</dt>
               <dd>
                 <ReviewGrants
-                  items={[...sheet.inventory, ...(sheet.mags?.split("\n") ?? [])].map((label) => ({
+                  items={[...sheet.inventory, ...spareMags].map((label) => ({
                     label: startingGearLabel(label),
                     text: rules.gear(label)
                   }))}
