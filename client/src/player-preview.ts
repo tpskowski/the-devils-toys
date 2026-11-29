@@ -1,3 +1,5 @@
+import { roomPath } from "./room-path";
+
 export function previewSelection() {
   if (typeof window === "undefined") return undefined;
   const params = new URLSearchParams(window.location.search);
@@ -15,6 +17,6 @@ export function previewApiPath(path: string) {
     : path;
 }
 
-export function playerPreviewUrl(roomId: number, player: string) {
-  return `/?previewRoom=${roomId}&previewPlayer=${encodeURIComponent(player)}`;
+export function playerPreviewUrl(room: { id: number; slug: string }, player: string) {
+  return `${roomPath(room)}?previewRoom=${room.id}&previewPlayer=${encodeURIComponent(player)}`;
 }

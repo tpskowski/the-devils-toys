@@ -68,7 +68,7 @@ test("3D dice: room gate, preferences, all shapes, bounded desktop/mobile render
   ).json();
   expect(disabled.diceAnimations).toEqual([]);
   await page.goto("/");
-  await page.getByRole("button", { name: `Open ${roomName}, Game master`, exact: true }).click();
+  await page.getByRole("link", { name: `Open ${roomName}, Game master`, exact: true }).click();
   await page.getByTitle("Room settings", { exact: true }).click();
   await expect(page.locator(".room-dice-theme summary")).toHaveCount(0);
   await page.getByRole("checkbox", { name: /^3D dice / }).check();

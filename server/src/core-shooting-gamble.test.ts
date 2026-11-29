@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { coreEnemyAttackModifier, prepareCoreEncounterAttack } from "./core-combat.js";
+import { coreTargetDiceModifier } from "@devils-toys/shared";
+import { coreEncounterTargets, coreEnemyAttackModifier, prepareCoreEncounterAttack } from "./core-combat.js";
 import { applyShootingGrit, prepareShootingGamble } from "./core-shooting-gamble.js";
 import { db, one } from "./db.js";
 import { createRoom } from "./rooms.js";
@@ -77,6 +78,10 @@ it("limits shooting Gambles to eligible allies and applies the Core armor and tr
       .lastInsertRowid
   );
   const attack = prepareCoreEncounterAttack(room, 101, shooter, target, false)!;
+  const preview = coreEncounterTargets(room, 101, shooter).targets.find(({ id }) => id === target)!;
+  expect(5 + coreTargetDiceModifier(preview, true, false)).toBe(3);
+  expect(5 + coreTargetDiceModifier(preview, true, true)).toBe(5);
+  expect(5 + coreTargetDiceModifier(preview, false, false)).toBe(4);
   expect(coreEnemyAttackModifier(room, 101, attack, true, false)).toBe(-2);
   expect(coreEnemyAttackModifier(room, 101, attack, true, true)).toBe(0);
   expect(coreEnemyAttackModifier(room, 101, attack, false, false)).toBe(-1);

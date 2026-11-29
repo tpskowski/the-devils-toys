@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, Plus, Save, Search, Trash2, X } from "lucide-react";
 import { tagsMatch } from "@devils-toys/shared";
+import { NpcPortraitPicker } from "./NpcEditForm";
 import { RulesMarkdown } from "./RulesMarkdown";
 import { api } from "./api";
 import { useRoomTags } from "./room-tags";
@@ -17,11 +18,15 @@ interface CustomNpc {
   name: string;
   notes: string;
   revealed: boolean;
+  statblock: Record<string, string | number>;
   updatedAt: string;
 }
 
 export function NpcModal({ roomId, revision, onClose }: { roomId: number; revision: number; onClose: () => void }) {
   const [catalog, setCatalog] = useState<BuiltInNpc[]>([]);
+  const [portraits, setPortraits] = useState(false);
+  const [portraitDrafts, setPortraitDrafts] = useState<Record<number, string | null>>({});
+  const [saving, setSaving] = useState(false);
   const [custom, setCustom] = useState<CustomNpc[]>([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string>();
@@ -31,9 +36,12 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
   const roomTags = useRoomTags(roomId, revision);
 
   async function load(preferred?: string) {
-    const result = await api<{ catalog: BuiltInNpc[]; custom: CustomNpc[] }>(`/api/rooms/${roomId}/npcs`);
+    const result = await api<{ catalog: BuiltInNpc[]; custom: CustomNpc[]; portraits?: boolean }>(
+      `/api/rooms/${roomId}/npcs`
+    );
     setCatalog(result.catalog);
     setCustom(result.custom);
+    setPortraits(Boolean(result.portraits));
     setSelected(
       preferred ??
         selected ??
@@ -81,12 +89,28 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
   }
 
   async function save() {
-    if (!customNpc) return;
-    await api(`/api/rooms/${roomId}/npcs/${customNpc.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ name: customNpc.name, notes: customNpc.notes })
-    });
-    await load(selected);
+    if (!customNpc || saving) return;
+    const { id, name, notes } = customNpc;
+    const portrait = portraits ? portraitDrafts[id] : undefined;
+    setSaving(true);
+    setError("");
+    try {
+      await api(`/api/rooms/${roomId}/npcs/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name, notes, portrait })
+      });
+      await load(selected);
+      setPortraitDrafts((current) => {
+        if (portrait === undefined || current[id] !== portrait) return current;
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function setRevealed(npc: CustomNpc, revealed: boolean) {
@@ -173,6 +197,19 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
                     )
                   }
                 />
+                {portraits && (
+                  <NpcPortraitPicker
+                    key={customNpc.id}
+                    value={
+                      portraitDrafts[customNpc.id] === null
+                        ? ""
+                        : String(portraitDrafts[customNpc.id] ?? customNpc.statblock.portrait ?? "")
+                    }
+                    onChange={(portrait) =>
+                      setPortraitDrafts((current) => ({ ...current, [customNpc.id]: portrait || null }))
+                    }
+                  />
+                )}
                 <textarea
                   value={customNpc.notes}
                   onChange={(event) =>
@@ -213,7 +250,7 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
                   );
                 })()}
                 <div className="npc-actions">
-                  <button type="button" onClick={save}>
+                  <button type="button" onClick={save} disabled={saving}>
                     <Save /> Save
                   </button>
                   <button

@@ -1,0 +1,211 @@
+.personal-ride {
+  align-self: start;
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.outgunned-folio-overflow .personal-ride {
+  container: personal-ride / inline-size;
+  margin-block-end: 20px;
+}
+
+@container personal-ride (min-width: 34rem) {
+  .personal-ride-fields:not([hidden]) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px 18px;
+  }
+
+  .personal-ride-fields > .personal-ride-field {
+    grid-column: 1 / -1;
+  }
+
+  .personal-ride-fields > :is([data-ride-field="type"], [data-ride-field="ride.speed"]) {
+    grid-column: span 2;
+  }
+
+  .personal-ride-fields > :is([data-ride-field="ride.name"], [data-ride-field="ride.armor-lost"]) {
+    grid-column: span 4;
+  }
+
+  .personal-ride-fields > :is([data-ride-field="ride.feat"], [data-ride-field="ride.notes"]) {
+    grid-column: span 3;
+  }
+}
+
+.personal-ride-header,
+.personal-ride-label,
+.personal-ride-armor,
+.personal-ride-armor-cars,
+.personal-ride-armor-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.personal-ride-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.personal-ride-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.personal-ride-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.personal-ride-fields:not([hidden]) {
+  display: grid;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.personal-ride-field,
+.personal-ride-armor-settings label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  justify-items: start;
+}
+
+.personal-ride-label {
+  font-weight: 700;
+}
+
+.personal-ride-field > textarea,
+.personal-ride-field > input:not(.personal-ride-number) {
+  width: 100%;
+  min-width: 0;
+}
+
+.personal-ride input.personal-ride-number[type="number"] {
+  box-sizing: border-box;
+  width: 4.5rem;
+  max-inline-size: 4.5rem;
+  min-width: 0;
+  text-align: center;
+}
+
+.personal-ride-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.personal-ride-types {
+  position: relative;
+  width: min(100%, 14rem);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+}
+
+.personal-ride-types summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.personal-ride-types summary::-webkit-details-marker {
+  display: none;
+}
+
+.personal-ride-types summary svg {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.personal-ride-types[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.personal-ride-type-options {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: calc(100% + 4px);
+  inset-inline: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 0 5px 12px rgb(0 0 0 / 18%);
+}
+
+.personal-ride .personal-ride-type-options > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 3px;
+  color: var(--text);
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.personal-ride-type-options > label:hover,
+.personal-ride-type-options > label:focus-within {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+
+.personal-ride-type-options input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.personal-ride-armor-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.personal-ride-armor-cars > :is(button, span) {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  padding: 2px;
+}
+
+.personal-ride-armor-cars > button {
+  cursor: pointer;
+}
+
+.personal-ride-armor-cars svg {
+  width: 17px;
+  height: 17px;
+}
+
+.personal-ride-armor-cars [data-filled] {
+  background: color-mix(in srgb, var(--accent) 25%, var(--surface));
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.personal-ride-armor-cars [data-filled] svg {
+  fill: var(--accent);
+}

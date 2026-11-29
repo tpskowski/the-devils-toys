@@ -3,6 +3,7 @@ import {
   coreResalePayout,
   GROUP_ASSET_PROFILE_KEY,
   groupAssetDefinitions,
+  hasCorePersonalRide,
   startingGroupAssetSheet,
   type CoreGearList,
   type CoreTimeOutOffer,
@@ -33,14 +34,7 @@ function personalRideFields(hero: CorePartyHero) {
 }
 
 function hasPersonalRide(hero: CorePartyHero) {
-  return personalRideFields(hero).some((key) => {
-    const value = hero.sheet[key];
-    return (
-      value === true ||
-      (typeof value === "string" && value.trim() !== "") ||
-      (typeof value === "number" && (key === "ride.speed" || value > 0))
-    );
-  });
+  return hasCorePersonalRide(hero.sheet, personalRideFields(hero));
 }
 
 export function canBuyPersonalRide(hero: CorePartyHero) {

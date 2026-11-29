@@ -1,3 +1,4 @@
+import type { KeptMatchingResult } from "@devils-toys/shared";
 import { roomDisplayName } from "./display-name.js";
 import { meterCheckForMessage } from "./meter-checks.js";
 
@@ -11,6 +12,7 @@ export function publicMessage(row: {
   kind: "chat" | "roll" | "system";
   body: string;
   detail?: string;
+  matching_result_json?: string | null;
   created_at: string;
 }) {
   return {
@@ -20,6 +22,9 @@ export function publicMessage(row: {
     username: row.username,
     displayName: roomDisplayName(row.room_id, row.account_id, row.username),
     meterCheck: meterCheckForMessage(row.id),
+    keptMatchingResult: row.matching_result_json
+      ? (JSON.parse(row.matching_result_json) as KeptMatchingResult)
+      : undefined,
     kind: row.kind,
     body: row.body,
     detail: row.detail,
@@ -41,6 +46,7 @@ export function privateRollMessage(row: {
     total: number;
     detail?: string;
     matchingPool?: { label: string };
+    keptMatchingResult?: KeptMatchingResult;
     visibility?: "private" | "invisible";
   };
   return {
@@ -52,6 +58,7 @@ export function privateRollMessage(row: {
     kind: "roll" as const,
     body: `${row.expression} → ${result.matchingPool?.label ?? result.total}`,
     detail: result.detail,
+    keptMatchingResult: result.keptMatchingResult,
     private: true,
     rollVisibility: result.visibility ?? "private",
     createdAt: row.created_at

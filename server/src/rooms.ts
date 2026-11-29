@@ -10,6 +10,7 @@ import {
 import { all, db, one } from "./db.js";
 import { config } from "./config.js";
 import { systemOrThrow } from "./systems.js";
+import { availableRoomSlug } from "./room-slug.js";
 
 /**
  * Making a room, handing one to a different GM, and destroying one — the three
@@ -41,12 +42,12 @@ export function createRoom({ name, system, theme, gmAccountId, configuration }: 
   if (configuration && !composition) throw new Error("This system does not offer book configuration.");
   const resolved = composition ? resolveSystemConfiguration(composition, configuration) : undefined;
   if (resolved) groupPageForConfiguration(systemOrThrow(system), resolved);
-  db.exec("BEGIN");
+  db.exec("BEGIN IMMEDIATE");
   try {
     const roomId = Number(
       db
-        .prepare("INSERT INTO rooms (name, system, theme, created_by) VALUES (?, ?, ?, ?)")
-        .run(name, system, theme, gmAccountId).lastInsertRowid
+        .prepare("INSERT INTO rooms (name, slug, system, theme, created_by) VALUES (?, ?, ?, ?, ?)")
+        .run(name, availableRoomSlug(db, name), system, theme, gmAccountId).lastInsertRowid
     );
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'gm')").run(roomId, gmAccountId);
     db.prepare("INSERT INTO room_state (room_id) VALUES (?)").run(roomId);

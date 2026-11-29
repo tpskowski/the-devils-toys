@@ -14420,7 +14420,8 @@
             "enum": [
               "tags",
               "core-mission-heat",
-              "core-plan-b"
+              "core-plan-b",
+              "core-combat-rolls"
             ]
           },
           "default": {

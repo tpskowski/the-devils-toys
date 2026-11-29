@@ -9,7 +9,14 @@ test("GM edits, creates, activates one encounter, and creates or removes roster 
   const firstId = (await first.json()).encounter.id;
   await page.request.patch(`/api/rooms/${roomId}/encounters/${firstId}`, { data: { display: "zones" } });
   await page.goto("/");
-  await page.getByRole("button", { name: "Open Encounter Editing, Game master" }).click();
+  await page.getByRole("link", { name: "Open Encounter Editing, Game master" }).click();
+  await expect(page).toHaveURL(/\/rooms\/encounter-editing$/);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Encounter Editing", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "Open Encounter Editing, Game master" })).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/rooms\/encounter-editing$/);
   await page.getByRole("button", { name: "Encounter", exact: true }).click();
   const panel = page.locator(".encounter-page");
   await expect(panel.locator(".encounter-header .eyebrow")).toHaveCount(0);

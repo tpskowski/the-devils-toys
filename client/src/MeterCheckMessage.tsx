@@ -10,38 +10,54 @@ export function MeterCheckMessage({
   message,
   live,
   played,
-  rescue,
-  onRescued
+  pending,
+  director,
+  onResolved
 }: {
   message: ChatMessage;
   live: boolean;
   played: Set<number>;
-  rescue?: CoreRoulettePending;
-  onRescued: (message: ChatMessage, checkId: string) => void;
+  pending?: CoreRoulettePending;
+  director: boolean;
+  onResolved: (message: ChatMessage, checkId: string) => void;
 }) {
   const result = message.meterCheck!;
   const [revealed, setRevealed] = useState(!live || played.has(message.id));
   const [progress, setProgress] = useState(0);
   const [soundBlocked, setSoundBlocked] = useState(false);
-  const [rescuing, setRescuing] = useState(false);
-  const [rescueError, setRescueError] = useState("");
+  const [resolving, setResolving] = useState(false);
+  const [resolutionError, setResolutionError] = useState("");
+  const [rescuerId, setRescuerId] = useState<number>();
+  const rescuers = pending?.rescuers ?? [];
+  const chosenRescuer =
+    rescuerId === undefined && rescuers.length === 1
+      ? rescuers[0]
+      : rescuers.find(({ characterId }) => characterId === rescuerId);
+  const outcome =
+    !pending && result.outcome === "Failed — awaiting rescue or the Director’s decision"
+      ? "Death Roulette failed"
+      : result.outcome;
   const outcomeAudio = useRef<MeterSpinAudio | null>(null);
   const stop = useRef<(() => void) | null>(null);
   const url = (id: string) => `/api/rooms/${message.roomId}/system-sounds/${encodeURIComponent(id)}`;
-  async function rescueHero() {
-    if (!rescue?.rescuerName || rescuing) return;
-    setRescuing(true);
-    setRescueError("");
+  async function resolve(action: "rescued" | "left-for-dead") {
+    if (!pending || resolving) return;
+    if (action === "rescued" && !(director ? chosenRescuer : pending.rescuerName)) return;
+    setResolving(true);
+    setResolutionError("");
     try {
-      const result = await api<{ message: ChatMessage }>(`/api/rooms/${message.roomId}/roulette/${rescue.checkId}`, {
+      const result = await api<{ message: ChatMessage }>(`/api/rooms/${message.roomId}/roulette/${pending.checkId}`, {
         method: "POST",
-        body: JSON.stringify({ action: "rescued" })
+        body: JSON.stringify({
+          action,
+          rescuerCharacterId: action === "rescued" && director ? chosenRescuer?.characterId : undefined
+        })
       });
-      onRescued(result.message, rescue.checkId);
+      onResolved(result.message, pending.checkId);
     } catch (cause) {
-      setRescueError((cause as Error).message);
+      setResolutionError((cause as Error).message);
     } finally {
-      setRescuing(false);
+      setResolving(false);
     }
   }
   function play() {
@@ -102,7 +118,7 @@ export function MeterCheckMessage({
       <div aria-live="polite" className="meter-check-outcome">
         {revealed ? (
           <>
-            <strong>{result.outcome}</strong>
+            <strong>{outcome}</strong>
             <span>
               Rolled {result.roll}; needed above {result.before}.
             </span>
@@ -118,14 +134,53 @@ export function MeterCheckMessage({
           <strong>Spinning…</strong>
         )}
       </div>
-      {revealed && rescue?.rescuerName && (
-        <div>
-          <button type="button" className="secondary-button" disabled={rescuing} onClick={() => void rescueHero()}>
-            Rescue {result.characterName} with {rescue.rescuerName}’s Spotlight
-          </button>
-          {rescueError && (
+      {revealed && pending && (director || pending.rescuerName) && (
+        <div className="roulette-chat-actions">
+          {director && rescuers.length > 0 && (rescuers.length > 1 || !chosenRescuer) && (
+            <label>
+              Hero spending a Spotlight
+              <select
+                value={chosenRescuer?.characterId ?? ""}
+                disabled={resolving}
+                onChange={(event) => setRescuerId(Number(event.target.value) || undefined)}
+              >
+                <option value="">Choose a Hero</option>
+                {rescuers.map(({ characterId, name }) => (
+                  <option key={characterId} value={characterId}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <div className="roulette-chat-buttons">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={resolving || (director && !chosenRescuer)}
+              onClick={() => void resolve("rescued")}
+            >
+              {director
+                ? chosenRescuer
+                  ? `Rescue with ${chosenRescuer.name}’s Spotlight`
+                  : "Rescue"
+                : `Rescue ${result.characterName} with ${pending.rescuerName}’s Spotlight`}
+            </button>
+            {director && (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={resolving}
+                onClick={() => void resolve("left-for-dead")}
+              >
+                Left for Dead
+              </button>
+            )}
+          </div>
+          {director && rescuers.length === 0 && <small>No eligible Hero has a Spotlight to spend.</small>}
+          {resolutionError && (
             <p className="form-error" role="alert">
-              {rescueError}
+              {resolutionError}
             </p>
           )}
         </div>

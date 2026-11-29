@@ -16,6 +16,10 @@ await runSmoke("Production smoke test", async ({ base, dataDir, json, setup, red
     201
   );
   assert.equal(room.body.room.theme, "heroic");
+  assert.equal(room.body.room.slug, "smoke-table");
+  const tablePage = await fetch(`${base}/rooms/smoke-table`);
+  assert.equal(tablePage.status, 200);
+  assert.match(await tablePage.text(), /<div id="root"><\/div>/);
   const rulesResponse = await fetch(`${base}/api/rooms/${room.body.room.id}/rules`, { headers });
   assert.equal(rulesResponse.status, 200);
   const standaloneRulesPage = await fetch(`${base}/rules/toybox?room=${room.body.room.id}`, { headers });
@@ -59,6 +63,7 @@ await runSmoke("Production smoke test", async ({ base, dataDir, json, setup, red
   const playerCookie = player.cookie;
   const playerRooms = await json("/api/rooms", { headers: { cookie: playerCookie } });
   assert.equal(playerRooms.body.rooms[0].id, room.body.room.id);
+  assert.equal(playerRooms.body.rooms[0].slug, room.body.room.slug);
   assert.equal(playerRooms.body.rooms[0].role, "player");
 
   await json(

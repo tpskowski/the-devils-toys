@@ -1,3 +1,4 @@
+import { NpcPortraitPicker, NpcDifficultyPicker } from "./NpcEditForm";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BookOpen, Copy, CopyPlus, Eye, EyeOff, Plus, Save, Trash2 } from "lucide-react";
 import type { CharacterItem, NpcStatblockDefinition, RoomConfigRoom, SystemId } from "@devils-toys/shared";
@@ -368,6 +369,10 @@ export function RoomConfigNpcs({
                 // filled from the room's weapons, so the creature carries one on
                 // the terms the catalogue states rather than on a line of text
                 // that has to be read back. Every other field stays free text.
+                if (system.id === "outgunned" && field.key === "portrait")
+                  return <NpcPortraitPicker key={field.key} value={held} onChange={setField} />;
+                if (system.id === "outgunned" && ["attack", "defense"].includes(field.key))
+                  return <NpcDifficultyPicker key={field.key} label={field.label} value={held} onChange={setField} />;
                 const armoury = definition.weaponKeys?.includes(field.key) && weapons.length > 0;
                 const chosen =
                   !typingAttack[field.key] && weapons.some((weapon) => weapon.label === held) ? held : CUSTOM;

@@ -9,7 +9,7 @@ test("an account link signs out its visitor, sets a password, and returns to nor
   });
   expect(created.status()).toBe(201);
   await page.goto("/");
-  await page.getByRole("button", { name: "Management Setup & systems", exact: true }).click();
+  await page.getByRole("link", { name: "Management Setup & systems", exact: true }).click();
   await page
     .getByRole("navigation", { name: "Management sections" })
     .getByRole("button", { name: /^Accounts/ })

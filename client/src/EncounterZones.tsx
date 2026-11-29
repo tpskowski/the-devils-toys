@@ -1,5 +1,5 @@
 import { useEffect, useState, type DragEvent } from "react";
-import { GripVertical, Plus, Trash2, X } from "lucide-react";
+import { GripVertical, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api } from "./api";
 import { CombatantAvatar } from "./CombatantAvatar";
 import { RemoveEncounterCombatant } from "./RemoveEncounterCombatant";
@@ -22,6 +22,7 @@ export function EncounterZones({
   encounter,
   isGm,
   readOnly = false,
+  onEditNpc,
   viewerId,
   onChanged
 }: {
@@ -29,6 +30,7 @@ export function EncounterZones({
   encounter: EncounterRecord;
   isGm: boolean;
   readOnly?: boolean;
+  onEditNpc?: (npc: EncounterCombatant) => void;
   viewerId: number;
   onChanged: () => void;
 }) {
@@ -145,29 +147,35 @@ export function EncounterZones({
     const movable = canMove(combatant) && !busy;
     const holding = carried === combatant.id || dragging === combatant.id;
     return (
-      <button
-        key={combatant.id}
-        type="button"
-        className={`encounter-token combat-side-${combatant.side === "party" ? "friendly" : "hostile"}${
-          holding ? " encounter-token-carried" : ""
-        }`}
-        draggable={movable}
-        disabled={!movable}
-        aria-pressed={holding}
-        title={movable ? `Move ${combatant.name}` : combatant.name}
-        aria-label={movable ? `Move ${combatant.name}` : combatant.name}
-        onDragStart={(event) => {
-          event.dataTransfer.setData("text/plain", String(combatant.id));
-          event.dataTransfer.effectAllowed = "move";
-          setDragging(combatant.id);
-          setCarried(undefined);
-        }}
-        onDragEnd={() => setDragging(undefined)}
-        onClick={() => setCarried(carried === combatant.id ? undefined : combatant.id)}
-      >
-        <CombatantAvatar combatant={combatant} />
-        <span>{combatant.name}</span>
-      </button>
+      <span className="encounter-npc-token" key={combatant.id}>
+        <button
+          type="button"
+          className={`encounter-token combat-side-${combatant.side === "party" ? "friendly" : "hostile"}${
+            holding ? " encounter-token-carried" : ""
+          }`}
+          draggable={movable}
+          disabled={!movable}
+          aria-pressed={holding}
+          title={movable ? `Move ${combatant.name}` : combatant.name}
+          aria-label={movable ? `Move ${combatant.name}` : combatant.name}
+          onDragStart={(event) => {
+            event.dataTransfer.setData("text/plain", String(combatant.id));
+            event.dataTransfer.effectAllowed = "move";
+            setDragging(combatant.id);
+            setCarried(undefined);
+          }}
+          onDragEnd={() => setDragging(undefined)}
+          onClick={() => setCarried(carried === combatant.id ? undefined : combatant.id)}
+        >
+          <CombatantAvatar combatant={combatant} />
+          <span>{combatant.name}</span>
+        </button>
+        {onEditNpc && combatant.kind === "npc" && (
+          <button className="icon-button" aria-label={`Edit ${combatant.name}`} onClick={() => onEditNpc(combatant)}>
+            <Pencil size={14} />
+          </button>
+        )}
+      </span>
     );
   }
 

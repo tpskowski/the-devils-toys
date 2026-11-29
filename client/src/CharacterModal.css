@@ -1020,6 +1020,13 @@
   row-gap: 14px;
 }
 
+.character-slot-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  row-gap: inherit;
+}
+
 /* Wider caption column than the sheet uses: names like "Body external 2" fit
    whole rather than ellipsing. */
 .character-slot-body .character-list label {

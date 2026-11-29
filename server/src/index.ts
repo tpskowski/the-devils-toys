@@ -165,6 +165,7 @@ import {
   type CoreRollHero,
   type CoreRollWeapon,
   type MatchingPoolResult,
+  type KeptMatchingResult,
   type MatchingRollMove,
   type MatchingRollProgress,
   type PendingMatchingResult,
@@ -394,6 +395,7 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
   const rooms = all<{
     id: number;
     name: string;
+    slug: string;
     system: SystemId;
     systemName: string;
     theme: ThemeId;
@@ -409,7 +411,7 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     // The system's display name comes from the registry rather than from its
     // definition, so a room on a system that is retired — or whose bundle will
     // not load — still says what it is rather than showing a bare id.
-    `SELECT r.id, r.name, r.system, s.name AS systemName, r.theme, m.role, r.archived, r.calendar_enabled,
+    `SELECT r.id, r.name, r.slug, r.system, s.name AS systemName, r.theme, m.role, r.archived, r.calendar_enabled,
             r.map_notation_enabled, r.music_enabled, r.wiki_enabled, r.dice_3d_enabled AS dice3dEnabled, r.dice_3d_theme AS dice3dTheme FROM rooms r
      JOIN memberships m ON m.room_id = r.id
      JOIN systems s ON s.id = r.system WHERE m.account_id = ? ORDER BY r.archived, r.name`,
@@ -465,6 +467,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     room: {
       id: roomId,
       name: body.name,
+      slug: one<{ slug: string }>("SELECT slug FROM rooms WHERE id = ?", roomId)!.slug,
       system: body.system,
       systemName: systemOrThrow(body.system).name,
       theme,
@@ -490,6 +493,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
   const room = one<{
     id: number;
     name: string;
+    slug: string;
     system: SystemId;
     theme: ThemeId;
     archived: number;
@@ -501,7 +505,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     music_enabled: number;
     wiki_enabled: number;
   }>(
-    `SELECT id, name, system, theme, archived, calendar_enabled, calendar_json, map_notation_enabled, music_enabled, wiki_enabled, dice_3d_enabled AS dice3dEnabled, dice_3d_theme AS dice3dTheme
+    `SELECT id, name, slug, system, theme, archived, calendar_enabled, calendar_json, map_notation_enabled, music_enabled, wiki_enabled, dice_3d_enabled AS dice3dEnabled, dice_3d_theme AS dice3dTheme
      FROM rooms WHERE id = ?`,
     roomId
   )!;
@@ -806,7 +810,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   if (!role) return res.status(404).json({ error: "Room not found." });
   const publicMessages = all<any>(
     `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, m.created_at
+            m.kind, m.body, m.detail, m.matching_result_json, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id
      LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
      LEFT JOIN characters c ON c.id = rm.active_character_id
@@ -831,10 +835,11 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
      FROM private_rolls pr JOIN accounts a ON a.id = pr.account_id
      LEFT JOIN memberships rm ON rm.room_id = pr.room_id AND rm.account_id = pr.account_id
      LEFT JOIN characters c ON c.id = rm.active_character_id
-     WHERE pr.room_id = ? AND (pr.account_id = ? OR ? = 'gm') ORDER BY pr.id DESC LIMIT 200`,
+     WHERE pr.room_id = ? AND (pr.account_id = ? OR ? = 'gm')
+     ORDER BY pr.id DESC LIMIT 200`,
     roomId,
     req.account!.id,
-    // The GM reads every private roll at their table; a player reads only theirs.
+    // Historical GM rolls belong to the room and remain available after a GM handoff.
     role
   )
     .reverse()
@@ -1031,7 +1036,11 @@ app.get("/api/rooms/:roomId/rolls/core-hero", requireAuth, (req: AuthedRequest, 
             assessment: protectionAssessment(pending),
             encounterReaction: true,
             protection: true,
-            attackTarget: pending.attack && { id: pending.attack.targetId, name: pending.attack.targetName },
+            attackTarget: pending.attack && {
+              id: pending.attack.targetId,
+              name: pending.attack.targetName,
+              defenseDifficulty: pending.attack.defense
+            },
             combatFeats: pending.attack && coreCombatFeatHints(character, pending.attack, pending.result)
           } satisfies MatchingRollProgress)
         : undefined,
@@ -1106,6 +1115,7 @@ const matchingRolls = new Map<
     selfGamble: boolean;
     shootingGamble?: ShootingGamble;
     dangerous: boolean;
+    manualDangerous: boolean;
     private: boolean;
     invisible: boolean;
     privateToRoller: boolean;
@@ -1174,6 +1184,8 @@ app.post("/api/rooms/:roomId/rolls/protection", requireAuth, (req: AuthedRequest
   const roomId = Number(req.params.roomId);
   const accountId = req.account!.id;
   if (!roomRole(accountId, roomId)) return res.status(404).json({ error: "Room not found." });
+  if (!roomHasFeature(roomId, "core-combat-rolls", true))
+    return res.status(409).json({ error: "Automated combat rolls are off in this room." });
   const body = parse(z.object({ token: z.string().uuid(), request: z.boolean().optional() }).strict(), req.body, res);
   if (!body) return;
   const key = `${roomId}:${accountId}`;
@@ -1200,8 +1212,13 @@ function postRollMessage(
   accountId: number,
   role: "gm" | "player",
   label: string,
-  result: { total: number; detail: string; matchingPool?: { label: string } },
-  options: { private: boolean; invisible: boolean; outcomeLabel?: string; broadcast?: boolean }
+  result: { total: number; detail: string; matchingPool?: { label: string }; keptMatchingResult?: KeptMatchingResult },
+  options: {
+    private: boolean;
+    invisible: boolean;
+    outcomeLabel?: string;
+    broadcast?: boolean;
+  }
 ) {
   if (options.private) {
     const visibility = options.invisible ? "invisible" : "private";
@@ -1222,10 +1239,18 @@ function postRollMessage(
   }
   const text = `${label} → ${result.matchingPool?.label ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
   const inserted = db
-    .prepare("INSERT INTO messages (room_id, account_id, kind, body, detail) VALUES (?, ?, 'roll', ?, ?)")
-    .run(roomId, accountId, text, result.detail);
+    .prepare(
+      "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json) VALUES (?, ?, 'roll', ?, ?, ?)"
+    )
+    .run(
+      roomId,
+      accountId,
+      text,
+      result.detail,
+      result.keptMatchingResult ? JSON.stringify(result.keptMatchingResult) : null
+    );
   const row = one<Parameters<typeof publicMessage>[0]>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.created_at
+    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.matching_result_json, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = ?`,
     Number(inserted.lastInsertRowid)
   )!;
@@ -1275,7 +1300,6 @@ app.post("/api/rooms/:roomId/rolls/keep", requireAuth, (req: AuthedRequest, res)
   if (accountId !== callerId && matchingRolls.get(`${roomId}:${accountId}`)?.privateToRoller)
     return res.status(409).json({ error: "This roll is no longer available to keep." });
   const result = keepMatchingRoll(roomId, accountId, role, body);
-  if (result.status === 204) return res.status(204).end();
   res.status(result.status).json(result.body);
 });
 
@@ -1287,9 +1311,32 @@ function keepMatchingRoll(
   automatic = false
 ) {
   const key = `${roomId}:${accountId}`;
-  const roll = matchingRolls.get(key);
-  if (!roll || roll.token !== body.token || (!automatic && roll.expires <= Date.now()))
+  const pending = matchingRolls.get(key);
+  if (!pending || pending.token !== body.token || (!automatic && pending.expires <= Date.now()))
     return { status: 409, body: { error: "This roll is no longer available to keep." } } as const;
+  let roll = pending;
+  if (pending.attack && !roomHasFeature(roomId, "core-combat-rolls", true)) {
+    // Keep the dice and their original difficulty when the Director switches to manual combat mid-roll.
+    roll = {
+      ...pending,
+      attack: undefined,
+      dangerous: pending.manualDangerous,
+      shootingGamble: undefined,
+      protectionRequest: undefined
+    };
+    body = {
+      ...body,
+      applyAttack: false,
+      applyDanger: pending.manualDangerous && body.applyDanger,
+      damageControl: pending.manualDangerous ? body.damageControl : undefined,
+      applyShootingGamble: false,
+      attackHitLimit: undefined,
+      combo: undefined,
+      coverMove: undefined,
+      protect: undefined,
+      punchReload: undefined
+    };
+  }
   if (roll.invisible && role !== "gm")
     return { status: 403, body: { error: "Invisible rolls are reserved for the GM." } } as const;
   if ((roll.chase || roll.treatment || roll.heroHealing || roll.repair || roll.supportingId) && body.difficulty)
@@ -1388,41 +1435,18 @@ function keepMatchingRoll(
     const dangerousGrit = applyDanger ? (dangerLoss === "all-remaining" ? Math.max(1, 12 - grit) : dangerLoss) : 0;
     loss = coreGritLoss(grit, adrenaline, dangerousGrit + (applyGamble ? snakeEyes : 0));
   }
-  if (
-    !automatic &&
-    !difficulty &&
-    !roll.gamble &&
-    !roll.dangerous &&
-    !roll.attack &&
-    !roll.chase &&
-    !roll.supportingId
-  ) {
-    matchingRolls.delete(key);
-    publishMatchingRoll(roll, roll.token);
-    return { status: 204 } as const;
-  }
   let protection: ReturnType<typeof planCoreProtection> | undefined;
-  const keepDetail = () => {
-    const remaining = assessment
-      ? coreSuccessValueLabel(assessment.remainingValue - damageControl - (protection?.cost ?? 0) - coverCost)
-      : [];
-    return [
-      automatic ? "Automatically kept after 120 seconds" : undefined,
+  const keepNotes = () =>
+    [
       roll.supportingId ? roll.sourceLabel : undefined,
-      difficulty ? `Difficulty: ${coreDifficultyLabel(difficulty)}` : undefined,
-      roll.result.label,
       roll.protectionReceived
         ? `Protection covered ${roll.protectionReceived} ${roll.protectionReceived === 1 ? "requirement" : "requirements"}`
-        : undefined,
-      remaining.length && !roll.repair && !(reaction && body.applyAttack)
-        ? `${assessment?.met || damageControl ? "Remaining" : "Smaller successes"}: ${remaining.join(" + ")}`
         : undefined,
       danger
         ? `Dangerous Roll: ${dangerLoss === "all-remaining" ? "lose all remaining Grit" : `${dangerLoss} Grit loss`}`
         : undefined,
       roll.dangerous && !danger ? "Dangerous Roll: difficulty undisclosed" : undefined,
       damageControl ? `Damage Control prevented ${damageControl} Grit loss` : undefined,
-      roll.gamble ? `Gamble: ${snakeEyes} Snake Eyes` : undefined,
       loss && loss.after > loss.before ? `${roll.gritHero!.name} marked ${loss.after - loss.before} Grit` : undefined,
       loss?.crossedBadBox ? "Bad Box: Director assigns a Condition" : undefined,
       loss?.crossedHotBox ? `Hot Box: gained ${loss.adrenalineGained} Adrenaline` : undefined,
@@ -1430,9 +1454,9 @@ function keepMatchingRoll(
     ]
       .filter(Boolean)
       .join(" · ");
-  };
   let message: ReturnType<typeof postRollMessage>;
   let attackResult: ReturnType<typeof applyCoreEncounterAttack>;
+  let attackRemaining: number | undefined;
   let chaseResult: ReturnType<typeof keepChaseRoll> | undefined;
   let treatmentResult: string | undefined;
   let heroHealingResult: ReturnType<typeof keepCoreHeroHealing> | undefined;
@@ -1506,9 +1530,7 @@ function keepMatchingRoll(
     if (body.applyAttack && roll.attack) {
       const budget =
         counterattackValue === undefined
-          ? coverCost
-            ? coreSuccessValue(roll.result) - coverCost
-            : undefined
+          ? coreSuccessValue(roll.result) - coverCost
           : counterattackValue - (protection?.cost ?? 0);
       attackResult = applyCoreEncounterAttack(
         roomId,
@@ -1526,6 +1548,7 @@ function keepMatchingRoll(
           body: { error: "The attack’s Hero or target changed. Keep the result without applying the encounter attack." }
         } as const;
       }
+      if (!attackResult.jackpot) attackRemaining = budget - attackResult.hits * coreDifficultyCost(roll.attack.defense);
     }
     if ((body.combo || body.punchReload) && roll.attack) {
       const actor = activeCoreRollCharacter(roomId, accountId);
@@ -1625,6 +1648,38 @@ function keepMatchingRoll(
                 : "Attack for table resolution against"
         } ${roll.attack.targetName}`
       : "";
+    const unspent = attackRemaining ?? (assessment && assessment.remainingValue - (protection?.cost ?? 0) - coverCost);
+    const remaining =
+      unspent === undefined || roll.repair ? undefined : coreSuccessValueLabel(Math.max(0, unspent - damageControl));
+    const notes = (
+      keepNotes() +
+      attackNote +
+      (chaseResult ? ` · ${chaseResult.detail}` : "") +
+      (attackResult?.combo
+        ? ` · Combo spent ${attackResult.combo} Adrenaline for ${attackResult.combo} extra Grit`
+        : "") +
+      (body.punchReload ? " · Punch Reload gained 1 Adrenaline" : "") +
+      (missedShot ? " · Missed shot used the loaded mag" : "") +
+      (affectedByShooting?.length
+        ? ` · Shooting Gamble · ${affectedByShooting
+            .map(
+              ({ row, loss: allyLoss }) =>
+                `${row.name} ${allyLoss.rouletteRequired ? "had no Grit remaining, resolve Death Roulette" : `marked ${allyLoss.after - allyLoss.before} Grit`}` +
+                `${allyLoss.crossedBadBox ? " (Bad Box)" : ""}${allyLoss.crossedHotBox ? ` (Hot Box, +${allyLoss.adrenalineGained} Adrenaline)` : ""}`
+            )
+            .join(" · ")}`
+        : "") +
+      (body.coverMove
+        ? ` · Extra successes spent ${body.coverMove.level === "none" ? "to leave cover" : `on ${CORE_COVER_LABELS[body.coverMove.level]}`}`
+        : "") +
+      (treatmentResult ? ` · ${treatmentResult}` : "") +
+      (heroHealingResult ? ` · ${heroHealingResult.note}` : "") +
+      (repairResult ? ` · ${repairResult.note}` : "") +
+      (supportingNote ? ` · ${supportingNote}` : "") +
+      (protection
+        ? ` · Protected ${protection.grants.map(({ option, count }) => `${option.name} (${count})`).join(", ")}`
+        : "")
+    ).replace(/^ · /, "");
     message = postRollMessage(
       roomId,
       accountId,
@@ -1632,35 +1687,29 @@ function keepMatchingRoll(
       "Kept roll",
       {
         total: 0,
-        detail:
-          keepDetail() +
-          attackNote +
-          (chaseResult ? ` · ${chaseResult.detail}` : "") +
-          (attackResult?.combo
-            ? ` · Combo spent ${attackResult.combo} Adrenaline for ${attackResult.combo} extra Grit`
-            : "") +
-          (body.punchReload ? " · Punch Reload gained 1 Adrenaline" : "") +
-          (missedShot ? " · Missed shot used the loaded mag" : "") +
-          (affectedByShooting?.length
-            ? ` · Shooting Gamble · ${affectedByShooting
-                .map(
-                  ({ row, loss: allyLoss }) =>
-                    `${row.name} ${allyLoss.rouletteRequired ? "had no Grit remaining, resolve Death Roulette" : `marked ${allyLoss.after - allyLoss.before} Grit`}` +
-                    `${allyLoss.crossedBadBox ? " (Bad Box)" : ""}${allyLoss.crossedHotBox ? ` (Hot Box, +${allyLoss.adrenalineGained} Adrenaline)` : ""}`
-                )
-                .join(" · ")}`
-            : "") +
-          (body.coverMove
-            ? ` · Extra successes spent ${body.coverMove.level === "none" ? "to leave cover" : `on ${CORE_COVER_LABELS[body.coverMove.level]}`}`
-            : "") +
-          (treatmentResult ? ` · ${treatmentResult}` : "") +
-          (heroHealingResult ? ` · ${heroHealingResult.note}` : "") +
-          (repairResult ? ` · ${repairResult.note}` : "") +
-          (supportingNote ? ` · ${supportingNote}` : "") +
-          (protection
-            ? ` · Protected ${protection.grants.map(({ option, count }) => `${option.name} (${count})`).join(", ")}`
-            : ""),
-        matchingPool: { label: assessment?.label ?? roll.result.label }
+        detail: [
+          automatic ? "Automatically kept after 120 seconds" : undefined,
+          difficulty ? `Difficulty: ${coreDifficultyLabel(difficulty)}` : undefined,
+          roll.result.label,
+          remaining?.length
+            ? `${attackResult || assessment?.met || damageControl ? "Remaining" : "Smaller successes"}: ${remaining.join(" + ")}`
+            : undefined,
+          roll.gamble ? `Gamble: ${snakeEyes} Snake Eyes` : undefined,
+          notes
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        matchingPool: { label: assessment?.label ?? roll.result.label },
+        keptMatchingResult: {
+          ...roll.result,
+          pool: roll.pool,
+          turn: roll.turn,
+          gamble: roll.gamble,
+          automatic,
+          assessment,
+          remaining,
+          notes
+        }
       },
       { ...roll, broadcast: false }
     );
@@ -1720,6 +1769,9 @@ function autoKeepMatchingRoll(key: string, token: string) {
     const kept = keepMatchingRoll(roomId, accountId, role, { token }, true);
     if (kept.status < 400) return;
     // A stale workflow can refuse its effects. Keep the dice result in chat regardless.
+    const baseAssessment = roll.difficulty ? assessCoreDifficulty(roll.result, roll.difficulty) : undefined;
+    const assessment = baseAssessment ? applyCoreProtection(baseAssessment, roll.protectionReceived ?? 0) : undefined;
+    const notes = "error" in kept.body ? kept.body.error : undefined;
     const message = postRollMessage(
       roomId,
       accountId,
@@ -1728,7 +1780,17 @@ function autoKeepMatchingRoll(key: string, token: string) {
       {
         total: 0,
         matchingPool: roll.result,
-        detail: `Automatically kept after 120 seconds · ${kept.body && "error" in kept.body ? kept.body.error : roll.result.label}`
+        detail: `Automatically kept after 120 seconds · ${notes ?? roll.result.label}`,
+        keptMatchingResult: {
+          ...roll.result,
+          pool: roll.pool,
+          turn: roll.turn,
+          gamble: roll.gamble,
+          automatic: true,
+          assessment,
+          remaining: assessment?.remaining,
+          notes
+        }
       },
       { ...roll, broadcast: false }
     );
@@ -1972,6 +2034,11 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     return res.status(400).json({ error: "This room no longer supports matching rolls." });
   const requestedHero = body.matchingPool?.hero;
   const targetId = body.matchingPool?.targetId;
+  const combatRollsEnabled = !(targetId || previous?.attack) || roomHasFeature(roomId, "core-combat-rolls", true);
+  if (targetId && !combatRollsEnabled)
+    return res
+      .status(409)
+      .json({ error: "Automated combat rolls are off in this room. Roll without an encounter target." });
   const chaseId = body.matchingPool?.chaseId;
   const treatmentInput = body.matchingPool?.treatment;
   const heroHealingInput = body.matchingPool?.heroHealing;
@@ -2107,7 +2174,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     return res.status(400).json({ error: "Matching rolls require a supported room and a pool of 2–9 d6." });
   let heroPool: ReturnType<typeof coreHeroPool>;
   let gritHero = previous?.gritHero;
-  let encounterAttack = previous?.attack;
+  let encounterAttack = combatRollsEnabled ? previous?.attack : undefined;
   let chase = previous?.chase;
   let treatment = previous?.treatment;
   let heroHealing = previous?.heroHealing;
@@ -2116,7 +2183,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   let shotWeapons: CoreRollWeapon[] = [];
   let shotModifier = 0;
   let shotGamble = false;
-  let shootingGamble = previous?.shootingGamble;
+  let shootingGamble = combatRollsEnabled ? previous?.shootingGamble : undefined;
   let enemyAttackModifier = 0;
   let coverWeapon: CoreRollWeapon | undefined;
   let aimWeapon: CoreRollWeapon | undefined;
@@ -2361,7 +2428,8 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     previous?.selfGamble || body.matchingPool?.gamble || requestedHero?.reckless || chase?.gamble || shotGamble
   );
   const gamble = selfGamble || Boolean(shootingGamble?.melee.length);
-  const dangerous = Boolean(matching?.dangerous || encounterAttack?.reactionDifficulty || chase?.difficulty);
+  const manualDangerous = previous?.manualDangerous ?? body.matchingPool?.dangerous ?? false;
+  const dangerous = manualDangerous || Boolean(encounterAttack?.reactionDifficulty || chase?.difficulty);
   const difficulty =
     encounterAttack?.reactionDifficulty ??
     chase?.difficulty ??
@@ -2453,7 +2521,11 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         }
       };
       if (encounterAttack) {
-        matchingProgress.attackTarget = { id: encounterAttack.targetId, name: encounterAttack.targetName };
+        matchingProgress.attackTarget = {
+          id: encounterAttack.targetId,
+          name: encounterAttack.targetName,
+          defenseDifficulty: encounterAttack.defense
+        };
         matchingProgress.combatFeats = coreCombatFeatHints(
           activeCoreRollCharacter(roomId, accountId),
           encounterAttack,
@@ -2550,6 +2622,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
       selfGamble,
       shootingGamble,
       dangerous,
+      manualDangerous,
       private: hidden,
       invisible,
       privateToRoller: hidden && (invisible || role === "gm"),
@@ -2761,9 +2834,10 @@ app.get("/api/rooms/:roomId/private-rolls", requireAuth, (req: AuthedRequest, re
   const roomId = Number(req.params.roomId);
   if (roomRole(req.account!.id, roomId) !== "gm")
     return res.status(403).json({ error: "Only the room GM can view private rolls." });
-  // Every private roll at the table, the GM's own and the players'.
   const rolls = all<{ id: number; expression: string; result: string; created_at: string }>(
-    "SELECT id, expression, result, created_at FROM private_rolls WHERE room_id = ? ORDER BY id DESC LIMIT 100",
+    `SELECT id, expression, result, created_at FROM private_rolls
+     WHERE room_id = ?
+     ORDER BY id DESC LIMIT 100`,
     roomId
   ).map((row) => ({
     id: row.id,

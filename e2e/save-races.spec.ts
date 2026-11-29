@@ -13,8 +13,31 @@ async function createRoom(page: Page, suffix: string) {
 
 async function openRoom(page: Page, name: string) {
   await page.goto("/");
-  await page.getByRole("button", { name: `Open ${name}, Game master` }).click();
+  await page.getByRole("link", { name: `Open ${name}, Game master` }).click();
 }
+
+test("an unsent chat message survives a failed room-list refresh and retry", async ({ page }) => {
+  const room = await createRoom(page, "room refresh");
+  const joined = page.waitForEvent("websocket").then((socket) =>
+    socket.waitForEvent("framereceived", {
+      predicate: ({ payload }) => JSON.parse(String(payload)).type === "presence"
+    })
+  );
+  await openRoom(page, room.name);
+  await joined;
+  const draft = page.getByRole("textbox", { name: "Chat message" });
+  await draft.fill("Wait for my signal.");
+  await page.route("**/api/rooms", (route) => route.fulfill({ status: 503, json: { error: "Try again." } }), {
+    times: 1
+  });
+  expect((await page.request.patch(`/api/rooms/${room.id}`, { data: { calendarEnabled: true } })).ok()).toBe(true);
+  const retry = page.getByRole("alert").getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await expect(draft).toHaveValue("Wait for my signal.");
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(draft).toHaveValue("Wait for my signal.");
+});
 
 // Fetch the real response, but keep it off the page until the next user action.
 // By default only the first match is held. holdAll also catches overlapping

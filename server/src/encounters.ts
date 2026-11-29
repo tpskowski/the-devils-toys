@@ -2,6 +2,7 @@ import express from "express";
 import { z } from "zod";
 import {
   classifyItem,
+  coreStatblockDifficulty,
   encounterResources,
   itemDamage,
   itemRange,
@@ -345,6 +346,8 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
   if (!context) return;
   const encounter = one<EncounterRow>("SELECT * FROM encounters WHERE id = ? AND room_id = ?", encounterId, roomId);
   if (!encounter || (context.role === "player" && !encounter.active)) return;
+  const system = systemOrThrow(context.system);
+  const outgunnedNpcTracker = context.system === "outgunned";
   const hirelings = hirelingsById(roomId);
   const coreDirector = context.role === "gm" && isCoreCombatRoom(roomId, context.system);
   const heatFeatBonus = coreDirector ? coreHeatStatus(roomId, readCoreMission(roomId).group).featBonus : 0;
@@ -381,7 +384,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
       const visible = findVisibleCharacter(accountId, roomId, row.character_id);
       if (!visible) return [];
       const character = publicCharacter(visible.row as CharacterRow, roomId);
-      const definition = character.sheetDefinition ?? systemOrThrow(context.system).characterSheet;
+      const definition = character.sheetDefinition ?? system.characterSheet;
       const keys = hpKeys(context.system, false, definition);
       return [
         {
@@ -423,20 +426,37 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     }
     // NPCs have no image store of their own yet, so they always fall back to the
     // initial the client draws in place of a portrait.
+    const npcStats = statblock(row.statblock_json);
+    const showNpcTracker = outgunnedNpcTracker && (context.role === "gm" || common.included);
+    const current = row.hp_current;
+    const maximum = row.hp_max;
+    const npcGrit =
+      showNpcTracker &&
+      system.npcStatblock.hitPointsKey === "grit" &&
+      current !== null &&
+      maximum !== null &&
+      Number.isSafeInteger(current) &&
+      Number.isSafeInteger(maximum) &&
+      current >= 0 &&
+      current <= maximum
+        ? { current, maximum }
+        : undefined;
     return [
       {
         ...common,
         sourceId: row.npc_id,
-        imageUrl: null,
+        imageUrl:
+          typeof npcStats.portrait === "string" && npcStats.portrait.startsWith("data:image/jpeg;base64,")
+            ? npcStats.portrait
+            : null,
         hpCurrent: context.role === "gm" ? row.hp_current : undefined,
         hpMax: context.role === "gm" ? row.hp_max : undefined,
-        // What a creature wears and what it is swinging are plain to anyone in the
-        // room with it, so the whole table sees them. How much fight is left in it
-        // is not, and stays with the rest of its statblock.
-        armor: statblockArmor(context.system, statblock(row.statblock_json)),
-        criticalDamage: markedCritical(context.system, statblock(row.statblock_json)),
-        ...statblockWeapons(context.system, catalogue, statblock(row.statblock_json)),
-        statblock: context.role === "gm" ? statblock(row.statblock_json) : undefined,
+        npcGrit,
+        npcAttackDifficulty: showNpcTracker ? coreStatblockDifficulty(npcStats.attack) : undefined,
+        armor: statblockArmor(context.system, npcStats),
+        criticalDamage: markedCritical(context.system, npcStats),
+        ...statblockWeapons(context.system, catalogue, npcStats),
+        statblock: context.role === "gm" ? npcStats : undefined,
         heatFeatBonus: row.side === "enemies" && heatFeatBonus ? heatFeatBonus : undefined,
         npcId: context.role === "gm" ? row.npc_id : undefined
       }
@@ -462,12 +482,12 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
       encounter.id
     ),
     combatants,
-    initiative: systemOrThrow(context.system).initiative,
+    initiative: system.initiative,
     // The rail renders a statblock from this rather than guessing at field names.
-    npcStatblock: context.role === "gm" ? systemOrThrow(context.system).npcStatblock : undefined,
+    npcStatblock: context.role === "gm" ? system.npcStatblock : undefined,
     // Not GM-only: a player spends their own character's attributes from the rail.
-    attributeDamage: systemOrThrow(context.system).attributeDamage,
-    rangedWeaponIcon: systemOrThrow(context.system).rangedWeaponIcon,
+    attributeDamage: system.attributeDamage,
+    rangedWeaponIcon: system.rangedWeaponIcon,
     system: context.system,
     role: context.role
   };
@@ -964,6 +984,16 @@ encounterRouter.patch(
         sortOrder: z.number().int().optional(),
         included: z.boolean().optional(),
         conditions: z.string().max(2000).optional(),
+        npcEdit: z
+          .object({
+            name: z.string().trim().min(1).max(120),
+            current: z.number().int().min(0).nullable(),
+            originalCurrent: z.number().nullable(),
+            originalName: z.string(),
+            originalFields: z.record(z.union([z.number(), z.string()])),
+            fields: z.record(z.union([z.number(), z.string()]))
+          })
+          .optional(),
         statblockText: z
           .object({ key: z.string(), value: z.string().max(10000) })
           .strict()
@@ -1013,6 +1043,31 @@ encounterRouter.patch(
       // the sheet answers it: as one they cannot see.
       if (row.kind === "character" && !findAccessibleCharacter(req.account!.id, roomId, row.character_id!))
         return res.status(404).json({ error: "Character not found." });
+    }
+    if (parsed.data.npcEdit) {
+      if (row.kind !== "npc" || context.system !== "outgunned" || Object.keys(parsed.data).length !== 1)
+        return res.status(400).json({ error: "Choose an Outgunned NPC to edit." });
+      const edit = parsed.data.npcEdit;
+      const error = validateStatblock(context.system, edit.fields);
+      if (error) return res.status(400).json({ error });
+      const maximum = edit.fields.grit ?? null;
+      if (
+        (maximum === null) !== (edit.current === null) ||
+        (maximum !== null &&
+          (typeof maximum !== "number" || !Number.isSafeInteger(maximum) || maximum < 0 || edit.current! > maximum))
+      )
+        return res.status(400).json({ error: "Current Grit must be between zero and total Grit." });
+      if (
+        row.name !== edit.originalName ||
+        row.hp_current !== edit.originalCurrent ||
+        JSON.stringify(statblock(row.statblock_json)) !== JSON.stringify(edit.originalFields)
+      )
+        return res.status(409).json({ error: "This NPC changed. Reopen its sheet to edit the latest values." });
+      db.prepare(
+        "UPDATE encounter_combatants SET name=?, hp_current=?, hp_max=?, statblock_json=?, updated_at=CURRENT_TIMESTAMP WHERE id=?"
+      ).run(edit.name, edit.current, maximum, JSON.stringify(edit.fields), row.id);
+      broadcastRoom(roomId, { type: "encounters-updated" });
+      return res.json({ encounter: visibleEncounter(req.account!.id, roomId, existing.encounter.id) });
     }
     if (parsed.data.statblockText) {
       const { key, value } = parsed.data.statblockText;

@@ -53,6 +53,8 @@ import { CoreAdvancementForm } from "./CoreAdvancementForm";
 import { CharacterItemEditor } from "./CharacterItemEditor";
 import { RulesMarkdown } from "./RulesMarkdown";
 import { PortraitImage } from "./PortraitImage";
+import { PersonalRideSection } from "./PersonalRideSection";
+import { coreRouletteSection, LeftForDead, visibleRouletteFields } from "./CoreRouletteSection";
 import { WeaponMark } from "./WeaponMark";
 import { WeaponSelector } from "./WeaponSelector";
 import { appendEntry, entryName, readEntries, removeEntry, singularLabel, updateEntry } from "./character-entries";
@@ -320,6 +322,8 @@ export function CharacterModal({
     selected && !readOnly && canRollAttack({ accountId, role }, { kind: "character", ...selected })
   );
   const coreRules = system === "outgunned" && (!selected?.ruleContext || selected.ruleContext.profile === "core");
+  const coreRoulette = coreRouletteSection(system, selected?.ruleContext?.profile, definition);
+  const leftForDead = coreRoulette && sheet["left-for-dead"] === true;
   const showAlternateCreation = !readOnly && Boolean(roomDefinition) && !coreHeroCreation;
   const coreResources = coreRules && definition ? coreResourceCounts(definition, sheet) : undefined;
   const coreAdvancement = coreRules && coreHeroCreation && coreResources?.adrenaline !== undefined;
@@ -769,6 +773,23 @@ export function CharacterModal({
     }
   }
 
+  async function bringHeroBack() {
+    if (!selected || !leftForDead || !canEdit || busy) return;
+    const characterId = selected.id;
+    setBusy(true);
+    setError("");
+    try {
+      if (!(await persistCurrent())) return;
+      await api(`/api/rooms/${roomId}/characters/${characterId}/back-from-the-dead`, { method: "POST" });
+      await load(characterId);
+      setRouletteStatus("Back from the Dead. Record the Hero’s Scar under Experiences.");
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function setField(key: string, value: unknown) {
     editVersionRef.current += 1;
     setError("");
@@ -1203,6 +1224,23 @@ export function CharacterModal({
     };
   })();
   const folio = definition?.layout?.kind === "folio" ? definition.layout : undefined;
+  const outgunnedFolio = folio && system === "outgunned";
+  const folioCash =
+    outgunnedFolio && folio.aside.includes("resources") && folio.aside.includes("cash")
+      ? sections.find(({ id }) => id === "cash")
+      : undefined;
+  const folioRide = outgunnedFolio ? sections.find(({ id }) => id === "personal-ride") : undefined;
+  const folioAside = folio?.aside.filter((id) => id !== folioCash?.id && id !== folioRide?.id) ?? [];
+  const folioOverflow = folio
+    ? sections.filter(
+        (section) =>
+          section !== folioRide && ![folio.identity, ...folio.stats, ...folio.main, ...folio.aside].includes(section.id)
+      )
+    : [];
+  if (folioRide) {
+    const notesIndex = folioOverflow.findIndex(({ id }) => id === "notes");
+    folioOverflow.splice(Math.max(0, notesIndex), 0, folioRide);
+  }
   const statSections = sections.filter((section) => !isWideSection(section) && section.layout === "paired-current-max");
   const compactSections = sections.filter(
     (section) => !isWideSection(section) && section.layout !== "paired-current-max"
@@ -1408,6 +1446,29 @@ export function CharacterModal({
   }
 
   function renderSection(section: CharacterSheetDefinition["sections"][number]) {
+    if (system === "outgunned" && section.id === "personal-ride") {
+      const editing = canEdit && (!folio || folioEdits.has(`section:${section.id}`));
+      return (
+        <PersonalRideSection
+          key={`${selectedId}:${section.id}`}
+          section={section}
+          sheet={sheet}
+          onChange={editing ? setField : undefined}
+          editControl={renderEditToggle(`section:${section.id}`, section.label)}
+          rulesHelp={renderRuleHelp}
+        />
+      );
+    }
+    if (section === coreRoulette && leftForDead) {
+      return <LeftForDead key={section.id} busy={busy} onReturn={canEdit ? bringHeroBack : undefined} />;
+    }
+    const fields = visibleRouletteFields(section, coreRoulette);
+    const hideResourceTitle =
+      outgunnedFolio &&
+      section.id === "resources" &&
+      fields.some(({ key }) => key === "spotlight") &&
+      fields.some(({ key }) => key === "adrenaline");
+    const hideHeader = section.hideHeader || hideResourceTitle;
     const identitySection = folio?.identity === section.id;
     const sectionEditing = !folio || folioEdits.has(`section:${section.id}`);
     const sectionCanEdit = canEdit && sectionEditing;
@@ -1416,11 +1477,11 @@ export function CharacterModal({
     return (
       <fieldset
         className={`character-rule-fieldset${section.layout === "meters" ? " character-meter-section" : ""}`}
-        aria-label={section.hideHeader ? section.label : undefined}
+        aria-label={hideHeader ? section.label : undefined}
         data-section={section.id}
         key={section.id}
       >
-        {!section.hideHeader && (
+        {!hideHeader && (
           <legend>
             <span className="character-legend-title">
               <span>{section.label}</span>
@@ -1529,7 +1590,7 @@ export function CharacterModal({
           </div>
         ) : (
           <div className="character-sheet-fields">
-            {section.fields.map((field) => {
+            {fields.map((field) => {
               if (field.kind === "entries") return renderEntriesField(field, sectionCanEdit);
               if (field.kind === "vices") return renderVicesField(field);
               const fieldCanEdit =
@@ -1655,7 +1716,7 @@ export function CharacterModal({
         )}
         {section.layout === "meters" && (
           <div className="character-meter-rules">
-            {section.fields.map((field) => {
+            {fields.map((field) => {
               const query = rulesQueryForField(field);
               return query ? <span key={field.key}>{renderRuleHelp(`field-${field.key}`, query)}</span> : null;
             })}
@@ -1988,6 +2049,8 @@ export function CharacterModal({
   function renderSlotDialog() {
     const list = definition?.lists.find((candidate) => candidate.key === slotDialogKey);
     if (!list) return null;
+    const slots = list.slots.map((slot, index) => renderSlotInput(list, slot, index));
+    const splitGear = system === "outgunned" && list.key === "inventory" && slots.length === 16;
     return (
       <div
         className="modal-scrim character-slot-scrim"
@@ -2005,7 +2068,16 @@ export function CharacterModal({
             </button>
           </header>
           <div className="character-slot-body">
-            <div className="character-list">{list.slots.map((slot, index) => renderSlotInput(list, slot, index))}</div>
+            <div className="character-list">
+              {splitGear ? (
+                <>
+                  <div className="character-slot-column">{slots.slice(0, 8)}</div>
+                  <div className="character-slot-column">{slots.slice(8)}</div>
+                </>
+              ) : (
+                slots
+              )}
+            </div>
             {renderSlotEditor(list)}
           </div>
           <footer>
@@ -2339,19 +2411,25 @@ export function CharacterModal({
                     </div>
                   </div>
                   <div className="folio-page folio-page-right">
-                    <div className="folio-aside">
-                      {folio.aside.map((id) => {
+                    <div className={`folio-aside${outgunnedFolio ? " outgunned-folio-aside" : ""}`}>
+                      {folioAside.map((id) => {
                         const section = sections.find((s) => s.id === id);
+                        if (id === "resources" && section && folioCash) {
+                          return (
+                            <div className="outgunned-folio-resources" key={id}>
+                              {renderSection(section)}
+                              {renderSection(folioCash)}
+                            </div>
+                          );
+                        }
                         const list = definition.lists.find((list) => list.key === id);
                         return section ? renderSection(section) : list ? renderList(list) : null;
                       })}
                     </div>
                     {definition.lists.filter((list) => !folio.aside.includes(list.key)).map(renderList)}
                   </div>
-                  <div className="folio-overflow">
-                    {sections
-                      .filter((s) => ![folio.identity, ...folio.stats, ...folio.main, ...folio.aside].includes(s.id))
-                      .map(renderSection)}
+                  <div className={`folio-overflow${outgunnedFolio ? " outgunned-folio-overflow" : ""}`}>
+                    {folioOverflow.map(renderSection)}
                   </div>
                 </div>
               ) : rails ? (

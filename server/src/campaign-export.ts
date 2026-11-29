@@ -317,6 +317,8 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
   const editableNpcFields = hasSystem(room.system)
     ? editableEncounterNpcTextFields(systemOrThrow(room.system).npcStatblock)
     : [];
+  const outgunnedNpcFields =
+    room.system === "outgunned" && hasSystem(room.system) ? systemOrThrow(room.system).npcStatblock.fields : [];
   for (const encounter of all<{
     id: number;
     name: string;
@@ -353,14 +355,24 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
         if (!source) return undefined;
         const snapshot = npc ? parseJson(combatant.statblock_json) : {};
         const statblockText = Object.fromEntries(
-          editableNpcFields.flatMap((key) => {
+          (outgunnedNpcFields.length ? [] : editableNpcFields).flatMap((key) => {
             const value = snapshot[key];
             return typeof value === "string" && value !== npc?.statblock[key] ? [[key, value]] : [];
           })
         );
+        const statblockOverrides: Record<string, string | number | null> = {};
+        if (npc) {
+          for (const { key } of outgunnedNpcFields) {
+            const value = snapshot[key];
+            if (value === npc.statblock[key]) continue;
+            if (value === undefined) statblockOverrides[key] = null;
+            else if (typeof value === "string" || typeof value === "number") statblockOverrides[key] = value;
+          }
+        }
         return {
           ...(combatant.npc_id ? { npc: source } : { hireling: source }),
           ...(Object.keys(statblockText).length ? { statblockText } : {}),
+          ...(Object.keys(statblockOverrides).length ? { statblockOverrides } : {}),
           name: combatant.name,
           side: combatant.side,
           ...(combatant.zone_id && zoneNames.has(combatant.zone_id) ? { zone: zoneNames.get(combatant.zone_id) } : {}),

@@ -32,6 +32,11 @@ export function coreDifficultyCost(difficulty: CoreDifficulty) {
   return values[level] * required;
 }
 
+export function coreDifficultySets(difficulty: CoreDifficulty) {
+  const [level, required] = difficulties[difficulty];
+  return { dice: level + 2, sets: required };
+}
+
 export function coreRequirementCost(difficulty: CoreDifficulty) {
   return values[difficulties[difficulty][0]];
 }

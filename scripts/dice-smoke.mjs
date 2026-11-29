@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { runSmoke } from "./harness.mjs";
 
 function expectedPass(roll, target) {
   return roll === 1 || (roll !== 20 && roll <= target);
 }
 
-await runSmoke("System-defined dice smoke test", async ({ json, setup, redeem, connect, sleep }) => {
+await runSmoke("System-defined dice smoke test", async ({ json, setup, redeem, connect, sleep, dataDir, login }) => {
   const gm = await setup("DiceGM", "dice-test-password");
   const { headers } = gm;
 
@@ -212,5 +214,40 @@ await runSmoke("System-defined dice smoke test", async ({ json, setup, redeem, c
     assert.equal(response.body.roll.outcome.passed, passed);
     assert.equal(response.body.roll.outcome.label, passed ? successLabel : failureLabel);
     assert.ok(response.body.message.body.includes(position === "advantage" ? "NERVE save (ADV)" : "NERVE save (DIS)"));
+  }
+
+  // Older kept GM rolls carried a roller-only marker even in permanent history.
+  const db = new DatabaseSync(path.join(dataDir, "devils-toys.sqlite"));
+  const roomId = firstRoom.body.room.id;
+  const keptId = Number(
+    db
+      .prepare("INSERT INTO private_rolls (room_id, account_id, expression, result) VALUES (?, ?, 'Kept roll', ?)")
+      .run(roomId, gm.account.id, JSON.stringify({ total: 4, visibility: "invisible", privateToRoller: true }))
+      .lastInsertRowid
+  );
+  db.close();
+  const credentials = { username: "NextDiceGM", password: "next-dice-password" };
+  const successor = await json(
+    "/api/accounts",
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...credentials, role: "gm" })
+    },
+    201
+  );
+  const session = await login(credentials.username, credentials.password);
+  await json(`/api/management/rooms/${roomId}`, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ gmAccountId: successor.body.account.id })
+  });
+  const history = await json(`/api/rooms/${roomId}/messages`, { headers: session.headers });
+  const log = await json(`/api/rooms/${roomId}/private-rolls`, { headers: session.headers });
+  const ordinary = await json(`/api/rooms/${roomId}/messages`, { headers: onlooker.headers });
+  for (const id of [unseen.message.id, keptId]) {
+    assert.ok(history.body.messages.some((message) => message.private && message.id === id));
+    assert.ok(log.body.rolls.some((roll) => roll.id === id));
+    assert.ok(!ordinary.body.messages.some((message) => message.private && message.id === id));
   }
 });

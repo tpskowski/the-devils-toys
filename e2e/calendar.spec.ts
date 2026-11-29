@@ -76,7 +76,7 @@ test("GM configures shared calendar and persistent map notation", async ({ page 
   expect((await page.request.patch(`/api/rooms/${roomId}/map`, { data: { mediaId: mapId } })).status()).toBe(204);
 
   await page.goto("/");
-  await page.getByRole("button", { name: "Open The Long Campaign, Game master" }).click();
+  await page.getByRole("link", { name: "Open The Long Campaign, Game master" }).click();
   await expect(page.getByRole("heading", { name: "The Long Campaign" })).toBeVisible();
   await page.getByTitle("Calendar").click();
 

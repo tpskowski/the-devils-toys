@@ -23,7 +23,7 @@ test("image references zoom, pan, fit, and reuse cached originals", async ({ pag
   expect((await page.request.post(`/api/rooms/${roomId}/references/${asset.id}/reveal`)).status()).toBe(204);
   const open = async () => {
     await page.goto("/");
-    await page.getByRole("button", { name: "Open Reference Room, Game master" }).click();
+    await page.getByRole("link", { name: "Open Reference Room, Game master" }).click();
     await page.getByRole("button", { name: "References", exact: true }).click();
   };
   await open();

@@ -68,6 +68,59 @@
   font-weight: 700;
 }
 
+.core-wizard-rules-brief {
+  display: grid;
+  gap: 12px;
+  max-width: 65ch;
+}
+
+.core-wizard-roll-examples {
+  display: grid;
+  gap: 8px;
+}
+
+.core-wizard-roll-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.core-wizard-roll-example figcaption {
+  font-weight: 700;
+}
+
+.core-wizard-example-dice {
+  display: flex;
+  gap: 6px;
+}
+
+.core-wizard-example-die {
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  place-items: center;
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.core-wizard-example-die[data-match] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
+.core-wizard-example-die > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .core-wizard-role-layout {
   display: grid;
   grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr);

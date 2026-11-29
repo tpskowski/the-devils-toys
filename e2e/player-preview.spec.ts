@@ -61,7 +61,7 @@ test("GM simulates players and returns to the room in the same tab", async ({ pa
   const alice = detail.members.find((member: { username: string }) => member.username === "PreviewAlice");
   expect(alice).toBeTruthy();
   await page.goto("/");
-  await page.getByRole("button", { name: "Open Preview Campaign, Game master" }).click();
+  await page.getByRole("link", { name: "Open Preview Campaign, Game master" }).click();
   await loadedImage();
   imageResponses.length = 0;
   await expect(page.getByRole("button", { name: "Simulate", exact: true })).toHaveCSS("height", "39px");
@@ -101,7 +101,7 @@ test("GM simulates players and returns to the room in the same tab", async ({ pa
   await expect(dialog.getByRole("link", { name: "View as player" })).toHaveCSS("min-height", "44px");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await preview.getByRole("link", { name: "Stop simulating" }).click();
-  await expect(preview).toHaveURL(new RegExp(`\\?room=${roomId}$`));
+  await expect(preview).toHaveURL(/\/rooms\/preview-campaign$/);
   await expect(preview.getByRole("button", { name: "Simulate", exact: true })).toBeVisible();
   await expect(preview.getByTitle("Bestiary", { exact: true })).toBeVisible();
   await expect(preview.getByRole("heading", { name: "Preview Campaign", exact: true })).toBeVisible();

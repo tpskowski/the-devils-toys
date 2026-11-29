@@ -77,6 +77,24 @@ export interface CoreChaseSetup {
   rides: { id: number; name: string; speed: number; armor: number }[];
 }
 
+export function hasCorePersonalRide(sheet: Record<string, unknown>, keys: readonly string[]) {
+  return keys.some((key) => {
+    const value = sheet[key];
+    return (
+      value === true ||
+      (typeof value === "string" && value.trim() !== "") ||
+      (typeof value === "number" && (key === "ride.speed" || value > 0))
+    );
+  });
+}
+
+export function coreRideArmorValues(sheet: Record<string, unknown>, prefix = "") {
+  return {
+    capacity: sheet[`${prefix}armor-capacity`] ?? (sheet[`${prefix}type.armored`] === true ? 6 : 3),
+    lost: sheet[`${prefix}armor-lost`] ?? 0
+  };
+}
+
 export function chaseActionChange(roll: MatchingPoolResult) {
   if (roll.successes.some(({ count }) => count >= 6)) return "win";
   const successes = coreSuccessValue(roll);

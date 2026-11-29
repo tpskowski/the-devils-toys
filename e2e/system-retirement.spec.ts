@@ -10,7 +10,7 @@ test("a retired system's existing room still opens and rolls its rulebook tables
   page.on("pageerror", (error) => errors.push(error.message));
   try {
     await page.goto("/");
-    await page.getByRole("button", { name: "Open Retired system campaign, Game master" }).click();
+    await page.getByRole("link", { name: "Open Retired system campaign, Game master" }).click();
     await expect(page.getByRole("heading", { name: "Retired system campaign", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Group", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Rules", exact: true }).click();

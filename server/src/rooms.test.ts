@@ -35,6 +35,23 @@ const membership = (roomId: number, accountId: number) =>
   );
 
 describe("making a room", () => {
+  it("keeps URLs unique across colliding names and preserves previous assignments", () => {
+    const first = make("Café / Noir");
+    make("Café Noir 2");
+    make("CAFE   NOIR");
+    deleteRoom(first);
+    make("Café Noir");
+    make("東京");
+    make("🎲");
+    expect(all<{ slug: string }>("SELECT slug FROM rooms ORDER BY id").map(({ slug }) => slug)).toEqual([
+      "cafe-noir-2",
+      "cafe-noir-3",
+      "cafe-noir",
+      "東京",
+      "room"
+    ]);
+  });
+
   it("seats its GM and gives it the state row every room is read through", () => {
     const roomId = make();
 

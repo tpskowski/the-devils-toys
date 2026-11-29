@@ -42,6 +42,7 @@ export interface CoreRoulettePending {
   characterId: number;
   messageId?: number;
   rescuerName?: string;
+  rescuers?: { characterId: number; name: string }[];
 }
 export * from "./wiki-markdown.js";
 
@@ -100,6 +101,7 @@ export interface Account {
 export interface RoomSummary {
   id: number;
   name: string;
+  slug: string;
   system: SystemId;
   /** What that system calls itself, so nothing has to keep its own list of names. */
   systemName: string;
@@ -405,6 +407,7 @@ export interface ChatMessage {
   private?: boolean;
   rollVisibility?: "private" | "invisible";
   meterCheck?: MeterCheckResult;
+  keptMatchingResult?: KeptMatchingResult;
   createdAt: string;
 }
 
@@ -821,7 +824,9 @@ export interface MatchingRollProgress extends MatchingPoolResult {
   shootingGamble?: { melee: string[]; nearby: string[] };
   dangerous?: boolean;
   dangerHero?: string;
-  attackTarget?: import("./core-combat.js").CoreAttackTarget;
+  attackTarget?: import("./core-combat.js").CoreAttackTarget & {
+    defenseDifficulty: import("./core-difficulty.js").CoreDifficulty;
+  };
   encounterReaction?: boolean;
   combatFeats?: { combo?: boolean; punchReload?: boolean };
   coverMove?: { actionTurn: number; budget: number; options: import("./core-combat.js").CoreCoverOptions };
@@ -843,6 +848,16 @@ export interface PendingMatchingResult extends MatchingPoolResult {
   expiresAt: number;
   gamble: boolean;
   assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
+}
+
+export interface KeptMatchingResult extends MatchingPoolResult {
+  turn: "action" | "reaction";
+  pool: number[];
+  gamble: boolean;
+  automatic: boolean;
+  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
+  remaining?: string[];
+  notes?: string;
 }
 
 export interface DiceRules {
