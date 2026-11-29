@@ -42,13 +42,14 @@ it("starts a Cash Flow Hero with three Cash", () => {
   ).toBe(3);
 });
 
-it("loads starting spares in the matching carried weapon slots", () => {
+it("loads starting spares for reloadable weapons and records other grants as notes", () => {
   const gear = [
     { label: "Clothes", choices: [{ label: "Clothes" }] },
-    { label: "Ride", choices: [{ label: "Car", rideSpeed: 0 }] },
+    { label: "Ride", choices: [{ label: "Car", rideSpeed: 0, mag: "Machine Gun" }] },
     { label: "Pistol with Silencer", choices: [{ label: "Pistol with Silencer", mag: "Pistol" }] },
     { label: "Bow or Pistol", choices: [{ label: "Bow" }, { label: "Pistol", mag: "Pistol" }] },
     { label: "Rifle", choices: [{ label: "Rifle", mag: "Rifle" }] },
+    { label: "Revolver", choices: [{ label: "Revolver", mag: "Revolver" }] },
     { label: "Knife", choices: [{ label: "Knife" }] }
   ];
   const definition = {
@@ -62,27 +63,32 @@ it("loads starting spares in the matching carried weapon slots", () => {
     feats: ["first", "second", "trope-feat"].map((id) => ({ catalogueId: id, title: id })),
     youngFeat: "young"
   };
-  const sheet = coreStartingSheet(definition, {
-    role: "role",
-    trope: "trope",
-    tropeAttribute: "smooth",
-    age: "Adult",
-    job: "",
-    catchphrase: "",
-    flaw: "",
-    freeSkills: ["know", "know"],
-    roleFeats: ["first", "second"],
-    tropeFeat: "trope-feat",
-    gear: gear.map(() => ({ choice: 0 }))
-  });
-  expect(sheet.inventory).toEqual(["Clothes", "Pistol with Silencer", "Bow", "Rifle", "Knife"]);
+  const sheet = coreStartingSheet(
+    definition,
+    {
+      role: "role",
+      trope: "trope",
+      tropeAttribute: "smooth",
+      age: "Adult",
+      job: "",
+      catchphrase: "",
+      flaw: "",
+      freeSkills: ["know", "know"],
+      roleFeats: ["first", "second"],
+      tropeFeat: "trope-feat",
+      gear: gear.map(() => ({ choice: 0 }))
+    },
+    () => new Set([1, 3])
+  );
+  expect(sheet.inventory).toEqual(["Clothes", "Pistol with Silencer", "Bow", "Rifle", "Revolver", "Knife"]);
   expect(sheet).toHaveProperty(["ride.name"], "Car");
   expect(coreWeaponAmmo(slotWeapon(sheet, "inventory", 1), false)).toEqual({ loaded: true, reserve: 1 });
   expect(coreWeaponAmmo(slotWeapon(sheet, "inventory", 3), false)).toEqual({ loaded: true, reserve: 1 });
   expect(slotWeapon(sheet, "inventory", 0)).toBeUndefined();
   expect(slotWeapon(sheet, "inventory", 2)).toBeUndefined();
   expect(slotWeapon(sheet, "inventory", 4)).toBeUndefined();
-  expect(sheet).not.toHaveProperty("mags");
+  expect(slotWeapon(sheet, "inventory", 5)).toBeUndefined();
+  expect(sheet.mags).toBe("1 Mag (Machine Gun)\n1 Mag (Revolver)");
 });
 
 it("applies a named session once and pays Cash calls at the following Time-Out", () => {

@@ -46,6 +46,7 @@ import { config } from "./config.js";
 import { redirectPreviewImage } from "./image-cache.js";
 import { storedUploadBytes } from "./upload-usage.js";
 import { characterItemsFor } from "./character-items.js";
+import { coreCarriedWeapons } from "./core-gear.js";
 import { all, db, one } from "./db.js";
 import { inGameDisplayName } from "./display-name.js";
 import {
@@ -351,7 +352,14 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
       const creation = coreCreationForRoom(roomId, context.system);
       if (!creation || parsed.data.ruleContext || Object.keys(requestedSheet).length)
         return res.status(400).json({ error: "Guided Core creation requires a Core room and its default Hero rules." });
-      const startingSheet = coreStartingSheet(creation, parsed.data.coreHero);
+      const startingSheet = coreStartingSheet(creation, parsed.data.coreHero, (inventory) => {
+        const definition = systemForRoom(roomId).characterSheet;
+        return new Set(
+          coreCarriedWeapons(roomId, definition, { inventory })
+            .filter(({ singleShot }) => !singleShot)
+            .map(({ index }) => index)
+        );
+      });
       const feats =
         systemOrThrow(context.system).entryCatalogues?.find(({ fieldKey }) => fieldKey === "feats")?.options ?? [];
       requestedSheet = {

@@ -61,7 +61,11 @@ export function coreStartingScores(
   return { role, trope, roleAttribute, attributes, skills };
 }
 
-export function coreStartingSheet(definition: CoreHeroCreation, choices: CoreHeroChoices) {
+export function coreStartingSheet(
+  definition: CoreHeroCreation,
+  choices: CoreHeroChoices,
+  reloadableSlots?: (inventory: string[]) => ReadonlySet<number>
+) {
   const starting = coreStartingScores(definition, choices.role, choices.trope, choices.tropeAttribute);
   if (!starting) throw new Error("Choose a Core Role and Trope.");
   const { role, trope, roleAttribute, attributes, skills } = starting;
@@ -95,23 +99,32 @@ export function coreStartingSheet(definition: CoreHeroCreation, choices: CoreHer
   });
   if (choices.gear.length !== role.gear.length) throw new Error("Choose all of the Role’s starting gear.");
   const inventory: string[] = [];
-  let inventoryWeapons: ReturnType<typeof setSlotWeapon> | undefined;
+  const magazineGrants: { name: string; slot?: number }[] = [];
   const ride: Record<string, unknown> = {};
   for (const [index, selection] of choices.gear.entries()) {
     const item = role.gear[index].choices[selection.choice];
     if (!item || (item.nameRequired && !selection.name?.trim()))
       throw new Error(`Complete the gear choice for ${role.gear[index].label}.`);
     const name = item.nameRequired ? selection.name!.trim() : item.label;
-    if (item.rideSpeed === undefined) {
-      if (item.mag)
-        inventoryWeapons = setSlotWeapon({ inventoryWeapons }, "inventory", inventory.length, {
-          coreAmmo: { loaded: true, reserve: 1 }
-        });
-      inventory.push(name);
-    } else {
+    const carried = item.rideSpeed === undefined;
+    if (item.mag) magazineGrants.push({ name: item.mag, slot: carried ? inventory.length : undefined });
+    if (carried) inventory.push(name);
+    else {
       ride["ride.name"] = name;
       ride["ride.speed"] = item.rideSpeed;
     }
+  }
+  let inventoryWeapons: ReturnType<typeof setSlotWeapon> | undefined;
+  const mags: string[] = [];
+  const weaponSlots = magazineGrants.length ? reloadableSlots?.(inventory) : undefined;
+  for (const { name, slot } of magazineGrants) {
+    if (slot === undefined || !weaponSlots?.has(slot)) {
+      mags.push(`1 Mag (${name})`);
+      continue;
+    }
+    inventoryWeapons = setSlotWeapon({ inventoryWeapons }, "inventory", slot, {
+      coreAmmo: { loaded: true, reserve: 1 }
+    });
   }
   return {
     ...attributes,
@@ -126,6 +139,7 @@ export function coreStartingSheet(definition: CoreHeroCreation, choices: CoreHer
     feats,
     inventory,
     ...(inventoryWeapons ? { inventoryWeapons } : {}),
+    ...(mags.length ? { mags: mags.join("\n") } : {}),
     adrenaline: young ? 2 : 1,
     spotlight: 1,
     cash: hasCoreHeroFeat({ feats }, "cash-flow") ? 3 : 1,
