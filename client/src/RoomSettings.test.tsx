@@ -8,6 +8,7 @@ function renderSettings(wikiEnabled: boolean) {
   const room: RoomSummary = {
     id: 1,
     name: "Table",
+    slug: "table",
     system: "toybox",
     systemName: "Toybox",
     theme: "heroic",

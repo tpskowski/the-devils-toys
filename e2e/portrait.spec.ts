@@ -25,7 +25,7 @@ test("portrait modal contains focus and returns it after every dismissal", async
   });
   expect(uploaded.status()).toBe(201);
   await page.goto("/");
-  await page.getByRole("button", { name: "Open Portrait Room, Game master" }).click();
+  await page.getByRole("link", { name: "Open Portrait Room, Game master" }).click();
   await page.getByTitle("Manage characters").click();
   const trigger = page.getByRole("button", { name: "View Orchid portrait full size" });
   const lightbox = page.locator("dialog.portrait-lightbox");

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Columns3, Map as MapIcon, Pencil, Plus } from "lucide-react";
 import type {
   AttributeDamageDefinition,
+  CoreDifficulty,
   EncounterResource,
   InitiativeRules,
   MediaAsset,
@@ -10,6 +11,8 @@ import type {
   SystemId
 } from "@devils-toys/shared";
 import { api } from "./api";
+import { NpcPortraitPicker, NpcDifficultyPicker } from "./NpcEditForm";
+import { CombatantSheet } from "./CombatantSheet";
 import { EncounterMap } from "./EncounterMap";
 import { EncounterZones } from "./EncounterZones";
 import type { ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
@@ -28,6 +31,9 @@ export interface EncounterCombatant {
   included: boolean;
   hpCurrent?: number | null;
   hpMax?: number | null;
+  /** Public current and maximum Grit for Outgunned NPCs in the fight. */
+  npcGrit?: { current: number; maximum: number };
+  npcAttackDifficulty?: CoreDifficulty;
   /** Manual meters declared by this character's own effective sheet. */
   resources?: EncounterResource[];
   /** What they are wearing, where the system records any. */
@@ -126,10 +132,12 @@ export function EncounterPage({
   const [candidates, setCandidates] = useState<Candidates>(noCandidates);
   const [editor, setEditor] = useState<"name" | "notes" | "new" | "npc">();
   const [draft, setDraft] = useState("");
+  const [editingNpc, setEditingNpc] = useState<EncounterCombatant>();
   const [npcNotes, setNpcNotes] = useState("");
   const [npcFields, setNpcFields] = useState<Record<string, string>>({});
   const [candidateRevision, setCandidateRevision] = useState(0);
   useEffect(() => {
+    setEditingNpc(undefined);
     setEditor(undefined);
     setError("");
   }, [encounter?.id]);
@@ -429,17 +437,33 @@ export function EncounterPage({
                 />
               </label>
               <div className="encounter-npc-fields">
-                {encounter.npcStatblock?.fields.map((field) => (
-                  <label key={field.key}>
-                    {field.label}
-                    <input
-                      type={field.kind === "number" ? "number" : "text"}
-                      disabled={busy}
-                      value={npcFields[field.key] ?? ""}
-                      onChange={(event) => setNpcFields((current) => ({ ...current, [field.key]: event.target.value }))}
-                    />
-                  </label>
-                ))}
+                {encounter.npcStatblock?.fields.map((field) => {
+                  const set = (value: string) => setNpcFields((current) => ({ ...current, [field.key]: value }));
+                  if (encounter.system === "outgunned" && field.key === "portrait")
+                    return <NpcPortraitPicker key={field.key} value={npcFields[field.key] ?? ""} onChange={set} />;
+                  if (encounter.system === "outgunned" && ["attack", "defense"].includes(field.key))
+                    return (
+                      <NpcDifficultyPicker
+                        key={field.key}
+                        label={field.label}
+                        value={npcFields[field.key] ?? ""}
+                        onChange={set}
+                      />
+                    );
+                  return (
+                    <label key={field.key}>
+                      {field.label}
+                      <input
+                        type={field.kind === "number" ? "number" : "text"}
+                        disabled={busy}
+                        value={npcFields[field.key] ?? ""}
+                        onChange={(event) =>
+                          setNpcFields((current) => ({ ...current, [field.key]: event.target.value }))
+                        }
+                      />
+                    </label>
+                  );
+                })}
               </div>
             </>
           )}
@@ -487,8 +511,33 @@ export function EncounterPage({
         </div>
       )}
 
+      {isGm && !readOnly && editingNpc && (
+        <CombatantSheet
+          combatant={editingNpc}
+          system={encounter.system}
+          npcStatblock={encounter.npcStatblock}
+          roomId={roomId}
+          encounterId={encounter.id}
+          isGm
+          onChanged={onChanged}
+          onClose={() => setEditingNpc(undefined)}
+        />
+      )}
+      {encounter.display === "map" && isGm && !readOnly && encounter.system === "outgunned" && (
+        <div className="encounter-zone-tokens">
+          {encounter.combatants
+            .filter((c) => c.kind === "npc")
+            .map((c) => (
+              <button type="button" className="secondary-button" key={c.id} onClick={() => setEditingNpc(c)}>
+                <Pencil size={14} />
+                {c.name}
+              </button>
+            ))}
+        </div>
+      )}
       {encounter.display === "zones" ? (
         <EncounterZones
+          onEditNpc={isGm && !readOnly && encounter.system === "outgunned" ? setEditingNpc : undefined}
           roomId={roomId}
           encounter={encounter}
           isGm={isGm}

@@ -11,7 +11,7 @@ test("Wiki table breaks survive rich editing, mode switches, and saving", async 
   });
   expect(saved.status()).toBe(201);
   await page.goto("/");
-  await page.getByRole("button", { name: `Open ${roomName}, Game master` }).click();
+  await page.getByRole("link", { name: `Open ${roomName}, Game master` }).click();
   await page.getByRole("button", { name: "Wiki", exact: true }).click();
   await page.getByRole("button", { name: "Table notes", exact: true }).click();
   const reader = page.locator(".wiki-markdown");
@@ -80,7 +80,7 @@ test("Wiki rich editing preserves spacing, hides its toolbar, and keeps Save sti
   });
   expect(saved.status()).toBe(201);
   await page.goto("/");
-  await page.getByRole("button", { name: `Open ${roomName}, Game master` }).click();
+  await page.getByRole("link", { name: `Open ${roomName}, Game master` }).click();
   await page.getByRole("button", { name: "Wiki", exact: true }).click();
   await page.getByRole("button", { name: "Spacing", exact: true }).click();
   const reader = page.locator(".wiki-markdown");

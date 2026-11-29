@@ -4,6 +4,7 @@ import {
   coreCoverModifier,
   coreCoverMoveCost,
   coreStatblockDifficulty,
+  coreTargetDiceModifier,
   type CoreCoverLevel,
   type CoreCoverOptions,
   type CoreDifficulty,
@@ -13,6 +14,7 @@ import {
 import { all, db, one } from "./db.js";
 import { readCoreParty } from "./core-party.js";
 import { roomSystemConfiguration } from "./system-composition.js";
+import { roomHasFeature } from "./system-rules.js";
 import { systemOrThrow } from "./systems.js";
 
 export interface CoreEncounterAttack {
@@ -52,7 +54,7 @@ export function isCoreCombatRoom(roomId: number, system: string) {
 
 function coreTargets(roomId: number, accountId: number, heroId: number) {
   const room = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId);
-  if (!room || !isCoreCombatRoom(roomId, room.system)) return [];
+  if (!room || !isCoreCombatRoom(roomId, room.system) || !roomHasFeature(roomId, "core-combat-rolls", true)) return [];
   const rows = all<{
     encounterId: number;
     reactionRound: number;
@@ -116,9 +118,7 @@ function coreTargets(roomId: number, accountId: number, heroId: number) {
         hardToKill,
         relentless,
         piercing,
-        armored,
-        vests,
-        fighters
+        attackDice: { ranged: 0 - Number(armored) - Number(vests), melee: 0 - Number(armored) - Number(fighters) }
       }
     ];
   });
@@ -127,8 +127,8 @@ function coreTargets(roomId: number, accountId: number, heroId: number) {
 export function coreEncounterTargets(roomId: number, accountId: number, heroId: number) {
   const targets = coreTargets(roomId, accountId, heroId);
   return {
-    targets: targets.map(({ id, name }) => ({ id, name })),
-    reactionTargets: targets.filter(({ attack }) => attack).map(({ id, name }) => ({ id, name }))
+    targets: targets.map(({ id, name, attackDice }) => ({ id, name, attackDice })),
+    reactionTargets: targets.flatMap(({ id, name, attack }) => (attack ? [{ id, name, attackDifficulty: attack }] : []))
   };
 }
 
@@ -174,7 +174,7 @@ export function coreEnemyAttackModifier(
 ) {
   const target = currentCoreEncounterTarget(roomId, accountId, attack);
   if (!target || attack.reactionDifficulty) return 0;
-  return 0 - Number(!explosive && target.armored) - Number(ranged ? !explosive && target.vests : target.fighters);
+  return coreTargetDiceModifier(target, ranged, explosive);
 }
 
 export function coreCoveringFireOptions(roomId: number, accountId: number, heroId: number) {

@@ -5,8 +5,9 @@ import type { AuthAccount, AuthedRequest } from "./auth.js";
 import { db } from "./db.js";
 import { npcRouter } from "./npcs.js";
 import { installToybox } from "./test-fixture.js";
+import { registerSystem } from "./systems.js";
 
-installToybox();
+const toybox = installToybox();
 
 const ROOM = 1;
 const gm: AuthAccount = { id: 1, username: "GM", isAdmin: false, role: "gm" };
@@ -79,6 +80,47 @@ beforeEach(() => {
 });
 
 describe("revealed NPCs", () => {
+  it("changes or clears a portrait without replacing the latest NPC stats", async () => {
+    registerSystem({
+      ...toybox,
+      id: "outgunned",
+      npcStatblock: {
+        ...toybox.npcStatblock,
+        fields: [
+          ...toybox.npcStatblock.fields,
+          { key: "defense", label: "Defense", kind: "text" },
+          { key: "portrait", label: "Portrait", kind: "text" }
+        ]
+      }
+    });
+    db.prepare(
+      "INSERT INTO systems (id, name, origin) VALUES ('outgunned', 'Outgunned', 'installed') ON CONFLICT DO NOTHING"
+    ).run();
+    db.prepare("UPDATE rooms SET system = 'outgunned' WHERE id = ?").run(ROOM);
+    const current = { hp: 12, defense: "Extreme" };
+    db.prepare("UPDATE custom_npcs SET statblock_json = ? WHERE id = ?").run(JSON.stringify(current), revealedNpcId);
+    const patch = (body: { portrait?: string | null } = {}) =>
+      request(gm, `/rooms/${ROOM}/npcs/${revealedNpcId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name: "The Broker", notes: "Updated notes", ...body })
+      });
+    const read = () =>
+      JSON.parse(
+        (
+          db.prepare("SELECT statblock_json FROM custom_npcs WHERE id = ?").get(revealedNpcId) as {
+            statblock_json: string;
+          }
+        ).statblock_json
+      );
+    const portrait = "data:image/jpeg;base64,/9g=";
+    expect((await patch({ portrait })).status).toBe(204);
+    expect(read()).toEqual({ ...current, portrait });
+    expect((await patch()).status).toBe(204);
+    expect(read()).toEqual({ ...current, portrait });
+    expect((await patch({ portrait: null })).status).toBe(204);
+    expect(read()).toEqual(current);
+  });
+
   it("sends a room player only revealed IDs and names", async () => {
     const response = await request(player, `/rooms/${ROOM}/npcs/revealed`);
 

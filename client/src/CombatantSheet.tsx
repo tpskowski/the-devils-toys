@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import type { CharacterSheetDefinition, NpcStatblockDefinition, SystemId } from "@devils-toys/shared";
+import { NpcEditForm } from "./NpcEditForm";
 import { api } from "./api";
 import { ReadOnlyCharacterSheet, type ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
 import type { EncounterCombatant } from "./EncounterPage";
@@ -101,8 +102,10 @@ export function CombatantSheet({
   }
   // Numbers tile into a compact grid; prose such as Cairn's attacks or CWN's gear
   // is given the full width rather than being squeezed into a numeric column.
+  const fullEditor =
+    isGm && encounterId !== undefined && combatant.kind === "npc" && system === "outgunned" && npcStatblock;
   const editableFields =
-    isGm && encounterId !== undefined && combatant.kind === "npc"
+    !fullEditor && isGm && encounterId !== undefined && combatant.kind === "npc"
       ? (npcStatblock?.fields.filter((field) => field.editableInEncounter && field.kind === "text") ?? [])
       : [];
   const statblockFields = npcStatblock?.fields.flatMap((field) => {
@@ -152,7 +155,24 @@ export function CombatantSheet({
         </header>
 
         <div className="combatant-sheet-body">
-          {nothingToShow ? (
+          {fullEditor ? (
+            <NpcEditForm
+              key={combatant.id}
+              npc={combatant}
+              definition={fullEditor}
+              busy={busy}
+              onSave={(edit) =>
+                act(
+                  () =>
+                    api(`/api/rooms/${roomId}/encounters/${encounterId}/combatants/${combatant.id}`, {
+                      method: "PATCH",
+                      body: JSON.stringify({ npcEdit: edit })
+                    }),
+                  true
+                )
+              }
+            />
+          ) : nothingToShow ? (
             <p className="combatant-sheet-empty">Nothing further is available to you for {combatant.name}.</p>
           ) : combatant.kind === "npc" ? (
             <dl className="combatant-statblock">

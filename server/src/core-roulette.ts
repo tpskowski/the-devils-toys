@@ -4,7 +4,7 @@ import { z } from "zod";
 import { coreResourceCounts, type ChatMessage, type CoreRoulettePending } from "@devils-toys/shared";
 import { requireAuth, roomRole, type AuthedRequest } from "./auth.js";
 import { characterRules } from "./character-context.js";
-import { broadcastCharacterChange, type CharacterRow } from "./characters.js";
+import { broadcastCharacterChange, findAccessibleCharacter, type CharacterRow } from "./characters.js";
 import { all, db, one } from "./db.js";
 import { roomDisplayName } from "./display-name.js";
 import { broadcastRoom } from "./realtime.js";
@@ -56,7 +56,8 @@ export const coreRouletteRouter = express.Router();
 coreRouletteRouter.get("/rooms/:roomId/roulette", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   const accountId = req.account!.id;
-  if (!roomRole(accountId, roomId)) return res.status(404).json({ error: "Room not found." });
+  const role = roomRole(accountId, roomId);
+  if (!role) return res.status(404).json({ error: "Room not found." });
   const records = all<RouletteOutcome & { message_id: number | null }>(
     `SELECT r.*, m.message_id FROM core_roulette_outcomes r
      LEFT JOIN meter_checks m ON m.request_id = r.check_id
@@ -64,16 +65,32 @@ coreRouletteRouter.get("/rooms/:roomId/roulette", requireAuth, (req: AuthedReque
     roomId
   );
   const rescuer = records.length ? eligibleRescuer(roomId, accountId) : undefined;
+  const rescuers =
+    role === "gm" && records.length
+      ? all<{ account_id: number }>(
+          "SELECT account_id FROM memberships WHERE room_id = ? AND active_character_id IS NOT NULL",
+          roomId
+        )
+          .flatMap(({ account_id }) => {
+            const hero = eligibleRescuer(roomId, account_id);
+            return hero ? [{ characterId: hero.row.id, name: hero.row.name }] : [];
+          })
+          .sort((first, second) => first.name.localeCompare(second.name) || first.characterId - second.characterId)
+      : undefined;
   const pending: CoreRoulettePending[] = records.map((record) => ({
     checkId: record.check_id,
     characterId: record.character_id,
     messageId: record.message_id ?? undefined,
-    rescuerName: rescuer && rescuer.row.id !== record.character_id ? rescuer.row.name : undefined
+    rescuerName: rescuer && rescuer.row.id !== record.character_id ? rescuer.row.name : undefined,
+    rescuers: rescuers?.filter(({ characterId }) => characterId !== record.character_id)
   }));
   res.json({ pending });
 });
 
-const resolutionInput = z.object({ action: z.enum(["rescued", "left-for-dead"]) }).strict();
+const resolutionInput = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("rescued"), rescuerCharacterId: z.number().int().positive().optional() }).strict(),
+  z.object({ action: z.literal("left-for-dead") }).strict()
+]);
 coreRouletteRouter.post("/rooms/:roomId/roulette/:checkId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   const accountId = req.account!.id;
@@ -84,6 +101,8 @@ coreRouletteRouter.post("/rooms/:roomId/roulette/:checkId", requireAuth, (req: A
   const { action } = input.data;
   if (action === "left-for-dead" && role !== "gm")
     return res.status(403).json({ error: "The Director resolves an unrescued Death Roulette result." });
+  if (action === "rescued" && input.data.rescuerCharacterId !== undefined && role !== "gm")
+    return res.status(403).json({ error: "Only the Director can choose another Hero to spend a Spotlight." });
   const checkId = String(req.params.checkId);
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -96,8 +115,23 @@ coreRouletteRouter.post("/rooms/:roomId/roulette/:checkId", requireAuth, (req: A
     if (pending.resolution) {
       if (pending.resolution !== action || pending.resolved_by !== accountId || !pending.result_json)
         throw new ResolutionError("This Death Roulette result was already resolved.", 409);
+      const saved = JSON.parse(pending.result_json) as {
+        message: ChatMessage;
+        rescuer?: { characterId: number; accountId: number };
+      };
+      if (input.data.action === "rescued") {
+        const chosenId = input.data.rescuerCharacterId;
+        // Older receipts only recorded the message. They can replay an implicit
+        // rescue but cannot confirm an explicitly chosen character.
+        const differentRescuer =
+          chosenId === undefined
+            ? saved.rescuer && saved.rescuer.accountId !== accountId
+            : saved.rescuer?.characterId !== chosenId;
+        if (differentRescuer)
+          throw new ResolutionError("This rescue was already resolved with a different or unrecorded Hero.", 409);
+      }
       db.exec("ROLLBACK");
-      return res.json(JSON.parse(pending.result_json));
+      return res.json({ message: saved.message });
     }
     const target = one<CharacterRow>("SELECT * FROM characters WHERE id = ?", pending.character_id)!;
     const targetSheet = JSON.parse(target.sheet_json) as Record<string, unknown>;
@@ -109,8 +143,17 @@ coreRouletteRouter.post("/rooms/:roomId/roulette/:checkId", requireAuth, (req: A
       "UPDATE characters SET sheet_json = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?"
     );
     if (action === "rescued") {
-      const rescuer = eligibleRescuer(roomId, accountId);
-      if (!rescuer || rescuer.row.id === target.id)
+      const chosenId = input.data.rescuerCharacterId;
+      const chosenAccount =
+        chosenId === undefined
+          ? accountId
+          : one<{ account_id: number }>(
+              "SELECT account_id FROM memberships WHERE room_id = ? AND active_character_id = ?",
+              roomId,
+              chosenId
+            )?.account_id;
+      const rescuer = chosenAccount === undefined ? undefined : eligibleRescuer(roomId, chosenAccount);
+      if (!rescuer || rescuer.row.id === target.id || (chosenId !== undefined && rescuer.row.id !== chosenId))
         throw new ResolutionError("Choose an active Core Hero who can spend a Spotlight to save this friend.", 403);
       const currentBullets = pending.bullets + pending.heat_bullets;
       if (targetSheet.lethalBullets !== currentBullets)
@@ -157,9 +200,10 @@ coreRouletteRouter.post("/rooms/:roomId/roulette/:checkId", requireAuth, (req: A
     )!;
     message.displayName = roomDisplayName(roomId, accountId, message.username);
     const result = { message };
+    const rescuer = rescuedBy && { characterId: rescuedBy.id, accountId: rescuedBy.owner_account_id };
     db.prepare(
       "UPDATE core_roulette_outcomes SET resolution = ?, resolved_by = ?, result_json = ? WHERE check_id = ?"
-    ).run(action, accountId, JSON.stringify(result), checkId);
+    ).run(action, accountId, JSON.stringify({ message, rescuer }), checkId);
     db.exec("COMMIT");
     broadcastRoom(roomId, { type: "message", message });
     broadcastCharacterChange(target);
@@ -176,3 +220,37 @@ coreRouletteRouter.post("/rooms/:roomId/roulette/:checkId", requireAuth, (req: A
     throw error;
   }
 });
+
+coreRouletteRouter.post(
+  "/rooms/:roomId/characters/:characterId/back-from-the-dead",
+  requireAuth,
+  (req: AuthedRequest, res) => {
+    const roomId = Number(req.params.roomId);
+    const accessible = findAccessibleCharacter(req.account!.id, roomId, Number(req.params.characterId));
+    if (!accessible) return res.status(404).json({ error: "Character not found." });
+    const { row } = accessible;
+    const rules = characterRules(row, roomId);
+    if (
+      row.system !== "outgunned" ||
+      row.creation_json !== null ||
+      (rules.context && (rules.context.profile !== "core" || rules.mechanics["end-of-hero"] !== "death-roulette"))
+    ) {
+      return res.status(400).json({ error: "This Hero does not use Core Death Roulette." });
+    }
+    if (one("SELECT 1 FROM core_roulette_outcomes WHERE character_id = ? AND resolution IS NULL", row.id))
+      return res.status(409).json({ error: "Resolve this Hero’s pending Death Roulette first." });
+    const updated = db
+      .prepare(
+        `UPDATE characters SET sheet_json = json_set(sheet_json, '$."left-for-dead"', json('false')),
+       updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
+     WHERE id = ? AND json_type(sheet_json, '$."left-for-dead"') = 'true'`
+      )
+      .run(row.id);
+    if (updated.changes) {
+      broadcastCharacterChange(row);
+      broadcastRoom(roomId, { type: "group-updated" });
+      broadcastRoom(roomId, { type: "encounters-updated" });
+    }
+    res.json({ returned: Boolean(updated.changes) });
+  }
+);

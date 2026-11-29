@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, Dices, X, Zap } from "lucide-react";
+import { BookOpen, Dice1, Dices, X, Zap } from "lucide-react";
 import type {
+  CharacterEntry,
   ChatMessage,
   CoreAttackTarget,
   CoreChaseRollOption,
@@ -32,10 +33,14 @@ import {
   CORE_DIFFICULTIES,
   CORE_SUPPORT_ATTRIBUTES,
   coreCounterattackValue,
+  coreCoverMoveCost,
+  coreDifficultyCost,
   coreDifficultyLabel,
+  coreDifficultySets,
   coreHeroPool,
   coreMayUseFullAuto,
   coreShotRange,
+  coreSuccessValue,
   coreSuccessValueLabel,
   SUPPORTED_DIE_SIDES,
   type CoreCarefreeWeapon,
@@ -47,10 +52,11 @@ import {
 } from "@devils-toys/shared";
 import { CorePlanBPanel } from "./CorePlanBPanel";
 import { CoreCoverChooser, type CoverMove } from "./CoreCoverChooser";
-import { coreCoverModifier, type CoreCoverOptions } from "@devils-toys/shared";
-import { MatchingDiceFaces, matchingMoveLabels, RollDeadline } from "./MatchingRollCard";
+import { coreCoverModifier, coreTargetDiceModifier, type CoreCoverOptions } from "@devils-toys/shared";
+import { MatchingDiceFaces, MatchingResultHeading, matchingMoveLabels, RollDeadline } from "./MatchingRollCard";
 import type { DicePreferences, DicePresentationPolicy, DiceThemeId } from "@devils-toys/shared";
 import { DicePreferencesPanel } from "./DicePreferencesPanel";
+import { entryName } from "./character-entries";
 
 type RollMode = "dice" | "matching" | "save" | "skill" | "damage";
 type DamagePosition = "normal" | "impaired" | "enhanced";
@@ -79,20 +85,131 @@ const difficultyReminders: Record<CoreDifficulty, string> = {
   impossible: "5 of a kind"
 };
 
+function HitLimitPicker({
+  defense,
+  maximum,
+  limit,
+  busy,
+  onLimit
+}: {
+  defense: CoreDifficulty;
+  maximum: number;
+  limit?: number;
+  busy: boolean;
+  onLimit: (limit?: number) => void;
+}) {
+  const { dice, sets } = coreDifficultySets(defense);
+  return (
+    <fieldset className="dice-hit-picker">
+      <legend>Maximum hits to spend (optional)</legend>
+      <p className="system-dice-note">
+        {maximum
+          ? `Each hit costs ${coreDifficultyLabel(defense)} and deals 1 Grit. Damage shown is before Combo and target effects.`
+          : `No hits available. Each hit needs ${coreDifficultyLabel(defense)}.`}
+      </p>
+      {maximum > 0 && (
+        <div className="dice-hit-options">
+          {Array.from({ length: maximum }, (_, index) => {
+            const hits = index + 1;
+            const all = hits === maximum;
+            const damage = `${hits} Grit`;
+            return (
+              <button
+                key={hits}
+                type="button"
+                className="secondary-button dice-hit-option"
+                aria-label={`${all ? "Spend all hits" : `Spend up to ${hits} ${hits === 1 ? "hit" : "hits"}`} · ${damage}`}
+                aria-pressed={all ? limit === undefined : limit === hits}
+                disabled={busy}
+                onClick={() => onLimit(all || limit === hits ? undefined : hits)}
+              >
+                <span className="dice-hit-symbol" aria-hidden="true">
+                  {Array.from({ length: sets }, (_, set) => (
+                    <span key={set}>
+                      {Array.from({ length: dice }, (_, die) => (
+                        <Dice1 key={die} size={16} />
+                      ))}
+                    </span>
+                  ))}
+                </span>
+                <span>{all ? `All hits · ${damage}` : damage}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 export function rollVisibilityNotice(visibility: RollVisibility, isGm: boolean) {
   if (visibility === "private") {
     return isGm
-      ? "Only you see the result. The table is told a roll was made."
+      ? "Saved in the GM’s roll history. The table is told a roll was made."
       : "Only you and the GM see the result. The table is told a roll was made.";
   }
-  if (visibility === "invisible") return "Only you see the result. The table is told nothing.";
+  if (visibility === "invisible") return "Saved in the GM’s roll history. The table is told nothing.";
   return "";
+}
+
+function DiceFeats({ name, entries }: { name: string; entries: CharacterEntry[] }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  return (
+    <div
+      className="dice-feats"
+      data-open={open || undefined}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpen(false);
+        toggle.current?.focus();
+      }}
+    >
+      <button
+        ref={toggle}
+        className="dice-feats-toggle"
+        type="button"
+        aria-label="Feats"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+      >
+        <span aria-hidden="true">Feats</span>
+      </button>
+      <div className="dice-feats-drawer" inert={!open}>
+        <section
+          id={panelId}
+          className="dice-feats-panel"
+          aria-label={`${name}’s Feats`}
+          tabIndex={open ? 0 : undefined}
+        >
+          <h3>{name}’s Feats</h3>
+          {entries.length ? (
+            <ul>
+              {entries.map((entry, index) => (
+                <li key={index}>
+                  <strong>{entryName(entry, index, "Feat")}</strong>
+                  {entry.text.trim() && <p>{entry.text}</p>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No Feats recorded.</p>
+          )}
+        </section>
+      </div>
+    </div>
+  );
 }
 
 export function DiceModal({
   roomId,
   diceRules,
   isGm,
+  characterFeats,
   initialSave,
   initialTarget,
   supporting,
@@ -102,6 +219,7 @@ export function DiceModal({
   onRolled,
   onClose,
   rollRulesQuery,
+  combatRollsEnabled = true,
   groupRevision = 0,
   encounterRevision = 0,
   characterRevision = 0,
@@ -115,6 +233,7 @@ export function DiceModal({
   roomId: number;
   diceRules: DiceRules;
   isGm: boolean;
+  characterFeats?: { characterId: number; name: string; entries: CharacterEntry[] };
   initialSave?: SaveRollSetup;
   initialTarget?: CoreAttackTarget;
   supporting?: CoreSupportingRollSource;
@@ -124,6 +243,7 @@ export function DiceModal({
   onRolled: (message: ChatMessage, keepOpen?: boolean, heldDice?: DicePresentation) => void;
   onClose: () => void;
   rollRulesQuery: string;
+  combatRollsEnabled?: boolean;
   groupRevision?: number;
   encounterRevision?: number;
   characterRevision?: number;
@@ -181,7 +301,9 @@ export function DiceModal({
   const [targets, setTargets] = useState<CoreAttackTarget[]>([]);
   const [targetsLoaded, setTargetsLoaded] = useState(false);
   const [reactionTargets, setReactionTargets] = useState<CoreAttackTarget[]>([]);
-  const [reactionTargetId, setReactionTargetId] = useState<number>();
+  const [reactionTargetId, setReactionTargetId] = useState(
+    initialTarget?.attackDifficulty ? initialTarget.id : undefined
+  );
   const [attribute, setAttribute] = useState("");
   const [supportingAttribute, setSupportingAttribute] = useState<CoreSupportAttribute>("brawn");
   const [skill, setSkill] = useState("");
@@ -191,7 +313,7 @@ export function DiceModal({
   const [sacrificedGear, setSacrificedGear] = useState<CoreRollGear>();
   const [clearDistracted, setClearDistracted] = useState(false);
   const spendRequest = useRef<{ selection: string; id: string } | undefined>(undefined);
-  const [turn, setTurn] = useState<"action" | "reaction">("action");
+  const [turn, setTurn] = useState<"action" | "reaction">(initialTarget?.attackDifficulty ? "reaction" : "action");
   const [gamble, setGamble] = useState(false);
   const [dangerous, setDangerous] = useState(false);
   const [coreDifficulty, setCoreDifficulty] = useState<CoreDifficulty | "">("");
@@ -221,7 +343,7 @@ export function DiceModal({
   const [applyAttack, setApplyAttack] = useState(false);
   const [coverMove, setCoverMove] = useState<CoverMove>();
   const [applySupportingLoss, setApplySupportingLoss] = useState(false);
-  const [attackHitLimit, setAttackHitLimit] = useState("");
+  const [attackHitLimit, setAttackHitLimit] = useState<number>();
   const [combo, setCombo] = useState(0);
   const [punchReload, setPunchReload] = useState(false);
   const [weaponIndex, setWeaponIndex] = useState<number>();
@@ -300,8 +422,16 @@ export function DiceModal({
     return () => {
       stopped = true;
     };
-  }, [roomId, diceRules.matchingPool, groupRevision, characterRevision, encounterRevision, supporting]);
-  const protectionToken = matchingProgress?.protection ? matchingProgress.nextToken : undefined;
+  }, [
+    roomId,
+    diceRules.matchingPool,
+    groupRevision,
+    characterRevision,
+    encounterRevision,
+    supporting,
+    combatRollsEnabled
+  ]);
+  const protectionToken = combatRollsEnabled && matchingProgress?.protection ? matchingProgress.nextToken : undefined;
   const protection =
     protectionReceipt && protectionReceipt.token === protectionToken ? protectionReceipt.status : undefined;
   async function readProtection(token: string, request?: boolean) {
@@ -394,6 +524,7 @@ export function DiceModal({
   const rollAttribute = healingTarget?.attribute ?? (timeOutRoll ? "focus" : (chase?.special?.attribute ?? attribute));
   const rollSkill = treatment || heroHealing ? "heal" : repair ? "fix" : (chase?.special?.skill ?? skill);
   const encounterTarget =
+    combatRollsEnabled &&
     !chase &&
     !timeOutRoll &&
     heroSource &&
@@ -401,8 +532,16 @@ export function DiceModal({
       ? reactionTargets.find(({ id }) => id === reactionTargetId)
       : targets.find(({ id }) => id === initialTarget?.id));
   const targetId = encounterTarget ? encounterTarget.id : undefined;
-  const missingAttackTarget = Boolean(initialTarget && turn === "action" && !chase && !timeOutRoll && !encounterTarget);
+  const missingAttackTarget = Boolean(
+    combatRollsEnabled &&
+    initialTarget &&
+    (turn === "action" || reactionTargetId === initialTarget.id) &&
+    !chase &&
+    !timeOutRoll &&
+    !encounterTarget
+  );
   const linkedReaction = Boolean(targetId && turn === "reaction");
+  const enemyAttackDifficulty = linkedReaction && encounterTarget ? encounterTarget.attackDifficulty : undefined;
   const combatCover = targetId ? heroSource?.combatCover : undefined;
   const automaticCover = linkedReaction && combatCover?.level === "total";
   const coverDice = combatCover ? coreCoverModifier(combatCover.level, linkedReaction) : 0;
@@ -480,6 +619,10 @@ export function DiceModal({
       ? 1
       : 0;
   const pendingCoverDice = linkedReaction ? (heroSource?.coveringFire?.reactionDice ?? 0) : 0;
+  const targetDice =
+    encounterTarget && !linkedReaction && !coverOnly
+      ? coreTargetDiceModifier(encounterTarget, rollSkill === "shoot", explosiveShot)
+      : 0;
   const heroPool = heroSource
     ? coreHeroPool(
         heroSource,
@@ -492,7 +635,8 @@ export function DiceModal({
           fullAutoDice +
           rangeDice +
           aimDice +
-          coverDice,
+          coverDice +
+          targetDice,
         reckless,
         bonusDice,
         clearOnRoll,
@@ -514,7 +658,10 @@ export function DiceModal({
   const canApplySupportingLoss = Boolean(
     matchingProgress?.supporting && assessment && assessment.met < assessment.required
   );
-  const danger = matchingProgress?.dangerous && assessment ? assessCoreDanger(assessment) : undefined;
+  const danger =
+    matchingProgress?.dangerous && assessment && (combatRollsEnabled || !matchingProgress.encounterReaction)
+      ? assessCoreDanger(assessment)
+      : undefined;
   const gritPrevented = Math.min(damageControl, danger?.maxDamageControl ?? 0);
   const grants = (protection?.targets ?? []).flatMap(({ id, cost }) =>
     protectionGrants[id] ? [{ id, count: protectionGrants[id], cost }] : []
@@ -524,28 +671,46 @@ export function DiceModal({
     ? coreSuccessValueLabel(assessment.remainingValue - gritPrevented - protectionSpent)
     : [];
   const dangerLoss = danger?.grit === "all-remaining" ? danger.grit : (danger?.grit ?? 0) - gritPrevented;
-  const attackJackpot = Boolean(
-    matchingProgress?.attackTarget && matchingProgress.successes.some(({ count }) => count >= 6)
-  );
+  const attackTarget = combatRollsEnabled ? matchingProgress?.attackTarget : undefined;
+  const attackJackpot = Boolean(attackTarget && matchingProgress?.successes.some(({ count }) => count >= 6));
   const counterattack = Boolean(matchingProgress?.encounterReaction);
   const counterBudget = baseAssessment ? coreCounterattackValue(baseAssessment) : 0;
-  const canAttack = Boolean(
-    matchingProgress?.attackTarget && !attackJackpot && (!counterattack || counterBudget > protectionSpent)
-  );
-  const comboMax = canAttack && applyAttack && matchingProgress?.combatFeats?.combo ? availableAdrenaline : 0;
+  const canAttack = Boolean(attackTarget && !attackJackpot && (!counterattack || counterBudget > protectionSpent));
+  const defenseDifficulty = attackTarget?.defenseDifficulty;
+  const coverDifficulty = applyAttack ? defenseDifficulty : (baseAssessment?.difficulty ?? defenseDifficulty);
+  const coverAssessment =
+    matchingProgress?.coverMove && coverDifficulty
+      ? assessCoreDifficulty(matchingProgress, coverDifficulty)
+      : undefined;
+  const coverBudget =
+    coverAssessment && !coverAssessment.jackpot && coverAssessment.met === coverAssessment.required
+      ? coverAssessment.remainingValue
+      : 0;
+  const coverCost = coverMove ? coreCoverMoveCost(coverMove.level, coverMove.recipients.length) : 0;
+  const selectedCoverMove = coverCost <= coverBudget ? coverMove : undefined;
+  const attackValue =
+    matchingProgress && canAttack
+      ? counterattack
+        ? counterBudget - protectionSpent
+        : coreSuccessValue(matchingProgress) - (selectedCoverMove ? coverCost : 0)
+      : 0;
+  const maxHits = defenseDifficulty ? Math.min(27, Math.floor(attackValue / coreDifficultyCost(defenseDifficulty))) : 0;
+  const hitLimit = attackHitLimit !== undefined && attackHitLimit < maxHits ? attackHitLimit : undefined;
+  const comboMax = maxHits > 0 && applyAttack && matchingProgress?.combatFeats?.combo ? availableAdrenaline : 0;
   const comboSpend = Math.min(combo, comboMax);
   const canPunchReload = Boolean(
+    combatRollsEnabled &&
     matchingProgress?.combatFeats?.punchReload &&
     assessment &&
     assessment.met < assessment.required &&
     availableAdrenaline < 6
   );
-  const meleeGamble = matchingProgress?.shootingGamble?.melee ?? [];
+  const meleeGamble = combatRollsEnabled ? (matchingProgress?.shootingGamble?.melee ?? []) : [];
   const blastGamble =
-    applyGamble && matchingProgress?.gambleHero ? (matchingProgress.shootingGamble?.nearby ?? []) : [];
+    combatRollsEnabled && applyGamble && matchingProgress?.gambleHero
+      ? (matchingProgress.shootingGamble?.nearby ?? [])
+      : [];
   const gambleAllies = [...new Set([...meleeGamble, ...blastGamble])];
-  const hitLimit = attackHitLimit === "" ? undefined : Number(attackHitLimit);
-  const invalidAttackLimit = hitLimit !== undefined && (!Number.isInteger(hitLimit) || hitLimit < 1 || hitLimit > 27);
 
   async function roll(move?: MatchingRollMove, aim = false) {
     if (!move && !aim && needsDifficulty) return;
@@ -638,7 +803,7 @@ export function DiceModal({
             ? {
                 turn: timeOutRoll ? "action" : (chase?.turn ?? turn),
                 gamble,
-                dangerous: chase || timeOutRoll ? undefined : dangerous,
+                dangerous: linkedReaction || chase || timeOutRoll ? undefined : dangerous,
                 targetId,
                 shootingRisk:
                   shot && (shootingRisk.melee.length || shootingRisk.nearby.length) ? shootingRisk : undefined,
@@ -757,7 +922,7 @@ export function DiceModal({
           applyAttack: canAttack && applyAttack,
           attackHitLimit: canAttack && applyAttack ? hitLimit : undefined,
           combo: comboSpend || undefined,
-          coverMove,
+          coverMove: selectedCoverMove,
           punchReload: canPunchReload && punchReload ? true : undefined,
           supportingLoss: canApplySupportingLoss && applySupportingLoss ? true : undefined
         })
@@ -924,7 +1089,7 @@ export function DiceModal({
           </button>
         </header>
         <div role="status">
-          <strong>{label}</strong>
+          <MatchingResultHeading rule="conversion">{label}</MatchingResultHeading>
           <MatchingDiceFaces pool={pool} successes={successes} />
           {matchingProgress.gamble && <p>Gamble: {snakeEyes} Snake Eyes</p>}
           {lostFace !== undefined && <p>Lost the success on {lostFace}s.</p>}
@@ -962,9 +1127,9 @@ export function DiceModal({
         )}
         {assessment && (
           <div role="status">
-            <strong>
+            <MatchingResultHeading rule="extra">
               {coreDifficultyLabel(assessment.difficulty)} · {assessment.label}
-            </strong>
+            </MatchingResultHeading>
             {assessment.jackpot && <p>Take the Director’s role for this turn.</p>}
             {!matchingProgress.repair && remainingSuccesses.length > 0 && (
               <p>Available successes: {remainingSuccesses.join(" + ")}</p>
@@ -1105,10 +1270,10 @@ export function DiceModal({
             Use Punch Reload for 1 Adrenaline (Quick Action, once per combat)
           </label>
         )}
-        {matchingProgress.attackTarget && (canAttack || attackJackpot) && (
+        {attackTarget && (canAttack || attackJackpot) && (
           <>
             {attackJackpot ? (
-              <p>Jackpot against {matchingProgress.attackTarget.name}. Describe the outcome with the Director.</p>
+              <p>Jackpot against {attackTarget.name}. Describe the outcome with the Director.</p>
             ) : (
               <>
                 <label className="check-row">
@@ -1118,21 +1283,16 @@ export function DiceModal({
                     onChange={(event) => setApplyAttack(event.target.checked)}
                     disabled={rolling}
                   />
-                  {counterattack ? "Counterattack" : "Apply attack against"} {matchingProgress.attackTarget.name} when
-                  keeping the result
+                  {counterattack ? "Counterattack" : "Apply attack against"} {attackTarget.name} when keeping the result
                 </label>
-                {applyAttack && (
-                  <label>
-                    Maximum hits to spend (optional)
-                    <input
-                      type="number"
-                      min={1}
-                      max={27}
-                      value={attackHitLimit}
-                      onChange={(event) => setAttackHitLimit(event.target.value)}
-                      disabled={rolling}
-                    />
-                  </label>
+                {applyAttack && defenseDifficulty && (
+                  <HitLimitPicker
+                    defense={defenseDifficulty}
+                    maximum={maxHits}
+                    limit={hitLimit}
+                    busy={rolling}
+                    onLimit={setAttackHitLimit}
+                  />
                 )}
                 {comboMax > 0 && (
                   <label>
@@ -1155,12 +1315,13 @@ export function DiceModal({
             )}
           </>
         )}
-        {heroSource && matchingProgress.coverMove && matchingProgress.coverMove.budget > 0 && (
+        {combatRollsEnabled && heroSource && matchingProgress.coverMove && (
           <CoreCoverChooser
             key={matchingProgress.nextToken}
             cover={matchingProgress.coverMove.options}
             heroId={heroSource.id}
-            budget={matchingProgress.coverMove.budget}
+            budget={coverBudget}
+            selectedMove={selectedCoverMove}
             busy={rolling}
             onMove={setCoverMove}
           />
@@ -1202,7 +1363,7 @@ export function DiceModal({
         })}
         <button
           className="primary-button"
-          disabled={rolling || protectionSpent > counterBudget || (applyAttack && canAttack && invalidAttackLimit)}
+          disabled={rolling || protectionSpent > counterBudget}
           onClick={() => void keepMatchingRoll()}
         >
           {protection?.requested && protection.unmet > 0 ? "Keep without more protection" : "Keep result"}
@@ -1232,6 +1393,7 @@ export function DiceModal({
       }
       onClose={onClose}
       showEyebrow={false}
+      sidePanel={characterFeats && <DiceFeats key={characterFeats.characterId} {...characterFeats} />}
       titleAction={ruleButton("rolling")}
       headerAction={
         !supporting &&
@@ -1375,34 +1537,42 @@ export function DiceModal({
                 </select>
               </label>
             )}
-            {!chase && !timeOutRoll && heroSource && turn === "reaction" && reactionTargets.length > 0 && (
-              <label>
-                React to enemy
-                <select
-                  value={targetId ?? ""}
-                  onChange={(event) => {
-                    setReactionTargetId(Number(event.target.value) || undefined);
-                    setMeleeAllies([]);
-                    setNearbyAllies([]);
-                  }}
-                >
-                  <option value="">No encounter target</option>
-                  {reactionTargets.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {combatRollsEnabled &&
+              !chase &&
+              !timeOutRoll &&
+              heroSource &&
+              turn === "reaction" &&
+              (reactionTargets.length > 0 || missingAttackTarget) && (
+                <label>
+                  React to enemy
+                  <select
+                    value={reactionTargetId ?? ""}
+                    onChange={(event) => {
+                      setReactionTargetId(Number(event.target.value) || undefined);
+                      setMeleeAllies([]);
+                      setNearbyAllies([]);
+                    }}
+                  >
+                    <option value="">No encounter target</option>
+                    {missingAttackTarget && initialTarget && (
+                      <option value={initialTarget.id} disabled>
+                        {initialTarget.name}
+                      </option>
+                    )}
+                    {reactionTargets.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             {encounterTarget && turn === "action" && (
               <p className="system-dice-note">Attacking {encounterTarget.name}</p>
             )}
             {missingAttackTarget && (
               <p className="system-dice-note">
-                {targetsLoaded
-                  ? "This enemy is no longer available for an attack roll. Choose an enemy in Combat."
-                  : "Checking encounter target…"}
+                {targetsLoaded ? "This enemy is unavailable for this roll." : "Checking encounter target…"}
               </p>
             )}
             {heroSource &&
@@ -1445,7 +1615,12 @@ export function DiceModal({
                 {chase.gamble && " Driving at high speed makes this roll a Gamble."}
               </p>
             ) : linkedReaction ? (
-              <p className="system-dice-note">Enemy Attack sets the difficulty. This roll is Dangerous.</p>
+              <p className="system-dice-note">
+                {enemyAttackDifficulty
+                  ? `Attack difficulty: ${coreDifficultyLabel(enemyAttackDifficulty)}.`
+                  : "Enemy Attack sets the difficulty."}{" "}
+                This roll is Dangerous.
+              </p>
             ) : (
               difficultyField
             )}
@@ -1717,16 +1892,6 @@ export function DiceModal({
                 {pendingCoverDice > 0 && (
                   <p className="system-dice-note">Covering Fire pending (+{pendingCoverDice} before enemy Feats).</p>
                 )}
-                <label>
-                  Other dice modifiers
-                  <input
-                    type="number"
-                    min={-20}
-                    max={20}
-                    value={poolModifier}
-                    onChange={(event) => setPoolModifier(Number(event.target.value))}
-                  />
-                </label>
                 {!!gear?.length && !coverOnly && !automaticCover && (
                   <label>
                     Sacrifice gear for +1 die
@@ -1782,12 +1947,28 @@ export function DiceModal({
                     Spend 2 Adrenaline to clear Distracted
                   </label>
                 )}
-                <div className="dice-rule-option">
-                  <label className="check-row">
-                    <input type="checkbox" checked={reckless} onChange={(event) => setReckless(event.target.checked)} />
-                    Act recklessly (+1 die, Gamble)
+                <div className="dice-modifier-row">
+                  <div className="dice-rule-option">
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={reckless}
+                        onChange={(event) => setReckless(event.target.checked)}
+                      />
+                      Act recklessly (+1, Gamble)
+                    </label>
+                    {ruleButton("reckless")}
+                  </div>
+                  <label className="dice-modifier-control">
+                    Mods <span aria-hidden="true">±</span>
+                    <input
+                      type="number"
+                      min={-20}
+                      max={20}
+                      value={poolModifier}
+                      onChange={(event) => setPoolModifier(Number(event.target.value))}
+                    />
                   </label>
-                  {ruleButton("reckless")}
                 </div>
               </>
             ) : (
@@ -2042,9 +2223,7 @@ export function DiceModal({
                   ? "Lay Covering Fire"
                   : matching && pendingCoverDice > 0
                     ? "Roll Reaction"
-                    : matching && targetId && !linkedReaction
-                      ? "Roll attack"
-                      : `Roll ${matching ? `${matchingCount}d6` : selectedCustom ? `${count} × ${selectedCustom.name}` : expression}`}
+                    : `Roll ${matching ? `${matchingCount}d6` : selectedCustom ? `${count} × ${selectedCustom.name}` : expression}`}
         </button>
         {!matching && preferences && onPreferences && (
           <>

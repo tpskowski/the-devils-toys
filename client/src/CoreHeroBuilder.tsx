@@ -25,8 +25,9 @@ const initial: Draft = {
   tropeFeat: "",
   gear: []
 };
-const steps = ["Role", "Trope", "Identity", "Skills", "Feats", "Gear", "Review"] as const;
+const steps = ["Rules", "Role", "Trope", "Identity", "Skills", "Feats", "Gear", "Review"] as const;
 const headings = [
+  "Rules in Brief",
   "Choose a Role",
   "Choose a Trope",
   "Define your Hero",
@@ -35,6 +36,32 @@ const headings = [
   "Pack starting gear",
   "Review your Hero"
 ];
+
+const dicePips = {
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8]
+};
+
+function RollExample({ dice, label, match }: { dice: (keyof typeof dicePips)[]; label: string; match?: number }) {
+  return (
+    <figure className="core-wizard-roll-example">
+      <div className="core-wizard-example-dice" role="img" aria-label={`Dice rolled: ${dice.join(", ")}`}>
+        {dice.map((face, index) => (
+          <span key={index} className="core-wizard-example-die" data-match={face === match || undefined}>
+            {dicePips[face].map((pip) => (
+              <span key={pip} style={{ gridRow: Math.floor(pip / 3) + 1, gridColumn: (pip % 3) + 1 }} />
+            ))}
+          </span>
+        ))}
+      </div>
+      <figcaption>{label}</figcaption>
+    </figure>
+  );
+}
 
 function Grants({ items }: { items: string[] }) {
   return (
@@ -151,6 +178,7 @@ export function CoreHeroBuilder({
     return item && (!item.nameRequired || selected.name?.trim());
   });
   const ready = [
+    true,
     Boolean(role),
     Boolean(trope && draft.tropeAttribute),
     Boolean(draft.name.trim()),
@@ -226,6 +254,28 @@ export function CoreHeroBuilder({
   const automaticFeats = draft.age === "Young" ? [definition.youngFeat] : [];
   let content: ReactNode;
   switch (steps[step]) {
+    case "Rules":
+      content = (
+        <div className="core-wizard-rules-brief">
+          <p>Outgunned is a cinematic action game. Your character will have 5 stats and 20 skills.</p>
+          <p>
+            When taking an action, you use a stat and a skill. For example, you might use <strong>Nerves</strong> and{" "}
+            <strong>Drive</strong> to make a tight mountain turn at high speed. But what if your car’s steering went
+            out? Then maybe it makes sense to use <strong>Brawn</strong> and <strong>Drive</strong>.
+          </p>
+          <p>
+            Your values in these skills and attributes give you a pool of d6 dice to roll. Depending on the difficulty,
+            you’re looking to roll pairs, triples, or quadruples. There are several ways to reroll some of these dice,
+            at a cost.
+          </p>
+          <div className="core-wizard-roll-examples">
+            <RollExample dice={[4, 4, 1, 2]} label="Basic success" match={4} />
+            <RollExample dice={[1, 2, 4, 6]} label="Failure" />
+          </div>
+          <p>Your character will also have several feats which will make you better at more specific tasks.</p>
+        </div>
+      );
+      break;
     case "Role":
       content = (
         <div className="core-wizard-role-layout">
@@ -291,17 +341,16 @@ export function CoreHeroBuilder({
           <ul className="core-wizard-tropes" aria-label="Core Tropes">
             {definition.tropes.map((option) => {
               const selected = draft.trope === option.id;
-              const allowed = option.attributes.filter((key) => key !== roleAttribute);
               return (
                 <li key={option.id} className={selected ? "selected" : undefined}>
                   <fieldset>
                     <legend>{option.label}</legend>
                     <div className="core-wizard-trope-bonuses">
-                      {(allowed.length ? allowed : option.attributes).map((key) => (
+                      {option.attributes.map((key) => (
                         <button
                           key={key}
                           type="button"
-                          disabled={allowed.length === 0}
+                          disabled={key === roleAttribute}
                           aria-pressed={selected && draft.tropeAttribute === key}
                           onClick={() => selectTrope(option.id, key)}
                         >

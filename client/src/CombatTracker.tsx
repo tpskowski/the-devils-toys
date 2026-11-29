@@ -1,6 +1,12 @@
 import { useState } from "react";
-import { Dices, Eraser, Shield, Swords } from "lucide-react";
-import type { ChatMessage, CoreAttackTarget, ItemTrait, RoomRole } from "@devils-toys/shared";
+import { Dices, Eraser, Shield, Swords, X } from "lucide-react";
+import {
+  coreDifficultyLabel,
+  type ChatMessage,
+  type CoreAttackTarget,
+  type ItemTrait,
+  type RoomRole
+} from "@devils-toys/shared";
 import { api } from "./api";
 import { AttributeDamageModal } from "./AttributeDamageModal";
 import { canEditCharacter, canRollAttack } from "./character-permissions";
@@ -12,6 +18,8 @@ import "./SheetFolio.css";
 import { WeaponMark } from "./WeaponMark";
 import { rollableDamage, rollWeapon } from "./weapon-roll";
 import { useStatDrafts } from "./stat-drafts";
+
+const maxGritTrackBoxes = 24;
 
 /**
  * The initiative rail. Every shipped system is side-based, so combatants are
@@ -88,6 +96,7 @@ export function CombatTracker({
   if (!encounter) return null;
 
   const rules = encounter.initiative;
+  const isOutgunned = encounter.system === "outgunned";
   const attributeDamage = encounter.attributeDamage;
   const rangedIcon = encounter.rangedWeaponIcon;
   // An excluded combatant is one the GM has toggled out of this fight. It keeps
@@ -116,6 +125,9 @@ export function CombatTracker({
 
   const clearOpeningSaves = () =>
     act(() => api(`/api/rooms/${roomId}/encounters/${encounter.id}/opening-saves`, { method: "DELETE" }));
+
+  const removeNpc = (combatant: EncounterCombatant) =>
+    act(() => api(`/api/rooms/${roomId}/encounters/${encounter.id}/combatants/${combatant.id}`, { method: "DELETE" }));
 
   const setOpeningSave = (combatant: EncounterCombatant, passed: boolean) =>
     act(() =>
@@ -198,8 +210,15 @@ export function CombatTracker({
       (isGm ||
         (combatant.kind === "character" && !!combatant.character && canEditCharacter(viewer, combatant.character)));
     const draft = hitPoints.draft(String(combatant.id));
-    const hp = draft ?? combatant.hpCurrent ?? 0;
-    const hpMax = typeof combatant.hpMax === "number" ? combatant.hpMax : undefined;
+    const hp = draft ?? combatant.npcGrit?.current ?? combatant.hpCurrent ?? 0;
+    const hpMax = combatant.npcGrit?.maximum ?? (typeof combatant.hpMax === "number" ? combatant.hpMax : undefined);
+    const attackDifficulty = combatant.npcAttackDifficulty;
+    const attackLabel = attackDifficulty ? `React to ${combatant.name}` : `Attack ${combatant.name}`;
+    const removeLabel = `Remove ${combatant.name} from scene`;
+    const gritTrack =
+      combatant.npcGrit && combatant.npcGrit.maximum > 0 && combatant.npcGrit.maximum <= maxGritTrackBoxes
+        ? combatant.npcGrit
+        : undefined;
     return (
       <div className={`combat-tracker-row${failed ? " combat-tracker-row-late" : ""}`} key={combatant.id}>
         {individual && <span className="combat-tracker-position">{combatant.initiative ?? "—"}</span>}
@@ -211,13 +230,16 @@ export function CombatTracker({
         >
           {combatant.name}
         </button>
+        {attackDifficulty && (
+          <span className="combat-tracker-difficulty">Attack: {coreDifficultyLabel(attackDifficulty)}</span>
+        )}
         {onAttack && combatant.kind === "npc" && combatant.included && combatant.side === "enemies" && (
           <button
             className="combat-tracker-attack"
             type="button"
-            aria-label={`Attack ${combatant.name}`}
-            title={`Attack ${combatant.name}`}
-            onClick={() => onAttack({ id: combatant.id, name: combatant.name })}
+            aria-label={attackLabel}
+            title={attackLabel}
+            onClick={() => onAttack({ id: combatant.id, name: combatant.name, attackDifficulty })}
           >
             <Swords aria-hidden="true" />
           </button>
@@ -254,12 +276,12 @@ export function CombatTracker({
               ]
             : []
         )}
-        {combatant.hpCurrent !== undefined && (
+        {!gritTrack && (combatant.hpCurrent !== undefined || combatant.npcGrit) && (
           <span className="combat-tracker-hp">
-            {draft ?? combatant.hpCurrent ?? "—"}/{combatant.hpMax ?? "—"}
+            {draft ?? combatant.npcGrit?.current ?? combatant.hpCurrent ?? "—"}/{hpMax ?? "—"}
           </span>
         )}
-        {steppable && (
+        {steppable && !gritTrack && (
           <StatStepper
             label={`${combatant.name}'s hit points`}
             value={hp}
@@ -275,8 +297,47 @@ export function CombatTracker({
             {saveMark(combatant, false, "✕")}
           </span>
         )}
+        {isGm && isOutgunned && combatant.kind === "npc" && (
+          <button
+            className="combat-tracker-remove"
+            type="button"
+            aria-label={removeLabel}
+            title={removeLabel}
+            disabled={busy}
+            onClick={() => void removeNpc(combatant)}
+          >
+            <X aria-hidden="true" />
+          </button>
+        )}
+        {gritTrack && (
+          <div
+            className="combat-tracker-resource combat-tracker-grit"
+            role="group"
+            aria-label={`${combatant.name}: Grit`}
+          >
+            <strong>Grit</strong>
+            <SheetMeter
+              id={`encounter-${combatant.id}-gritLost`}
+              field={{
+                key: "gritLost",
+                label: "Grit lost",
+                kind: "number",
+                meter: { shape: "shield", max: gritTrack.maximum, clickable: isGm }
+              }}
+              value={gritTrack.maximum - Math.max(0, Math.min(hp, gritTrack.maximum))}
+              editing={false}
+              canEdit={isGm}
+              onChange={(value) => {
+                if (typeof value === "number") hitPoints.step(String(combatant.id), gritTrack.maximum - value);
+              }}
+            />
+          </div>
+        )}
         {combatant.resources?.map((resource) => {
           const key = JSON.stringify([combatant.id, resource.field.key]);
+          const inlineGrit =
+            isOutgunned && resource.field.key === "gritLost" && resource.field.meter?.shape === "shield";
+          const label = inlineGrit ? "Grit" : resource.field.label;
           const canEdit =
             !readOnly &&
             combatant.kind === "character" &&
@@ -284,12 +345,12 @@ export function CombatTracker({
             canEditCharacter(viewer, combatant.character);
           return (
             <div
-              className="combat-tracker-resource"
+              className={inlineGrit ? "combat-tracker-resource combat-tracker-grit" : "combat-tracker-resource"}
               role="group"
-              aria-label={`${combatant.name}: ${resource.field.label}`}
+              aria-label={`${combatant.name}: ${label}`}
               key={key}
             >
-              <strong>{resource.field.label}</strong>
+              <strong>{label}</strong>
               <SheetMeter
                 id={`encounter-${combatant.id}-${resource.field.key}`}
                 field={resource.field}
@@ -328,7 +389,7 @@ export function CombatTracker({
         </div>
       )}
 
-      {rules.note && <p className="combat-tracker-note">{rules.note}</p>}
+      {!isOutgunned && rules.note && <p className="combat-tracker-note">{rules.note}</p>}
       {error && <p className="form-error">{error}</p>}
 
       {present.length === 0 ? (

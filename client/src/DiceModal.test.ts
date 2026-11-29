@@ -9,7 +9,9 @@ describe("dice roll visibility notice", () => {
   });
 
   it("uses the GM-specific private and invisible notices", () => {
-    expect(rollVisibilityNotice("private", true)).toBe("Only you see the result. The table is told a roll was made.");
-    expect(rollVisibilityNotice("invisible", true)).toBe("Only you see the result. The table is told nothing.");
+    expect(rollVisibilityNotice("private", true)).toBe(
+      "Saved in the GM’s roll history. The table is told a roll was made."
+    );
+    expect(rollVisibilityNotice("invisible", true)).toBe("Saved in the GM’s roll history. The table is told nothing.");
   });
 });

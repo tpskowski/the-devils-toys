@@ -1183,6 +1183,7 @@ function applyEncounters(
   const declaredSides = new Set((definition.initiative.sides ?? []).map((side) => side.id));
   const hitPointsKey = definition.npcStatblock.hitPointsKey;
   const editableNpcFields = new Set(editableEncounterNpcTextFields(definition.npcStatblock));
+  const npcFields = new Set(definition.npcStatblock.fields.map(({ key }) => key));
   const held = new Set(
     all<{ name: string }>("SELECT name FROM encounters WHERE room_id = ?", roomId).map((row) =>
       row.name.toLocaleLowerCase()
@@ -1273,6 +1274,32 @@ function applyEncounters(
         return false;
       });
       const snapshot = { ...template, ...Object.fromEntries(overrides) };
+      const statblockOverrides = Object.entries(combatant.statblockOverrides ?? {});
+      const values = Object.fromEntries(
+        statblockOverrides.filter((entry): entry is [string, string | number] => entry[1] !== null)
+      );
+      const issues = npcStatblockIssues(definition.npcStatblock, values);
+      for (const [key, value] of statblockOverrides) {
+        if (definition.id !== "outgunned" || !npcFields.has(key)) {
+          skipped.push(`${encounter.path}: this system does not allow editing NPC field "${key}" in an encounter.`);
+          continue;
+        }
+        const issue = issues.get(key);
+        if (issue) {
+          skipped.push(`${encounter.path}: NPC field "${key}" was skipped. ${issue}`);
+          continue;
+        }
+        if (
+          key === hitPointsKey &&
+          value !== null &&
+          (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+        ) {
+          skipped.push(`${encounter.path}: NPC field "${key}" must be a nonnegative whole number.`);
+          continue;
+        }
+        if (value === null) delete snapshot[key];
+        else snapshot[key] = value;
+      }
       // From the key the system declares rather than a hardcoded "hp", so a
       // system that calls it something else still arrives with its hit points.
       const hp = typeof snapshot[hitPointsKey] === "number" ? Number(snapshot[hitPointsKey]) : null;

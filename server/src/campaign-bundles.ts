@@ -240,7 +240,9 @@ const encounterSchema = z
             side: z.string().min(1).max(40).optional(),
             zone: z.string().trim().min(1).max(60).optional(),
             sortOrder: z.number().int().min(0).max(9999).default(0),
-            statblockText: z.record(z.string()).optional()
+            statblockText: z.record(z.string()).optional(),
+            // Null removes a field inherited from the NPC source.
+            statblockOverrides: z.record(z.union([z.string(), z.number(), z.null()])).optional()
           })
           .strict()
       )
@@ -679,8 +681,8 @@ function refuseUnresolvedEncounters(
     for (const combatant of encounter.combatants) {
       if (Boolean(combatant.npc) === Boolean(combatant.hireling))
         throw new Error(`${names("a combatant")} that is neither one NPC nor one hireling.`);
-      if (combatant.statblockText && !combatant.npc)
-        throw new Error(`${names("statblock text")} for a combatant that is not an NPC.`);
+      if ((combatant.statblockText || combatant.statblockOverrides) && !combatant.npc)
+        throw new Error(`${names("statblock overrides")} for a combatant that is not an NPC.`);
       if (combatant.npc && !npcPaths.has(combatant.npc))
         throw new Error(`${names(`"${combatant.npc}"`)}, which the bundle does not contain.`);
       if (combatant.hireling && !hirelingPaths.has(combatant.hireling))

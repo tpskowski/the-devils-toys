@@ -126,6 +126,9 @@ the table to read off a number.
 There is a third setting, **invisible**, which tells the table nothing at all.
 That one is the GM's; it is how they roll behind the screen.
 
+When someone takes over as GM, they inherit the room’s private and invisible roll history,
+including the original dice, rerolls, and kept results. Players can read their own private rolls.
+
 Which one you picked is marked on the message, so nobody has to wonder later
 whether a result was the whole story.
 

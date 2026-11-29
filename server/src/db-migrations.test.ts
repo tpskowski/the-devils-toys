@@ -488,6 +488,28 @@ afterEach(() => {
 });
 
 describe("database migrations", () => {
+  it("assigns stable room URLs to existing rooms without changing their IDs or memberships", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory);
+    const upgraded = await openDatabase(directory);
+    expect(upgraded.all("SELECT id, slug FROM rooms")).toEqual([{ id: 1, slug: "old-table" }]);
+    // A production instance with the current room schema only needs the new column.
+    upgraded.db.exec(`
+      DROP INDEX rooms_slug;
+      ALTER TABLE rooms DROP COLUMN slug;
+      INSERT INTO rooms (id, name, system, theme, created_by) VALUES (2, 'Old Table!', 'cairn', 'used', 1)
+    `);
+    const migrated = await openDatabase(directory);
+    const expected = [
+      { id: 1, slug: "old-table" },
+      { id: 2, slug: "old-table-2" }
+    ];
+    expect(migrated.all("SELECT id, slug FROM rooms ORDER BY id")).toEqual(expected);
+    expect(migrated.all("SELECT room_id, account_id FROM memberships")).toEqual([{ room_id: 1, account_id: 1 }]);
+    const restarted = await openDatabase(directory);
+    expect(restarted.all("SELECT id, slug FROM rooms ORDER BY id")).toEqual(expected);
+  });
+
   it("adds linked-sheet storage to an existing database and preserves its one shared record on restart", async () => {
     const directory = dataDir();
     seedLegacyDatabase(directory, THEME_IDS, legacySystemColumns.unconstrained);

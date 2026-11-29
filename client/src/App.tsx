@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import type {
   Account,
+  CharacterEntry,
   CharacterSheetDefinition,
   ChatMessage,
   CoreAttackTarget,
@@ -66,6 +67,7 @@ import type {
 } from "@devils-toys/shared";
 import { api, ApiError } from "./api";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
+import { roomPath, roomSlugFromPath } from "./room-path";
 import { attributionLines, quoteScale, randomQuote } from "./quotes";
 import { tablesAppUrl, type TablesApp } from "./tables-app";
 import { TablesAppDialog } from "./TablesAppDialog";
@@ -77,6 +79,7 @@ import { MeterCheckMessage } from "./MeterCheckMessage";
 import { unlockMeterCheckAudio } from "./meter-check-audio";
 import { BooksConfiguration } from "./BooksConfiguration";
 import { CharacterModal } from "./CharacterModal";
+import { readEntries } from "./character-entries";
 import { filterRuleReference, rulesPath } from "./rules";
 import { roomConfigPath } from "./room-config";
 import { helpPath } from "./help";
@@ -88,7 +91,7 @@ import { TableMediaViewer } from "./TableMediaViewer";
 import { AudioDock, AudioModal } from "./AudioPlayer";
 import { ManagementWorkspace } from "./ManagementWorkspace";
 import { defaultGroupView, GroupPage, type GroupView } from "./GroupPage";
-import { movedRules, PARTY_VIEW, type GroupViewOption } from "@devils-toys/shared";
+import { hasRuleFeature, movedRules, PARTY_VIEW, type GroupViewOption } from "@devils-toys/shared";
 
 import { AppearanceModal } from "./AppearanceModal";
 import { effectiveTheme, readPersonalThemeForRole, writePersonalTheme } from "./personal-theme";
@@ -102,6 +105,7 @@ import type { CoreSupportingRollSource } from "@devils-toys/shared";
 import { CalendarModal } from "./CalendarModal";
 import { EncounterPage, type EncounterCombatant, type EncounterRecord } from "./EncounterPage";
 import { CombatTracker } from "./CombatTracker";
+import { CombatQuickReference, combatQuickReferenceTitle } from "./CombatQuickReference";
 import { CombatantSheet } from "./CombatantSheet";
 import { useTabPicker } from "./TabPicker";
 import { useHoverTip } from "./HoverTip";
@@ -112,7 +116,7 @@ import { ThemePicker, DiceThemePicker } from "./ThemePicker";
 import { DEFAULT_DICE_PREFERENCES, supportsStandardDiceTextures, type DicePreferences } from "@devils-toys/shared";
 import { DiceOverlay } from "./DiceOverlay";
 import { receiveDice } from "./dice-events";
-import { SharedMatchingRollCard } from "./MatchingRollCard";
+import { KeptMatchingRollCard, SharedMatchingRollCard } from "./MatchingRollCard";
 interface SystemStatus {
   baseProfiles?: { id: string; label: string }[];
   defaultBase?: string;
@@ -389,11 +393,11 @@ function Workspace({
   onSystemsChanged: () => Promise<void>;
   onLogout: () => void;
 }) {
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<number | undefined>(() => {
-    const roomId = Number(new URLSearchParams(window.location.search).get("room"));
-    return Number.isSafeInteger(roomId) && roomId > 0 ? roomId : undefined;
-  });
+  const [rooms, setRooms] = useState<RoomSummary[]>();
+  const [roomsError, setRoomsError] = useState("");
+  const preview = previewSelection();
+  const slug = roomSlugFromPath(window.location.pathname);
+  const legacyId = window.location.pathname === "/" ? new URLSearchParams(window.location.search).get("room") : null;
   const [showCreate, setShowCreate] = useState(false);
   const [showPlayer, setShowPlayer] = useState(false);
   const [document, setDocument] = useState<string>();
@@ -402,31 +406,29 @@ function Workspace({
   const [tablesApp, setTablesApp] = useState<TablesApp>();
   const [tablesPrompt, setTablesPrompt] = useState(false);
   const [checkingTables, setCheckingTables] = useState(false);
-  const [managementOpen, setManagementOpen] = useState(false);
+  const managementOpen = window.location.pathname === "/management";
   const [roomThemePreview, setRoomThemePreview] = useState<ThemeId>();
   // Bumped when a player picks their own theme, to re-read what is stored.
   const [themeChoiceRevision, setThemeChoiceRevision] = useState(0);
 
   async function loadRooms() {
-    const preview = previewSelection();
-    if (preview) {
-      const { room } = await api<RoomDetail>(`/api/rooms/${preview.roomId}`);
-      setRooms([room]);
-      setSelectedId(room.id);
-      return;
+    try {
+      const next = preview
+        ? [(await api<RoomDetail>(`/api/rooms/${preview.roomId}`)).room]
+        : (await api<{ rooms: RoomSummary[] }>("/api/rooms")).rooms;
+      const legacyRoom = legacyId && next.find((room) => room.id === Number(legacyId));
+      const canonical = preview ? playerPreviewUrl(next[0], preview.player) : legacyRoom && roomPath(legacyRoom);
+      if (canonical && canonical !== window.location.pathname + window.location.search)
+        window.history.replaceState(null, "", canonical + window.location.hash);
+      setRooms(next);
+      setRoomsError("");
+    } catch (cause) {
+      setRoomsError((cause as Error).message);
     }
-    const next = (await api<{ rooms: RoomSummary[] }>("/api/rooms")).rooms;
-    setRooms(next);
-    setSelectedId((current) =>
-      current && next.some((room) => room.id === current && !room.archived) ? current : undefined
-    );
   }
   useEffect(() => {
     loadRooms();
   }, []);
-  useEffect(() => {
-    setRoomThemePreview(undefined);
-  }, [selectedId]);
 
   // Only the accounts that see the link need to know whether the editor is up.
   const loadTablesApp = useCallback(async () => {
@@ -447,7 +449,10 @@ function Workspace({
     loadTablesApp();
   }, [loadTablesApp]);
 
-  const active = rooms.find((room) => room.id === selectedId);
+  const active = rooms?.find((room) => room.slug === slug);
+  useEffect(() => {
+    window.document.title = active ? `${active.name} · The Devil's Toys` : "The Devil's Toys";
+  }, [active?.name]);
   const canManage = account.role !== "player";
   const tablesUrl = tablesAppUrl(tablesApp, window.location, import.meta.env.DEV ? 10667 : undefined);
   const browserStorage = typeof localStorage === "undefined" ? undefined : localStorage;
@@ -473,36 +478,26 @@ function Workspace({
   return (
     <main className={`workspace theme-${displayedTheme}${railCollapsed ? " rail-collapsed" : ""}`}>
       <aside className={`rail ${menuOpen ? "rail-open" : ""}`}>
-        <button
-          className="brand"
-          onClick={() => {
-            setManagementOpen(false);
-            setSelectedId(undefined);
-          }}
-          aria-label="The Devil's Toys home"
-        >
+        <a className="brand" href="/" aria-label="The Devil's Toys home">
           <span className="brand-mark">DT</span>
           <span>
             The Devil’s
             <br />
             Toys
           </span>
-        </button>
+        </a>
         <nav className="room-list" aria-label="Rooms">
           <p className="nav-label">Your tables</p>
           {rooms
-            .filter((room) => !room.archived)
+            ?.filter((room) => !room.archived)
             .map((room) => (
-              <button
+              <a
                 key={room.id}
-                className={selectedId === room.id ? "room-active" : ""}
+                href={preview ? playerPreviewUrl(room, preview.player) : roomPath(room)}
+                className={active?.id === room.id ? "room-active" : ""}
+                aria-current={active?.id === room.id ? "page" : undefined}
                 aria-label={`${room.name}, ${room.role === "gm" ? "Game master" : room.system}`}
                 title={room.name}
-                onClick={() => {
-                  setSelectedId(room.id);
-                  setMenuOpen(false);
-                  setManagementOpen(false);
-                }}
               >
                 <span className="system-glyph">
                   {status.roomSystems.find((system) => system.id === room.system)?.glyph ?? "?"}
@@ -511,7 +506,7 @@ function Workspace({
                   {room.name}
                   <small>{room.role === "gm" ? "Game master" : room.system}</small>
                 </span>
-              </button>
+              </a>
             ))}
           {account.role !== "player" && (
             <button className="new-room" onClick={() => setShowCreate(true)} title="New room">
@@ -526,13 +521,10 @@ function Workspace({
                 here, and "Players & characters" hid that — nobody goes looking
                 for a game system under the people.
               */}
-              <button
+              <a
                 className={`management-nav-button ${managementOpen ? "room-active" : ""}`}
+                href="/management"
                 title={account.isAdmin ? "Accounts, characters, and game systems" : "Players and characters"}
-                onClick={() => {
-                  setManagementOpen(true);
-                  setMenuOpen(false);
-                }}
               >
                 <UsersRound size={18} />
                 <span>
@@ -540,7 +532,7 @@ function Workspace({
                   {/* The rail truncates, so this stays as short as its neighbours. */}
                   <small>{account.isAdmin ? "Setup & systems" : "Company setup"}</small>
                 </span>
-              </button>
+              </a>
               {/*
                 Room Config is a page of this same application at an address of
                 its own, so it opens in a new tab beside the game rather than
@@ -658,8 +650,18 @@ function Workspace({
       <button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle rooms">
         <Menu />
       </button>
+      {roomsError && !(managementOpen && canManage) && (
+        <section className={rooms ? "room-refresh-error" : "table-loading"} role="alert">
+          <span>Couldn’t refresh your tables. {roomsError}</span>
+          <button className="secondary-button" onClick={() => void loadRooms()}>
+            Retry
+          </button>
+        </section>
+      )}
       {managementOpen && canManage ? (
         <ManagementWorkspace onSystemsChanged={onSystemsChanged} onRoomsChanged={loadRooms} />
+      ) : !rooms ? (
+        !roomsError && <div className="table-loading">Loading tables…</div>
       ) : active ? (
         <TableRoom
           room={active}
@@ -676,13 +678,17 @@ function Workspace({
             setThemeChoiceRevision((current) => current + 1);
           }}
         />
+      ) : slug !== undefined || legacyId !== null ? (
+        <section className="table-loading">
+          <p>This room is unavailable.</p>
+          <a href="/">Return to your tables</a>
+        </section>
       ) : (
         <Lobby
           rooms={rooms}
           systems={status.roomSystems}
           canCreate={account.role !== "player"}
           onCreate={() => setShowCreate(true)}
-          onSelect={setSelectedId}
         />
       )}
       {menuOpen && <button className="rail-scrim" onClick={() => setMenuOpen(false)} aria-label="Close menu" />}
@@ -690,12 +696,7 @@ function Workspace({
         <CreateRoom
           status={status}
           onClose={() => setShowCreate(false)}
-          onCreated={async (room) => {
-            await loadRooms();
-            setManagementOpen(false);
-            setSelectedId(room.id);
-            setShowCreate(false);
-          }}
+          onCreated={(room) => window.location.assign(roomPath(room))}
         />
       )}
       {showPlayer && active && <CreatePlayer roomId={active.id} onClose={() => setShowPlayer(false)} />}
@@ -720,14 +721,12 @@ function Lobby({
   rooms,
   systems,
   canCreate,
-  onCreate,
-  onSelect
+  onCreate
 }: {
   rooms: RoomSummary[];
   systems: SystemStatus[];
   canCreate: boolean;
   onCreate: () => void;
-  onSelect: (id: number) => void;
 }) {
   const joined = rooms.filter((room) => !room.archived);
   const archived = rooms.filter((room) => room.archived);
@@ -752,10 +751,10 @@ function Lobby({
           {joined.length > 0 ? (
             <div className="lobby-room-list">
               {joined.map((room) => (
-                <button
+                <a
                   className="lobby-room"
                   key={room.id}
-                  onClick={() => onSelect(room.id)}
+                  href={roomPath(room)}
                   aria-label={`Open ${room.name}, ${room.role === "gm" ? "Game master" : "Player"}`}
                 >
                   <span className="system-glyph">
@@ -768,7 +767,7 @@ function Lobby({
                     </small>
                   </span>
                   <DoorOpen size={17} />
-                </button>
+                </a>
               ))}
             </div>
           ) : (
@@ -789,9 +788,9 @@ function Lobby({
         <div className="archived-list">
           <p className="nav-label">Archived</p>
           {archived.map((room) => (
-            <button key={room.id} onClick={() => onSelect(room.id)}>
+            <a key={room.id} href={roomPath(room)}>
               {room.name}
-            </button>
+            </a>
           ))}
         </div>
       )}
@@ -903,11 +902,18 @@ function TableRoom({
   const [encounterRevision, setEncounterRevision] = useState(0);
   const [selectedEncounterId, setSelectedEncounterId] = useState<number>();
   const [inspecting, setInspecting] = useState<EncounterCombatant>();
+  const [combatReferenceOpen, setCombatReferenceOpen] = useState(false);
   const [sheetDefinitions, setSheetDefinitions] = useState<{
     character?: CharacterSheetDefinition;
     hireling?: CharacterSheetDefinition;
     coreHero?: boolean;
   }>({});
+  const [activeFeats, setActiveFeats] = useState<{
+    roomId: number;
+    characterId: number;
+    name: string;
+    entries: CharacterEntry[];
+  }>();
   const [mapNotationSyncRevision, setMapNotationSyncRevision] = useState(0);
   const [mapNotationChange, setMapNotationChange] = useState<MapNotationEvent>();
   const [groupView, setGroupView] = useState<GroupView>(defaultGroupView);
@@ -1081,6 +1087,13 @@ function TableRoom({
       sheetDefinition?: CharacterSheetDefinition;
       coreHeroCreation?: CoreHeroCreation;
       activeCharacterId: number | null;
+      characters: {
+        id: number;
+        name: string;
+        ownerAccountId: number | null;
+        sheet: Record<string, unknown>;
+        sheetDefinition?: CharacterSheetDefinition;
+      }[];
     }>(`/api/rooms/${room.id}/characters`)
       .then((result) => {
         if (!current) return;
@@ -1090,6 +1103,18 @@ function TableRoom({
           coreHero: Boolean(result.coreHeroCreation)
         }));
         const needsHero = result.activeCharacterId == null;
+        const active = canPromptForHero
+          ? result.characters.find(
+              ({ id, ownerAccountId }) => id === result.activeCharacterId && ownerAccountId === accountId
+            )
+          : undefined;
+        const definition = active?.sheetDefinition ?? result.sheetDefinition;
+        const hasFeats = definition?.sections.some(({ fields }) => fields.some(({ key }) => key === "feats"));
+        setActiveFeats(
+          active && hasFeats
+            ? { roomId: room.id, characterId: active.id, name: active.name, entries: readEntries(active.sheet.feats) }
+            : undefined
+        );
         if (canPromptForHero && !needsHero) setHeroPromptDismissed(true);
         setHeroPrompt(
           canPromptForHero && result.coreHeroCreation && needsHero
@@ -1098,7 +1123,10 @@ function TableRoom({
         );
       })
       .catch(() => {
-        if (current) setHeroPrompt(undefined);
+        if (current) {
+          setHeroPrompt(undefined);
+          setActiveFeats(undefined);
+        }
       });
     return () => {
       current = false;
@@ -1313,7 +1341,7 @@ function TableRoom({
     return (
       <div className="table-loading" role="alert">
         <p>{previewFailure}</p>
-        <a className="secondary-button" href={`/?room=${room.id}`}>
+        <a className="secondary-button" href={roomPath(room)}>
           Stop simulating
         </a>
       </div>
@@ -1334,8 +1362,13 @@ function TableRoom({
     ? selectedEncounter
     : encounters.find((encounter) => encounter.active);
   const activeHeroId = detail.members.find((member) => member.accountId === accountId)?.activeCharacterId;
+  const optionalRules = systemDefinition.optionalRules;
+  const combatRollsEnabled =
+    !optionalRules.some(({ feature }) => feature === "core-combat-rolls") ||
+    hasRuleFeature(optionalRules, detail.room.rules, "core-combat-rolls");
   const canStartAttack = Boolean(
     !preview &&
+    combatRollsEnabled &&
     sheetDefinitions.coreHero &&
     activeHeroId &&
     railEncounter?.combatants.some(
@@ -1374,7 +1407,7 @@ function TableRoom({
           {preview && (
             <a
               className="secondary-button simulation-action simulation-stop"
-              href={`/?room=${room.id}`}
+              href={roomPath(room)}
               aria-label="Stop simulating"
               title="Stop simulating"
             >
@@ -1523,17 +1556,30 @@ function TableRoom({
               aria-label="Combat tracker"
             >
               <header className="rail-encounter-header">
-                <button
-                  className="rail-encounter-toggle"
-                  aria-expanded={trackerOpen}
-                  aria-controls="rail-encounter-body"
-                  title={trackerOpen ? "Collapse the tracker" : "Expand the tracker"}
-                  onClick={() => setTrackerOpen((current) => !current)}
-                >
-                  {trackerOpen ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-                  <Swords aria-hidden="true" />
-                  <span>Combat</span>
-                </button>
+                <div className="rail-encounter-heading">
+                  <button
+                    className="rail-encounter-toggle"
+                    aria-expanded={trackerOpen}
+                    aria-controls="rail-encounter-body"
+                    title={trackerOpen ? "Collapse the tracker" : "Expand the tracker"}
+                    onClick={() => setTrackerOpen((current) => !current)}
+                  >
+                    {trackerOpen ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+                    <Swords aria-hidden="true" />
+                    <span>Combat</span>
+                  </button>
+                  {room.system === "outgunned" && sheetDefinitions.coreHero && (
+                    <button
+                      type="button"
+                      aria-label={combatQuickReferenceTitle}
+                      title={combatQuickReferenceTitle}
+                      aria-haspopup="dialog"
+                      onClick={() => setCombatReferenceOpen(true)}
+                    >
+                      <BookOpen aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
                 {/* Switching encounters, in the same drop-down the table's tabs use. */}
                 <button
                   ref={combatPicker.toggleRef}
@@ -1570,7 +1616,7 @@ function TableRoom({
             messages={messages}
             liveMeterChecks={liveMeterChecks.current}
             playedMeterChecks={playedMeterChecks.current}
-            canClear={detail.room.role === "gm"}
+            director={detail.room.role === "gm"}
             readOnly={Boolean(preview)}
             traits={systemDefinition.traits}
             onDice={() => openDice()}
@@ -1579,7 +1625,7 @@ function TableRoom({
             canActOnRoll={(roll) => detail.room.role === "gm" || roll.accountId === accountId}
             onRollChanged={refreshPendingRolls}
             roulettePending={rouletteRescues?.roomId === room.id && !previewing ? rouletteRescues.pending : []}
-            onRouletteRescued={(message, checkId) => {
+            onRouletteResolved={(message, checkId) => {
               if (message.roomId !== currentRoomId.current) return;
               noteMessage(message);
               setRouletteRescues((current) =>
@@ -1652,13 +1698,13 @@ function TableRoom({
             </div>
             <div className="player-preview-actions">
               {preview && (
-                <a className="secondary-button" href={`/?room=${room.id}`}>
+                <a className="secondary-button" href={roomPath(room)}>
                   Stop simulating
                 </a>
               )}
               <a
                 className="primary-button"
-                href={playerPreviewUrl(room.id, previewPlayer)}
+                href={playerPreviewUrl(room, previewPlayer)}
                 onClick={() => setPreviewOpen(false)}
               >
                 <Eye size={16} /> {preview ? "View as player" : "Start simulating"}
@@ -1801,6 +1847,9 @@ function TableRoom({
         />
       )}
       {npcOpen && <NpcModal roomId={room.id} revision={npcRevision} onClose={() => setNpcOpen(false)} />}
+      {combatReferenceOpen && (
+        <CombatQuickReference key={room.id} roomId={room.id} onClose={() => setCombatReferenceOpen(false)} />
+      )}
       {spawnedOpen && (
         <SpawnedNpcModal
           roomId={room.id}
@@ -1839,7 +1888,13 @@ function TableRoom({
           characterRevision={charactersRevision}
           readOnly={Boolean(preview)}
           diceRules={systemDefinition.dice}
+          combatRollsEnabled={combatRollsEnabled}
           isGm={detail.room.role === "gm"}
+          characterFeats={
+            detail.room.role === "player" && activeFeats?.roomId === room.id && activeFeats.characterId === activeHeroId
+              ? activeFeats
+              : undefined
+          }
           initialSave={diceInitialSave}
           initialTarget={diceInitialTarget}
           supporting={diceSupporting}
@@ -1868,7 +1923,7 @@ function TableRoom({
             await load();
             await onRoomChange();
           }}
-          onDeleted={onRoomChange}
+          onDeleted={() => window.location.replace("/")}
           onThemePreview={onRoomThemePreview}
           onClose={() => {
             setSettingsOpen(false);
@@ -1910,7 +1965,7 @@ function Chat({
   messages,
   liveMeterChecks,
   playedMeterChecks,
-  canClear,
+  director,
   readOnly,
   traits,
   onDice,
@@ -1919,13 +1974,13 @@ function Chat({
   canActOnRoll,
   onRollChanged,
   roulettePending,
-  onRouletteRescued
+  onRouletteResolved
 }: {
   roomId: number;
   messages: ChatMessage[];
   liveMeterChecks: Set<number>;
   playedMeterChecks: Set<number>;
-  canClear: boolean;
+  director: boolean;
   readOnly: boolean;
   /** The system's own definitions, so a roll's bracketed words can be read. */
   traits: readonly ItemTrait[];
@@ -1935,7 +1990,7 @@ function Chat({
   canActOnRoll: (roll: PendingMatchingResult) => boolean;
   onRollChanged: () => void;
   roulettePending: CoreRoulettePending[];
-  onRouletteRescued: (message: ChatMessage, checkId: string) => void;
+  onRouletteResolved: (message: ChatMessage, checkId: string) => void;
 }) {
   const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
@@ -1976,7 +2031,7 @@ function Chat({
   return (
     <div className="chat">
       <div className="message-list">
-        {!readOnly && canClear && messages.some((message) => !message.private) && (
+        {!readOnly && director && messages.some((message) => !message.private) && (
           <button className="chat-clear" type="button" onClick={clearChat}>
             <Trash2 size={13} /> Clear chat permanently
           </button>
@@ -2012,31 +2067,36 @@ function Chat({
                 </time>
               </span>
             </div>
-            <p>
-              {/* A roll's own words are set apart from the weapon traits inside it,
+            {message.keptMatchingResult ? (
+              <KeptMatchingRollCard result={message.keptMatchingResult} />
+            ) : (
+              <p>
+                {/* A roll's own words are set apart from the weapon traits inside it,
                   and both are still authored Markdown. */}
-              {message.kind === "roll" ? (
-                rollBodyParts(message.body).map((part, index) =>
-                  part.traits ? (
-                    <RollTraits traits={traits} written={part.traits} key={index} />
-                  ) : (
-                    <InlineMarkdown key={index}>{part.text ?? ""}</InlineMarkdown>
+                {message.kind === "roll" ? (
+                  rollBodyParts(message.body).map((part, index) =>
+                    part.traits ? (
+                      <RollTraits traits={traits} written={part.traits} key={index} />
+                    ) : (
+                      <InlineMarkdown key={index}>{part.text ?? ""}</InlineMarkdown>
+                    )
                   )
-                )
-              ) : (
-                <InlineMarkdown>{message.body}</InlineMarkdown>
-              )}
-            </p>
+                ) : (
+                  <InlineMarkdown>{message.body}</InlineMarkdown>
+                )}
+              </p>
+            )}
             {message.meterCheck && (
               <MeterCheckMessage
                 message={message}
                 live={liveMeterChecks.has(message.id)}
                 played={playedMeterChecks}
-                rescue={readOnly ? undefined : roulettePending.find(({ messageId }) => messageId === message.id)}
-                onRescued={onRouletteRescued}
+                pending={readOnly ? undefined : roulettePending.find(({ messageId }) => messageId === message.id)}
+                director={!readOnly && director}
+                onResolved={onRouletteResolved}
               />
             )}
-            {message.detail && (
+            {message.detail && !message.keptMatchingResult && (
               <small>
                 <InlineMarkdown>{message.detail}</InlineMarkdown>
               </small>

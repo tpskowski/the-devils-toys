@@ -6,6 +6,7 @@ import { builtinSystems } from "./builtin-systems.js";
 import { config } from "./config.js";
 import { refuseUnisolatedTestDatabase } from "./test-data-guard.js";
 import { withMigrationLock } from "./migration-lock.js";
+import { availableRoomSlug } from "./room-slug.js";
 
 refuseUnisolatedTestDatabase();
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -50,6 +51,7 @@ const systemsColumns = `
 const roomsColumns = `
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
+    slug TEXT,
     system TEXT NOT NULL REFERENCES systems(id),
     theme TEXT NOT NULL CHECK(theme IN (${themeCheckList})),
     archived INTEGER NOT NULL DEFAULT 0,
@@ -238,6 +240,7 @@ function initializeDatabase() {
     kind TEXT NOT NULL CHECK(kind IN ('chat','roll','system')),
     body TEXT NOT NULL,
     detail TEXT,
+    matching_result_json TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   CREATE TABLE IF NOT EXISTS meter_checks (
@@ -717,6 +720,7 @@ function initializeDatabase() {
     const preservedColumns = [
       "id",
       "name",
+      "slug",
       "system",
       "theme",
       "archived",
@@ -746,6 +750,19 @@ function initializeDatabase() {
     } finally {
       db.exec("PRAGMA foreign_keys = ON");
     }
+  }
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!hasColumn("rooms", "slug")) db.exec("ALTER TABLE rooms ADD COLUMN slug TEXT");
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS rooms_slug ON rooms(slug)");
+    const update = db.prepare("UPDATE rooms SET slug = ? WHERE id = ?");
+    for (const room of all<{ id: number; name: string }>("SELECT id, name FROM rooms WHERE slug IS NULL ORDER BY id"))
+      update.run(availableRoomSlug(db, room.name), room.id);
+    db.exec("COMMIT");
+  } catch (cause) {
+    db.exec("ROLLBACK");
+    throw cause;
   }
 
   /**
@@ -789,6 +806,8 @@ function initializeDatabase() {
     }
   }
 
+  if (!hasColumn("messages", "matching_result_json"))
+    db.exec("ALTER TABLE messages ADD COLUMN matching_result_json TEXT");
   if (!hasColumn("core_roulette_outcomes", "heat_bullets"))
     db.exec("ALTER TABLE core_roulette_outcomes ADD COLUMN heat_bullets INTEGER NOT NULL DEFAULT 0");
   if (!hasColumn("accounts", "account_role")) {

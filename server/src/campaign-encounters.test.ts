@@ -188,6 +188,61 @@ describe("a prepared encounter", () => {
     );
   });
 
+  it("round-trips Outgunned NPC statblock edits and cleared fields without changing the source", () => {
+    registerSystem({
+      ...toybox,
+      id: "outgunned",
+      npcStatblock: {
+        ...toybox.npcStatblock,
+        hitPointsKey: "grit",
+        fields: [
+          { key: "grit", label: "Grit", kind: "number" },
+          { key: "defense", label: "Defense", kind: "text" },
+          { key: "portrait", label: "Portrait", kind: "text" }
+        ]
+      }
+    });
+    db.exec(`INSERT INTO systems (id, name, origin) VALUES ('outgunned', 'Outgunned', 'installed') ON CONFLICT DO NOTHING;
+             UPDATE rooms SET system = 'outgunned' WHERE id = ${roomId};`);
+    const source = { grit: 8, defense: "Basic", portrait: "data:image/jpeg;base64,/9g=" };
+    apply({
+      "npcs/vane.json": { name: "Lady Vane", statblock: source },
+      "encounters/gate.json": {
+        name: "Gate",
+        combatants: [
+          { npc: "npcs/vane.json", name: "Edited" },
+          { npc: "npcs/vane.json", name: "Original" }
+        ]
+      }
+    });
+    const edited = { grit: 12, defense: "Extreme" };
+    db.prepare(
+      `UPDATE encounter_combatants SET statblock_json = ?, hp_max = 12, hp_current = 3 WHERE name = 'Edited'`
+    ).run(JSON.stringify(edited));
+    const exported = unzipSync(exportRoomCampaign(roomId).archive);
+    const entries = JSON.parse(Buffer.from(exported["encounters/gate.json"]).toString()).combatants;
+    expect(entries[0].statblockOverrides).toEqual({ ...edited, portrait: null });
+    expect(entries[1]).not.toHaveProperty("statblockOverrides");
+
+    roomId = Number(
+      db
+        .prepare("INSERT INTO rooms (name, system, theme, created_by) VALUES ('Copy', 'outgunned', 'grim', ?)")
+        .run(ACCOUNT).lastInsertRowid
+    );
+    apply(exported);
+    const imported = all<{ statblock_json: string; hp_max: number; hp_current: number }>(
+      "SELECT statblock_json, hp_max, hp_current FROM encounter_combatants WHERE encounter_id = ? ORDER BY id",
+      encounterRow().id
+    );
+    expect(imported.map((row) => JSON.parse(row.statblock_json))).toEqual([edited, source]);
+    expect(imported.map(({ hp_max, hp_current }) => [hp_max, hp_current])).toEqual([
+      [12, 12],
+      [8, 8]
+    ]);
+    const npc = one<{ statblock_json: string }>("SELECT statblock_json FROM custom_npcs WHERE room_id = ?", roomId)!;
+    expect(JSON.parse(npc.statblock_json)).toEqual(source);
+  });
+
   it("gives every side the system declares, carrying the initiative the campaign stated", () => {
     apply(fullBundle());
     const rows = all<{ side: string; initiative: number | null }>(

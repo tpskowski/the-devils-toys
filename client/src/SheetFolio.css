@@ -347,6 +347,43 @@
   flex: 1 1 130px;
   font-size: 12px;
 }
+
+.roulette-chat-actions {
+  display: grid;
+  gap: 8px;
+  flex-basis: 100%;
+}
+
+.roulette-chat-actions label {
+  display: grid;
+  gap: 4px;
+}
+
+.roulette-chat-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.character-left-for-dead {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 16px 12px;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  text-align: center;
+}
+
+.character-left-for-dead strong {
+  font-size: 1.2rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.character-left-for-dead p {
+  margin: 0;
+}
 .folio-sheet .sheet-meter-cylinder input {
   width: 44px;
   text-align: center;
@@ -699,18 +736,39 @@
 .folio-aside > fieldset {
   grid-column: 1 / -1;
 }
-.folio-aside > fieldset:nth-child(1),
-.folio-aside > fieldset:nth-child(2),
-.folio-aside > fieldset:nth-child(3),
-.folio-aside > fieldset:nth-child(4),
-.folio-aside > fieldset:nth-child(6),
-.folio-aside > fieldset:nth-child(7) {
+.folio-aside:not(.outgunned-folio-aside) > fieldset:is(:nth-child(-n + 4), :nth-child(6), :nth-child(7)) {
   grid-column: span 1;
 }
-.folio-aside > fieldset:nth-child(2) .character-entries-empty {
+.folio-aside:not(.outgunned-folio-aside) > fieldset:nth-child(2) .character-entries-empty,
+.outgunned-folio-aside [data-section="experiences"] .character-entries-empty {
   min-height: 115px;
   padding-top: 12px;
   background: repeating-linear-gradient(transparent 0 27px, var(--line) 27px 28px);
+}
+.outgunned-folio-aside {
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.outgunned-folio-aside > :is([data-section], [data-list]) {
+  grid-column: 1 / -1;
+}
+.outgunned-folio-aside
+  > :is(
+    .outgunned-folio-resources,
+    [data-section="resources"],
+    [data-section="experiences"],
+    [data-section="conditions"],
+    [data-section="roulette"],
+    [data-section="superheroes-conditions"]
+  ) {
+  grid-column: span 1;
+}
+.outgunned-folio-resources {
+  min-width: 0;
+}
+.outgunned-folio-aside [data-section="resources"] .character-sheet-fields {
+  display: grid;
+  justify-content: start;
 }
 .folio-aside .character-sheet-fields:has(.toggle-field) {
   grid-template-columns: 1fr;
@@ -789,7 +847,8 @@
   }
 }
 @media (max-width: 650px) {
-  .folio-aside {
+  .folio-aside,
+  .outgunned-folio-aside {
     grid-template-columns: minmax(0, 1fr);
   }
   .character-workspace:has(.folio-sheet) {

@@ -13,7 +13,7 @@
  * What a system's optional rule may switch on. Deliberately short: this is the
  * list of behaviours the application can withhold, not a list of house rules.
  */
-export const SYSTEM_RULE_FEATURES = ["tags", "core-mission-heat", "core-plan-b"] as const;
+export const SYSTEM_RULE_FEATURES = ["tags", "core-mission-heat", "core-plan-b", "core-combat-rolls"] as const;
 
 export type SystemRuleFeature = (typeof SYSTEM_RULE_FEATURES)[number];
 

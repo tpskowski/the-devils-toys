@@ -7,6 +7,7 @@ export function Modal({
   children,
   headerAction,
   titleAction,
+  sidePanel,
   showEyebrow = true,
   wide = false
 }: {
@@ -15,6 +16,7 @@ export function Modal({
   children: ReactNode;
   headerAction?: ReactNode;
   titleAction?: ReactNode;
+  sidePanel?: ReactNode;
   showEyebrow?: boolean;
   wide?: boolean;
 }) {
@@ -29,6 +31,35 @@ export function Modal({
       <X />
     </button>
   );
+  const content = (
+    <section
+      className={`modal ${wide ? "modal-wide" : ""}`}
+      role={sidePanel ? undefined : "dialog"}
+      aria-modal={sidePanel ? undefined : true}
+      aria-label={sidePanel ? undefined : title}
+    >
+      <header>
+        {showEyebrow && <p className="eyebrow">The Devil’s Toys</p>}
+        {titleAction ? (
+          <div className="modal-title-row">
+            <h2>{title}</h2>
+            {titleAction}
+          </div>
+        ) : (
+          <h2>{title}</h2>
+        )}
+        {headerAction ? (
+          <div className="modal-header-actions">
+            {headerAction}
+            {close}
+          </div>
+        ) : (
+          close
+        )}
+      </header>
+      {children}
+    </section>
+  );
   return (
     <div
       className="modal-scrim"
@@ -37,28 +68,19 @@ export function Modal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <section className={`modal ${wide ? "modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header>
-          {showEyebrow && <p className="eyebrow">The Devil’s Toys</p>}
-          {titleAction ? (
-            <div className="modal-title-row">
-              <h2>{title}</h2>
-              {titleAction}
-            </div>
-          ) : (
-            <h2>{title}</h2>
-          )}
-          {headerAction ? (
-            <div className="modal-header-actions">
-              {headerAction}
-              {close}
-            </div>
-          ) : (
-            close
-          )}
-        </header>
-        {children}
-      </section>
+      {sidePanel ? (
+        <div
+          className={`modal-with-side-panel${wide ? " modal-with-side-panel-wide" : ""}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+        >
+          <div className="modal-side-panel">{sidePanel}</div>
+          {content}
+        </div>
+      ) : (
+        content
+      )}
     </div>
   );
 }

@@ -1,9 +1,11 @@
 import { UserRound } from "lucide-react";
-import type { CharacterSheetDefinition, CharacterVice, SystemId } from "@devils-toys/shared";
+import type { CharacterRuleContext, CharacterSheetDefinition, CharacterVice, SystemId } from "@devils-toys/shared";
 import { slotIsWeapon, slotWeapon } from "@devils-toys/shared";
 import { entryName, readEntries, singularLabel } from "./character-entries";
 import { InlineMarkdown } from "./InlineMarkdown";
 import { PortraitImage } from "./PortraitImage";
+import { PersonalRideSection } from "./PersonalRideSection";
+import { coreRouletteSection, LeftForDead, visibleRouletteFields } from "./CoreRouletteSection";
 import { WeaponMark } from "./WeaponMark";
 import { fieldDisplayValue, meterCapacity, meterCapacityValue } from "./sheet-field-values";
 import "./ReadOnlyCharacterSheet.css";
@@ -15,6 +17,7 @@ export interface ReadOnlyCharacter {
   name: string;
   sheet: Record<string, unknown>;
   sheetDefinition?: CharacterSheetDefinition;
+  ruleContext?: CharacterRuleContext;
   portraitUrl: string | null;
   warnings: string[];
   activeBy: { accountId: number; username: string; displayName: string }[];
@@ -44,14 +47,20 @@ function wideSection(section: CharacterSheetDefinition["sections"][number]) {
 
 export function ReadOnlyCharacterSheet({
   character,
-  definition,
+  definition: roomDefinition,
   system
 }: {
   character: ReadOnlyCharacter;
   definition: CharacterSheetDefinition;
   system: SystemId;
 }) {
+  const definition = character.sheetDefinition ?? roomDefinition;
+  const roulette = coreRouletteSection(system, character.ruleContext?.profile, definition);
   function renderSection(section: CharacterSheetDefinition["sections"][number]) {
+    if (section === roulette && character.sheet["left-for-dead"] === true) return <LeftForDead key={section.id} />;
+    if (system === "outgunned" && section.id === "personal-ride") {
+      return <PersonalRideSection key={`${character.id}:${section.id}`} section={section} sheet={character.sheet} />;
+    }
     return (
       <section className={`party-sheet-section${wideSection(section) ? " wide" : ""}`} key={section.id}>
         <h4>{section.label}</h4>
@@ -70,7 +79,7 @@ export function ReadOnlyCharacterSheet({
           </dl>
         ) : (
           <dl className="party-sheet-fields">
-            {section.fields.map((field) => {
+            {visibleRouletteFields(section, roulette).map((field) => {
               if (field.kind === "entries") {
                 const entries = readEntries(character.sheet[field.key]);
                 const singular = singularLabel(field.label);

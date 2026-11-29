@@ -10,6 +10,13 @@ import type { MatchingPoolResult } from "./index.js";
 export interface CoreAttackTarget {
   id: number;
   name: string;
+  attackDifficulty?: CoreDifficulty;
+  attackDice?: { ranged: number; melee: number };
+}
+
+export function coreTargetDiceModifier(target: CoreAttackTarget, ranged: boolean, explosive: boolean) {
+  if (!target.attackDice || explosive) return 0;
+  return ranged ? target.attackDice.ranged : target.attackDice.melee;
 }
 
 export const CORE_COVER_LEVELS = ["none", "partial", "total"] as const;

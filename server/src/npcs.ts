@@ -87,6 +87,13 @@ export function npcStatblockIssues(statblock: NpcStatblockDefinition, value: Rec
   for (const [key, fieldValue] of Object.entries(value)) {
     const definition = definitions.get(key);
     if (!definition) issues.set(key, "Unknown NPC statblock field.");
+    else if (
+      key === "portrait" &&
+      (typeof fieldValue !== "string" ||
+        fieldValue.length > 200000 ||
+        !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(fieldValue))
+    )
+      issues.set(key, "Choose a valid NPC portrait.");
     else if (definition.kind === "number" && typeof fieldValue !== "number")
       issues.set(key, `${definition.label} must be a number.`);
     else if (definition.kind === "text" && typeof fieldValue !== "string")
@@ -147,7 +154,11 @@ npcRouter.get("/rooms/:roomId/npcs", requireAuth, (req: AuthedRequest, res) => {
     revealed: Boolean(item.revealed),
     updatedAt: item.updated_at
   }));
-  res.json({ catalog: roomNpcCatalog(system, roomId), custom });
+  res.json({
+    catalog: roomNpcCatalog(system, roomId),
+    custom,
+    portraits: system === "outgunned" && systemOrThrow(system).npcStatblock.fields.some((f) => f.key === "portrait")
+  });
 });
 
 /**
@@ -218,22 +229,37 @@ npcRouter.patch("/rooms/:roomId/npcs/:npcId", requireAuth, (req: AuthedRequest, 
     .object({
       name: z.string().trim().min(1).max(100),
       notes: z.string().max(10000),
-      statblock: z.record(z.union([z.string(), z.number()])).optional()
+      statblock: z.record(z.union([z.string(), z.number()])).optional(),
+      portrait: z.string().nullable().optional()
     })
+    .refine(({ portrait, statblock }) => portrait === undefined || statblock === undefined)
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Give the NPC a name and valid notes." });
   const system = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!.system;
-  const statblockError = parsed.data.statblock ? validateStatblock(system, parsed.data.statblock) : undefined;
+  const { name, notes, statblock, portrait } = parsed.data;
+  if (
+    portrait !== undefined &&
+    (system !== "outgunned" || !systemOrThrow(system).npcStatblock.fields.some(({ key }) => key === "portrait"))
+  )
+    return res.status(400).json({ error: "This system does not support NPC portraits." });
+  const statblockError = statblock
+    ? validateStatblock(system, statblock)
+    : typeof portrait === "string"
+      ? validateStatblock(system, { portrait })
+      : undefined;
   if (statblockError) return res.status(400).json({ error: statblockError });
   const result = db
     .prepare(
-      `UPDATE custom_npcs SET name = ?, notes = ?, statblock_json = COALESCE(?, statblock_json),
+      `UPDATE custom_npcs SET name = ?, notes = ?,
+       statblock_json = COALESCE(?, CASE WHEN ? THEN json_patch(statblock_json, ?) ELSE statblock_json END),
        updated_at = CURRENT_TIMESTAMP WHERE id = ? AND room_id = ?`
     )
     .run(
-      parsed.data.name,
-      parsed.data.notes,
-      parsed.data.statblock ? JSON.stringify(parsed.data.statblock) : null,
+      name,
+      notes,
+      statblock ? JSON.stringify(statblock) : null,
+      Number(portrait !== undefined),
+      JSON.stringify({ portrait }),
       Number(req.params.npcId),
       roomId
     );

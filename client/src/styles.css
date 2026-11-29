@@ -426,6 +426,8 @@ button:disabled {
   }
 }
 .brand {
+  text-decoration: none;
+  color: inherit;
   border: 0;
   background: none;
   display: flex;
@@ -484,7 +486,7 @@ button:disabled {
 }
 .room-list > button:hover,
 .room-list > a:hover,
-.room-list > button.room-active {
+.room-list > .room-active {
   background: #ffffff0c;
   color: #fff;
   transform: translateX(2px);
@@ -672,7 +674,7 @@ button:disabled {
 .lobby-rooms {
   position: relative;
   z-index: 2;
-  margin-top: 34px;
+  margin-top: 41px;
   max-width: 520px;
 }
 .lobby-room-list {
@@ -686,7 +688,9 @@ button:disabled {
   margin-top: 24px;
 }
 .lobby-room {
+  text-decoration: none;
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -697,13 +701,11 @@ button:disabled {
   color: var(--text);
   transition:
     border-color 0.2s,
-    color 0.2s,
-    transform 0.2s;
+    color 0.2s;
 }
 .lobby-room:hover {
   border-color: var(--accent);
   color: var(--accent);
-  transform: translateX(3px);
 }
 .lobby-room .system-glyph {
   border-color: var(--line);
@@ -739,7 +741,8 @@ button:disabled {
 .archived-list p {
   margin: 0 8px 0 0;
 }
-.archived-list button {
+.archived-list a {
+  text-decoration: none;
   border: 0;
   border-bottom: 1px solid var(--line);
   background: none;
@@ -795,7 +798,7 @@ button:disabled {
 .theme-roanapur-1995 .table-header .eyebrow {
   color: var(--roanapur-amber);
 }
-.theme-roanapur-1995 .room-list > button.room-active {
+.theme-roanapur-1995 .room-list > .room-active {
   background: var(--roanapur-teal);
 }
 .theme-roanapur-1995 .primary-button,
@@ -821,7 +824,7 @@ button:disabled {
 .theme-chinese-cigarettes .account-chip small {
   color: #e3c890;
 }
-.theme-chinese-cigarettes .room-list > button.room-active {
+.theme-chinese-cigarettes .room-list > .room-active {
   background: var(--accent);
 }
 .header-actions {
@@ -1515,7 +1518,8 @@ button:disabled {
 .combat-tracker-name:hover {
   color: var(--accent);
 }
-.combat-tracker-attack {
+.combat-tracker-attack,
+.combat-tracker-remove {
   display: grid;
   place-items: center;
   flex: 0 0 28px;
@@ -1525,9 +1529,16 @@ button:disabled {
   color: var(--accent);
   cursor: pointer;
 }
-.combat-tracker-attack svg {
+.combat-tracker-attack svg,
+.combat-tracker-remove svg {
   width: 15px;
   height: 15px;
+}
+.combat-tracker-remove {
+  margin-inline-start: auto;
+}
+.combat-tracker-remove:not(:disabled):hover {
+  border-color: var(--accent);
 }
 .combat-tracker-row-late {
   opacity: 0.62;
@@ -1554,10 +1565,14 @@ button:disabled {
   width: 12px;
   height: 12px;
 }
+.combat-tracker-difficulty,
 .combat-tracker-hp {
   font:
     12px "DM Mono",
     monospace;
+}
+.combat-tracker-difficulty {
+  white-space: nowrap;
 }
 .combat-tracker-resource {
   flex: 1 0 100%;
@@ -1568,6 +1583,15 @@ button:disabled {
   margin: 5px 0 3px;
   color: var(--muted);
   font-size: 11px;
+}
+.combat-tracker-grit {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 8px;
+}
+.combat-tracker-grit > strong {
+  margin: 0;
+  line-height: 25px;
 }
 .combat-tracker-resource .sheet-meter {
   flex-wrap: wrap;
@@ -2990,6 +3014,30 @@ button.wiki-mention:focus-visible {
 .modal-wide {
   width: min(100%, 780px);
 }
+.modal-with-side-panel {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(100%, 500px);
+  max-height: calc(100svh - 44px);
+}
+.modal-with-side-panel-wide {
+  width: min(100%, 780px);
+}
+.modal-with-side-panel > .modal {
+  width: 100%;
+  min-height: 0;
+}
+@media (min-width: 1120px) {
+  .modal-with-side-panel {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .modal-with-side-panel > .modal-side-panel {
+    position: absolute;
+    inset-inline-end: 100%;
+    inset-block-start: 14px;
+  }
+}
 .modal.rules-modal {
   width: min(100%, 1120px);
   height: min(900px, calc(100svh - 44px));
@@ -4107,6 +4155,20 @@ button.wiki-mention:focus-visible {
 .project-document {
   padding: 7px 30px 35px;
 }
+.room-refresh-error {
+  position: fixed;
+  z-index: 80;
+  inset-inline-start: 12px;
+  inset-block-end: 76px;
+  max-width: min(28rem, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 18px #0003;
+}
 .private-toast {
   position: fixed;
   z-index: 80;
@@ -4282,7 +4344,7 @@ button.wiki-mention:focus-visible {
     font-size: clamp(40px, 12vw, 64px);
   }
   .lobby-rooms {
-    margin-top: 32px;
+    margin-top: 38px;
     max-width: none;
   }
   .archived-list {
@@ -4407,6 +4469,9 @@ button.wiki-mention:focus-visible {
     max-height: 92svh;
     border-bottom: 0;
     animation-name: sheet-in;
+  }
+  .modal-with-side-panel {
+    max-height: 92svh;
   }
   .modal-wide {
     width: 100%;
@@ -4729,4 +4794,55 @@ button.character-slot-weapon-roll:focus-visible {
   .simulation-stop .simulation-label-short {
     display: inline;
   }
+}
+.encounter-npc-token {
+  display: inline-flex;
+  align-items: center;
+}
+.npc-encounter-form,
+.npc-portrait-picker {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.npc-encounter-form label,
+.npc-portrait-picker label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.npc-encounter-form input,
+.npc-encounter-form select,
+.npc-encounter-form textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  padding: 8px;
+}
+.npc-encounter-form select {
+  height: 40px;
+}
+.npc-encounter-form textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+.npc-encounter-form fieldset {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  border: 1px solid var(--line);
+}
+.npc-portrait-picker img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+}
+.modal.combatant-sheet {
+  max-height: 90dvh;
+  overflow-y: auto;
 }

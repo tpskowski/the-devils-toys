@@ -44,7 +44,7 @@ test("GM toolbar confirms visibility and activation; players see only revealed a
     const playerMedia = async () => await (await playerContext.request.get(`/api/rooms/${roomId}/media`)).json();
     expect((await playerMedia()).library).toHaveLength(0);
     await page.goto("/");
-    await page.getByRole("button", { name: "Open Visibility Room, Game master" }).click();
+    await page.getByRole("link", { name: "Open Visibility Room, Game master" }).click();
     const eye = page.getByRole("button", { name: /Courtyard: .*Change visibility/ });
     const dialog = page.getByRole("dialog", { name: "Visibility: Courtyard" });
     await eye.click();
@@ -80,7 +80,7 @@ test("GM toolbar confirms visibility and activation; players see only revealed a
     await expect(referenceDialog).toHaveCount(0);
     const player = await playerContext.newPage();
     await player.goto("/");
-    await player.getByRole("button", { name: /Open Visibility Room/ }).click();
+    await player.getByRole("link", { name: /Open Visibility Room/ }).click();
     await player.getByRole("button", { name: "References", exact: true }).click();
     await expect(player.locator(".table-reference-view img")).toBeVisible();
     await expect(player.getByRole("button", { name: /Change visibility/ })).toHaveCount(0);

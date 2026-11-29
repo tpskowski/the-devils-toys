@@ -46,6 +46,60 @@ const character: ReadOnlyCharacter = {
 };
 
 describe("read-only character sheet", () => {
+  it("uses the Hero’s resolved Core roulette section and only shows the recovery action on an editable sheet", () => {
+    const heroDefinition: CharacterSheetDefinition = {
+      lists: [],
+      sections: [
+        {
+          id: "roulette",
+          label: "Death Roulette",
+          fields: [
+            {
+              key: "lethalBullets",
+              kind: "number",
+              label: "Lethal Bullets",
+              meter: {
+                max: 6,
+                shape: "circle",
+                check: {
+                  label: "Death Roulette",
+                  sides: 6,
+                  successLabel: "Safe",
+                  failureLabel: "Failed",
+                  successSound: "empty",
+                  failureSound: "shot"
+                }
+              }
+            },
+            { key: "rouletteNotes", kind: "textarea", label: "Roulette notes" }
+          ]
+        }
+      ]
+    };
+    function render(leftForDead: boolean, profile = "core") {
+      return renderToStaticMarkup(
+        <ReadOnlyCharacterSheet
+          character={{
+            ...character,
+            sheetDefinition: heroDefinition,
+            ruleContext: { profile, modules: [], resolutions: {} },
+            sheet: { lethalBullets: 3, "left-for-dead": leftForDead, rouletteNotes: "Old note" }
+          }}
+          definition={definition}
+          system="outgunned"
+        />
+      );
+    }
+    const fallen = render(true);
+    expect(fallen).toContain("Left for Dead");
+    expect(fallen).toContain("record a Scar");
+    expect(fallen).not.toMatch(/Lethal Bullets|Roulette notes|Old note|<button/);
+    const active = render(false);
+    expect(active).toContain("Lethal Bullets");
+    expect(active).not.toMatch(/Roulette notes|Old note|Left for Dead/);
+    expect(render(true, "adventure")).toContain("Old note");
+  });
+
   it("renders sheet values without edit or roll controls", () => {
     const html = renderToStaticMarkup(
       <ReadOnlyCharacterSheet character={character} definition={definition} system="cairn" />

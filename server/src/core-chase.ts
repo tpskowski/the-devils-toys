@@ -8,6 +8,7 @@ import {
   CORE_DIFFICULTIES,
   coreGritLoss,
   coreResourceCounts,
+  coreRideArmorValues,
   CORE_CHASE_SPECIAL_IDS,
   CORE_CHASE_SPECIALS,
   GROUP_ASSET_PROFILE_KEY,
@@ -181,8 +182,7 @@ function activeRides(chase: Chase) {
 }
 
 export function readCoreRideArmor(sheet: Record<string, unknown>, prefix = "") {
-  const capacity = sheet[`${prefix}armor-capacity`] ?? (sheet[`${prefix}type.armored`] === true ? 6 : 3);
-  const lost = sheet[`${prefix}armor-lost`] ?? 0;
+  const { capacity, lost } = coreRideArmorValues(sheet, prefix);
   if (
     typeof capacity !== "number" ||
     !Number.isInteger(capacity) ||

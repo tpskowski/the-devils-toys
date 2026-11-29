@@ -3,6 +3,7 @@ import { ArrowLeft, BookOpen } from "lucide-react";
 import type { RoomSummary, SystemId } from "@devils-toys/shared";
 import { api } from "./api";
 import { previewSelection, playerPreviewUrl } from "./player-preview";
+import { roomPath } from "./room-path";
 import { RulesMarkdown } from "./RulesMarkdown";
 import { filterRuleReference, roomForRules, standaloneRuleIdPrefix } from "./rules";
 
@@ -16,7 +17,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
   const preview = previewSelection();
   const previewRoomId = preview?.roomId;
   const roomParameter = new URLSearchParams(window.location.search).get("room");
-  const returnPath = preview ? playerPreviewUrl(preview.roomId, preview.player) : room ? `/?room=${room.id}` : "/";
+  const returnPath = room ? (preview ? playerPreviewUrl(room, preview.player) : roomPath(room)) : "/";
 
   // The system's own name, which arrives with the room rather than from a list
   // kept here — a list could never name a system installed after this build.
