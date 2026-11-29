@@ -18,13 +18,11 @@ async function openRoom(page: Page, name: string) {
 
 test("an unsent chat message survives a failed room-list refresh and retry", async ({ page }) => {
   const room = await createRoom(page, "room refresh");
-  const joined = page
-    .waitForEvent("websocket")
-    .then((socket) =>
-      socket.waitForEvent("framereceived", {
-        predicate: ({ payload }) => JSON.parse(String(payload)).type === "presence"
-      })
-    );
+  const joined = page.waitForEvent("websocket").then((socket) =>
+    socket.waitForEvent("framereceived", {
+      predicate: ({ payload }) => JSON.parse(String(payload)).type === "presence"
+    })
+  );
   await openRoom(page, room.name);
   await joined;
   const draft = page.getByRole("textbox", { name: "Chat message" });
