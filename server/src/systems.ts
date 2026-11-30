@@ -106,21 +106,27 @@ export function ownedRules(markdown: string, headings: readonly string[]) {
   return lines.join("\n");
 }
 
-function ruleDocuments(system: SystemId, configuration?: SystemConfiguration, role: "gm" | "player" = "gm") {
+function ruleDocuments(
+  system: SystemId,
+  configuration?: SystemConfiguration,
+  role: "gm" | "player" = "gm",
+  contentModuleIds?: readonly string[]
+) {
   const definition = systemOrThrow(system);
   const resolved = definition.composition
     ? resolveSystemConfiguration(definition.composition, configuration)
     : undefined;
+  const enabled = contentModuleIds ?? resolved?.contentModuleIds;
   return definition.sourceDocuments.flatMap((source) => {
     const owners = definition.contentModules.filter(
       (module) =>
         module.sourceDocumentId === source.id &&
-        (!resolved || resolved.contentModuleIds.includes(module.id)) &&
+        (!enabled || enabled.includes(module.id)) &&
         (role === "gm" || module.classification === "player")
     );
-    if (resolved && !owners.length) return [];
+    if (enabled && !owners.length) return [];
     const markdown = fs.readFileSync(systemRulesFile(system, source.markdownFile), "utf8");
-    const headings = resolved ? owners.flatMap((owner) => [...owner.rootHeadings]) : undefined;
+    const headings = enabled ? owners.flatMap((owner) => [...owner.rootHeadings]) : undefined;
     const selected = headings ? ownedRules(markdown, headings) : markdown;
     return [
       {
@@ -133,8 +139,12 @@ function ruleDocuments(system: SystemId, configuration?: SystemConfiguration, ro
   });
 }
 
-export function systemMarkdown(system: SystemId, configuration?: SystemConfiguration) {
-  return ruleDocuments(system, configuration)
+export function systemMarkdown(
+  system: SystemId,
+  configuration?: SystemConfiguration,
+  contentModuleIds?: readonly string[]
+) {
+  return ruleDocuments(system, configuration, "gm", contentModuleIds)
     .map((document) => document.markdown)
     .join("\n\n");
 }

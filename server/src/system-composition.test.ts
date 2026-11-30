@@ -183,7 +183,7 @@ it("saves an alternate base sheet without requiring counters that only the defau
 it("rejects stale revisions and removals without changing the saved configuration", () => {
   setRoomSystemConfiguration(roomId, input(["addon"]), 0);
   expect(setRoomSystemConfiguration(roomId, input(), 0)).toMatchObject({ status: 409 });
-  expect(() => setRoomSystemConfiguration(roomId, input(), 1)).toThrow(/addition-only/);
+  expect(() => setRoomSystemConfiguration(roomId, input(), 1)).toThrow(/confirm permanent removal/);
   expect(roomSystemConfiguration(roomId)?.resolved.configuration).toEqual(input(["addon"]));
   expect(roomSystemConfiguration(roomId)?.revision).toBe(1);
 });

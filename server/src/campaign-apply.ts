@@ -6,12 +6,12 @@ import { config } from "./config.js";
 import { db, all, one } from "./db.js";
 import { isMp3File } from "./audio.js";
 import { imageSignatureMatches, isUtf8Markdown, removeCachedThumbnails } from "./media.js";
-import { npcStatblockIssues } from "./npcs.js";
+import { catalogKey as npcKey, roomNpcCatalog, npcStatblockIssues, spawnedNpcId } from "./npcs.js";
 import { editableEncounterNpcTextFields } from "./npc-statblocks.js";
 import { groupStateSchema, nextSortOrder } from "./group-rows.js";
 import { readRoomItem, writeRoomItem, retireForRoom } from "./room-items.js";
 import { readItemCatalog } from "./item-catalog.js";
-import { systemForRoom } from "./system-composition.js";
+import { roomSystemConfiguration, systemForRoom } from "./system-composition.js";
 import { CampaignLedger, digestOf, digestOfFile } from "./campaign-ledger.js";
 import { bundleSetMarkdown } from "./table-bundles.js";
 import { parseCustomSet } from "./table-json.js";
@@ -786,19 +786,60 @@ function applyNpcs(
   ledger: CampaignLedger
 ) {
   if (!campaign.npcs.length) return;
-  const definition = systemForRoom(roomId).npcStatblock;
-  const rows = all<{ id: number; name: string; notes: string; statblock_json: string }>(
-    "SELECT id, name, notes, statblock_json FROM custom_npcs WHERE room_id = ?",
+  const system = systemForRoom(roomId);
+  const definition = system.npcStatblock;
+  const rows = all<{
+    id: number;
+    name: string;
+    notes: string;
+    statblock_json: string;
+    spawned: number;
+    catalog_key: string | null;
+    source_catalog_key: string | null;
+  }>(
+    "SELECT id, name, notes, statblock_json, spawned, catalog_key, source_catalog_key FROM custom_npcs WHERE room_id = ?",
     roomId
   );
-  const existing = new Map(rows.map((row) => [row.name.toLocaleLowerCase(), row.id]));
+  const existing = new Map(
+    rows.filter((row) => !row.spawned && !row.catalog_key).map((row) => [row.name.toLocaleLowerCase(), row.id])
+  );
+  const catalogRows = new Map(rows.flatMap((row) => (row.catalog_key ? [[row.catalog_key, row.id] as const] : [])));
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const npcState = (row: { name: string; notes: string; statblock_json: string }) =>
-    digestOf(row.name, row.notes, row.statblock_json);
+  const npcState = (row: {
+    spawned: number;
+    name: string;
+    notes: string;
+    statblock_json: string;
+    catalog_key: string | null;
+    source_catalog_key: string | null;
+  }) =>
+    row.spawned
+      ? digestOf(row.name, row.notes, row.statblock_json, "spawned", row.source_catalog_key ?? "")
+      : row.catalog_key
+        ? digestOf(row.name, row.notes, row.statblock_json, row.catalog_key)
+        : row.source_catalog_key
+          ? digestOf(row.name, row.notes, row.statblock_json, "copy", row.source_catalog_key)
+          : digestOf(row.name, row.notes, row.statblock_json);
 
+  let availableKeys: Set<string> | undefined;
   for (const npc of campaign.npcs) {
     const sourceStatblock = JSON.stringify(npc.statblock);
-    const source = digestOf(npc.name, npc.notes, sourceStatblock);
+    const catalogKey = campaign.manifest.system === system.id ? npc.catalogKey : undefined;
+    const sourceKey = campaign.manifest.system === system.id ? npc.sourceCatalogKey : undefined;
+    const requiredKey = catalogKey ?? sourceKey;
+    if (requiredKey && !(availableKeys ??= new Set(roomNpcCatalog(system.id, roomId).map(npcKey))).has(requiredKey)) {
+      skipped.push(`${npc.path}: its NPC source is unavailable in this room.`);
+      counts.skipped++;
+      continue;
+    }
+    const source = npcState({
+      spawned: Number(Boolean(npc.spawned)),
+      name: npc.name,
+      notes: npc.notes,
+      statblock_json: sourceStatblock,
+      source_catalog_key: sourceKey ?? null,
+      catalog_key: catalogKey ?? null
+    });
     const issues = npcStatblockIssues(definition, npc.statblock);
     const statblockJson = issues.size
       ? JSON.stringify(Object.fromEntries(Object.entries(npc.statblock).filter(([key]) => !issues.has(key))))
@@ -817,7 +858,15 @@ function applyNpcs(
     // Also repair a previous import that kept wrongly typed fields, provided
     // the row still matches the state left by that import.
     const canUpdate = verdict.state === "updatable" || verdict.state === "unchanged";
-    const match = verdict.state === "fresh" ? existing.get(npc.name.toLocaleLowerCase()) : verdict.rowId;
+    const catalogMatch = catalogKey ? catalogRows.get(catalogKey) : undefined;
+    const match =
+      verdict.state === "fresh"
+        ? catalogKey
+          ? catalogMatch
+          : npc.spawned
+            ? undefined
+            : existing.get(npc.name.toLocaleLowerCase())
+        : verdict.rowId;
     const effective = canUpdate ? "replace" : policy;
     if (match && effective === "skip") {
       // Resolves to the row the room already held, so an encounter naming this
@@ -834,32 +883,39 @@ function applyNpcs(
       skipped.push(`${npc.path}: ${details} The rest of the NPC was imported.`);
     }
 
+    const catalog_key =
+      catalogKey && (catalogMatch === undefined || (catalogMatch === match && effective === "replace"))
+        ? catalogKey
+        : null;
+    const copyKey = catalog_key ? null : (sourceKey ?? catalogKey ?? null);
+    const storedState = {
+      spawned: Number(Boolean(npc.spawned)),
+      source_catalog_key: copyKey,
+      name: npc.name,
+      notes: npc.notes,
+      statblock_json: statblockJson,
+      catalog_key
+    };
     if (match && effective === "replace") {
       db.prepare(
-        "UPDATE custom_npcs SET name = ?, notes = ?, statblock_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
-      ).run(npc.name, npc.notes, statblockJson, match);
+        "UPDATE custom_npcs SET name = ?, notes = ?, statblock_json = ?, catalog_key = ?, source_catalog_key = ?, spawned = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+      ).run(npc.name, npc.notes, statblockJson, catalog_key, copyKey, storedState.spawned, match);
+      if (catalog_key) catalogRows.set(catalog_key, match);
+      const previousKey = byId.get(match)?.catalog_key;
+      if (previousKey && previousKey !== catalog_key) catalogRows.delete(previousKey);
       npcIds.set(npc.path, match);
-      ledger.record(
-        "npcs",
-        npc.path,
-        match,
-        source,
-        npcState({ name: npc.name, notes: npc.notes, statblock_json: statblockJson })
-      );
+      ledger.record("npcs", npc.path, match, source, npcState(storedState));
       counts.replaced += 1;
       continue;
     }
     const row = db
-      .prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json) VALUES (?, ?, ?, ?, ?)")
-      .run(roomId, accountId, npc.name, npc.notes, statblockJson);
+      .prepare(
+        "INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, catalog_key, source_catalog_key, spawned) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .run(roomId, accountId, npc.name, npc.notes, statblockJson, catalog_key, copyKey, storedState.spawned);
+    if (catalog_key) catalogRows.set(catalog_key, Number(row.lastInsertRowid));
     npcIds.set(npc.path, Number(row.lastInsertRowid));
-    ledger.record(
-      "npcs",
-      npc.path,
-      Number(row.lastInsertRowid),
-      source,
-      npcState({ name: npc.name, notes: npc.notes, statblock_json: statblockJson })
-    );
+    ledger.record("npcs", npc.path, Number(row.lastInsertRowid), source, npcState(storedState));
     counts.added += 1;
   }
 }
@@ -895,13 +951,19 @@ function applyItems(
     Object.values(readItemCatalog(system).lists).flatMap((entries) => entries.map((item) => item.id))
   );
 
+  const enabled = roomSystemConfiguration(roomId)?.resolved.moduleIds ?? [];
   for (const input of added) {
+    if (input.requires?.some((id) => !enabled.includes(id))) {
+      skipped.push(`${input.name}: its required modules are unavailable.`);
+      counts.skipped++;
+      continue;
+    }
     if (!lists.has(input.listKey)) {
       skipped.push(`"${input.name}" belongs to a list called "${input.listKey}", which this system has not got.`);
       counts.skipped += 1;
       continue;
     }
-    const row = writeRoomItem(roomId, accountId, input.listKey, readRoomItem(system, roomId, input));
+    const row = writeRoomItem(roomId, accountId, input.listKey, readRoomItem(system, roomId, input, input.requires));
     if (input.key) itemIds.set(`items/index.json#${input.key}`, row.item_id);
     counts.added += 1;
   }
@@ -1265,9 +1327,13 @@ function applyEncounters(
         continue;
       }
 
-      const template = npcId
-        ? statblockOf(one<{ statblock_json: string }>("SELECT statblock_json FROM custom_npcs WHERE id = ?", npcId))
-        : {};
+      const npc = npcId
+        ? one<{ catalog_key: string | null; notes: string; statblock_json: string }>(
+            "SELECT catalog_key, notes, statblock_json FROM custom_npcs WHERE id = ?",
+            npcId
+          )
+        : undefined;
+      const template = statblockOf(npc);
       const overrides = Object.entries(combatant.statblockText ?? {}).filter(([key]) => {
         if (editableNpcFields.has(key)) return true;
         skipped.push(`${encounter.path}: this system does not allow editing NPC field "${key}" in an encounter.`);
@@ -1312,7 +1378,9 @@ function applyEncounters(
       ).run(
         encounterId,
         npcId ? "npc" : "hireling",
-        npcId ?? null,
+        npc?.catalog_key
+          ? spawnedNpcId(roomId, accountId, name, npc.notes, npc.statblock_json, npc.catalog_key)
+          : (npcId ?? null),
         hirelingId ?? null,
         name,
         side,

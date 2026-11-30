@@ -389,7 +389,11 @@ export function LibraryModal({
                 return (
                   <article className={`library-item${active ? " is-active" : ""}`} key={item.id}>
                     <div className="library-thumb">
-                      {isMarkdownAsset(item) ? <FileText /> : <img src={item.url} alt="" />}
+                      {isMarkdownAsset(item) ? (
+                        <FileText />
+                      ) : (
+                        <img src={item.thumbnailUrl ?? item.url} alt="" loading="lazy" decoding="async" />
+                      )}
                       <span className="library-kind">{mediaKindLabel(item.kind)}</span>
                       {active && (
                         <span className="library-active-badge">

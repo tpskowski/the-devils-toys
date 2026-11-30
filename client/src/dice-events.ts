@@ -1,6 +1,20 @@
 import type { DicePresentation } from "@devils-toys/shared";
 
 export const DICE_EVENT = "devils-dice-roll";
+export const DICE_QUEUE_LIFETIME = 15_000;
+
+export interface QueuedDiceAnimation {
+  animation: DicePresentation;
+  receivedAt: number;
+}
+
+export function takeNextDiceAnimation(queue: QueuedDiceAnimation[], now: number, heldId?: string) {
+  while (queue.length && now - queue[0].receivedAt > DICE_QUEUE_LIFETIME) queue.shift();
+  if (!heldId) return queue.shift();
+  const index = queue.findIndex(({ animation }) => animation.id === heldId || animation.continues === heldId);
+  return index < 0 ? undefined : queue.splice(index, 1)[0];
+}
+
 export function receiveDice(animation: DicePresentation) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(DICE_EVENT, { detail: animation }));
 }

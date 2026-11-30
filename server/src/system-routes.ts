@@ -135,14 +135,14 @@ function installValidated(
   if (change && acknowledgeBreaking !== change.fingerprint) throw new BreakingSystemChangeRequired(change);
 
   const previousDefinition = hasSystem(content.system.id) ? systemOrThrow(content.system.id) : undefined;
-  const roomUpgrades = planRoomConfigurationUpgrade(previousDefinition, content.system);
+  db.exec("BEGIN IMMEDIATE");
   try {
+    const roomUpgrades = planRoomConfigurationUpgrade(previousDefinition, content.system);
     const result = writeSystemBundle(content, () => {
-      db.exec("BEGIN IMMEDIATE");
       try {
-        applyRoomConfigurationUpgrade(roomUpgrades);
         recordInstalledSystem({ id: content.system.id, name: content.system.name, manifest, installedBy });
         loadInstalledSystem(content.system.id);
+        applyRoomConfigurationUpgrade(roomUpgrades);
         db.exec("COMMIT");
       } catch (error) {
         rollbackInstallTransaction(error);
@@ -171,6 +171,7 @@ function installValidated(
       if (previousDefinition) registerSystem(previousDefinition);
       else unregisterSystem(content.system.id);
     }
+    if (db.isTransaction) rollbackInstallTransaction(error);
     throw error;
   }
 }

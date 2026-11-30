@@ -143,6 +143,25 @@ it("filters profiles/kinds by the room and seeds only universal defaults on expl
   });
 });
 
+it("purges disabled kinds and profiles only after confirmation", async () => {
+  enable();
+  for (const [name, kind, profile] of [
+    ["ordinary", "vehicle", "basic"],
+    ["powered", "vehicle", "powered"],
+    ["companion", "companion", undefined]
+  ]) {
+    const result = await request("/assets", "POST", { name, kind, sheet: profile ? { $profile: profile } : {} });
+    expect(result.status).toBe(201);
+  }
+  const base = { base: "base", modules: [], resolutions: {} };
+  expect(() => setRoomSystemConfiguration(room, base, 1)).toThrow();
+  expect(setRoomSystemConfiguration(room, base, 0, true)).toHaveProperty("status", 409);
+  expect(setRoomSystemConfiguration(room, base, 1, true)).toHaveProperty("status", 409);
+  db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?").run(room);
+  setRoomSystemConfiguration(room, base, 1, true);
+  setRoomSystemConfiguration(room, { ...base, modules: ["addon"] }, 2);
+  expect(db.prepare("SELECT name FROM group_assets WHERE room_id = ?").all(room)).toEqual([{ name: "ordinary" }]);
+});
 it("changes the profile without converting, reseeding or discarding manual values, and rejects stale saves", async () => {
   const created = await (
     await request("/assets", "POST", { kind: "vehicle", sheet: { speed: 4, armor: 1, note: "Preserve" } })

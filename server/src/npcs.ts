@@ -18,19 +18,54 @@ import { roomSystemConfiguration } from "./system-composition.js";
 
 export const npcRouter = express.Router();
 
+/** Encounter instances share a spawned NPC row, independent of the editable template. */
+export function spawnedNpcId(
+  roomId: number,
+  accountId: number,
+  name: string,
+  notes: string,
+  statblockJson: string,
+  key: string
+) {
+  const existing = one<{ id: number }>(
+    "SELECT id FROM custom_npcs WHERE room_id = ? AND name = ? AND spawned = 1 AND source_catalog_key = ?",
+    roomId,
+    name,
+    key
+  );
+  if (existing) return existing.id;
+  const result = db
+    .prepare(
+      "INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, spawned, source_catalog_key) VALUES (?, ?, ?, ?, ?, 1, ?)"
+    )
+    .run(roomId, accountId, name, notes, statblockJson, key);
+  return Number(result.lastInsertRowid);
+}
+
 export type CatalogNpc = Partial<Pick<NpcCatalogueEntry, "id" | "statblock">> &
   Pick<NpcCatalogueEntry, "name" | "markdown">;
 
-export function npcCatalog(system: SystemId, configuration?: SystemConfiguration): CatalogNpc[] {
+export function npcCatalog(
+  system: SystemId,
+  configuration?: SystemConfiguration,
+  excludeModules?: ReadonlySet<string>
+): CatalogNpc[] {
   const metadata = systemOrThrow(system).npcCatalog;
+  const composition = systemOrThrow(system).composition;
+  const enabled = new Set(
+    composition
+      ? resolveSystemConfiguration(composition, configuration).moduleIds.filter((id) => !excludeModules?.has(id))
+      : []
+  );
   if (metadata.entries) {
-    const composition = systemOrThrow(system).composition;
-    const enabled = new Set(composition ? resolveSystemConfiguration(composition, configuration).moduleIds : []);
     return metadata.entries
       .filter((entry) => (entry.requires ?? []).every((id) => enabled.has(id)))
       .map(({ requires: _requires, ...entry }) => entry);
   }
-  const lines = systemMarkdown(system, configuration).split("\n");
+  const contentIds = excludeModules
+    ? composition?.modules.filter((module) => enabled.has(module.id)).flatMap((module) => module.contentModules)
+    : undefined;
+  const lines = systemMarkdown(system, configuration, contentIds).split("\n");
   const rootIndex = lines.findIndex((line) => {
     const match = /^(#+)\s+(.+?)\s*$/.exec(line);
     return match?.[2].toLocaleLowerCase() === metadata.heading.toLocaleLowerCase();
@@ -68,10 +103,35 @@ export function findCatalogNpc(system: SystemId, roomId: number, selection: { id
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function parseStatblock(json: string | null | undefined) {
+export function catalogKey(entry: Pick<CatalogNpc, "id" | "name">) {
+  return entry.id ? `id:${entry.id}` : `name:${entry.name}`;
+}
+
+export function roomCatalogNpc(system: SystemId, roomId: number, selection: { id?: string; name?: string }) {
+  const entry = findCatalogNpc(system, roomId, selection);
+  if (!entry) return undefined;
+  const key = catalogKey(entry);
+  const override = one<{ name: string; notes: string; statblock_json: string }>(
+    "SELECT name, notes, statblock_json FROM custom_npcs WHERE room_id = ? AND catalog_key = ?",
+    roomId,
+    key
+  );
+  return override
+    ? {
+        name: override.name,
+        markdown: override.notes,
+        statblock: parseStatblock(override.statblock_json),
+        catalogKey: key
+      }
+    : { ...entry, catalogKey: key };
+}
+
+function parseStatblock(json: string | null | undefined): Record<string, string | number> {
   try {
     const parsed: unknown = JSON.parse(json ?? "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, string | number>)
+      : {};
   } catch {
     return {};
   }
@@ -143,8 +203,9 @@ npcRouter.get("/rooms/:roomId/npcs", requireAuth, (req: AuthedRequest, res) => {
     statblock_json: string;
     revealed: number;
     updated_at: string;
+    catalog_key: string | null;
   }>(
-    "SELECT id, name, notes, statblock_json, revealed, updated_at FROM custom_npcs WHERE room_id = ? AND spawned = 0 ORDER BY name",
+    "SELECT id, name, notes, statblock_json, revealed, updated_at, catalog_key FROM custom_npcs WHERE room_id = ? AND spawned = 0 ORDER BY name",
     roomId
   ).map((item) => ({
     id: item.id,
@@ -152,12 +213,24 @@ npcRouter.get("/rooms/:roomId/npcs", requireAuth, (req: AuthedRequest, res) => {
     notes: item.notes,
     statblock: parseStatblock(item.statblock_json),
     revealed: Boolean(item.revealed),
+    catalogKey: item.catalog_key,
     updatedAt: item.updated_at
   }));
+  const catalog = roomNpcCatalog(system, roomId);
+  const available = new Set(catalog.map(catalogKey));
+  const customized = new Set(custom.map((npc) => npc.catalogKey));
+  const definition = systemOrThrow(system).npcStatblock;
   res.json({
-    catalog: roomNpcCatalog(system, roomId),
-    custom,
-    portraits: system === "outgunned" && systemOrThrow(system).npcStatblock.fields.some((f) => f.key === "portrait")
+    catalog: catalog
+      .filter((entry) => !customized.has(catalogKey(entry)))
+      .map((entry) => ({
+        ...entry,
+        catalogKey: catalogKey(entry),
+        statblock: entry.statblock ?? parseNpcStatblock(system, entry.markdown).fields
+      })),
+    custom: custom.filter((npc) => !npc.catalogKey || available.has(npc.catalogKey)),
+    definition,
+    portraits: system === "outgunned" && definition.fields.some((f) => f.key === "portrait")
   });
 });
 
@@ -287,16 +360,18 @@ npcRouter.post("/rooms/:roomId/npcs/:npcId/reveal", requireAuth, (req: AuthedReq
 npcRouter.post("/rooms/:roomId/npcs/:npcId/clone", requireAuth, (req: AuthedRequest, res) => {
   const roomId = room(req, res);
   if (!roomId) return;
-  const source = one<{ name: string; notes: string; statblock_json: string }>(
-    "SELECT name, notes, statblock_json FROM custom_npcs WHERE id = ? AND room_id = ?",
+  const source = one<{ name: string; notes: string; statblock_json: string; source: string | null }>(
+    "SELECT name, notes, statblock_json, COALESCE(catalog_key, source_catalog_key) AS source FROM custom_npcs WHERE id = ? AND room_id = ?",
     Number(req.params.npcId),
     roomId
   );
   if (!source) return res.status(404).json({ error: "Custom NPC not found." });
   const name = `${source.name} (copy)`.slice(0, 100);
   const result = db
-    .prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json) VALUES (?, ?, ?, ?, ?)")
-    .run(roomId, req.account!.id, name, source.notes, source.statblock_json);
+    .prepare(
+      "INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, source_catalog_key) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .run(roomId, req.account!.id, name, source.notes, source.statblock_json, source.source);
   broadcastRoom(roomId, { type: "npcs-updated" });
   res.status(201).json({
     npc: {
@@ -325,8 +400,8 @@ npcRouter.post("/rooms/:roomId/npcs/:npcId/copy-to", requireAuth, (req: AuthedRe
   const targetId = parsed.data.roomId;
   if (targetId === roomId) return res.status(400).json({ error: "That is the room it is already in." });
   if (!roomConfigAccess(req.account!, targetId)) return res.status(404).json({ error: "Room not found." });
-  const source = one<{ name: string; notes: string; statblock_json: string }>(
-    "SELECT name, notes, statblock_json FROM custom_npcs WHERE id = ? AND room_id = ? AND spawned = 0",
+  const source = one<{ name: string; notes: string; statblock_json: string; source: string | null }>(
+    "SELECT name, notes, statblock_json, COALESCE(catalog_key, source_catalog_key) AS source FROM custom_npcs WHERE id = ? AND room_id = ? AND spawned = 0",
     Number(req.params.npcId),
     roomId
   );
@@ -334,9 +409,16 @@ npcRouter.post("/rooms/:roomId/npcs/:npcId/copy-to", requireAuth, (req: AuthedRe
   const systemOf = (id: number) => one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", id)!.system;
   if (systemOf(roomId) !== systemOf(targetId))
     return res.status(409).json({ error: "Both rooms must run the same system." });
+  if (
+    source.source &&
+    !roomNpcCatalog(systemOf(targetId), targetId).some((entry) => catalogKey(entry) === source.source)
+  )
+    return res.status(409).json({ error: "Enable the NPC’s source module in the destination room first." });
   const result = db
-    .prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json) VALUES (?, ?, ?, ?, ?)")
-    .run(targetId, req.account!.id, source.name, source.notes, source.statblock_json);
+    .prepare(
+      "INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, source_catalog_key) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .run(targetId, req.account!.id, source.name, source.notes, source.statblock_json, source.source);
   broadcastRoom(targetId, { type: "npcs-updated" });
   res.status(201).json({
     npc: {
@@ -359,12 +441,14 @@ npcRouter.post("/rooms/:roomId/npcs/from-catalog", requireAuth, (req: AuthedRequ
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a built-in bestiary entry." });
   const system = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!.system;
-  const entry = findCatalogNpc(system, roomId, parsed.data);
+  const entry = roomCatalogNpc(system, roomId, parsed.data);
   if (!entry) return res.status(404).json({ error: "Built-in bestiary entry not found." });
   const fields = entry.statblock ?? parseNpcStatblock(system, entry.markdown).fields;
   const result = db
-    .prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json) VALUES (?, ?, ?, ?, ?)")
-    .run(roomId, req.account!.id, entry.name, entry.markdown, JSON.stringify(fields));
+    .prepare(
+      "INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, source_catalog_key) VALUES (?, ?, ?, ?, ?, ?)"
+    )
+    .run(roomId, req.account!.id, entry.name, entry.markdown, JSON.stringify(fields), entry.catalogKey);
   broadcastRoom(roomId, { type: "npcs-updated" });
   res.status(201).json({
     npc: {
@@ -381,13 +465,73 @@ npcRouter.post("/rooms/:roomId/npcs/from-catalog", requireAuth, (req: AuthedRequ
   });
 });
 
+npcRouter.put("/rooms/:roomId/npcs/catalog/:key", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = room(req, res);
+  if (!roomId) return;
+  const system = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!.system;
+  const key = req.params.key;
+  if (
+    typeof key !== "string" ||
+    roomNpcCatalog(system, roomId).filter((entry) => catalogKey(entry) === key).length !== 1
+  )
+    return res.status(404).json({ error: "NPC template not found." });
+  const parsed = z
+    .object({
+      name: z.string().trim().min(1).max(100),
+      notes: z.string().max(10000),
+      statblock: z.record(z.union([z.string(), z.number()]))
+    })
+    .safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Give the NPC a name and valid notes." });
+  const { name, notes, statblock } = parsed.data;
+  const statblockError = validateStatblock(system, statblock);
+  if (statblockError) return res.status(400).json({ error: statblockError });
+  const saved = db
+    .prepare(
+      `INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, catalog_key)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(room_id, catalog_key) DO UPDATE SET name = excluded.name, notes = excluded.notes,
+       statblock_json = excluded.statblock_json, updated_at = CURRENT_TIMESTAMP
+     RETURNING id`
+    )
+    .get(roomId, req.account!.id, name, notes, JSON.stringify(statblock), key);
+  broadcastRoom(roomId, { type: "npcs-updated" });
+  res.json({ npc: saved });
+});
+
+export function deleteRoomNpc(roomId: number, npcId: number, accountId: number) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Older campaign imports linked combatants directly to a template override.
+    const linked = all<{ name: string; notes: string; statblock_json: string; catalog_key: string }>(
+      `SELECT DISTINCT c.name, n.notes, n.statblock_json, n.catalog_key
+       FROM custom_npcs n JOIN encounter_combatants c ON c.npc_id = n.id
+       WHERE n.room_id = ? AND n.id = ? AND n.catalog_key IS NOT NULL`,
+      roomId,
+      npcId
+    );
+    for (const row of linked) {
+      const spawned = spawnedNpcId(roomId, accountId, row.name, row.notes, row.statblock_json, row.catalog_key);
+      db.prepare("UPDATE encounter_combatants SET npc_id = ? WHERE npc_id = ? AND name = ?").run(
+        spawned,
+        npcId,
+        row.name
+      );
+    }
+    const result = db.prepare("DELETE FROM custom_npcs WHERE id = ? AND room_id = ?").run(npcId, roomId);
+    db.exec("COMMIT");
+    return result.changes;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 npcRouter.delete("/rooms/:roomId/npcs/:npcId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = room(req, res);
   if (!roomId) return;
-  const result = db
-    .prepare("DELETE FROM custom_npcs WHERE id = ? AND room_id = ?")
-    .run(Number(req.params.npcId), roomId);
-  if (!result.changes) return res.status(404).json({ error: "Custom NPC not found." });
+  if (!deleteRoomNpc(roomId, Number(req.params.npcId), req.account!.id))
+    return res.status(404).json({ error: "Custom NPC not found." });
   broadcastRoom(roomId, { type: "npcs-updated" });
   broadcastRoom(roomId, { type: "encounters-updated" });
   res.status(204).end();

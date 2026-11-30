@@ -29,7 +29,7 @@ import { roomHirelings } from "./group.js";
 import { groupRow, publicHireling, type SheetRow } from "./group-rows.js";
 import { broadcastRoom } from "./realtime.js";
 import { presentDice, withRoomDice } from "./dice-3d.js";
-import { findCatalogNpc, validateStatblock } from "./npcs.js";
+import { catalogKey, roomNpcCatalog, roomCatalogNpc, spawnedNpcId, validateStatblock } from "./npcs.js";
 import { editableEncounterNpcTextFields, parseNpcStatblock } from "./npc-statblocks.js";
 import { systemOrThrow } from "./systems.js";
 import { isCoreCombatRoom } from "./core-combat.js";
@@ -856,7 +856,7 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
   let hirelingId: number | null = null;
   let npcId: number | null = null;
   let snapshot: Record<string, unknown> = {};
-  let catalogMarkdown: string | undefined;
+  let catalogSpawn: { key: string; notes: string } | undefined;
   if (body.kind === "character") {
     const visible = findVisibleCharacter(req.account!.id, roomId, body.characterId!);
     if (!visible) return res.status(404).json({ error: "Character not found." });
@@ -874,19 +874,23 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
       sourceName = body.newNpc.name;
       snapshot = body.newNpc.statblock;
     } else if (body.catalogId !== undefined || body.catalogName !== undefined) {
-      const entry = findCatalogNpc(existing.context.system, roomId, { id: body.catalogId, name: body.catalogName });
+      const entry = roomCatalogNpc(existing.context.system, roomId, { id: body.catalogId, name: body.catalogName });
       if (!entry) return res.status(404).json({ error: "Built-in bestiary entry not found." });
-      catalogMarkdown = entry.markdown;
+      catalogSpawn = { key: entry.catalogKey, notes: entry.markdown };
       sourceName = body.name ?? entry.name;
       snapshot = entry.statblock ?? parseNpcStatblock(existing.context.system, entry.markdown).fields;
     } else {
-      const npc = one<{ id: number; name: string; statblock_json: string }>(
-        "SELECT id, name, statblock_json FROM custom_npcs WHERE id = ? AND room_id = ?",
+      const npc = one<{ id: number; name: string; notes: string; statblock_json: string; catalog_key: string | null }>(
+        "SELECT id, name, notes, statblock_json, catalog_key FROM custom_npcs WHERE id = ? AND room_id = ?",
         body.npcId!,
         roomId
       );
       if (!npc) return res.status(404).json({ error: "Custom NPC not found." });
-      npcId = npc.id;
+      if (npc.catalog_key) {
+        if (!roomNpcCatalog(existing.context.system, roomId).some((entry) => catalogKey(entry) === npc.catalog_key))
+          return res.status(404).json({ error: "NPC template is unavailable in this room." });
+        catalogSpawn = { key: npc.catalog_key, notes: npc.notes };
+      } else npcId = npc.id;
       sourceName = body.name ?? npc.name;
       snapshot = statblock(npc.statblock_json);
     }
@@ -899,24 +903,15 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
         .run(roomId, req.account!.id, body.newNpc.name, body.newNpc.notes, JSON.stringify(snapshot));
       npcId = Number(created.lastInsertRowid);
     }
-    if (catalogMarkdown !== undefined) {
-      // One spawned record per bestiary entry per room. Adding a third goblin
-      // reuses the record and gets its own combatant, rather than leaving three
-      // identical rows behind.
-      const existingSpawn = one<{ id: number }>(
-        "SELECT id FROM custom_npcs WHERE room_id = ? AND name = ? AND spawned = 1",
+    if (catalogSpawn) {
+      npcId = spawnedNpcId(
         roomId,
-        sourceName
+        req.account!.id,
+        sourceName,
+        catalogSpawn.notes,
+        JSON.stringify(snapshot),
+        catalogSpawn.key
       );
-      if (existingSpawn) npcId = existingSpawn.id;
-      else {
-        const result = db
-          .prepare(
-            "INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, spawned) VALUES (?, ?, ?, ?, ?, 1)"
-          )
-          .run(roomId, req.account!.id, sourceName, catalogMarkdown, JSON.stringify(snapshot));
-        npcId = Number(result.lastInsertRowid);
-      }
     }
     const hpKey = systemOrThrow(existing.context.system).npcStatblock.hitPointsKey;
     const hp = body.kind === "npc" && typeof snapshot[hpKey] === "number" ? Number(snapshot[hpKey]) : null;

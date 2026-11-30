@@ -166,7 +166,7 @@ export function EncounterMap({
         }}
       >
         <CombatantAvatar combatant={combatant} />
-        <span>{combatant.name}</span>
+        <span className="encounter-token-name">{combatant.name}</span>
       </button>
     );
   }

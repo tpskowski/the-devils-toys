@@ -68,7 +68,12 @@ export type RoomItemInput = z.infer<typeof roomItemInput>;
  * a weapon typed in here is judged a weapon by the same rules — not by a second,
  * looser reading kept for hand-written gear.
  */
-export function readRoomItem(system: SystemId, roomId: number, input: RoomItemInput): CharacterItem {
+export function readRoomItem(
+  system: SystemId,
+  roomId: number,
+  input: RoomItemInput,
+  requires?: string[]
+): CharacterItem {
   const definition = systemForRoom(roomId).characterSheet.lists.find((list) => list.key === input.listKey);
   const reading = classifyItem({
     name: input.name,
@@ -81,6 +86,7 @@ export function readRoomItem(system: SystemId, roomId: number, input: RoomItemIn
   const label = input.spec ? `${input.name} (${input.spec})` : input.name;
   return {
     id: roomItemId(roomId, input.name, input.spec),
+    ...(requires?.length ? { requires } : {}),
     category: input.category,
     name: input.name,
     spec: input.spec,
