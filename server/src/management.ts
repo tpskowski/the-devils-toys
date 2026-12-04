@@ -1,3 +1,4 @@
+import { accountRoleSchema, usernameSchema } from "./account-schema.js";
 import { createPasswordReset } from "./password-resets.js";
 import express from "express";
 import bcrypt from "bcryptjs";
@@ -71,13 +72,6 @@ interface ManagedCharacter {
   portrait_stored_name: string | null;
   updated_at: string;
 }
-
-const usernameSchema = z
-  .string()
-  .trim()
-  .min(2)
-  .max(32)
-  .regex(/^[a-zA-Z0-9._-]+$/, "Use letters, numbers, dots, dashes, or underscores.");
 
 const asyncRoute =
   (handler: (req: AuthedRequest, res: express.Response) => Promise<unknown> | unknown) =>
@@ -376,7 +370,7 @@ managementRouter.post(
       .object({
         username: usernameSchema,
         password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128),
-        role: z.enum(["admin", "gm", "player"]).default("player")
+        role: accountRoleSchema.default("player")
       })
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid account." });

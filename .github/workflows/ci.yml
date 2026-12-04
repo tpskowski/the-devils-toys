@@ -31,6 +31,13 @@ jobs:
       # be describing an interface that had moved on. It starts its own server.
       - run: npm run playwright:install
       - run: npm run test:e2e
+      - name: Run the accounts CLI with production dependencies
+        env:
+          DEVILS_TOYS_DATA_DIR: ${{ runner.temp }}/accounts-cli-data
+        run: |
+          npm prune --omit=dev
+          export CLI_TEST_PASSWORD="$(openssl rand -hex 24)"
+          npm run accounts -- ensure TestAdmin --role admin --password-env CLI_TEST_PASSWORD
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -20,7 +20,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/client/dist ./client/dist
 COPY --from=build /app/tables-client/dist ./tables-client/dist
 COPY --from=build /app/server/dist ./server/dist
-COPY --from=build /app/server/package.json ./server/package.json
+COPY --from=build /app/server/package.json /app/server/accounts.mjs ./server/
 # No rulebooks: the image ships no game system. What is left in `raw/tables` is
 # the repository table sets, which are not owned by any system. A system's own
 # rules and tables arrive when an admin installs it, and live under /data.
