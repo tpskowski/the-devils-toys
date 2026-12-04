@@ -32,6 +32,32 @@ password or change your own role — see
 Room access is a separate step, in the account's own record. You can create
 every account you need before any room exists.
 
+### Provisioning accounts from the command line
+
+Run the accounts CLI on the server machine, using the same `DEVILS_TOYS_DATA_DIR` as the app.
+You can provision accounts after building, before the server starts, or while it is running.
+For sandbox setup, supply the username and password in the environment:
+
+```sh
+npm run accounts -- ensure "$DEVILS_TOYS_GM_USERNAME" --role admin --password-env DEVILS_TOYS_GM_PASSWORD
+```
+
+The argument to `--password-env` is the variable's name. Its value must be a single
+line. Leading and trailing spaces are part of the password. To enter and confirm the
+password at a hidden prompt, omit that option:
+
+```sh
+npm run accounts -- ensure Warden --role gm
+```
+
+Choose `admin` for the privileges of the first GM created through browser setup.
+The other roles are `gm` and `player`. Creating any account closes browser setup,
+so include an admin when provisioning a fresh database.
+
+If the username already has the requested role, the command succeeds and preserves
+its password and sessions. A different existing role produces an error. Use the
+password reset or role management workflows for deliberate changes.
+
 ## Invitations, and what they quietly do
 
 The other way in is an invitation link, made by a room's GM from inside the
