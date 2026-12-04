@@ -147,9 +147,19 @@ const npcSchema = z
   .object({
     name: z.string().trim().min(1).max(100),
     notes: z.string().max(10000).default(""),
-    statblock: z.record(z.union([z.string(), z.number()])).default({})
+    statblock: z.record(z.union([z.string(), z.number()])).default({}),
+    spawned: z.boolean().optional(),
+    sourceCatalogKey: z
+      .string()
+      .regex(/^(?:id|name):.+$/s)
+      .optional(),
+    catalogKey: z
+      .string()
+      .regex(/^(?:id|name):.+$/s)
+      .optional()
   })
-  .strict();
+  .strict()
+  .refine((npc) => !(npc.spawned && npc.catalogKey), "A spawned NPC cannot be a catalogue override.");
 
 /**
  * A room's own gear, as `items/index.json`.
@@ -169,6 +179,7 @@ const itemsSchema = z
               .string()
               .regex(/^[a-z0-9][a-z0-9-]{0,80}$/)
               .optional(),
+            requires: z.array(z.string().min(1)).optional(),
             listKey: z.string().min(1).max(80),
             name: z.string().trim().min(1).max(120),
             spec: z.string().trim().max(200).default(""),

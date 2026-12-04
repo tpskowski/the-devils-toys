@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { DicePresentation } from "@devils-toys/shared";
-import { DICE_EVENT, DiceInbox } from "./dice-events";
+import {
+  DICE_EVENT,
+  DICE_QUEUE_LIFETIME,
+  DiceInbox,
+  takeNextDiceAnimation,
+  type QueuedDiceAnimation
+} from "./dice-events";
 import { DiceRollSound } from "./dice-sound";
 import type { DiceRenderer } from "./dice-renderer";
 import "./dice-3d.css";
@@ -35,9 +41,12 @@ export function DiceOverlay({
     let displayedId: string | undefined;
     let retainedId = retainedRoll.current?.id;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-    const queue: { animation: DicePresentation; receivedAt: number }[] = [];
+    const queue: QueuedDiceAnimation[] = [];
     const hasContinuation = (id: string) =>
-      queue.some(({ animation, receivedAt }) => animation.continues === id && performance.now() - receivedAt <= 15000);
+      queue.some(
+        ({ animation, receivedAt }) =>
+          animation.continues === id && performance.now() - receivedAt <= DICE_QUEUE_LIFETIME
+      );
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const bounds = () => {
       const stage = document.querySelector<HTMLElement>(".scene-stage .table-media-panel");
@@ -73,9 +82,10 @@ export function DiceOverlay({
     };
     const next = async () => {
       if (stopped || busy || document.hidden) return;
-      const entry = queue.shift();
-      if (entry && performance.now() - entry.receivedAt > 15000) return void next();
-      const roll = entry?.animation ?? retainedRoll.current;
+      const held = retainedRoll.current;
+      const heldId = held?.physics && !reduced.matches && !failed ? held.id : undefined;
+      const entry = takeNextDiceAnimation(queue, performance.now(), heldId);
+      const roll = entry?.animation ?? held;
       if (!roll || (!entry && (roll.id === displayedId || !roll.physics || reduced.matches || failed))) return;
       displayedId = roll.id;
       busy = true;

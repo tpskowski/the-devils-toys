@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { sampleDiceMotion } from "./dice-motion";
-import { cigaretteFaceUvs } from "./chinese-cigarettes-atlas";
-import { diceAtlasUrls } from "./dice-texture-assets";
+import { cigaretteFaceUvs, diceFaceTileUvs } from "./chinese-cigarettes-atlas";
+import { DICE_BODY_TILE, DICE_DECAL_OFFSET, diceTileUv } from "./chinese-cigarettes-layout";
+import { diceAtlasUrls, DICE_SWATCH_TILE, usesProjectedTexture } from "./dice-texture-assets";
 import { physicalGeometry, simulateDice } from "@devils-toys/shared/dice-physics";
 import {
+  diceFaceBasis,
   diceResultFaces,
-  standardDie,
   faceCenter,
   faceNormal,
   type DiceAppearance,
@@ -43,61 +44,203 @@ interface DieObject {
   size: number;
   kept: boolean;
 }
-function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: THREE.Texture): THREE.Group {
-  const geometry = geometryFor(die),
-    group = new THREE.Group();
+
+function roundedDieSurface(planeLimits: THREE.Vector3[], extent: number, roundedCube: boolean) {
+  const solid = new THREE.SphereGeometry(roundedCube ? 1 : extent, 80, 48);
+  const positions = solid.getAttribute("position");
+  const point = new THREE.Vector3();
+  for (let i = 0; i < positions.count; i++) {
+    point.fromBufferAttribute(positions, i);
+    if (roundedCube) {
+      // A power above two keeps the shape squarer while cutting back the corners.
+      const power = 2.5;
+      const profile = Math.abs(point.x) ** power + Math.abs(point.y) ** power + Math.abs(point.z) ** power;
+      point.multiplyScalar(extent / profile ** (1 / power));
+    }
+    let projection = 0;
+    for (const limit of planeLimits) projection = Math.max(projection, limit.dot(point));
+    if (projection > 1) point.multiplyScalar(1 / projection);
+    positions.setXYZ(i, point.x, point.y, point.z);
+  }
+  solid.computeVertexNormals();
+  return solid;
+}
+
+// Sample the same pigment field on both sides of every edge. Only the ink uses face UVs.
+function applyProjectedTexture(material: THREE.MeshStandardMaterial, swirl: boolean) {
+  material.customProgramCacheKey = () => (swirl ? "swirl" : "blocks");
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec3 pigmentPosition;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n pigmentPosition = position;");
+    const [left, top] = diceTileUv(DICE_SWATCH_TILE, 0, 1, 2);
+    const [right, bottom] = diceTileUv(DICE_SWATCH_TILE, 1, 0, 2);
+    shader.fragmentShader =
+      "varying vec3 pigmentPosition;\n" +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `vec3 p = pigmentPosition;
+       vec2 flow = vec2(0.81*p.x + 0.55*p.z - 0.21*p.y, 0.91*p.y + 0.34*p.z - 0.12*p.x);
+       ${swirl ? "flow += 0.14 * vec2(sin(2.4*p.y + p.z), cos(2.2*p.x - p.z));" : ""}
+       vec2 swatchUv = mix(vec2(${left}, ${top}), vec2(${right}, ${bottom}), clamp(0.5 + flow*0.33, 0.0, 1.0));
+       vec4 ink = texture2D(map, vMapUv);
+       diffuseColor.rgb *= mix(texture2D(map, swatchUv).rgb, ink.rgb, ink.a);`
+      );
+  };
+}
+
+function mapDiceTile(geometry: THREE.BufferGeometry, tile: number, padding: number) {
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, ...diceTileUv(tile, uv.getX(i), uv.getY(i), padding));
+  uv.needsUpdate = true;
+}
+
+function ridgeLabelGeometry(barrel: THREE.Vector3[], axis: THREE.Vector3, landingNormal: THREE.Vector3) {
+  let ridge = 0;
+  for (let i = 1; i < barrel.length; i++) {
+    if (barrel[i].dot(landingNormal) < barrel[ridge].dot(landingNormal)) ridge = i;
+  }
+  const edge = barrel[ridge];
+  const left = barrel[(ridge + barrel.length - 1) % barrel.length];
+  const right = barrel[(ridge + 1) % barrel.length];
+  const halfSize = 0.24;
+  const offset = landingNormal.clone().multiplyScalar(-0.003);
+  const across = (neighbor: THREE.Vector3) => {
+    const direction = neighbor.clone().sub(edge);
+    return edge.clone().addScaledVector(direction.addScaledVector(axis, -direction.dot(axis)).normalize(), halfSize);
+  };
+  // Fold one numeral at the ridge so each half sits on its own side.
+  const columns = [across(left), edge, across(right)];
   const positions: number[] = [];
   const uvs: number[] = [];
-  const faceUvs = atlas ? cigaretteFaceUvs(die, geometry) : undefined;
-  for (const [faceIndex, face] of geometry.faces.entries()) {
-    for (let i = 1; i < face.length - 1; i++) {
-      for (const index of [0, i, i + 1]) {
-        positions.push(...geometry.vertices[face[index]]);
-        if (faceUvs) uvs.push(...faceUvs[faceIndex][index]);
-      }
+  for (let i = 0; i < 2; i++) {
+    for (const [column, y] of [
+      [i, 0],
+      [i + 1, 0],
+      [i + 1, 1],
+      [i, 0],
+      [i + 1, 1],
+      [i, 1]
+    ]) {
+      const point = columns[column]
+        .clone()
+        .add(offset)
+        .addScaledVector(axis, (2 * y - 1) * halfSize);
+      positions.push(point.x, point.y, point.z);
+      uvs.push(column / 2, y);
     }
   }
-  const solid = new THREE.BufferGeometry();
-  solid.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  if (faceUvs) solid.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  solid.computeVertexNormals();
+  const label = new THREE.BufferGeometry();
+  label.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  label.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  return label;
+}
+
+export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: THREE.Texture): THREE.Group {
+  const geometry = geometryFor(die),
+    group = new THREE.Group();
+  const pentagonalPrism = die.shape === 7 && !die.custom?.geometry;
+  const roundedCube = die.shape === 24 && !die.custom?.geometry;
+  const spherical = !die.custom?.geometry && (die.shape === 14 || die.shape === 16);
+  const rounded = pentagonalPrism || roundedCube || spherical;
+  const planes = rounded ? geometry.faces.map((face) => vector(faceNormal(geometry, face))) : [];
+  const depths = planes.map((normal, index) => normal.dot(vector(geometry.vertices[geometry.faces[index][0]])));
+  const radius = spherical ? depths[0] * 1.11 : 0;
+  const texture = die.custom ? undefined : atlas;
+  const projected = !die.custom && usesProjectedTexture(appearance.texture);
+  const faceUvs = texture && !rounded ? cigaretteFaceUvs(die, geometry) : undefined;
+  let solid: THREE.BufferGeometry;
+  if (rounded) {
+    // Keep the numbered flats on the same planes used by the convex collider.
+    let extent = radius;
+    if (roundedCube) extent = 0.98 * Math.max(...geometry.vertices.flatMap((vertex) => vertex.map(Math.abs)));
+    if (pentagonalPrism) extent = 0.94;
+    const planeLimits = planes.map((plane, index) => plane.clone().divideScalar(depths[index]));
+    solid = roundedDieSurface(planeLimits, extent, roundedCube);
+    if (texture) mapDiceTile(solid, DICE_BODY_TILE, 8);
+  } else {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    for (const [faceIndex, face] of geometry.faces.entries()) {
+      const uv = texture && (faceUvs?.[faceIndex] ?? diceFaceTileUvs(die, geometry, face, DICE_BODY_TILE, 52));
+      for (let i = 1; i < face.length - 1; i++) {
+        for (const index of [0, i, i + 1]) {
+          positions.push(...geometry.vertices[face[index]]);
+          if (uv) uvs.push(...uv[index]);
+        }
+      }
+    }
+    solid = new THREE.BufferGeometry();
+    solid.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    if (texture) solid.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    solid.computeVertexNormals();
+  }
   const material = new THREE.MeshStandardMaterial({
-    color: faceUvs ? 0xffffff : appearance.body,
-    map: faceUvs ? atlas : null,
+    color: texture ? 0xffffff : appearance.body,
+    map: texture ?? null,
     roughness: appearance.finish === "matte" ? 0.82 : appearance.finish === "gloss" ? 0.22 : 0.48,
     metalness: 0.08,
-    flatShading: true
+    flatShading: !rounded
   });
+  if (projected && texture) applyProjectedTexture(material, appearance.texture === "shinji-swirl-v1");
   group.add(new THREE.Mesh(solid, material));
-  const edgeMaterial = new THREE.LineBasicMaterial({ color: appearance.accent, transparent: true, opacity: 0.48 });
-  group.add(new THREE.LineSegments(new THREE.EdgesGeometry(solid, 8), edgeMaterial));
+  if (!rounded && !projected) {
+    const edgeMaterial = new THREE.LineBasicMaterial({ color: appearance.accent, transparent: true, opacity: 0.48 });
+    group.add(new THREE.LineSegments(new THREE.EdgesGeometry(solid, 8), edgeMaterial));
+  }
   if (faceUvs) return group;
   const results = die.custom?.resultFaces ?? diceResultFaces(die.shape, geometry);
   const values = die.labels ?? Array.from({ length: die.shape }, (_, i) => i + 1);
-  const labels = new Map<number, THREE.CanvasTexture>();
-  const makeLabel = (face: number[], position: THREE.Vector3, value: number, size: number) => {
-    let texture = labels.get(value);
-    if (!texture) {
-      texture = labelTexture(value, appearance.ink, die.role === "tens" && die.shape === 10);
-      labels.set(value, texture);
+  const labels = new Map<number, THREE.Texture>();
+  const labelMesh = (plane: THREE.BufferGeometry, value: number) => {
+    let ink = texture;
+    if (ink) {
+      mapDiceTile(plane, DICE_DECAL_OFFSET + value - 1, 3);
+    } else {
+      ink = labels.get(value);
+      if (!ink) {
+        ink = labelTexture(value, appearance.ink, die.role === "tens" && die.shape === 10);
+        labels.set(value, ink);
+      }
     }
-    const plane = new THREE.Mesh(
-      new THREE.PlaneGeometry(size, size),
+    return new THREE.Mesh(
+      plane,
       new THREE.MeshBasicMaterial({
-        map: texture,
+        map: ink,
         transparent: true,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2
       })
     );
-    const normal = vector(faceNormal(geometry, face));
-    const right = vector(geometry.vertices[face[1]]).sub(vector(geometry.vertices[face[0]])).normalize();
-    const up = new THREE.Vector3().crossVectors(normal, right);
-    plane.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal));
-    plane.position.copy(position).addScaledVector(normal, 0.007);
+  };
+  const makeLabel = (face: number[], position: THREE.Vector3, value: number, size: number) => {
+    const plane = labelMesh(new THREE.PlaneGeometry(size, size), value);
+    const { normal, right, up } = diceFaceBasis(die, geometry, face);
+    const faceDirection = vector(normal);
+    plane.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vector(right), vector(up), faceDirection));
+    plane.position.copy(position).addScaledVector(faceDirection, 0.007);
     group.add(plane);
   };
+  if (pentagonalPrism) {
+    const corners = 5;
+    const lower = geometry.vertices.slice(0, corners).map(vector);
+    const upper = geometry.vertices.slice(corners).map(vector);
+    const axis = upper[0].clone().sub(lower[0]).normalize();
+    const barrel = lower.map((vertex, index) => vertex.clone().lerp(upper[index], 0.5));
+    for (const [outcome, faceIndex] of results.entries()) {
+      const face = geometry.faces[faceIndex];
+      const value = values[outcome];
+      if (face.length === corners) {
+        const otherEnd = geometry.faces.find((candidate) => candidate !== face && candidate.length === corners)!;
+        makeLabel(otherEnd, vector(faceCenter(geometry, otherEnd)), value, 0.6);
+      } else {
+        const label = ridgeLabelGeometry(barrel, axis, vector(faceNormal(geometry, face)));
+        group.add(labelMesh(label, value));
+      }
+    }
+    return group;
+  }
   geometry.faces.forEach((face, faceIndex) => {
     const center = vector(faceCenter(geometry, face));
     if (die.shape === 4 && !die.custom?.geometry) {
@@ -106,12 +249,19 @@ function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: THREE.T
     } else {
       const outcome = results.indexOf(faceIndex);
       if (outcome < 0) return;
+      const value = values[outcome % values.length];
+      if (spherical) {
+        const depth = depths[faceIndex];
+        const flatRadius = Math.sqrt(radius * radius - depth * depth);
+        makeLabel(face, planes[faceIndex].clone().multiplyScalar(depth), value, flatRadius * 1.38);
+        return;
+      }
       const distances = face.map((id, i) => {
         const a = vector(geometry.vertices[id]),
           b = vector(geometry.vertices[face[(i + 1) % face.length]]);
         return new THREE.Vector3().crossVectors(center.clone().sub(a), b.clone().sub(a)).length() / a.distanceTo(b);
       });
-      makeLabel(face, center, values[outcome % values.length], Math.min(...distances) * 1.72);
+      makeLabel(face, center, value, Math.min(...distances) * 1.72);
     }
   });
   return group;
@@ -239,7 +389,7 @@ export class DiceRenderer {
     }
     const texture = presentation.appearance.texture;
     const atlasUrl = texture && diceAtlasUrls[texture];
-    const atlas = atlasUrl && dice.some(standardDie) ? await this.loadAtlas(atlasUrl) : undefined;
+    const atlas = atlasUrl && dice.some((die) => !die.custom) ? await this.loadAtlas(atlasUrl) : undefined;
     if (this.disposed || this.playId !== playId) return;
     const objects: DieObject[] = dice.map((die) => {
       const object = buildDie(die, presentation.appearance, atlas),

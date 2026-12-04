@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
@@ -293,6 +293,7 @@ export function CharacterModal({
   useEffect(() => setFolioEdits(new Set()), [selectedId]);
   const [editingMaximumSectionId, setEditingMaximumSectionId] = useState<string>();
   const activeRuleRef = useRef<HTMLDivElement>(null);
+  const rulePopoverRef = useRef<HTMLDivElement>(null);
   const firstMaximumInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const autosaveTimerRef = useRef<number | undefined>(undefined);
@@ -1203,6 +1204,46 @@ export function CharacterModal({
     : roster.elsewhere.filter((character) => character.id === selectedId);
   const activeRuleExcerpt = activeRule ? findRuleExcerpt(rulesMarkdown, activeRule.query) : "";
   const activeRuleAnchorId = activeRule ? findRuleAnchorId(rulesMarkdown, activeRule.query) : "";
+
+  useLayoutEffect(() => {
+    const anchor = activeRuleRef.current;
+    const popover = rulePopoverRef.current;
+    const modal = anchor?.closest<HTMLElement>(".character-modal");
+    if (!anchor || !popover || !modal) return;
+    const header = modal.querySelector(":scope > header");
+
+    const positionPopover = () => {
+      const anchorBounds = anchor.getBoundingClientRect();
+      const modalBounds = modal.getBoundingClientRect();
+      const inset = 8;
+      const gap = 6;
+      const left = modalBounds.left + modal.clientLeft + inset;
+      const right = left + modal.clientWidth - 2 * inset;
+      const top = (header?.getBoundingClientRect().bottom ?? modalBounds.top) + inset;
+      const bottom = modalBounds.top + modal.clientTop + modal.clientHeight - inset;
+
+      popover.style.maxWidth = `${right - left}px`;
+      const width = popover.offsetWidth;
+      popover.style.left = `${Math.max(left, Math.min(anchorBounds.right - width, right - width)) - anchorBounds.left}px`;
+      popover.style.visibility = anchorBounds.bottom <= top || anchorBounds.top >= bottom ? "hidden" : "visible";
+
+      const below = Math.max(0, bottom - anchorBounds.bottom - gap);
+      const above = Math.max(0, anchorBounds.top - top - gap);
+      popover.style.maxHeight = "";
+      const openAbove = popover.offsetHeight > below && above > below;
+      popover.style.maxHeight = `${openAbove ? above : below}px`;
+      popover.style.top = `${openAbove ? -gap - popover.offsetHeight : anchorBounds.height + gap}px`;
+    };
+
+    positionPopover();
+    modal.addEventListener("scroll", positionPopover, { passive: true });
+    const observer = new ResizeObserver(positionPopover);
+    observer.observe(modal);
+    return () => {
+      modal.removeEventListener("scroll", positionPopover);
+      observer.disconnect();
+    };
+  }, [activeRule?.id, activeRule?.query, activeRule?.pinned, activeRuleExcerpt, rulesLoading, rulesError]);
   const sections = definition?.sections ?? [];
   /**
    * The rail arrangement a sheet asked for, resolved to the lookups the render
@@ -1381,6 +1422,7 @@ export function CharacterModal({
         {isActive && (
           <div
             className={`character-rule-popover${activeRule.pinned ? " pinned" : ""}`}
+            ref={rulePopoverRef}
             id={tooltipId}
             role={activeRule.pinned ? "dialog" : "tooltip"}
             aria-label={activeRule.pinned ? `${query} rules` : undefined}
@@ -1469,47 +1511,108 @@ export function CharacterModal({
       fields.some(({ key }) => key === "spotlight") &&
       fields.some(({ key }) => key === "adrenaline");
     const hideHeader = section.hideHeader || hideResourceTitle;
+    const sharedStatsEdit = outgunnedFolio && folio.stats.includes(section.id);
+    const headingAttribute =
+      sharedStatsEdit &&
+      !hideHeader &&
+      fields.find((field) => field.key === section.id && field.kind === "number" && field.meter?.shape === "diamond");
+    const cylinderRulesField =
+      section.hideHeader &&
+      fields.length === 1 &&
+      fields[0].kind === "number" &&
+      fields[0].meter?.presentation === "cylinder"
+        ? fields[0]
+        : undefined;
     const identitySection = folio?.identity === section.id;
-    const sectionEditing = !folio || folioEdits.has(`section:${section.id}`);
+    const sectionEditing = !folio || folioEdits.has(sharedStatsEdit ? "stats" : `section:${section.id}`);
     const sectionCanEdit = canEdit && sectionEditing;
     const editingMaxima = editingMaximumSectionId === section.id;
     const entriesField = section.fields.find((field) => field.kind === "entries" || field.kind === "vices");
+
+    function renderMeter(field: CharacterFieldDefinition, editing: boolean, query = rulesQueryForField(field)) {
+      const meter = field.meter!;
+      return (
+        <SheetMeter
+          key={`${selectedId}:${field.key}`}
+          soundUrl={
+            meter.spinSound ? `/api/rooms/${roomId}/system-sounds/${encodeURIComponent(meter.spinSound)}` : undefined
+          }
+          cylinderControls={
+            meter.presentation === "cylinder" && (
+              <>
+                {field === cylinderRulesField && renderRuleHelp(section.id, query ?? rulesQueryForSection(section))}
+                {renderEditToggle(`section:${section.id}`, section.label)}
+              </>
+            )
+          }
+          field={field}
+          id={`character-field-${section.id}-${field.key}`}
+          value={sheet[field.key]}
+          capacityValue={meterCapacityValue(field, definition, sheet)}
+          editing={editing}
+          canEdit={canEdit && !busy}
+          onCheck={
+            !readOnly &&
+            meter.check &&
+            !(coreRules && field.key === "lethalBullets" && (pendingRoulette || sheet["left-for-dead"] === true))
+              ? () => rollMeterCheck(field)
+              : undefined
+          }
+          onChange={(value) => setField(field.key, value)}
+        />
+      );
+    }
+
     return (
       <fieldset
         className={`character-rule-fieldset${section.layout === "meters" ? " character-meter-section" : ""}`}
-        aria-label={hideHeader ? section.label : undefined}
+        aria-label={hideHeader || headingAttribute ? section.label : undefined}
         data-section={section.id}
         key={section.id}
       >
-        {!hideHeader && (
-          <legend>
-            <span className="character-legend-title">
-              <span>{section.label}</span>
-              {entriesField && sectionCanEdit && (
-                <button
-                  type="button"
-                  className="character-legend-add"
-                  onClick={() =>
-                    entriesField.kind === "vices"
-                      ? setField(entriesField.key, [
-                          ...readVices(sheet[entriesField.key]),
-                          { name: "", triggers: "", satisfying: "" }
-                        ])
-                      : addEntry(entriesField)
-                  }
-                  aria-label={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
-                  title={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
-                >
-                  <Plus aria-hidden="true" />
-                </button>
+        {headingAttribute ? (
+          <div className="folio-attribute-heading">
+            <span>{section.label}</span>
+            <div className="folio-section-tools">
+              {renderRuleHelp(
+                `field-${headingAttribute.key}`,
+                rulesQueryForField(headingAttribute) ?? rulesQueryForSection(section)
               )}
-            </span>
-            <span className="folio-section-tools">
-              {!hasFieldRules(section) && renderRuleHelp(section.id, rulesQueryForSection(section))}
-              {!section.fields.every((field) => field.meter?.clickable) &&
-                renderEditToggle(`section:${section.id}`, section.label)}
-            </span>
-          </legend>
+              {renderMeter(headingAttribute, sectionCanEdit)}
+            </div>
+          </div>
+        ) : (
+          !hideHeader && (
+            <legend>
+              <span className="character-legend-title">
+                <span>{section.label}</span>
+                {entriesField && sectionCanEdit && (
+                  <button
+                    type="button"
+                    className="character-legend-add"
+                    onClick={() =>
+                      entriesField.kind === "vices"
+                        ? setField(entriesField.key, [
+                            ...readVices(sheet[entriesField.key]),
+                            { name: "", triggers: "", satisfying: "" }
+                          ])
+                        : addEntry(entriesField)
+                    }
+                    aria-label={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
+                    title={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
+                  >
+                    <Plus aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+              <span className="folio-section-tools">
+                {!hasFieldRules(section) && renderRuleHelp(section.id, rulesQueryForSection(section))}
+                {!sharedStatsEdit &&
+                  !section.fields.every((field) => field.meter?.clickable) &&
+                  renderEditToggle(`section:${section.id}`, section.label)}
+              </span>
+            </legend>
+          )
         )}
         {section.layout === "paired-current-max" ? (
           <div className="character-stat-table">
@@ -1591,6 +1694,7 @@ export function CharacterModal({
         ) : (
           <div className="character-sheet-fields">
             {fields.map((field) => {
+              if (field === headingAttribute) return null;
               if (field.kind === "entries") return renderEntriesField(field, sectionCanEdit);
               if (field.kind === "vices") return renderVicesField(field);
               const fieldCanEdit =
@@ -1617,47 +1721,18 @@ export function CharacterModal({
                         <Dices aria-hidden="true" />
                       </button>
                     )}
-                    {fieldQuery && section.layout !== "meters" && (
+                    {fieldQuery && field !== cylinderRulesField && section.layout !== "meters" && (
                       <span className="folio-section-tools">
                         {renderRuleHelp(`field-${field.key}`, fieldQuery)}
                         {!identitySection &&
+                          !sharedStatsEdit &&
                           !field.meter?.clickable &&
                           renderEditToggle(`field:${field.key}`, field.label)}
                       </span>
                     )}
                   </span>
                   {field.kind === "number" && field.meter ? (
-                    <SheetMeter
-                      key={`${selectedId}:${field.key}`}
-                      soundUrl={
-                        field.meter.spinSound
-                          ? `/api/rooms/${roomId}/system-sounds/${encodeURIComponent(field.meter.spinSound)}`
-                          : undefined
-                      }
-                      editControl={
-                        field.meter.presentation === "cylinder"
-                          ? renderEditToggle(`section:${section.id}`, section.label)
-                          : undefined
-                      }
-                      field={field}
-                      id={fieldId}
-                      value={sheet[field.key]}
-                      capacityValue={meterCapacityValue(field, definition, sheet)}
-                      editing={fieldCanEdit}
-                      canEdit={canEdit && !busy}
-                      onCheck={
-                        !readOnly &&
-                        field.meter.check &&
-                        !(
-                          coreRules &&
-                          field.key === "lethalBullets" &&
-                          (pendingRoulette || sheet["left-for-dead"] === true)
-                        )
-                          ? () => rollMeterCheck(field)
-                          : undefined
-                      }
-                      onChange={(value) => setField(field.key, value)}
-                    />
+                    renderMeter(field, fieldCanEdit, fieldQuery)
                   ) : field.kind === "checkbox" ? (
                     <input
                       id={fieldId}
@@ -1714,7 +1789,7 @@ export function CharacterModal({
             })}
           </div>
         )}
-        {section.layout === "meters" && (
+        {!cylinderRulesField && section.layout === "meters" && (
           <div className="character-meter-rules">
             {fields.map((field) => {
               const query = rulesQueryForField(field);
@@ -1722,7 +1797,7 @@ export function CharacterModal({
             })}
           </div>
         )}
-        {section.hideHeader && section.layout !== "meters" && (
+        {!cylinderRulesField && section.hideHeader && section.layout !== "meters" && (
           <div className="character-meter-rules">
             {renderRuleHelp(section.id, rulesQueryForSection(section))}
             {!section.fields.some((field) => field.meter?.presentation === "cylinder") &&
@@ -2403,6 +2478,11 @@ export function CharacterModal({
                     {renderProfile()}
                     <div className="folio-left-columns">
                       <div className="folio-stats">
+                        {outgunnedFolio && canEdit && folio.stats.length > 0 && (
+                          <div className="folio-stat-controls">
+                            {renderEditToggle("stats", "Attributes and Skills")}
+                          </div>
+                        )}
                         {folio.stats.flatMap((id) => sections.filter((s) => s.id === id)).map(renderSection)}
                       </div>
                       <div className="folio-main">

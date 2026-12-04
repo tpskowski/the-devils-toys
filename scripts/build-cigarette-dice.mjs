@@ -7,7 +7,8 @@ import {
   CIGARETTE_NUMERALS,
   CIGARETTE_ROWS,
   CIGARETTE_TETRAHEDRON_FACES,
-  CIGARETTE_TILE
+  CIGARETTE_TILE,
+  DICE_DECALS
 } from "../client/src/chinese-cigarettes-layout.ts";
 import { fileURLToPath } from "node:url";
 
@@ -83,14 +84,21 @@ const compact = CIGARETTE_D10_NUMERALS.map((label) =>
     .png()
     .toBuffer()
 );
-const tiles = await Promise.all([...centers, ...tetrahedra, ...compact]);
+const decals = DICE_DECALS.map((label) =>
+  svg(
+    '<circle cx="64" cy="64" r="43" fill="#ecdbac" stroke="#a13b30" stroke-width="4"/>' +
+      '<circle cx="64" cy="64" r="37" fill="none" stroke="#c99541" stroke-width="2"/>' +
+      ink(label, 64, 63, 37, 55, 2.8)
+  )
+);
+const tiles = await Promise.all([...centers, ...tetrahedra, ...compact, body, ...decals]);
 const output = fileURLToPath(new URL("../client/src/assets/chinese-cigarettes-v1.webp", import.meta.url));
 await sharp({
   create: {
     width: CIGARETTE_TILE * CIGARETTE_COLUMNS,
     height: CIGARETTE_TILE * CIGARETTE_ROWS,
-    channels: 3,
-    background: "#c8b46b"
+    channels: 4,
+    background: "#00000000"
   }
 })
   .composite(

@@ -51,12 +51,12 @@ export function ThemePicker({
 export function DiceThemePicker({
   value,
   roomTheme,
-  standardTextures = true,
+  texturesSupported = true,
   onChange
 }: {
   value: DiceThemeId | "room";
   roomTheme: ThemeId;
-  standardTextures?: boolean;
+  texturesSupported?: boolean;
   onChange: (theme: DiceThemeId | "room") => void;
 }) {
   return (
@@ -71,7 +71,7 @@ export function DiceThemePicker({
         <DicePalette
           appearance={DICE_THEMES[theme === "room" ? roomTheme : theme]}
           caption={theme === "room" ? "Match room theme" : undefined}
-          standardTextures={standardTextures}
+          texturesSupported={texturesSupported}
         />
       )}
     />
@@ -81,13 +81,13 @@ export function DiceThemePicker({
 function DicePalette({
   appearance,
   caption,
-  standardTextures
+  texturesSupported
 }: {
   appearance: DiceAppearance & { name: string };
   caption?: string;
-  standardTextures: boolean;
+  texturesSupported: boolean;
 }) {
-  const textureStyle = standardTextures && diceTexturePreviewStyle(appearance.texture);
+  const textureStyle = texturesSupported && diceTexturePreviewStyle(appearance.texture);
   return (
     <span className="theme-palette dice-theme-palette" aria-hidden="true">
       <span style={{ background: appearance.body, color: appearance.ink }}>

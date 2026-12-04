@@ -113,7 +113,7 @@ import { mediaLabel, sortMediaByLabel } from "./media-label";
 import { describeTraits } from "@devils-toys/shared";
 import { rollBodyParts } from "./weapon-roll";
 import { ThemePicker, DiceThemePicker } from "./ThemePicker";
-import { DEFAULT_DICE_PREFERENCES, supportsStandardDiceTextures, type DicePreferences } from "@devils-toys/shared";
+import { DEFAULT_DICE_PREFERENCES, supportsDiceTextures, type DicePreferences } from "@devils-toys/shared";
 import { DiceOverlay } from "./DiceOverlay";
 import { receiveDice } from "./dice-events";
 import { KeptMatchingRollCard, SharedMatchingRollCard } from "./MatchingRollCard";
@@ -1528,6 +1528,7 @@ function TableRoom({
                 roomId={room.id}
                 encounter={selectedEncounter}
                 isGm={detail.room.role === "gm"}
+                npcRevision={npcRevision}
                 readOnly={Boolean(preview)}
                 viewerId={accountId}
                 maps={sortMediaByLabel(media.library ?? [])
@@ -1846,7 +1847,7 @@ function TableRoom({
           onClose={() => setInspecting(undefined)}
         />
       )}
-      {npcOpen && <NpcModal roomId={room.id} revision={npcRevision} onClose={() => setNpcOpen(false)} />}
+      {npcOpen && <NpcModal key={room.id} roomId={room.id} revision={npcRevision} onClose={() => setNpcOpen(false)} />}
       {combatReferenceOpen && (
         <CombatQuickReference key={room.id} roomId={room.id} onClose={() => setCombatReferenceOpen(false)} />
       )}
@@ -2590,7 +2591,7 @@ export function RoomSettings({
               value={dice3dTheme}
               roomTheme={theme}
               onChange={setDice3dTheme}
-              standardTextures={supportsStandardDiceTextures(room.dice3dPresentation)}
+              texturesSupported={supportsDiceTextures(room.dice3dPresentation)}
             />
           </div>
         )}

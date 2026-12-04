@@ -1264,6 +1264,7 @@ button:disabled {
   flex: 1 1 220px;
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 5px;
 }
 .encounter-map-stage {
@@ -1287,11 +1288,14 @@ button:disabled {
   outline-offset: 2px;
 }
 .encounter-map-token {
+  --encounter-map-portrait-size: 38px;
+  --encounter-map-token-padding: 3px;
   width: 66px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 3px;
-  padding: 3px 2px;
+  padding: var(--encounter-map-token-padding) 2px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
@@ -1304,7 +1308,8 @@ button:disabled {
 .encounter-map-stage .encounter-map-token {
   position: absolute;
   z-index: 1;
-  transform: translate(-50%, -50%);
+  /* Center the portrait at the saved position as the label grows. */
+  transform: translate(-50%, calc(-1px - var(--encounter-map-token-padding) - var(--encounter-map-portrait-size) / 2));
 }
 .encounter-map-token-movable {
   cursor: grab;
@@ -1315,8 +1320,8 @@ button:disabled {
   opacity: 0.72;
 }
 .encounter-map-token .combatant-avatar {
-  width: 38px;
-  height: 38px;
+  width: var(--encounter-map-portrait-size);
+  height: var(--encounter-map-portrait-size);
   border-radius: 50%;
   border: 2px solid var(--line);
   box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
@@ -1327,13 +1332,9 @@ button:disabled {
 .encounter-map-token.combat-side-hostile .combatant-avatar {
   border-color: var(--hostile);
 }
-.encounter-map-token span {
-  max-width: 100%;
-  overflow: hidden;
+.encounter-map-token .encounter-token-name {
   padding: 1px 3px;
   background: color-mix(in srgb, var(--rail), transparent 12%);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .encounter-map-token-movable:hover,
 .encounter-map-token:focus-visible,
@@ -2029,6 +2030,7 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   align-content: start;
+  align-items: flex-start;
   gap: 8px;
 }
 .encounter-zone-bench {
@@ -2081,6 +2083,7 @@ button:disabled {
 .encounter-token {
   width: 62px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 3px;
   padding: 4px 2px;
@@ -2099,11 +2102,11 @@ button:disabled {
   height: 34px;
   border-radius: 50%;
 }
-.encounter-token span {
+.encounter-token-name {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
 }
 .encounter-token:hover:not(:disabled),
 .encounter-token-carried {

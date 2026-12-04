@@ -135,6 +135,7 @@ function coreCreationForRoom(roomId: number, system: SystemId) {
 
 const uploadsDir = path.join(config.dataDir, "uploads");
 const portraitUpload = multer({
+  defParamCharset: "utf8",
   storage: multer.diskStorage({
     destination: uploadsDir,
     filename(_req, file, callback) {

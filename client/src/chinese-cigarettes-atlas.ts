@@ -1,8 +1,8 @@
 import { Vector3 } from "three";
 import {
+  diceFaceBasis,
   diceResultFaces,
   faceCenter,
-  faceNormal,
   standardDie,
   type DiceGeometry,
   type PresentedDie
@@ -45,16 +45,23 @@ export function cigaretteFaceUvs(die: PresentedDie, geometry: DiceGeometry): [nu
     const index = (compact ? CIGARETTE_D10_NUMERALS : CIGARETTE_NUMERALS).indexOf(label);
     if (index < 0) return undefined;
     const tile = index + (compact ? CIGARETTE_D10_OFFSET : 0);
-    const center = new Vector3(...faceCenter(geometry, face));
-    const right = new Vector3(...geometry.vertices[face[1]])
-      .sub(new Vector3(...geometry.vertices[face[0]]))
-      .normalize();
-    const up = new Vector3(...faceNormal(geometry, face)).cross(right);
-    const offsets = face.map((vertex) => new Vector3(...geometry.vertices[vertex]).sub(center));
-    const scale = 58 / Math.max(...offsets.map((offset) => offset.length()));
-    mapped.push(
-      offsets.map((offset) => cigaretteTileUv(tile, 64 + scale * offset.dot(right), 64 - scale * offset.dot(up)))
-    );
+    mapped.push(diceFaceTileUvs(die, geometry, face, tile, compact ? 51 : 58));
   }
   return mapped;
+}
+
+export function diceFaceTileUvs(
+  die: PresentedDie,
+  geometry: DiceGeometry,
+  face: number[],
+  tile: number,
+  radius: number
+) {
+  const center = new Vector3(...faceCenter(geometry, face));
+  const basis = diceFaceBasis(die, geometry, face);
+  const right = new Vector3(...basis.right);
+  const up = new Vector3(...basis.up);
+  const offsets = face.map((vertex) => new Vector3(...geometry.vertices[vertex]).sub(center));
+  const scale = radius / Math.max(...offsets.map((offset) => offset.length()));
+  return offsets.map((offset) => cigaretteTileUv(tile, 64 + scale * offset.dot(right), 64 - scale * offset.dot(up)));
 }

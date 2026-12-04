@@ -974,6 +974,10 @@ function initializeDatabase() {
   // bestiary beside the entries it was copied from.
   if (!hasColumn("custom_npcs", "spawned"))
     db.exec("ALTER TABLE custom_npcs ADD COLUMN spawned INTEGER NOT NULL DEFAULT 0");
+  if (!hasColumn("custom_npcs", "catalog_key")) db.exec("ALTER TABLE custom_npcs ADD COLUMN catalog_key TEXT");
+  if (!hasColumn("custom_npcs", "source_catalog_key"))
+    db.exec("ALTER TABLE custom_npcs ADD COLUMN source_catalog_key TEXT");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS custom_npcs_catalog_key ON custom_npcs (room_id, catalog_key)");
   if (!hasColumn("media", "category")) db.exec("ALTER TABLE media ADD COLUMN category TEXT");
   if (!hasColumn("media", "display_name")) db.exec("ALTER TABLE media ADD COLUMN display_name TEXT");
   if (!hasColumn("media", "artist")) db.exec("ALTER TABLE media ADD COLUMN artist TEXT");

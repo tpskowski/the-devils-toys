@@ -136,6 +136,25 @@
   padding: 12px;
   resize: vertical;
 }
+.npc-detail > input,
+.npc-detail .rc-statblock input,
+.npc-detail .rc-statblock select {
+  min-height: 36px;
+  padding-inline: 8px;
+}
+.npc-detail .rc-statblock select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text);
+  font-family: Inter, sans-serif;
+}
+.npc-detail .rc-statblock option {
+  background: var(--surface);
+  color: var(--text);
+}
 .npc-actions {
   display: flex;
   justify-content: flex-end;

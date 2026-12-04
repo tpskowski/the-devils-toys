@@ -57,6 +57,7 @@ export const campaignRouter = express.Router();
  */
 const uploadsDirectory = () => path.join(config.dataDir, "imports", "uploads");
 const upload = multer({
+  defParamCharset: "utf8",
   storage: multer.diskStorage({
     destination(_req, _file, callback) {
       const directory = uploadsDirectory();
@@ -135,11 +136,12 @@ function countKinds(campaign: Campaign, roomId: number): KindCount[] {
     counts.set(kind, entry);
   };
 
-  const npcs = new Set(
-    all<{ name: string }>("SELECT name FROM custom_npcs WHERE room_id = ?", roomId).map((row) =>
-      row.name.toLocaleLowerCase()
-    )
+  const npcRows = all<{ name: string; catalog_key: string | null }>(
+    "SELECT name, catalog_key FROM custom_npcs WHERE room_id = ? AND spawned = 0",
+    roomId
   );
+  const npcNames = new Set(npcRows.filter((row) => !row.catalog_key).map((row) => row.name.toLocaleLowerCase()));
+  const npcKeys = new Set(npcRows.map((row) => row.catalog_key));
   const importedNpcPaths = new Set(
     all<{ path: string }>(
       `SELECT entry.path FROM room_import_entries entry
@@ -153,8 +155,14 @@ function countKinds(campaign: Campaign, roomId: number): KindCount[] {
 
   for (const entry of campaign.media) count(entry.folder, held.has(`${entry.category}/${entry.filename}`));
   for (const playlist of campaign.playlists) count("playlists", playlists.has(playlist.name.toLocaleLowerCase()));
-  for (const npc of campaign.npcs)
-    count("npcs", importedNpcPaths.has(npc.path) || npcs.has(npc.name.toLocaleLowerCase()));
+  for (const npc of campaign.npcs) {
+    const catalogKey = campaign.manifest.system !== ANY_SYSTEM ? npc.catalogKey : undefined;
+    count(
+      "npcs",
+      importedNpcPaths.has(npc.path) ||
+        (!npc.spawned && (catalogKey ? npcKeys.has(catalogKey) : npcNames.has(npc.name.toLocaleLowerCase())))
+    );
+  }
 
   const fights = new Set(
     all<{ name: string }>("SELECT name FROM encounters WHERE room_id = ?", roomId).map((row) =>

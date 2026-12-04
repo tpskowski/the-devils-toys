@@ -63,11 +63,11 @@ const encounter: EncounterRecord = {
   rangedWeaponIcon: "bow",
   system: "toybox"
 };
-const render = (role: "gm" | "player", accountId = 2, combatant = hero, readOnly = false) =>
+const render = (role: "gm" | "player", accountId = 2, combatant = hero, readOnly = false, system = encounter.system) =>
   renderToStaticMarkup(
     <CombatTracker
       roomId={1}
-      encounter={{ ...encounter, combatants: [combatant] }}
+      encounter={{ ...encounter, combatants: [combatant], system }}
       viewer={{ role, accountId }}
       readOnly={readOnly}
       onInspect={() => {}}
@@ -138,6 +138,13 @@ it("keeps legacy HP controls and displays the profile's printed reminder on a fu
     "Hero&#x27;s hit points"
   );
   expect(render("player", 2, { ...hero, resources: [{ field: track, value: 3 }] })).toContain("Gain 1 power");
+});
+it("keeps the Outgunned Grit box labels without repeating their reminders in the encounter tracker", () => {
+  const html = render("player", 2, { ...hero, resources: [{ field: track, value: 0 }] }, false, "outgunned");
+  expect(html).toContain('<small aria-hidden="true">Bad</small>');
+  expect(html).toContain('<small aria-hidden="true">Power</small>');
+  expect(html).not.toContain("Suffer a condition");
+  expect(html).not.toContain("Gain 1 power");
 });
 it("opens the Hero's effective sheet in encounter details instead of the room default", () => {
   const html = renderToStaticMarkup(

@@ -1101,7 +1101,8 @@ app.post("/api/rooms/:roomId/rolls/core-cover", requireAuth, (req: AuthedRequest
   res.json({ message, cover: coreCoverOptions(roomId, actor.row.system, accountId, actor.row.id) });
 });
 
-const matchingRollLifetime = 120_000;
+const matchingRollLifetimeSeconds = 180;
+const automaticallyKeptNotice = `Automatically kept after ${matchingRollLifetimeSeconds} seconds`;
 const matchingRolls = new Map<
   string,
   {
@@ -1688,7 +1689,7 @@ function keepMatchingRoll(
       {
         total: 0,
         detail: [
-          automatic ? "Automatically kept after 120 seconds" : undefined,
+          automatic ? automaticallyKeptNotice : undefined,
           difficulty ? `Difficulty: ${coreDifficultyLabel(difficulty)}` : undefined,
           roll.result.label,
           remaining?.length
@@ -1780,7 +1781,7 @@ function autoKeepMatchingRoll(key: string, token: string) {
       {
         total: 0,
         matchingPool: roll.result,
-        detail: `Automatically kept after 120 seconds · ${notes ?? roll.result.label}`,
+        detail: `${automaticallyKeptNotice} · ${notes ?? roll.result.label}`,
         keptMatchingResult: {
           ...roll.result,
           pool: roll.pool,
@@ -2512,7 +2513,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         assessment,
         dangerous,
         nextToken: randomUUID(),
-        expiresAt: Date.now() + matchingRollLifetime,
+        expiresAt: Date.now() + matchingRollLifetimeSeconds * 1000,
         gambleHero: selfGamble ? gritHero?.name : undefined,
         dangerHero: dangerous ? gritHero?.name : undefined,
         shootingGamble: shootingGamble && {

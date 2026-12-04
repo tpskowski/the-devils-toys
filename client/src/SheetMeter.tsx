@@ -19,11 +19,12 @@ export function SheetMeter({
   id,
   value,
   capacityValue,
+  showReminders = true,
   editing,
   canEdit,
   onChange,
   soundUrl,
-  editControl,
+  cylinderControls,
   onCheck,
   spinProgress,
   highlightChamber
@@ -32,11 +33,12 @@ export function SheetMeter({
   onCheck?: () => Promise<void>;
   spinProgress?: number;
   highlightChamber?: number;
-  editControl?: ReactNode;
+  cylinderControls?: ReactNode;
   field: CharacterFieldDefinition;
   id: string;
   value: unknown;
   capacityValue?: unknown;
+  showReminders?: boolean;
   editing: boolean;
   canEdit: boolean;
   onChange: (value: number | string) => void;
@@ -107,7 +109,7 @@ export function SheetMeter({
     return (
       <div className="sheet-meter-cylinder" aria-busy={spinFrom !== null}>
         {soundUrl && <audio ref={audio} src={soundUrl} preload="auto" />}
-        {editControl && <div className="cylinder-edit-control">{editControl}</div>}
+        {cylinderControls && <div className="cylinder-controls folio-section-tools">{cylinderControls}</div>}
         <svg
           className="sheet-meter-cylinder-art"
           viewBox="0 0 160 164"
@@ -361,7 +363,7 @@ export function SheetMeter({
         </small>
       )}
       {meter.hint && <small className="sheet-meter-hint">{meter.hint}</small>}
-      {meter.markers?.some((marker) => marker.reminder && marker.at <= capacity.available) && (
+      {showReminders && meter.markers?.some((marker) => marker.reminder && marker.at <= capacity.available) && (
         <div className="sheet-meter-reminders">
           {meter.markers
             .filter((marker) => marker.reminder && marker.at <= capacity.available)

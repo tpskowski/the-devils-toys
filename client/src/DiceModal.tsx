@@ -404,7 +404,15 @@ export function DiceModal({
             setApplyDanger(true);
             setApplyGamble(Boolean(pendingProtection.gambleHero));
           }
-          setCoreHero(hero ?? undefined);
+          setCoreHero(
+            hero
+              ? {
+                  ...hero,
+                  attributes: [...hero.attributes].sort((a, b) => a.label.localeCompare(b.label)),
+                  skills: [...hero.skills].sort((a, b) => a.label.localeCompare(b.label))
+                }
+              : undefined
+          );
           setTargets(availableTargets ?? []);
           setReactionTargets(availableReactions ?? []);
           if (hero) {
@@ -499,6 +507,7 @@ export function DiceModal({
   const expression = `${rollCount}d${rollSides}${rollSelection}${rollModifier ? `${rollModifier > 0 ? "+" : ""}${rollModifier}` : ""}`;
   const matching = mode === "matching";
   const heroSource = supporting ? undefined : coreHero;
+  const manualGmRoll = isGm && !heroSource && !supporting;
   const chase = heroSource && pickChase ? chaseOption : undefined;
   const treatment =
     heroSource && !chase && !readOnly && treatmentOptions?.targets.some(({ id }) => id === treatmentId)
@@ -862,11 +871,7 @@ export function DiceModal({
       }
       setDamageControl(0);
       setRiskFace(progress?.successes.length === 1 ? progress.successes[0].face : undefined);
-      onRolled(
-        response.message,
-        Boolean(progress),
-        progress?.moves.length ? response.diceAnimations?.at(-1) : undefined
-      );
+      onRolled(response.message, Boolean(progress), progress ? response.diceAnimations?.at(-1) : undefined);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -1660,24 +1665,25 @@ export function DiceModal({
                   value={supportingAttribute}
                   onChange={(event) => setSupportingAttribute(event.target.value as CoreSupportAttribute)}
                 >
-                  {CORE_SUPPORT_ATTRIBUTES.map((key) => (
+                  {[...CORE_SUPPORT_ATTRIBUTES].sort().map((key) => (
                     <option key={key} value={key}>
                       {key[0].toUpperCase() + key.slice(1)} ({supporting.attributes[key]})
                     </option>
                   ))}
                 </select>
               </label>
-            ) : heroSource ? (
+            ) : heroSource || manualGmRoll ? (
               <>
                 <div className="dice-field-row">
                   <label>
                     Attribute
                     <select
-                      value={rollAttribute}
-                      disabled={Boolean(chase?.special || timeOutRoll)}
+                      value={heroSource ? rollAttribute : ""}
+                      disabled={!heroSource || Boolean(chase?.special || timeOutRoll)}
                       onChange={(event) => setAttribute(event.target.value)}
                     >
-                      {heroSource.attributes.map((stat) => (
+                      {manualGmRoll && <option value="" />}
+                      {heroSource?.attributes.map((stat) => (
                         <option key={stat.key} value={stat.key}>
                           {stat.label} ({stat.score})
                         </option>
@@ -1687,11 +1693,12 @@ export function DiceModal({
                   <label>
                     Skill
                     <select
-                      value={rollSkill}
-                      disabled={Boolean(chase?.special || timeOutRoll)}
+                      value={heroSource ? rollSkill : ""}
+                      disabled={!heroSource || Boolean(chase?.special || timeOutRoll)}
                       onChange={(event) => setSkill(event.target.value)}
                     >
-                      {heroSource.skills.map((stat) => (
+                      {manualGmRoll && <option value="" />}
+                      {heroSource?.skills.map((stat) => (
                         <option key={stat.key} value={stat.key}>
                           {stat.label} ({stat.score})
                         </option>
@@ -1892,18 +1899,21 @@ export function DiceModal({
                 {pendingCoverDice > 0 && (
                   <p className="system-dice-note">Covering Fire pending (+{pendingCoverDice} before enemy Feats).</p>
                 )}
-                {!!gear?.length && !coverOnly && !automaticCover && (
+                {(!!gear?.length || manualGmRoll) && !coverOnly && !automaticCover && (
                   <label>
                     Sacrifice gear for +1 die
                     <select
                       value={sacrifice?.index ?? ""}
+                      disabled={manualGmRoll}
                       onChange={(event) => {
                         const value = event.target.value;
-                        setSacrificedGear(value === "" ? undefined : gear.find(({ index }) => index === Number(value)));
+                        setSacrificedGear(
+                          value === "" ? undefined : gear?.find(({ index }) => index === Number(value))
+                        );
                       }}
                     >
-                      <option value="">Keep all gear</option>
-                      {gear.map(({ index, label }) => (
+                      <option value="">{manualGmRoll ? "" : "Keep all gear"}</option>
+                      {gear?.map(({ index, label }) => (
                         <option key={index} value={index}>
                           Gear {index + 1} · {label}
                         </option>
@@ -1937,6 +1947,12 @@ export function DiceModal({
                     <small id="dice-adrenaline-hint">+1 per adrenaline spent</small>
                   </div>
                 )}
+                {manualGmRoll && (
+                  <label>
+                    Adrenaline
+                    <input type="number" value="" disabled />
+                  </label>
+                )}
                 {canClearDistracted && (
                   <label className="check-row">
                     <input
@@ -1952,7 +1968,8 @@ export function DiceModal({
                     <label className="check-row">
                       <input
                         type="checkbox"
-                        checked={reckless}
+                        checked={recklessGamble}
+                        disabled={manualGmRoll}
                         onChange={(event) => setReckless(event.target.checked)}
                       />
                       Act recklessly (+1, Gamble)
@@ -1965,13 +1982,15 @@ export function DiceModal({
                       type="number"
                       min={-20}
                       max={20}
-                      value={poolModifier}
+                      value={manualGmRoll ? "" : poolModifier}
+                      disabled={manualGmRoll}
                       onChange={(event) => setPoolModifier(Number(event.target.value))}
                     />
                   </label>
                 </div>
               </>
-            ) : (
+            ) : null}
+            {!supporting && !heroSource && (
               <label>
                 Dice after modifiers
                 <input

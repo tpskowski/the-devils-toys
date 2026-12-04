@@ -7,6 +7,7 @@ import { installToybox } from "./test-fixture.js";
 import { buildSystemBundle, readSystemBundle, renameSystem } from "./system-bundles.js";
 import { refuseUninstallableBundle, systemContentFor, writeSystemBundle } from "./system-install.js";
 import { registerSystem } from "./systems.js";
+import { systemCompositionRouter } from "./system-composition.js";
 import { createRoom } from "./rooms.js";
 import { npcRouter, npcCatalog } from "./npcs.js";
 import { encounterRouter } from "./encounters.js";
@@ -117,6 +118,7 @@ const server = http.createServer(
     })
     .use(playerPreviewMiddleware)
     .use("/api", tableRouter)
+    .use(systemCompositionRouter)
     .use(npcRouter)
     .use(encounterRouter)
     .use(tableRouter)
@@ -221,6 +223,129 @@ it("enforces encounter catalogue admission and initializes the declared Grit/HP 
       expect(JSON.parse(stored.statblock_json)).toEqual({ vigor: 11 });
     }
   }
+});
+
+it("disabling a module deletes its templates, copies and combatants only in this room", async () => {
+  const configuration = { base: "core", modules: ["catalog-box/extra"], resolutions: {} };
+  const room = createRoom({ name: "Disposable", system: system.id, theme: "used", gmAccountId: 850, configuration });
+  const base = `/rooms/${room}`;
+  const id = "catalog-box/extra-enemy";
+  const { encounter } = await (await request(base + "/encounters", "POST", { name: "Scene" })).json();
+  const legacy = await request(base + `/encounters/${encounter.id}/combatants`, "POST", {
+    kind: "npc",
+    catalogId: id,
+    name: "Renamed legacy spawn"
+  });
+  expect(legacy.status).toBe(201);
+  const { combatantId } = await legacy.json();
+  db.prepare(
+    "UPDATE custom_npcs SET source_catalog_key = NULL WHERE id = (SELECT npc_id FROM encounter_combatants WHERE id = ?)"
+  ).run(combatantId);
+  db.prepare(
+    "INSERT INTO custom_npcs (room_id, created_by, name, notes, statblock_json, spawned) VALUES (?, ?, ?, ?, ?, 1)"
+  ).run(room, 850, "Unidentified legacy spawn", "Previously edited notes", "{}");
+  const template = await request(base + "/npcs/catalog/" + encodeURIComponent("id:" + id), "PUT", {
+    name: "Renamed",
+    notes: "",
+    statblock: {}
+  });
+  expect(template.status).toBe(200);
+  const copy = await (await request(base + "/npcs/from-catalog", "POST", { id })).json();
+  expect((await request(base + `/npcs/${copy.npc.id}/clone`, "POST")).status).toBe(201);
+  for (const combatant of [{ catalogId: id }, { npcId: copy.npc.id }, { catalogId: "catalog-box/core-enemy" }])
+    expect(
+      (await request(base + `/encounters/${encounter.id}/combatants`, "POST", { kind: "npc", ...combatant })).status
+    ).toBe(201);
+  const state = await (await request(base + "/system-configuration")).json();
+  const change = { revision: state.revision, configuration: { ...configuration, modules: [] } };
+  expect((await request(base + "/system-configuration", "PATCH", change)).status).toBe(400);
+  expect((await request(base + "/system-configuration", "PATCH", { ...change, confirmRemoval: true })).status).toBe(
+    409
+  );
+  db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?").run(room);
+  expect((await request(base + "/system-configuration", "PATCH", { ...change, confirmRemoval: true })).status).toBe(
+    200
+  );
+  expect(db.prepare("SELECT name FROM custom_npcs WHERE room_id = ? ORDER BY name").all(room)).toEqual([
+    { name: "Sentinel" },
+    { name: "Unidentified legacy spawn" }
+  ]);
+  expect(db.prepare("SELECT name FROM encounter_combatants WHERE encounter_id = ?").all(encounter.id)).toEqual([
+    { name: "Sentinel" }
+  ]);
+  expect(
+    (await request(base + "/system-configuration", "PATCH", { configuration, revision: state.revision + 1 })).status
+  ).toBe(200);
+  const list = await (await request(base + "/npcs")).json();
+  expect(list.custom).toHaveLength(0);
+  expect(list.catalog.find((entry: { id: string }) => entry.id === id).statblock.vigor).toBe(11);
+});
+it("refuses a stored override when its source is unavailable in this room", async () => {
+  const key = "id:catalog-box/extra-enemy";
+  const row = db
+    .prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, catalog_key) VALUES (?, ?, ?, ?, ?)")
+    .run(coreRoom, 850, "Old Sentinel", "", key);
+  try {
+    const list = await (await request(`/rooms/${coreRoom}/npcs`)).json();
+    expect(list.custom.some((entry: { catalogKey: string | null }) => entry.catalogKey === key)).toBe(false);
+    expect(
+      (await request(`/rooms/${coreRoom}/npcs/from-catalog`, "POST", { id: "catalog-box/extra-enemy" })).status
+    ).toBe(404);
+    const { encounter } = await (
+      await request(`/rooms/${coreRoom}/encounters`, "POST", { name: "Unavailable template" })
+    ).json();
+    for (const selection of [{ catalogId: "catalog-box/extra-enemy" }, { npcId: Number(row.lastInsertRowid) }])
+      expect(
+        (
+          await request(`/rooms/${coreRoom}/encounters/${encounter.id}/combatants`, "POST", {
+            kind: "npc",
+            ...selection
+          })
+        ).status
+      ).toBe(404);
+  } finally {
+    db.prepare("DELETE FROM custom_npcs WHERE id = ?").run(row.lastInsertRowid);
+  }
+});
+
+it("customizes a template once per room and uses the saved stats for new combatants", async () => {
+  const key = "id:catalog-box/extra-enemy";
+  const route = (room: number) => `/rooms/${room}/npcs/catalog/${encodeURIComponent(key)}`;
+  const draft = { name: "Captain Sentinel", notes: "An old rival.", statblock: { vigor: 15 } };
+  expect((await request(route(coreRoom), "PUT", draft)).status).toBe(404);
+  expect((await request(route(expandedRoom), "PUT", draft, true)).status).toBe(403);
+  expect((await request(route(expandedRoom), "PUT", { ...draft, statblock: { vigor: "15" } })).status).toBe(400);
+  const saved = await request(route(expandedRoom), "PUT", draft);
+  expect(saved.status).toBe(200);
+  const { npc } = await saved.json();
+  const updated = { ...draft, statblock: { vigor: 17 } };
+  expect(await (await request(route(expandedRoom), "PUT", updated)).json()).toEqual({ npc });
+
+  const { catalog, custom } = await (await request(`/rooms/${expandedRoom}/npcs`)).json();
+  expect(catalog.map((entry: { catalogKey: string }) => entry.catalogKey)).toEqual(["id:catalog-box/core-enemy"]);
+  expect(custom.filter((entry: { catalogKey: string }) => entry.catalogKey === key)).toEqual([
+    expect.objectContaining({ ...updated, id: npc.id, revealed: false })
+  ]);
+  expect(npcCatalog(system.id).map((entry) => entry.name)).toEqual(["Sentinel"]);
+
+  const { encounter } = await (await request(`/rooms/${expandedRoom}/encounters`, "POST", { name: "Rematch" })).json();
+  const combatants = `/rooms/${expandedRoom}/encounters/${encounter.id}/combatants`;
+  for (const selection of [{ npcId: npc.id }, { catalogId: "catalog-box/extra-enemy" }]) {
+    const response = await request(combatants, "POST", { kind: "npc", ...selection });
+    expect(response.status).toBe(201);
+    const { combatantId } = await response.json();
+    expect(db.prepare("SELECT name, hp_max FROM encounter_combatants WHERE id = ?").get(combatantId)).toEqual({
+      name: updated.name,
+      hp_max: 17
+    });
+  }
+
+  expect((await request(`/rooms/${expandedRoom}/npcs/${npc.id}`, "DELETE")).status).toBe(204);
+  expect(
+    db.prepare("SELECT COUNT(*) AS total FROM encounter_combatants WHERE encounter_id = ?").get(encounter.id)
+  ).toEqual({ total: 2 });
+  const reset = await (await request(`/rooms/${expandedRoom}/npcs`)).json();
+  expect(reset.catalog).toContainEqual(expect.objectContaining({ catalogKey: key, statblock: { vigor: 11 } }));
 });
 
 it("loads tables from every source while filtering default and configured views", async () => {

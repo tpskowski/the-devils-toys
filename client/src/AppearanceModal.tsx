@@ -4,7 +4,7 @@ import {
   DEFAULT_DICE_PREFERENCES,
   THEME_IDS,
   diceAppearance,
-  standardDiceForPresentation,
+  builtInDiceForPresentation,
   type DiceAppearance,
   type DicePresentationPolicy,
   type DicePreferences,
@@ -49,7 +49,7 @@ export function AppearanceModal({
   const [savingDice, setSavingDice] = useState(false);
   const [diceError, setDiceError] = useState("");
   const [previewRoll, setPreviewRoll] = useState<AppearancePreview>();
-  const previewDice = useMemo(() => standardDiceForPresentation(presentation), [presentation]);
+  const previewDice = useMemo(() => builtInDiceForPresentation(presentation), [presentation]);
   const showRoll = Boolean(previewRoll && previewDice.length);
   const dicePreferences = dice?.preferences ?? DEFAULT_DICE_PREFERENCES;
   const themes = ["room", ...THEME_IDS] as const;

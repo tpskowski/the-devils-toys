@@ -1,10 +1,10 @@
-import { STANDARD_DICE, standardDieShape, type PresentedDie, type StandardDie } from "@devils-toys/shared";
+import { BUILT_IN_DICE, builtInDieShape, type PresentedDie, type BuiltInDie } from "@devils-toys/shared";
 import { simulateDice } from "@devils-toys/shared/dice-physics";
 
-export function rollAppearanceDice(random = Math.random, definitions: readonly StandardDie[] = STANDARD_DICE) {
+export function rollAppearanceDice(random = Math.random, definitions: readonly BuiltInDie[] = BUILT_IN_DICE) {
   const dice = definitions.map((definition, group): PresentedDie => {
     const tens = definition === "d00";
-    const shape = standardDieShape(definition);
+    const shape = builtInDieShape(definition);
     return {
       definition,
       shape,

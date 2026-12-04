@@ -418,6 +418,7 @@
 }
 
 .character-rule-help {
+  position: relative;
   display: flex;
 }
 
@@ -442,10 +443,10 @@
 .character-rule-popover {
   position: absolute;
   z-index: 8;
-  /* Anchored to the legend, so it always clears the rule under the section title. */
-  top: calc(100% + 14px);
-  right: 0;
+  display: flex;
+  flex-direction: column;
   width: min(430px, calc(100vw - 56px));
+  overflow: hidden;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
@@ -470,12 +471,12 @@
 @keyframes character-rule-in {
   from {
     opacity: 0;
-    transform: translateY(-4px);
   }
 }
 
 .character-rule-popover > header {
   position: static;
+  flex-shrink: 0;
   padding: 11px 13px;
   display: flex;
   align-items: baseline;
@@ -524,6 +525,7 @@
 }
 
 .character-rule-content {
+  min-height: 0;
   max-height: 310px;
   padding: 13px;
   overflow-y: auto;
@@ -700,16 +702,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.character-field-label .character-rule-popover {
-  top: calc(100% + 8px);
-}
-
-/* Fields in the narrow left rail have no room to their left, so open rightward. */
-.character-layout-left .character-field-label .character-rule-popover {
-  right: auto;
-  left: 0;
 }
 
 /* Numbers and toggles never need a text field's width. */
@@ -1552,13 +1544,6 @@
     align-items: flex-start;
     flex-direction: column;
     gap: 4px;
-  }
-
-  /* Narrow field captions sit at the left edge of a phone sheet. Anchoring a
-     full-width reading to their right edge would put most of it off-screen. */
-  .character-field-label .character-rule-popover {
-    left: 0;
-    right: auto;
   }
 
   .character-section-band {

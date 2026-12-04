@@ -9,6 +9,7 @@ import { api } from "./api";
 import "./BooksConfiguration.css";
 
 interface BookState {
+  archived: boolean;
   declaration: SystemComposition;
   configuration: SystemConfiguration;
   moduleIds: string[];
@@ -35,12 +36,15 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
   const selected = compositionSelection(declaration, draft);
   const enabled = new Set(selected.selected);
   const locked = new Set(saved.moduleIds);
+  const removed = saved.moduleIds.filter((id) => !enabled.has(id));
+  const required = new Set([...selected.base.modules, ...selected.modules.flatMap((module) => module.requires)]);
   let invalid = "";
   try {
-    resolveSystemConfiguration(declaration, draft, saved.configuration);
+    resolveSystemConfiguration(declaration, draft, saved.configuration, removed.length > 0);
   } catch (cause) {
     invalid = (cause as Error).message;
   }
+  if (removed.length && !saved.archived) invalid = "Archive this room before disabling a module.";
   const variants = new Map<string, Set<string>>();
   for (const module of selected.modules)
     for (const mechanic of module.mechanics ?? []) {
@@ -59,15 +63,16 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
       .modules.flatMap((module) => module.mechanics ?? [])
       .filter((mechanic) => mechanic.scope === "room");
     for (const [key, value] of Object.entries(next.resolutions))
-      if (
-        saved.configuration.resolutions[key] === undefined &&
-        !choices.some((mechanic) => mechanic.id === key && mechanic.variant === value)
-      )
-        delete next.resolutions[key];
+      if (!choices.some((mechanic) => mechanic.id === key && mechanic.variant === value)) delete next.resolutions[key];
+    for (const [key, value] of Object.entries(saved.configuration.resolutions))
+      if (choices.some((mechanic) => mechanic.id === key && mechanic.variant === value)) next.resolutions[key] = value;
     if (next.modes) {
       next.modes = { ...next.modes };
       const nextEnabled = compositionSelection(declaration, next).selected;
-      for (const mode of declaration.modes ?? []) if (!nextEnabled.has(mode.moduleId)) delete next.modes[mode.id];
+      for (const mode of declaration.modes ?? []) {
+        if (!nextEnabled.has(mode.moduleId)) delete next.modes[mode.id];
+        else if (saved.configuration.modes?.[mode.id]) next.modes[mode.id] = saved.configuration.modes[mode.id];
+      }
     }
     setDraft(next);
   };
@@ -76,12 +81,19 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
   const roles = declaration.modules.filter((module) => module.kind === "role" && !enabled.has(module.id));
   async function save() {
     if (!draft || !saved || invalid) return;
+    if (
+      removed.length &&
+      !window.confirm(
+        `Take a backup to keep a restorable copy. Disabling ${removed.map((id) => declaration.modules.find((m) => m.id === id)?.label ?? id).join(", ")} permanently deletes associated assets, encounter entries, and incompatible unclaimed characters. Player-owned characters leave this room and keep their sheets. Continue?`
+      )
+    )
+      return;
     setBusy(true);
     setError("");
     try {
       await api(`/api/rooms/${roomId}/system-configuration`, {
         method: "PATCH",
-        body: JSON.stringify({ configuration: draft, revision: saved.revision })
+        body: JSON.stringify({ configuration: draft, revision: saved.revision, confirmRemoval: removed.length > 0 })
       });
       await load();
       await onChanged?.();
@@ -94,8 +106,8 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
   return (
     <div className="stack-form books-configuration">
       <p>
-        Base rules: <strong>{selected.base.label}</strong>. The base is fixed, and saved books can only be added. A
-        saved crossover mode is permanent.
+        Base rules: <strong>{selected.base.label}</strong>. Archive this room before disabling a book. Disabling it
+        permanently removes its room assets.
       </p>
       {(
         [
@@ -117,7 +129,7 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
                 <input
                   type="checkbox"
                   checked={enabled.has(module.id)}
-                  disabled={busy || locked.has(module.id)}
+                  disabled={busy || required.has(module.id)}
                   onChange={(event) => change(module.id, event.target.checked)}
                 />
               </label>
@@ -173,7 +185,7 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
               <span>
                 {declaration.modules.find((module) => module.id === id)!.label} — {owner(id)}
               </span>
-              <input type="checkbox" checked disabled={busy || locked.has(id)} onChange={() => change(id, false)} />
+              <input type="checkbox" checked disabled={busy || required.has(id)} onChange={() => change(id, false)} />
             </label>
           ))}
       </fieldset>
@@ -184,7 +196,10 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
             Choose {id.replaceAll("-", " ")}
             <select
               value={draft.resolutions[id] ?? ""}
-              disabled={busy || saved.configuration.resolutions[id] !== undefined}
+              disabled={
+                busy ||
+                (saved.configuration.resolutions[id] !== undefined && values.has(saved.configuration.resolutions[id]))
+              }
               onChange={(event) =>
                 setDraft({ ...draft, resolutions: { ...draft.resolutions, [id]: event.target.value } })
               }

@@ -14,6 +14,7 @@ import {
   diceGeometry,
   diceResultFaces,
   faceNormal,
+  vScale,
   vUnit,
   type DiceGeometry,
   type DicePhysicsReplay,
@@ -31,15 +32,17 @@ export function physicalGeometry(die: PresentedDie): DiceGeometry {
   };
 }
 
-/** Read the actual upper face, or the tetrahedron's upper tip. Undefined means cocked. */
+/** Read the upper face, tip, or ridge. Undefined means cocked. */
 export function settledDieFace(die: PresentedDie, orientation: Quaternion): number | undefined {
   return faceReader(die)(orientation);
 }
 function faceReader(die: PresentedDie) {
   const geometry = physicalGeometry(die);
   const tip = die.shape === 4 && !die.custom?.geometry;
+  // The d7 reads the end or ridge opposite the face on the tray.
+  const readFromLandingFace = die.shape === 7 && !die.custom?.geometry;
   const normals = (tip ? geometry.vertices.map(vUnit) : geometry.faces.map((face) => faceNormal(geometry, face))).map(
-    (normal) => new Vec3(...normal)
+    (normal) => new Vec3(...(readFromLandingFace ? vScale(normal, -1) : normal))
   );
   const faces = die.custom?.resultFaces ?? diceResultFaces(die.shape, geometry);
   const rotated = new Vec3();

@@ -356,6 +356,7 @@ export function CombatTracker({
                 field={resource.field}
                 value={resources.draft(key) ?? resource.value}
                 capacityValue={resource.capacityValue}
+                showReminders={!inlineGrit}
                 editing={false}
                 canEdit={canEdit}
                 onChange={(value) => {

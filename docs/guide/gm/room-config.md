@@ -9,6 +9,18 @@ It is the wide version of the room's own controls, and it is where a room is set
 up rather than run. Nothing in it replaces anything in the room — the two are
 additive.
 
+## Disabling a book or module
+
+Archive the room before saving a removal in **Books**. Archiving changes the room’s status. Take a [server backup](../admin/operating.md#backups) first if you need to restore its contents. The confirmation lists the modules the room will lose, including dependencies. Assets still supplied by another enabled module stay available.
+
+Disabling a module permanently removes its identifiable room content, including customized NPC templates, their tracked copies and spawned combatants, and group assets that require a removed kind or profile. Re-enabling it restores the system defaults. Older copies saved without a source have no reliable module association.
+
+Characters can use several modules. An incompatible player-owned character leaves the active roster and encounters in this room. Its owner keeps the sheet. An incompatible unclaimed character in this room’s pool is deleted.
+
+Before installing a system release that removes a module, archive every room using that module, including rooms that enable it through a base or another book. The installer lists the active rooms that still need archiving. Rooms using only retained modules can stay active.
+
+A system upgrade that removes a module also deletes customized NPCs and tracked copies sourced exclusively from that module, including their encounter entries. NPCs transferred to another enabled module retain their room edits. Other room assets use the GM-confirmed removal process above.
+
 ## The sections a room has
 
 The list down the left follows the room's system and its settings, so no two

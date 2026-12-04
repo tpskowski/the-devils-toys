@@ -159,7 +159,7 @@
   padding: 0;
   border: 0;
 }
-.folio-sheet legend {
+.folio-sheet :is(legend, .folio-attribute-heading) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -195,11 +195,23 @@
 .folio-stats fieldset:last-child {
   margin-bottom: 0;
 }
-.folio-stats legend {
+.folio-stats :is(legend, .folio-attribute-heading) {
   width: 100%;
   padding: 2px 7px;
   margin-bottom: 5px;
   font-size: 13px;
+}
+.folio-stat-controls {
+  display: flex;
+  grid-column: 1 / -1;
+  margin-bottom: 4px;
+}
+.folio-attribute-heading .folio-section-tools {
+  gap: 2px;
+}
+.folio-attribute-heading .sheet-meter-diamond .sheet-meter-mark {
+  min-width: 15px;
+  padding-block: 4px;
 }
 .folio-stats legend .character-rule-trigger,
 .folio-stats legend .folio-edit-toggle {
@@ -230,10 +242,14 @@
     sans-serif;
   letter-spacing: -0.02em;
 }
-.folio-stats .character-sheet-field:first-child .character-field-label > label {
+.folio-stats
+  fieldset:not(:has(> .folio-attribute-heading))
+  .character-sheet-field:first-child
+  .character-field-label
+  > label {
   color: var(--accent);
 }
-.folio-stats .character-sheet-field:first-child {
+.folio-stats fieldset:not(:has(> .folio-attribute-heading)) .character-sheet-field:first-child {
   margin-bottom: 2px;
 }
 .sheet-meter {
@@ -263,7 +279,7 @@
 .cylinder-rotor {
   transform-origin: 80px 86px;
 }
-.cylinder-edit-control {
+.cylinder-controls {
   position: absolute;
   top: 0;
   right: 0;
@@ -543,7 +559,8 @@
   padding-top: 4px;
   padding-bottom: 4px;
 }
-.folio-stats .character-sheet-field:first-child .sheet-meter-mark {
+.folio-attribute-heading .sheet-meter-mark,
+.folio-stats fieldset:not(:has(> .folio-attribute-heading)) .character-sheet-field:first-child .sheet-meter-mark {
   color: var(--accent);
 }
 .folio-main .character-sheet-fields,
@@ -796,13 +813,16 @@
   display: block;
   min-height: 110px;
   border: 1px solid var(--line);
-  background: repeating-linear-gradient(var(--surface) 0 27px, var(--line) 27px 28px);
+  background: var(--surface);
 }
 .folio-sheet .character-slot-summary li {
   min-height: 28px;
   padding: 5px 8px;
   border: 0;
   font-size: 11px;
+}
+.folio-sheet .character-slot-summary li + li {
+  border-top: 1px solid var(--line);
 }
 .folio-list .character-entries-empty {
   min-height: 70px;
@@ -889,6 +909,11 @@
   }
   .folio-overflow .character-sheet-fields {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 400px) {
+  .folio-stats:has(.folio-attribute-heading) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: reduce) {

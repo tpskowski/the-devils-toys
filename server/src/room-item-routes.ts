@@ -19,6 +19,7 @@ import {
   roomItemRows,
   writeRoomItem
 } from "./room-items.js";
+import { roomSystemConfiguration } from "./system-composition.js";
 import { systemOrThrow } from "./systems.js";
 
 /**
@@ -91,7 +92,7 @@ roomItemRouter.patch("/rooms/:roomId/items/:itemId", requireAuth, (req: AuthedRe
   // store an entry nothing ever offers.
   if (!systemOrThrow(system).characterSheet.lists.some((list) => list.key === parsed.data.listKey))
     return res.status(400).json({ error: "That is not a list this system's sheet has." });
-  const item = readRoomItem(system, roomId, parsed.data);
+  const item = readRoomItem(system, roomId, parsed.data, (JSON.parse(existing.item_json) as CharacterItem).requires);
   // An id is made from the name, so two names can slug to one id — "Bone Saw"
   // and "bone saw" among them. Renaming onto an id another entry already holds
   // would upsert over it, so it is refused the way a duplicate create is.
@@ -165,14 +166,19 @@ roomItemRouter.post("/rooms/:roomId/items/:itemId/customise", requireAuth, (req:
     items.filter((item) => item.id === itemId).map((item) => ({ listKey, item }))
   )[0];
   if (!found) return res.status(404).json({ error: "Item not found." });
-  const copy = readRoomItem(system, roomId, {
-    listKey: found.listKey,
-    name: found.item.name,
-    spec: found.item.spec,
-    detail: found.item.detail,
-    cost: found.item.cost,
-    category: found.item.category
-  });
+  const copy = readRoomItem(
+    system,
+    roomId,
+    {
+      listKey: found.listKey,
+      name: found.item.name,
+      spec: found.item.spec,
+      detail: found.item.detail,
+      cost: found.item.cost,
+      category: found.item.category
+    },
+    found.item.requires
+  );
   db.exec("BEGIN IMMEDIATE");
   try {
     writeRoomItem(roomId, req.account!.id, found.listKey, copy);
@@ -214,6 +220,9 @@ roomItemRouter.post("/rooms/:roomId/items/copy-to", requireAuth, (req: AuthedReq
   if (chosen.some((entry) => !entry))
     return res.status(404).json({ error: "One of those items is not this room's own." });
 
+  const enabled = roomSystemConfiguration(targetId)?.resolved.moduleIds ?? [];
+  if (chosen.some((entry) => entry?.item.requires?.some((id) => !enabled.includes(id))))
+    return res.status(409).json({ error: "Enable the item's required modules in the destination room first." });
   db.exec("BEGIN IMMEDIATE");
   try {
     for (const entry of chosen)
@@ -221,14 +230,19 @@ roomItemRouter.post("/rooms/:roomId/items/copy-to", requireAuth, (req: AuthedReq
         targetId,
         req.account!.id,
         entry!.listKey,
-        readRoomItem(system, targetId, {
-          listKey: entry!.listKey,
-          name: entry!.item.name,
-          spec: entry!.item.spec,
-          detail: entry!.item.detail,
-          cost: entry!.item.cost,
-          category: entry!.item.category
-        })
+        readRoomItem(
+          system,
+          targetId,
+          {
+            listKey: entry!.listKey,
+            name: entry!.item.name,
+            spec: entry!.item.spec,
+            detail: entry!.item.detail,
+            cost: entry!.item.cost,
+            category: entry!.item.category
+          },
+          entry!.item.requires
+        )
       );
     db.exec("COMMIT");
   } catch (error) {

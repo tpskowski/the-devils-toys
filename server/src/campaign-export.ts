@@ -233,13 +233,28 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
 
   const npcSources = new Map<number, { path: string; statblock: Record<string, unknown> }>();
   const npcSlug = slugger();
-  for (const npc of all<{ id: number; name: string; notes: string; statblock_json: string }>(
-    "SELECT id, name, notes, statblock_json FROM custom_npcs WHERE room_id = ? ORDER BY id",
+  for (const npc of all<{
+    id: number;
+    name: string;
+    notes: string;
+    statblock_json: string;
+    spawned: number;
+    catalog_key: string | null;
+    source_catalog_key: string | null;
+  }>(
+    "SELECT id, name, notes, statblock_json, spawned, catalog_key, source_catalog_key FROM custom_npcs WHERE room_id = ? ORDER BY id",
     roomId
   )) {
     const relative = `npcs/${npcSlug(npc.name, ".json")}`;
     const statblock = parseJson(npc.statblock_json);
-    files[relative] = json({ name: npc.name, notes: npc.notes, statblock });
+    files[relative] = json({
+      name: npc.name,
+      notes: npc.notes,
+      statblock,
+      spawned: npc.spawned ? true : undefined,
+      catalogKey: npc.catalog_key ?? undefined,
+      sourceCatalogKey: npc.source_catalog_key ?? undefined
+    });
     npcSources.set(npc.id, { path: relative, statblock });
   }
 
@@ -407,7 +422,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
       key: itemKey(row.item_id),
       id: row.item_id,
       listKey: row.list_key,
-      item: parseJson(row.item_json) as Record<string, string>
+      item: parseJson(row.item_json) as Partial<import("@devils-toys/shared").CharacterItem>
     }))
     .filter((entry) => typeof entry.item.name === "string")
     .map(({ key, id, listKey, item }) => {
@@ -419,6 +434,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
         spec: item.spec ?? "",
         detail: item.detail ?? "",
         cost: item.cost ?? "",
+        requires: item.requires,
         category: item.category ?? ""
       };
     });

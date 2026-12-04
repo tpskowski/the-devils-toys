@@ -168,7 +168,7 @@ export function EncounterZones({
           onClick={() => setCarried(carried === combatant.id ? undefined : combatant.id)}
         >
           <CombatantAvatar combatant={combatant} />
-          <span>{combatant.name}</span>
+          <span className="encounter-token-name">{combatant.name}</span>
         </button>
         {onEditNpc && combatant.kind === "npc" && (
           <button className="icon-button" aria-label={`Edit ${combatant.name}`} onClick={() => onEditNpc(combatant)}>

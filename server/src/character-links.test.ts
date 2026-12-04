@@ -198,6 +198,24 @@ async function createPair(unassigned = false) {
   return { real: linked.data.character as { id: number }, avatar: linked.data.linkedCharacter as { id: number } };
 }
 
+it("removes module-dependent avatars from the room and preserves the player-owned sheets", async () => {
+  const owned = await createPair();
+  const pooled = await createPair(true);
+  db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 832").run(
+    owned.avatar.id,
+    roomId
+  );
+  db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?").run(roomId);
+  setRoomSystemConfiguration(roomId, { base: "first", modules: [], resolutions: {} }, 0, true);
+  expect(one("SELECT active_character_id FROM memberships WHERE room_id = ? AND account_id = 832", roomId)).toEqual({
+    active_character_id: null
+  });
+  expect(row(owned.avatar.id)).toBeDefined();
+  expect(row(owned.real.id)).toBeDefined();
+  expect(row(pooled.avatar.id)).toBeUndefined();
+  expect(row(pooled.real.id)).toBeDefined();
+});
+
 it("validates shared declarations and permanently records an enabled play-mode choice", () => {
   refuseUninstallableBundle({ system });
   const broken = structuredClone(system);
