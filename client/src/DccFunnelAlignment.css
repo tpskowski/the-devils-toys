@@ -1,0 +1,123 @@
+.dcc-funnel-alignment {
+  box-sizing: border-box;
+  width: min(72rem, calc(100% - 2rem));
+  max-height: 90dvh;
+  margin: auto;
+  padding: clamp(1rem, 3vw, 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+.dcc-funnel-alignment::backdrop {
+  background: rgb(0 0 0 / 58%);
+}
+.dcc-funnel-alignment header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.dcc-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.dcc-funnel-alignment :is(h2, h3, p) {
+  margin: 0;
+}
+.dcc-funnel-alignment header p {
+  margin-top: 0.35rem;
+}
+.dcc-alignment-panels {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.dcc-funnel-alignment .dcc-alignment-option {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 0 var(--line);
+  cursor: pointer;
+}
+.dcc-alignment-option input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+.dcc-alignment-option strong {
+  font-size: 1.15rem;
+}
+.dcc-alignment-option span {
+  line-height: 1.55;
+}
+.dcc-funnel-alignment .dcc-alignment-option:active:not(:has(:disabled)),
+.dcc-funnel-alignment .dcc-alignment-option:has(:checked) {
+  border-color: var(--accent);
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 3px rgb(0 0 0 / 28%);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.dcc-alignment-option:has(:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.dcc-funnel-alignment button {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.dcc-funnel-alignment footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1.25rem;
+}
+.dcc-funnel-alignment footer button {
+  min-width: 8rem;
+  font-weight: 600;
+}
+.dcc-funnel-alignment button:disabled,
+.dcc-alignment-option:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.dcc-funnel-alignment button:enabled:hover,
+.dcc-funnel-alignment .dcc-alignment-option:hover:not(:has(:checked, :disabled)) {
+  border-color: currentColor;
+}
+@media (max-width: 760px) {
+  .dcc-alignment-panels { grid-auto-flow: row; grid-template-columns: 1fr; }
+}
+.dcc-build-roll {
+  margin-bottom: 1.25rem;
+}
+.dcc-build-roll dl, .dcc-purchase {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+}
+.dcc-build-roll dt { text-transform: capitalize; }
+.dcc-build-roll dd { margin: 0; font-weight: 600; }
+.dcc-build-form { display: grid; gap: 1rem; }
+.dcc-build-form :is(h3, p) { margin: 0; }
+.dcc-build-form button { min-height: 2.75rem; }
+.dcc-build-form label { display: grid; gap: 0.35rem; min-width: 0; }
+.dcc-build-form select, .dcc-build-form option { background: var(--surface); color: var(--text); }
+.dcc-build-form select {
+  width: 100%; min-width: 0; height: 2.75rem; padding: 0 0.6rem;
+  border: 1px solid var(--line); border-radius: 0; font-family: Inter, sans-serif;
+}

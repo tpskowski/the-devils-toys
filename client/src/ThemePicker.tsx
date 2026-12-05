@@ -1,10 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { diceTexturePreviewStyle } from "./dice-texture-assets";
+import { ThemeInfo } from "./ThemeInfo";
 import {
   DICE_THEMES,
   DICE_THEME_IDS,
   THEME_IDS,
-  type DiceAppearance,
+  diceAppearance,
+  DEFAULT_DICE_PREFERENCES,
   type DiceThemeId,
   type ThemeId
 } from "@devils-toys/shared";
@@ -14,25 +15,15 @@ const diceThemeNames = Object.fromEntries(DICE_THEME_IDS.map((id) => [id, DICE_T
   string
 >;
 
-export function ThemePalette({ theme }: { theme: ThemeId }) {
-  return (
-    <span className={`theme-palette theme-${theme}`} aria-hidden="true">
-      <span className="theme-palette-main" />
-      <span className="theme-palette-accent" />
-      <span className="theme-palette-hostile" />
-      <span className="theme-palette-text" />
-      <span className="theme-palette-friendly" />
-    </span>
-  );
-}
-
 export function ThemePicker({
   value,
   names,
+  texturesSupported = true,
   onChange
 }: {
   value: ThemeId;
   names: Record<ThemeId, string>;
+  texturesSupported?: boolean;
   onChange: (theme: ThemeId) => void;
 }) {
   return (
@@ -43,7 +34,13 @@ export function ThemePicker({
       onChange={onChange}
       label="Theme"
       menuLabel="Themes"
-      palette={(theme) => <ThemePalette theme={theme} />}
+      palette={(theme) => (
+        <ThemeInfo
+          theme={theme}
+          name={names[theme]}
+          appearance={diceAppearance(DEFAULT_DICE_PREFERENCES, theme, texturesSupported)}
+        />
+      )}
     />
   );
 }
@@ -68,35 +65,13 @@ export function DiceThemePicker({
       label="Dice theme"
       menuLabel="Dice themes"
       palette={(theme) => (
-        <DicePalette
-          appearance={DICE_THEMES[theme === "room" ? roomTheme : theme]}
-          caption={theme === "room" ? "Match room theme" : undefined}
-          texturesSupported={texturesSupported}
+        <ThemeInfo
+          theme={theme === "room" ? roomTheme : theme}
+          name={theme === "room" ? "Match room theme" : diceThemeNames[theme]}
+          appearance={diceAppearance({ ...DEFAULT_DICE_PREFERENCES, theme }, roomTheme, texturesSupported)}
         />
       )}
     />
-  );
-}
-
-function DicePalette({
-  appearance,
-  caption,
-  texturesSupported
-}: {
-  appearance: DiceAppearance & { name: string };
-  caption?: string;
-  texturesSupported: boolean;
-}) {
-  const textureStyle = texturesSupported && diceTexturePreviewStyle(appearance.texture);
-  return (
-    <span className="theme-palette dice-theme-palette" aria-hidden="true">
-      <span style={{ background: appearance.body, color: appearance.ink }}>
-        {textureStyle && <span className="dice-theme-face" style={textureStyle} />}
-        {caption ?? (textureStyle ? appearance.name : undefined)}
-      </span>
-      <span style={{ background: appearance.ink }} />
-      <span style={{ background: appearance.accent }} />
-    </span>
   );
 }
 

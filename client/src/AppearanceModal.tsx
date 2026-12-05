@@ -1,11 +1,10 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
 import { Eye } from "lucide-react";
 import {
   DEFAULT_DICE_PREFERENCES,
   THEME_IDS,
   diceAppearance,
   builtInDiceForPresentation,
-  type DiceAppearance,
   type DicePresentationPolicy,
   type DicePreferences,
   type DiceThemeId,
@@ -13,7 +12,7 @@ import {
 } from "@devils-toys/shared";
 import { api } from "./api";
 import { Modal } from "./Modal";
-import { diceTexturePreviewStyle } from "./dice-texture-assets";
+import { ThemeInfo } from "./ThemeInfo";
 import { AppearanceDicePreview, type AppearancePreview } from "./AppearanceDicePreview";
 
 const themes = ["room", ...THEME_IDS] as const;
@@ -110,22 +109,14 @@ export function AppearanceModal({
                 return (
                   <tr key={theme}>
                     <th scope="row">
-                      <span className={`appearance-theme-info${dice ? " with-die" : ""}`}>
-                        <span className={`appearance-swatch theme-${swatchTheme}`} aria-hidden="true" />
-                        {dice && (
-                          <DiePreview
-                            appearance={diceAppearance(
-                              { ...dicePreferences, theme },
-                              dice.roomTheme,
-                              previewDice.length > 0
-                            )}
-                          />
-                        )}
-                        <span className="appearance-theme-name">
-                          {name}
-                          {theme === "room" && <small>{themeNames[roomTheme]}, chosen by the GM</small>}
-                        </span>
-                      </span>
+                      <ThemeInfo
+                        theme={swatchTheme}
+                        name={name}
+                        appearance={
+                          dice && diceAppearance({ ...dicePreferences, theme }, dice.roomTheme, previewDice.length > 0)
+                        }
+                        detail={theme === "room" ? `${themeNames[roomTheme]}, chosen by the GM` : undefined}
+                      />
                     </th>
                     <td>
                       <label className="appearance-theme-choice">
@@ -196,26 +187,5 @@ export function AppearanceModal({
         )}
       </div>
     </Modal>
-  );
-}
-
-function DiePreview({ appearance }: { appearance: DiceAppearance }) {
-  const textureStyle = diceTexturePreviewStyle(appearance.texture);
-  if (textureStyle)
-    return <span className="appearance-die appearance-die-textured" aria-hidden="true" style={textureStyle} />;
-  return (
-    <span
-      className="appearance-die"
-      aria-hidden="true"
-      style={
-        {
-          "--die-body": appearance.body,
-          "--die-ink": appearance.ink,
-          "--die-accent": appearance.accent
-        } as CSSProperties
-      }
-    >
-      <span>20</span>
-    </span>
   );
 }

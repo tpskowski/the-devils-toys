@@ -1,0 +1,25 @@
+.dcc-ability-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-block: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.dcc-ability-table :is(th, td) {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+.dcc-ability-table th:first-child {
+  text-align: left;
+}
+.dcc-ability-table thead th {
+  font: 500 11px var(--book-body, "DM Mono"), monospace;
+  color: var(--muted);
+}
+.dcc-ability-table tbody th {
+  font-weight: 500;
+}
+.character-sheet .dcc-ability-table input {
+  width: 4ch;
+  text-align: center;
+}

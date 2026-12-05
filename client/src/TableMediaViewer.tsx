@@ -83,6 +83,10 @@ export function TableMediaViewer({
   onOpenWikiMention?: (mention: WikiMentionTarget) => void;
 }) {
   const [tab, setTab] = useState<MediaTab>("scene");
+  const [rulesVisitedRoom, setRulesVisitedRoom] = useState<number>();
+  useEffect(() => {
+    if (tab === "rules") setRulesVisitedRoom(roomId);
+  }, [roomId, tab]);
   const [mapId, setMapId] = useState<number>();
   const [sceneId, setSceneId] = useState<number>();
   const [referenceId, setReferenceId] = useState<number>();
@@ -343,7 +347,7 @@ export function TableMediaViewer({
           {encounterPage}
         </div>
         <div className="table-rules-panel" hidden={tab !== "rules"}>
-          {rulesPage}
+          {(tab === "rules" || rulesVisitedRoom === roomId) && rulesPage}
         </div>
         {wikiEnabled && (
           <div className="table-wiki-panel" hidden={tab !== "wiki"}>

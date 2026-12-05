@@ -29,6 +29,7 @@ import "./dice.css";
 import "./npcs.css";
 import "./tables.css";
 import "./room-tags.css";
+import "./storybook-themes.css";
 
 const rulesSystem = rulesSystemFromPath(window.location.pathname);
 // Room Config is a GM tool most of this application's users never open, so it is

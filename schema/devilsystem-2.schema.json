@@ -244,6 +244,1054 @@
       ],
       "additionalProperties": false
     },
+    "dccAdvancement": {
+      "type": "object",
+      "properties": {
+        "modifiers": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -100,
+            "maximum": 100
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "creation": {
+          "type": "object",
+          "properties": {
+            "minimumHpGain": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "survivorPromotion": {
+              "type": "boolean"
+            },
+            "statAbilities": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "strength",
+                  "agility",
+                  "stamina",
+                  "personality",
+                  "intelligence",
+                  "luck"
+                ]
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "abilityOrder": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "strength",
+                  "agility",
+                  "stamina",
+                  "personality",
+                  "intelligence",
+                  "luck"
+                ]
+              },
+              "minItems": 6,
+              "maxItems": 6
+            },
+            "levelOneStart": {
+              "type": "object",
+              "properties": {
+                "replaceStartingPurse": {
+                  "type": "boolean"
+                },
+                "omitRandomEquipment": {
+                  "type": "boolean"
+                },
+                "goldUnit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "required": [
+                "replaceStartingPurse",
+                "omitRandomEquipment",
+                "goldUnit"
+              ],
+              "additionalProperties": false
+            },
+            "coinValues": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "propertyNames": {
+                "pattern": "^[a-z]+$"
+              }
+            },
+            "changeCoins": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "minItems": 1
+            },
+            "mercurial": {
+              "type": "object",
+              "properties": {
+                "sides": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "luckMultiplier": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "sides",
+                "luckMultiplier"
+              ],
+              "additionalProperties": false
+            },
+            "luckyWeaponHelp": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "notes": {
+              "type": "object",
+              "properties": {
+                "lowIntelligence": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "divine": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "lowIntelligence",
+                "divine"
+              ],
+              "additionalProperties": false
+            },
+            "spellNotes": {
+              "type": "object",
+              "properties": {
+                "divine": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "arcane": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "required": [
+                "divine",
+                "arcane"
+              ],
+              "additionalProperties": false
+            },
+            "ancestries": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "prefixes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    }
+                  },
+                  "speed": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "language": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "prefixes",
+                  "speed",
+                  "language",
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "commonLanguage": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "literacyMinimum": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "languageMinimum": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "baseArmorClass": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "speedLuckMultiplier": {
+              "type": "integer",
+              "minimum": -100,
+              "maximum": 100
+            },
+            "baseCombat": {
+              "type": "object",
+              "properties": {
+                "actionDice": {
+                  "type": "string",
+                  "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                },
+                "criticalDie": {
+                  "type": "string",
+                  "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                },
+                "criticalTable": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "attack": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "required": [
+                "actionDice",
+                "criticalDie",
+                "criticalTable",
+                "attack"
+              ],
+              "additionalProperties": false
+            },
+            "fumbleDice": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+              }
+            },
+            "cropOccupation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "livestock": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "minItems": 1
+            },
+            "cart": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "ammunition": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contains": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "sides": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 160
+                  }
+                },
+                "required": [
+                  "contains",
+                  "sides",
+                  "label"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "augurNames": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "minItems": 1
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "skillAbilities": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "strength",
+                  "agility",
+                  "stamina",
+                  "personality",
+                  "intelligence",
+                  "luck"
+                ]
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "pairedSpells": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              ]
+            },
+            "dependentSpell": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "abilityDice": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              ]
+            },
+            "hpDie": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "copperDice": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              ]
+            },
+            "augurTable": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "occupationTable": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "equipmentTable": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "languageTables": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "tongues": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "alignmentDescriptions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "crops": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "minItems": 1
+            },
+            "animals": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "minItems": 1
+            },
+            "loads": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "minItems": 1
+            },
+            "armor": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "augurs": {
+              "type": "object",
+              "properties": {
+                "languages": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "hp": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "speed": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "reflexSave": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "fortitudeSave": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "willSave": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "armorClass": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "initiative": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "meleeAttack": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "missileAttack": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "meleeDamage": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "missileDamage": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                }
+              },
+              "required": [
+                "languages",
+                "hp",
+                "speed",
+                "reflexSave",
+                "fortitudeSave",
+                "willSave",
+                "armorClass",
+                "initiative",
+                "meleeAttack",
+                "missileAttack",
+                "meleeDamage",
+                "missileDamage"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "minimumHpGain",
+            "survivorPromotion",
+            "statAbilities",
+            "abilityOrder",
+            "levelOneStart",
+            "coinValues",
+            "changeCoins",
+            "mercurial",
+            "luckyWeaponHelp",
+            "notes",
+            "spellNotes",
+            "ancestries",
+            "commonLanguage",
+            "literacyMinimum",
+            "languageMinimum",
+            "baseArmorClass",
+            "speedLuckMultiplier",
+            "baseCombat",
+            "fumbleDice",
+            "cropOccupation",
+            "livestock",
+            "cart",
+            "ammunition",
+            "augurNames",
+            "skillAbilities",
+            "pairedSpells",
+            "dependentSpell",
+            "abilityDice",
+            "hpDie",
+            "copperDice",
+            "augurTable",
+            "occupationTable",
+            "equipmentTable",
+            "languageTables",
+            "tongues",
+            "alignmentDescriptions",
+            "crops",
+            "animals",
+            "loads",
+            "armor",
+            "augurs"
+          ],
+          "additionalProperties": false
+        },
+        "xp": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "classes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "promotion": {
+                "type": "object",
+                "properties": {
+                  "ancestry": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "firstLevelNotes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "laterNotes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1000
+                    }
+                  },
+                  "castingAbility": {
+                    "type": "string",
+                    "enum": [
+                      "strength",
+                      "agility",
+                      "stamina",
+                      "personality",
+                      "intelligence",
+                      "luck"
+                    ]
+                  },
+                  "luckyWeapon": {
+                    "type": "boolean"
+                  },
+                  "luckySpell": {
+                    "type": "boolean"
+                  },
+                  "freePatronPair": {
+                    "type": "boolean"
+                  },
+                  "initiativePerLevel": {
+                    "type": "boolean"
+                  },
+                  "nightlyLuck": {
+                    "type": "boolean"
+                  },
+                  "shieldBash": {
+                    "type": "string",
+                    "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                  },
+                  "language": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "languageRolls": {
+                    "type": "string",
+                    "enum": [
+                      "one",
+                      "modifier"
+                    ]
+                  }
+                },
+                "required": [
+                  "ancestry"
+                ],
+                "additionalProperties": false
+              },
+              "hitDie": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "startingGold": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "sides": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "count",
+                  "sides"
+                ],
+                "additionalProperties": false
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "attack": {
+                      "type": "string",
+                      "pattern": "^\\+(?:\\d+|d\\d+(?:\\+\\d+)?)$"
+                    },
+                    "criticalDie": {
+                      "type": "string",
+                      "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                    },
+                    "criticalTable": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "actionDice": {
+                      "type": "string",
+                      "pattern": "^\\d+d\\d+(?:\\+\\d+d\\d+)*$"
+                    },
+                    "reflexSave": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
+                    "fortitudeSave": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
+                    "willSave": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
+                    "criticalThreatRange": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "luckDie": {
+                      "type": "string",
+                      "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                    },
+                    "stealth": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
+                    "divineSpells": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "minItems": 5,
+                      "maxItems": 5
+                    },
+                    "spellCapacity": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "maxSpellLevel": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    }
+                  },
+                  "required": [
+                    "attack",
+                    "criticalDie",
+                    "criticalTable",
+                    "actionDice",
+                    "reflexSave",
+                    "fortitudeSave",
+                    "willSave"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 100
+              },
+              "titles": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "maxItems": 100
+                },
+                "propertyNames": {
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              }
+            },
+            "required": [
+              "promotion",
+              "hitDie",
+              "rows",
+              "titles"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        "magic": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "extra": {
+                "type": "integer",
+                "minimum": -100,
+                "maximum": 100
+              },
+              "maximum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5
+              }
+            },
+            "required": [
+              "extra",
+              "maximum"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 16,
+          "maxItems": 16
+        },
+        "skills": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 100
+            },
+            "propertyNames": {
+              "pattern": "^[a-z][a-zA-Z0-9]*$"
+            }
+          },
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "deities": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "names": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "minItems": 1
+              },
+              "weapons": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "required": [
+              "names",
+              "weapons"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "languages": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "propertyNames": {
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          "propertyNames": {
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "occupations": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "minItems": 1
+        },
+        "arcaneSpells": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "minItems": 1
+          },
+          "minItems": 5,
+          "maxItems": 5
+        },
+        "clericSpells": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "modifiers",
+        "creation",
+        "xp",
+        "classes",
+        "magic",
+        "skills",
+        "deities",
+        "languages",
+        "occupations",
+        "arcaneSpells",
+        "clericSpells"
+      ],
+      "additionalProperties": false
+    },
     "composition": {
       "type": "object",
       "properties": {
@@ -732,6 +1780,17 @@
                           "kind": {
                             "type": "string",
                             "const": "rails"
+                          },
+                          "playFields": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "headerSection": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "left": {
                             "type": "array",
@@ -1533,6 +2592,17 @@
                                     "type": "string",
                                     "const": "rails"
                                   },
+                                  "playFields": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "headerSection": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "left": {
                                     "type": "array",
                                     "items": {
@@ -2010,6 +3080,17 @@
                               "kind": {
                                 "type": "string",
                                 "const": "rails"
+                              },
+                              "playFields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "headerSection": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "left": {
                                 "type": "array",
@@ -2583,6 +3664,17 @@
                                             "type": "string",
                                             "const": "rails"
                                           },
+                                          "playFields": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            }
+                                          },
+                                          "headerSection": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
                                           "left": {
                                             "type": "array",
                                             "items": {
@@ -3135,6 +4227,17 @@
                                     "kind": {
                                       "type": "string",
                                       "const": "rails"
+                                    },
+                                    "playFields": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "headerSection": {
+                                      "type": "string",
+                                      "minLength": 1
                                     },
                                     "left": {
                                       "type": "array",
@@ -4812,6 +5915,17 @@
                                     "type": "string",
                                     "const": "rails"
                                   },
+                                  "playFields": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "headerSection": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "left": {
                                     "type": "array",
                                     "items": {
@@ -5289,6 +6403,17 @@
                               "kind": {
                                 "type": "string",
                                 "const": "rails"
+                              },
+                              "playFields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "headerSection": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "left": {
                                 "type": "array",
@@ -5862,6 +6987,17 @@
                                             "type": "string",
                                             "const": "rails"
                                           },
+                                          "playFields": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            }
+                                          },
+                                          "headerSection": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
                                           "left": {
                                             "type": "array",
                                             "items": {
@@ -6414,6 +7550,17 @@
                                     "kind": {
                                       "type": "string",
                                       "const": "rails"
+                                    },
+                                    "playFields": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "headerSection": {
+                                      "type": "string",
+                                      "minLength": 1
                                     },
                                     "left": {
                                       "type": "array",
@@ -7929,6 +9076,17 @@
                                     "type": "string",
                                     "const": "rails"
                                   },
+                                  "playFields": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    }
+                                  },
+                                  "headerSection": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
                                   "left": {
                                     "type": "array",
                                     "items": {
@@ -8406,6 +9564,17 @@
                               "kind": {
                                 "type": "string",
                                 "const": "rails"
+                              },
+                              "playFields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "headerSection": {
+                                "type": "string",
+                                "minLength": 1
                               },
                               "left": {
                                 "type": "array",
@@ -8979,6 +10148,17 @@
                                             "type": "string",
                                             "const": "rails"
                                           },
+                                          "playFields": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 1
+                                            }
+                                          },
+                                          "headerSection": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
                                           "left": {
                                             "type": "array",
                                             "items": {
@@ -9531,6 +10711,17 @@
                                     "kind": {
                                       "type": "string",
                                       "const": "rails"
+                                    },
+                                    "playFields": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "headerSection": {
+                                      "type": "string",
+                                      "minLength": 1
                                     },
                                     "left": {
                                       "type": "array",
@@ -10267,7 +11458,9 @@
         "shinji",
         "production-type",
         "roanapur-1995",
-        "chinese-cigarettes"
+        "chinese-cigarettes",
+        "classic-dungeons",
+        "christmas-town"
       ]
     },
     "tagline": {
@@ -11170,6 +12363,17 @@
                   "type": "string",
                   "const": "rails"
                 },
+                "playFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "headerSection": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "left": {
                   "type": "array",
                   "items": {
@@ -12032,6 +13236,17 @@
                           "type": "string",
                           "const": "rails"
                         },
+                        "playFields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "headerSection": {
+                          "type": "string",
+                          "minLength": 1
+                        },
                         "left": {
                           "type": "array",
                           "items": {
@@ -12509,6 +13724,17 @@
                     "kind": {
                       "type": "string",
                       "const": "rails"
+                    },
+                    "playFields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "headerSection": {
+                      "type": "string",
+                      "minLength": 1
                     },
                     "left": {
                       "type": "array",
@@ -13082,6 +14308,17 @@
                                   "type": "string",
                                   "const": "rails"
                                 },
+                                "playFields": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "headerSection": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
                                 "left": {
                                   "type": "array",
                                   "items": {
@@ -13634,6 +14871,17 @@
                           "kind": {
                             "type": "string",
                             "const": "rails"
+                          },
+                          "playFields": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "headerSection": {
+                            "type": "string",
+                            "minLength": 1
                           },
                           "left": {
                             "type": "array",

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 72" fill="none">
+  <defs>
+    <g id="sprig" stroke="#35644c" stroke-linecap="round">
+      <path d="M2 22Q17 16 39 2" stroke-width="1.4"/>
+      <path d="M7 20 8 9m1 10 11 1m-7-4 1-10m2 9 11 1m-7-4 2-9m1 8 10-1m-7-3 3-6m1 5 7-1"/>
+    </g>
+  </defs>
+  <g opacity=".42" transform="translate(7 12) rotate(7 6 21)">
+    <use href="#sprig"/>
+    <use href="#sprig" transform="rotate(-48 4 21) scale(.75 1)"/>
+    <use href="#sprig" transform="rotate(42 4 21) scale(.85 1)"/>
+    <g fill="#a62a40"><circle cx="4" cy="21" r="2.4"/><circle cx="8" cy="24" r="2"/><circle cx="3" cy="26" r="1.8"/></g>
+  </g>
+  <g opacity=".28" transform="translate(101 46) rotate(163 4 21)">
+    <use href="#sprig"/>
+    <use href="#sprig" transform="rotate(-42 4 21) scale(.78 1)"/>
+  </g>
+</svg>

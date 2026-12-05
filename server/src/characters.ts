@@ -1,3 +1,5 @@
+import { tablesForSystem } from "./table-sets.js";
+import { finishFunnelLanguages, rollFunnelCharacter } from "./dcc-funnel.js";
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemForRoom } from "./system-composition.js";
 import {
@@ -27,6 +29,8 @@ import multer from "multer";
 import { z } from "zod";
 import {
   CREATION_NAME_KEY,
+  dccCopper,
+  dccPurse,
   characterEntryChoices,
   concurrentCharacterFields,
   coreStartingSheet,
@@ -38,6 +42,7 @@ import {
   type CreationStep,
   type CreationStepRecord,
   type CreationWrite,
+  type RoomRole,
   type SystemId
 } from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
@@ -74,6 +79,15 @@ import {
   revertCreationWrite,
   scoreAssignment
 } from "./character-creation.js";
+
+function funnelTables(system: string, roomId: number, role: RoomRole) {
+  const rules = systemOrThrow(system).dccAdvancement?.creation;
+  if (!rules) return [];
+  const required = new Set([rules.occupationTable, rules.equipmentTable, rules.augurTable, ...Object.values(rules.languageTables)]);
+  const tables = tablesForSystem(system, roomSystemConfiguration(roomId)?.resolved.configuration)
+    .filter(table => required.has(table.id) && (role === "gm" || table.classification === "player"));
+  return tables.length === required.size ? tables : [];
+}
 
 export const characterRouter = express.Router();
 
@@ -166,6 +180,7 @@ function parseSheet(json: string) {
 }
 
 export function publicCharacter(row: CharacterRow, roomId: number) {
+  const advancement = systemOrThrow(row.system).dccAdvancement;
   const sheet = characterSheet(row);
   const rules = characterRules(row, roomId, sheet);
   const activeBy = all<{ account_id: number; username: string }>(
@@ -187,6 +202,7 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     poolRoomId: row.pool_room_id,
     name: row.name,
     sheet,
+    ...(advancement && { abilityTable: { order: advancement.creation.abilityOrder, modifiers: advancement.modifiers } }),
     link: publicCharacterLink(row.id),
     lockedResolutions: rules.lockedResolutions,
     ...(rules.context
@@ -304,6 +320,8 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
     }
   }
   res.json({
+    dccFunnel: funnelTables(context.system, roomId, context.role).length > 0,
+    dccAdvancement: systemOrThrow(context.system).dccAdvancement,
     coreHeroCreation: coreCreationForRoom(roomId, context.system),
     coreAdvancements: all(
       "SELECT id, character_id AS characterId, milestone, label FROM core_advancement_grants WHERE room_id = ? AND result_json IS NULL",
@@ -338,6 +356,9 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
     .object({
       name: z.string().trim().min(1).max(80),
       sheet: sheetSchema.default({}),
+      dccFunnel: z.boolean().optional(),
+      dccBuildLevel: z.union([z.literal(0), z.literal(1)]).optional(),
+      dccAlignment: z.string().trim().min(1).max(160).optional(),
       coreHero: coreHeroChoices.optional(),
       unassigned: z.boolean().default(false),
       ruleContext: characterRuleContextSchema.optional()
@@ -349,6 +370,30 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   let contextRules;
   let requestedSheet = parsed.data.sheet;
   try {
+    const buildLevel = parsed.data.dccBuildLevel;
+    if (parsed.data.dccFunnel || parsed.data.dccAlignment || buildLevel !== undefined) {
+      const advancement = systemOrThrow(context.system).dccAdvancement;
+      if (!advancement || parsed.data.coreHero || Object.keys(requestedSheet).length)
+        return res.status(400).json({ error: "The level 0 roller requires a new DCC character." });
+      if (parsed.data.dccAlignment && !Object.hasOwn(advancement.creation.alignmentDescriptions, parsed.data.dccAlignment))
+        return res.status(400).json({error: "Unknown starting alignment."});
+      const tables = funnelTables(context.system, roomId, context.role);
+      if (!tables.length) return res.status(403).json({ error: "The starting tables are unavailable in this room." });
+      requestedSheet = rollFunnelCharacter(advancement, tables, parsed.data.dccAlignment);
+      if (buildLevel !== undefined) {
+        requestedSheet.dccBuildLevel = buildLevel;
+        if (buildLevel === 1) {
+          const rules = systemOrThrow(context.system).dccAdvancement;
+          if (!rules || !Object.values(rules.classes).every((cls) => cls.startingGold))
+            return res.status(400).json({ error: "Install the DCC starting gold rules to build a level 1 character." });
+          requestedSheet.xp = rules.xp[0];
+          // Keep coin-valued trade goods. The class gold replaces the funnel purse.
+          if (rules.creation.levelOneStart.replaceStartingPurse) requestedSheet.treasure = String(requestedSheet.treasure).split(" + ").slice(1).join(" + ");
+          // Table 3-4 grants a free random item to level 0 starts only.
+          if (rules.creation.levelOneStart.omitRandomEquipment) requestedSheet.equipment = String(requestedSheet.equipment).split("\n").slice(1).join("\n");
+        }
+      }
+    }
     if (parsed.data.coreHero) {
       const creation = coreCreationForRoom(roomId, context.system);
       if (!creation || parsed.data.ruleContext || Object.keys(requestedSheet).length)
@@ -431,6 +476,38 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   }
 });
 
+characterRouter.post("/rooms/:roomId/characters/:characterId/finish-build", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = Number(req.params.roomId), characterId = Number(req.params.characterId);
+  const account = req.account!.id;
+  const access = findAccessibleCharacter(account, roomId, characterId);
+  const rules = access && systemOrThrow(access.row.system).dccAdvancement?.creation;
+  if (!access || !rules) return res.status(404).json({ error: "Character builder unavailable." });
+  const sheet = characterSheet(access.row);
+  if ((sheet.dccBuildLevel !== 0 && sheet.dccBuildLevel !== 1) || sheet.dccBuildLevel !== sheet.level || sheet.dccPendingAlignment)
+    return res.status(409).json({ error: "Complete the alignment and class steps before outfitting this character." });
+  const input = z.object({ name: z.string().trim().min(1).max(80), purchases: z.record(z.number().int().positive().safe()) }).safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Enter a character name and whole item quantities." });
+  let copper = dccCopper(String(sheet.treasure ?? ""), rules);
+  const patch: Record<string, unknown> = { dccBuildLevel: undefined };
+  const catalog = Object.values(characterItemsFor(access.row.system, roomId)).flat();
+  for (const [id, quantity] of Object.entries(input.data.purchases)) {
+    const item = catalog.find((entry) => entry.id === id);
+    const price = item && dccCopper(item.cost, rules);
+    if (!item || !price || copper === undefined || price * quantity > copper)
+      return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
+    copper -= price * quantity;
+    const field = item.weapon ? "weapons" : "equipment";
+    const entry = item.label + (quantity > 1 ? " × " + quantity : "");
+    patch[field] = [patch[field] ?? sheet[field], entry].filter(Boolean).join("\n");
+  }
+  if (Object.keys(input.data.purchases).length && copper !== undefined) patch.treasure = dccPurse(copper, rules);
+  const result = updateCharacter(account, roomId, characterId, {
+    name: input.data.name, expectedSheetJson: access.row.sheet_json, sheetPatch: patch
+  });
+  if ("error" in result) return res.status(result.status).json({ error: result.error });
+  res.json(result);
+});
+
 characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   const characterId = Number(req.params.characterId);
@@ -438,13 +515,14 @@ characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (re
     .object({
       name: z.string().trim().min(1).max(80).optional(),
       sheet: sheetSchema.optional(),
+      startingAlignment: z.string().trim().min(1).max(160).optional(),
       expectedMeterCounts: sheetSchema.optional(),
       expectedEncounterValues: sheetSchema.optional(),
       expectedSharedFields: sheetSchema.optional(),
       ruleContext: characterRuleContextSchema.optional(),
       expectedRuleContext: characterRuleContextSchema.optional()
     })
-    .refine((value) => value.name !== undefined || value.sheet !== undefined || value.ruleContext !== undefined)
+    .refine((value) => value.startingAlignment !== undefined || value.name !== undefined || value.sheet !== undefined || value.ruleContext !== undefined)
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
   const result = updateCharacter(req.account!.id, roomId, characterId, parsed.data);
@@ -460,6 +538,8 @@ export function updateCharacter(
     name?: string;
     sheet?: Record<string, unknown>;
     sheetPatch?: Record<string, unknown>;
+    startingAlignment?: string;
+    expectedSheetJson?: string;
     expectedMeterCounts?: Record<string, unknown>;
     expectedEncounterValues?: Record<string, unknown>;
     expectedSharedFields?: Record<string, unknown>;
@@ -469,6 +549,12 @@ export function updateCharacter(
 ): { character: ReturnType<typeof publicCharacter> } | { error: string; status: number } {
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
+  if (changes.startingAlignment !== undefined) {
+    const current = characterSheet(accessible.row);
+    if (!systemOrThrow(accessible.row.system).dccAdvancement || !current.dccPendingAlignment)
+      return { error: "This character has no pending starting alignment.", status: 409 };
+    changes = { ...changes, sheetPatch: { alignment: changes.startingAlignment }, expectedSheetJson: accessible.row.sheet_json };
+  }
 
   const name = changes.name === undefined ? undefined : changes.name.trim();
   if (name !== undefined && (!name || name.length > 80))
@@ -573,6 +659,38 @@ export function updateCharacter(
   let row: CharacterRow;
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (systemOrThrow(accessible.row.system).dccAdvancement && sheet !== undefined) {
+      const stored = one<{ sheet_json: string }>("SELECT sheet_json FROM characters WHERE id = ?", characterId);
+      const saved = stored && parseSheet(stored.sheet_json);
+      // A pending full-sheet autosave must never undo a completed creation or advancement.
+      const stale = !stored || (changes.expectedSheetJson !== undefined
+        ? stored.sheet_json !== changes.expectedSheetJson
+        : JSON.stringify(saved?.dccLastAdvancement) !== JSON.stringify(sheet.dccLastAdvancement)
+          || JSON.stringify(saved?.dccPendingAlignment) !== JSON.stringify(sheet.dccPendingAlignment)
+          || saved?.dccBuildLevel !== sheet.dccBuildLevel);
+      if (stale) {
+        db.exec("ROLLBACK");
+        return { error: "The character advanced or changed in another view. Reload before saving.", status: 409 };
+      }
+      const advancement = systemOrThrow(accessible.row.system).dccAdvancement;
+      if (advancement && saved?.dccPendingAlignment && sheet.alignment) {
+        const alignment = z.string().trim().min(1).max(160).safeParse(sheet.alignment);
+        const pending = z.object({
+          race: z.string().min(1).max(160), extra: z.number().int().nonnegative()
+        }).safeParse(saved.dccPendingAlignment);
+        if (!alignment.success || !Object.hasOwn(advancement.creation.alignmentDescriptions, alignment.data) || !pending.success || !Object.hasOwn(advancement.creation.ancestries, pending.data.race)) {
+          db.exec("ROLLBACK");
+          return { error: "Invalid starting alignment or language roll.", status: 400 };
+        }
+        const tables = funnelTables(accessible.row.system, roomId, accessible.context.role);
+        if (!tables.length) {
+          db.exec("ROLLBACK");
+          return { error: "The starting tables are unavailable in this room.", status: 403 };
+        }
+        sheet = { ...sheet, languages: finishFunnelLanguages(advancement, tables, sheet, pending.data.race, alignment.data) };
+        delete sheet.dccPendingAlignment;
+      }
+    }
     const linkedWrite =
       sheet === undefined ? undefined : prepareLinkedSheetWrite(characterId, sheet, changes.expectedSharedFields);
     db.prepare(

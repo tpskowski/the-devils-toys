@@ -23,6 +23,14 @@
   color: var(--muted);
 }
 
+.party-profile-with-details {
+  align-items: start;
+}
+
+.party-profile-with-details h3 {
+  margin-top: 0;
+}
+
 .party-character-portrait img {
   width: 100%;
   height: 100%;
@@ -46,7 +54,7 @@
 .party-character-warnings strong {
   color: var(--muted);
   font:
-    600 9px "DM Mono",
+    600 9px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -56,7 +64,7 @@
   margin: 5px 0 8px;
   overflow-wrap: anywhere;
   font:
-    600 clamp(20px, 3vw, 30px) Unbounded,
+    600 clamp(20px, 3vw, 30px) var(--book-title, Unbounded),
     sans-serif;
   letter-spacing: -0.04em;
 }
@@ -128,7 +136,7 @@
   margin: 0;
   overflow-wrap: anywhere;
   font:
-    500 12px "DM Mono",
+    500 12px var(--book-body, "DM Mono"),
     monospace;
 }
 
@@ -185,7 +193,7 @@
 
 .party-sheet-entries strong {
   font:
-    600 12px Inter,
+    600 12px var(--book-body, Inter),
     sans-serif;
 }
 
@@ -194,7 +202,7 @@
   white-space: pre-wrap;
   color: var(--muted);
   font:
-    400 12px/1.5 Inter,
+    400 12px/1.5 var(--book-body, Inter),
     sans-serif;
 }
 

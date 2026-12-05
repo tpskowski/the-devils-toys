@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { DccAbilityTable } from "./DccAbilityTable";
+import { DccLevelButton, DccLevelUp } from "./DccLevelUp";
+import { DccFunnelAlignment } from "./DccFunnelAlignment";
+import { DccStartingLevel, DccOutfitter } from "./DccBuildCharacter";
+import type { DccAdvancement } from "@devils-toys/shared";
+import { dccAbilityModifier, isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
@@ -104,6 +110,7 @@ interface Character {
 }
 
 interface CharacterResponse {
+  dccAdvancement?: DccAdvancement;
   coreHeroCreation?: CoreHeroCreation;
   coreAdvancements?: CoreAdvancementGrant[];
   entryCatalogues?: Record<string, CharacterEntryOption[]>;
@@ -118,6 +125,7 @@ interface CharacterResponse {
   itemCatalogue: Record<string, CharacterItem[]>;
   viceCatalogue: CharacterVice[];
   /** Null where the system declares no creation, which leaves New character the only door. */
+  dccFunnel?: boolean;
   creationDefinition: ResolvedCreationDefinition | null;
 }
 
@@ -261,6 +269,11 @@ export function CharacterModal({
   const [slotDialogKey, setSlotDialogKey] = useState<string>();
   const [itemCatalogue, setItemCatalogue] = useState<Record<string, CharacterItem[]>>({});
   const [viceCatalogue, setViceCatalogue] = useState<CharacterVice[]>([]);
+  const [dccFunnel, setDccFunnel] = useState(false);
+  const [dccAdvancement, setDccAdvancement] = useState<DccAdvancement>();
+  const [dccLevelOpen, setDccLevelOpen] = useState(false);
+  const [dccSheetView, setDccSheetView] = useState<"view" | "edit">();
+  const [dccStartingOpen, setDccStartingOpen] = useState(false);
   const [creationDefinition, setCreationDefinition] = useState<ResolvedCreationDefinition | null>(null);
   const [coreHeroCreation, setCoreHeroCreation] = useState(initialCoreHeroCreation);
   const [coreBuildOpen, setCoreBuildOpen] = useState<"entry" | "roster" | undefined>(
@@ -286,6 +299,7 @@ export function CharacterModal({
   // The sheet covers the room's log, so a roll made from it reports back here.
   const [rolled, setRolled] = useState("");
   const [rulesMarkdown, setRulesMarkdown] = useState("");
+  const [requestedRulesRoom, setRequestedRulesRoom] = useState<number>();
   const [rulesLoading, setRulesLoading] = useState(true);
   const [rulesError, setRulesError] = useState("");
   const [activeRule, setActiveRule] = useState<ActiveRule>();
@@ -297,6 +311,12 @@ export function CharacterModal({
   const firstMaximumInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const autosaveTimerRef = useRef<number | undefined>(undefined);
+  const pendingDraftRef = useRef<{
+    character: Character;
+    name: string;
+    sheet: Record<string, unknown>;
+    promise: Promise<boolean>;
+  } | undefined>(undefined);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const pendingSaveCountRef = useRef(0);
   const unsavedChangesRef = useRef(false);
@@ -311,10 +331,17 @@ export function CharacterModal({
   const selected = characters.find((character) => character.id === selectedId);
   const pendingRoulette = roulettePending.find(({ characterId }) => characterId === selectedId);
   const definition = selected?.sheetDefinition ?? roomDefinition;
+  const playFields = definition?.layout?.kind === "rails" ? definition.layout.playFields : undefined;
+  const [editingSheet, setEditingSheet] = useState(false);
   const building = characters.find((character) => character.id === buildingId);
-  const canEdit = Boolean(
+  const canWrite = Boolean(
     selected && selected.id === draftCharacterId && !readOnly && canEditCharacter({ accountId, role }, selected)
   );
+  const canEdit = canWrite && (!playFields || editingSheet);
+  const pendingAlignment = canWrite && dccAdvancement && Boolean(selected?.sheet.dccPendingAlignment);
+  const buildLevel = canWrite && dccAdvancement ? selected?.sheet.dccBuildLevel : undefined;
+  const buildingDcc = buildLevel === 0 || buildLevel === 1;
+  const buildClass = buildLevel === 1 && selected?.sheet.level === 0 && !pendingAlignment;
   // Off in every room whose system does not offer tags, which is most of them.
   const roomTags = useRoomTags(roomId, revision);
   // Rolling is narrower than editing: a character's attacks are their player's,
@@ -337,7 +364,7 @@ export function CharacterModal({
   const canClaim = Boolean(!readOnly && selected && selected.ownerAccountId === null && role === "player");
   const canMoveToPool = Boolean(!readOnly && selected && role === "gm" && selected.ownerAccountId !== null);
   const hasChanges = Boolean(
-    selected && canEdit && (name !== selected.name || JSON.stringify(sheet) !== JSON.stringify(selected.sheet))
+    selected && canWrite && (name !== selected.name || JSON.stringify(sheet) !== JSON.stringify(selected.sheet))
   );
   unsavedChangesRef.current = hasChanges;
   selectedIdRef.current = selectedId;
@@ -383,6 +410,8 @@ export function CharacterModal({
       setPartyLabel(result.partyLabel);
       setItemCatalogue(result.itemCatalogue);
       setViceCatalogue(result.viceCatalogue);
+      setDccFunnel(Boolean(result.dccFunnel));
+      setDccAdvancement(result.dccAdvancement);
       setCreationDefinition(result.creationDefinition);
       setCoreHeroCreation(result.coreHeroCreation);
       setCoreAdvancements(result.coreAdvancements ?? []);
@@ -409,9 +438,16 @@ export function CharacterModal({
     load(undefined, true).catch((cause: Error) => setError(cause.message));
   }, [revision]);
 
+  const needsRules = Boolean(activeRule || building || coreBuildOpen || pendingAlignment);
   useEffect(() => {
-    let current = true;
+    if (needsRules) setRequestedRulesRoom(roomId);
+  }, [needsRules, roomId]);
+
+  useEffect(() => {
+    setRulesMarkdown("");
     setRulesLoading(true);
+    if (requestedRulesRoom !== roomId) return;
+    let current = true;
     setRulesError("");
     api<string>(`/api/rooms/${roomId}/rules`)
       .then((markdown) => current && setRulesMarkdown(markdown))
@@ -420,7 +456,7 @@ export function CharacterModal({
     return () => {
       current = false;
     };
-  }, [roomId]);
+  }, [requestedRulesRoom, roomId]);
 
   useEffect(() => {
     const previous = draftSourceRef.current;
@@ -446,6 +482,7 @@ export function CharacterModal({
 
   useEffect(() => {
     setEditingMaximumSectionId(undefined);
+    setEditingSheet(false);
     setAvatarName("");
     setAvatarProfile("");
     setOpenEntries(new Set());
@@ -455,6 +492,8 @@ export function CharacterModal({
     setSpotlightStatus(undefined);
     setRouletteStatus(undefined);
     setAdvancementOpen(false);
+    setDccLevelOpen(false);
+    setDccSheetView(undefined);
     setMilestoneLabel("");
   }, [roomId, selectedId]);
 
@@ -472,7 +511,7 @@ export function CharacterModal({
 
   useEffect(() => {
     window.clearTimeout(autosaveTimerRef.current);
-    if (!selected || !canEdit || !hasChanges || !name.trim()) return;
+    if (!selected || !canWrite || !hasChanges || !name.trim()) return;
     autosaveTimerRef.current = window.setTimeout(() => {
       void persistSnapshot(selected, name, sheet);
     }, 500);
@@ -502,7 +541,7 @@ export function CharacterModal({
     };
   }, [activeRule?.id, activeRule?.pinned]);
 
-  async function createCharacter() {
+  async function createCharacter(rollFunnel = false, startingLevel?: 0 | 1) {
     if (busy || !(await persistCurrent())) return;
     setBusy(true);
     setError("");
@@ -511,6 +550,8 @@ export function CharacterModal({
         method: "POST",
         body: JSON.stringify({
           name: newCharacterName,
+          dccFunnel: rollFunnel || undefined,
+          dccBuildLevel: startingLevel,
           ruleContext:
             newContext && newProfile
               ? {
@@ -524,10 +565,11 @@ export function CharacterModal({
               : undefined
         })
       });
-      setDraftCharacterIds((current) => [...current, result.character.id]);
+      if (!rollFunnel && startingLevel === undefined) setDraftCharacterIds((current) => [...current, result.character.id]);
+      setDccStartingOpen(false);
       await load(result.character.id);
       // The name is a placeholder, so hand the caret straight to it.
-      setPendingNameFocusId(result.character.id);
+      if (!rollFunnel && startingLevel === undefined) setPendingNameFocusId(result.character.id);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -792,9 +834,9 @@ export function CharacterModal({
   }
 
   function setField(key: string, value: unknown) {
-    editVersionRef.current += 1;
-    setError("");
-    setSheet((current) => ({ ...current, [key]: value }));
+    const updates: Record<string, unknown> = { [key]: value };
+    if (dccAdvancement && isDccAbility(key)) updates[key + "Modifier"] = dccAbilityModifier(value, dccAdvancement.modifiers) ?? "";
+    setFields(updates);
   }
 
   function setFields(updates: Record<string, unknown>) {
@@ -1015,6 +1057,9 @@ export function CharacterModal({
   }
 
   function persistSnapshot(character: Character, nextName: string, nextSheet: Record<string, unknown>) {
+    const pending = pendingDraftRef.current;
+    if (pending?.character === character && pending.name === nextName && pending.sheet === nextSheet)
+      return pending.promise;
     pendingSaveCountRef.current += 1;
     const operation = saveChainRef.current.then(async () => {
       try {
@@ -1066,15 +1111,17 @@ export function CharacterModal({
         return false;
       } finally {
         pendingSaveCountRef.current -= 1;
+        if (pendingDraftRef.current?.promise === operation) pendingDraftRef.current = undefined;
       }
     });
+    pendingDraftRef.current = { character, name: nextName, sheet: nextSheet, promise: operation };
     saveChainRef.current = operation.then(() => undefined);
     return operation;
   }
 
   async function persistCurrent() {
     window.clearTimeout(autosaveTimerRef.current);
-    if (!selected || !canEdit) {
+    if (!selected || !canWrite) {
       await saveChainRef.current;
       return true;
     }
@@ -1202,8 +1249,9 @@ export function CharacterModal({
   const visibleElsewhere = showAllCharacters
     ? roster.elsewhere
     : roster.elsewhere.filter((character) => character.id === selectedId);
-  const activeRuleExcerpt = activeRule ? findRuleExcerpt(rulesMarkdown, activeRule.query) : "";
-  const activeRuleAnchorId = activeRule ? findRuleAnchorId(rulesMarkdown, activeRule.query) : "";
+  const ruleQuery = activeRule?.query;
+  const activeRuleExcerpt = useMemo(() => ruleQuery ? findRuleExcerpt(rulesMarkdown, ruleQuery) : "", [rulesMarkdown, ruleQuery]);
+  const activeRuleAnchorId = useMemo(() => ruleQuery ? findRuleAnchorId(rulesMarkdown, ruleQuery) : "", [rulesMarkdown, ruleQuery]);
 
   useLayoutEffect(() => {
     const anchor = activeRuleRef.current;
@@ -1250,18 +1298,21 @@ export function CharacterModal({
    * needs. `placed` is everything spoken for elsewhere, so the middle column is
    * whatever is left rather than a list that has to be kept in step.
    */
+  const compactDcc = dccAdvancement && definition?.layout?.kind === "rails";
   const rails = (() => {
     const layout = definition?.layout;
     if (layout?.kind !== "rails") return undefined;
     const left = new Set(layout.left ?? []);
     const feature = new Set(layout.feature ?? []);
     const right = new Set(layout.right?.sections ?? []);
+    const header = sections.find((section) => section.id === layout.headerSection);
     return {
+      header,
       left,
       feature,
       right,
       lists: new Set(layout.right?.lists ?? []),
-      placed: new Set([...left, ...feature, ...right])
+      placed: new Set([...left, ...feature, ...right, ...(header ? [header.id] : [])])
     };
   })();
   const folio = definition?.layout?.kind === "folio" ? definition.layout : undefined;
@@ -1504,13 +1555,16 @@ export function CharacterModal({
     if (section === coreRoulette && leftForDead) {
       return <LeftForDead key={section.id} busy={busy} onReturn={canEdit ? bringHeroBack : undefined} />;
     }
-    const fields = visibleRouletteFields(section, coreRoulette);
+    const dccScores = dccAdvancement && section.id === "abilities";
+    const fields = visibleRouletteFields(section, coreRoulette).filter(
+      (field) => !dccScores || (!isDccAbility(field.key) && !isDccAbilityModifier(field.key))
+    );
     const hideResourceTitle =
       outgunnedFolio &&
       section.id === "resources" &&
       fields.some(({ key }) => key === "spotlight") &&
       fields.some(({ key }) => key === "adrenaline");
-    const hideHeader = section.hideHeader || hideResourceTitle;
+    const hideHeader = section === rails?.header || section.hideHeader || hideResourceTitle;
     const sharedStatsEdit = outgunnedFolio && folio.stats.includes(section.id);
     const headingAttribute =
       sharedStatsEdit &&
@@ -1614,6 +1668,7 @@ export function CharacterModal({
             </legend>
           )
         )}
+        {dccScores && <DccAbilityTable order={dccAdvancement?.creation.abilityOrder} modifiers={dccAdvancement?.modifiers} sheet={sheet} onChange={sectionCanEdit ? setField : undefined} />}
         {section.layout === "paired-current-max" ? (
           <div className="character-stat-table">
             <div className="character-stat-header">
@@ -1698,7 +1753,8 @@ export function CharacterModal({
               if (field.kind === "entries") return renderEntriesField(field, sectionCanEdit);
               if (field.kind === "vices") return renderVicesField(field);
               const fieldCanEdit =
-                canEdit && (sectionEditing || (!identitySection && folioEdits.has(`field:${field.key}`)));
+                (canWrite && playFields?.includes(field.key)) ||
+                (canEdit && (sectionEditing || (!identitySection && folioEdits.has(`field:${field.key}`))));
               const fieldId = `character-field-${section.id}-${field.key}`;
               const selectedOption = field.options?.find((option) => option.value === sheet[field.key]);
               const fieldQuery = selectedOption?.rulesQuery ?? selectedOption?.label ?? rulesQueryForField(field);
@@ -1731,7 +1787,11 @@ export function CharacterModal({
                       </span>
                     )}
                   </span>
-                  {field.kind === "number" && field.meter ? (
+                  {playFields && !fieldCanEdit && !field.meter ? (
+                    <output id={fieldId} className="character-play-value">
+                      {selectedOption?.label || String(fieldDisplayValue(field, sheet[field.key]) ?? "") || "—"}
+                    </output>
+                  ) : field.kind === "number" && field.meter ? (
                     renderMeter(field, fieldCanEdit, fieldQuery)
                   ) : field.kind === "checkbox" ? (
                     <input
@@ -1787,6 +1847,18 @@ export function CharacterModal({
                 </div>
               );
             })}
+            {dccAdvancement && !pendingAlignment && !buildingDcc && section.fields.some((field) => field.key === "xp") && (
+              <DccLevelButton
+                sheet={sheet}
+                rules={dccAdvancement}
+                gm={role === "gm"}
+                editable={canWrite}
+                busy={busy}
+                onOpen={async () => {
+                  if (await persistCurrent()) setDccLevelOpen(true);
+                }}
+              />
+            )}
           </div>
         )}
         {!cylinderRulesField && section.layout === "meters" && (
@@ -2205,16 +2277,41 @@ export function CharacterModal({
             </div>
           )}
         </div>
-        <div className="character-sheet-heading">
+        <div className={`character-sheet-heading${rails?.header ? " character-profile-heading" : ""}`}>
+          {playFields && canWrite && (
+            <button
+              type="button"
+              className="character-sheet-edit"
+              aria-label={editingSheet ? "Done editing character sheet" : "Edit character sheet"}
+              aria-pressed={editingSheet}
+              onClick={async () => {
+                if (editingSheet && !(await persistCurrent())) return;
+                setEditingSheet(!editingSheet);
+                if (editingSheet && dccSheetView === "edit") setDccSheetView(undefined);
+              }}
+            >
+              {editingSheet ? <Check size={16} /> : <Pencil size={16} />}
+              {editingSheet ? "Done" : "Edit sheet"}
+            </button>
+          )}
           <label>
-            Character name
+            {!rails?.header && "Character name"}
             <input
+              aria-label="Character name"
               ref={nameInputRef}
               value={name}
               onChange={(event) => changeName(event.target.value)}
               disabled={!canEdit}
             />
           </label>
+          {rails?.header && renderSection(rails.header)}
+          {(pendingAlignment || buildingDcc) && dccSheetView && (
+            <button type="button" onClick={async () => {
+              if (!(await persistCurrent())) return;
+              setEditingSheet(false);
+              setDccSheetView(undefined);
+            }}>{buildingDcc ? "Continue character builder" : "Choose alignment"}</button>
+          )}
           <p>
             {selected.ownerUsername ? `Owned by ${selected.ownerUsername}` : "Unassigned room character"}
             {selected.activeBy.length > 0 &&
@@ -2303,7 +2400,7 @@ export function CharacterModal({
                 ))}
               </details>
             )}
-            {showAlternateCreation && contextChoices && (
+            {showAlternateCreation && contextChoices && contextChoices.profiles.length > 1 && (
               <label>
                 New Hero rules
                 <select value={newProfile} disabled={busy} onChange={(event) => setNewProfile(event.target.value)}>
@@ -2324,6 +2421,18 @@ export function CharacterModal({
               >
                 <Plus size={15} aria-hidden="true" />
                 <span>New character</span>
+              </button>
+            )}
+            {showAlternateCreation && dccFunnel && (
+              <button type="button" className="character-index-create" disabled={busy}
+                onClick={() => { setError(""); setDccStartingOpen(true); }}>
+                <Plus size={15} aria-hidden="true" /> Build a character
+              </button>
+            )}
+            {showAlternateCreation && dccFunnel && (
+              <button type="button" className="character-index-create" disabled={busy}
+                onClick={() => void createCharacter(true)}>
+                <Dices size={15} aria-hidden="true" /> Roll level 0 character
               </button>
             )}
             {showAlternateCreation && creationDefinition && (
@@ -2351,7 +2460,7 @@ export function CharacterModal({
           </aside>
           {selected && definition ? (
             <form
-              className={`character-sheet${folio ? " folio-sheet" : ""}`}
+              className={`character-sheet${compactDcc ? " dcc-compact-sheet" : ""}${folio ? " folio-sheet" : ""}${playFields ? " character-play-sheet" : ""}`}
               onSubmit={(event) => event.preventDefault()}
             >
               {!coreHeroCreation && canEdit && selected.ruleContext && contextChoices && (
@@ -2591,6 +2700,57 @@ export function CharacterModal({
       </section>
       {renderSlotDialog()}
       {coreBuilder}
+      {dccStartingOpen && (
+        <DccStartingLevel
+          busy={busy} error={error} levelOne={Boolean(dccAdvancement && Object.values(dccAdvancement.classes).every((cls) => cls.startingGold))}
+          onStart={(level) => void createCharacter(false, level)} onClose={() => { if (!busy) setDccStartingOpen(false); }}
+        />
+      )}
+      {selected && dccAdvancement && pendingAlignment && (
+        <DccFunnelAlignment
+          key={selected.id}
+          sheet={selected.sheet}
+          abilityOrder={dccAdvancement.creation.abilityOrder}
+          descriptions={dccAdvancement.creation.alignmentDescriptions}
+          visible={!dccSheetView && !dccStartingOpen}
+          onEdit={() => { setEditingSheet(true); setDccSheetView("edit"); }}
+          onDismiss={() => setDccSheetView("view")}
+          onChoose={async (startingAlignment) => {
+            if (!(await persistCurrent())) throw new Error("Save the current sheet before choosing alignment.");
+            await api(`/api/rooms/${roomId}/characters/${selected.id}`, {
+              method: "PATCH", body: JSON.stringify({ startingAlignment })
+            });
+            await load(selected.id);
+          }}
+        />
+      )}
+      {(dccLevelOpen || (buildClass && !dccSheetView && !dccStartingOpen)) && dccAdvancement && selected && canWrite && (
+        <DccLevelUp
+          key={selected.id}
+          sheet={buildClass ? selected.sheet : sheet}
+          rules={dccAdvancement}
+          gm={role === "gm"}
+          enabledClasses={definition?.sections.flatMap(s => s.fields).find(f => f.key === "class")?.options?.map(o => o.value)}
+          endpoint={`/api/rooms/${roomId}/characters/${selected.id}/level-up`}
+          onClose={() => { setDccLevelOpen(false); if (buildClass) setDccSheetView("view"); }}
+          onApplied={async () => {
+            await load(selected.id);
+            setDccLevelOpen(false);
+          }}
+        />
+      )}
+      {selected && dccAdvancement && buildingDcc && !pendingAlignment && !buildClass && !dccSheetView && !dccStartingOpen && (
+        <DccOutfitter rules={dccAdvancement.creation} key={selected.id} initialName={selected.name} sheet={selected.sheet} catalogue={itemCatalogue}
+          onClose={() => setDccSheetView("view")}
+          onFinish={async (name, purchases) => {
+            if (!(await persistCurrent())) throw new Error("Save the current sheet before finishing character creation.");
+            await api(`/api/rooms/${roomId}/characters/${selected.id}/finish-build`, {
+              method: "POST", body: JSON.stringify({ name, purchases })
+            });
+            await load(selected.id);
+          }}
+        />
+      )}
       {advancementOpen && coreHeroCreation && advancementGrant && (
         <CoreAdvancementForm
           definition={coreHeroCreation}

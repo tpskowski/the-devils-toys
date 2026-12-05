@@ -2,6 +2,7 @@ import { meterCheckRouter } from "./meter-checks.js";
 import { coreSpotlightRouter } from "./core-spotlight.js";
 import { coreRouletteRouter } from "./core-roulette.js";
 import { coreAdvancementRouter } from "./core-advancement.js";
+import { dccLevelRouter } from "./dcc-level-route.js";
 import { coreCarriedGear, coreCarriedWeapons, removeCoreGear, spendCoreWeaponAmmo } from "./core-gear.js";
 import {
   applyCoreEncounterAttack,
@@ -201,6 +202,7 @@ app.use("/api", meterCheckRouter);
 app.use("/api", coreSpotlightRouter);
 app.use("/api", coreRouletteRouter);
 app.use("/api", coreAdvancementRouter);
+app.use("/api", dccLevelRouter);
 app.use("/api", systemCompositionRouter);
 app.use("/api", mediaRouter);
 app.use("/api", audioRouter);
