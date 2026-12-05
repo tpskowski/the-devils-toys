@@ -45,18 +45,12 @@ interface DieObject {
   kept: boolean;
 }
 
-function roundedDieSurface(planeLimits: THREE.Vector3[], extent: number, roundedCube: boolean) {
-  const solid = new THREE.SphereGeometry(roundedCube ? 1 : extent, 80, 48);
+function roundedDieSurface(planeLimits: THREE.Vector3[], extent: number) {
+  const solid = new THREE.SphereGeometry(extent, 80, 48);
   const positions = solid.getAttribute("position");
   const point = new THREE.Vector3();
   for (let i = 0; i < positions.count; i++) {
     point.fromBufferAttribute(positions, i);
-    if (roundedCube) {
-      // A power above two keeps the shape squarer while cutting back the corners.
-      const power = 2.5;
-      const profile = Math.abs(point.x) ** power + Math.abs(point.y) ** power + Math.abs(point.z) ** power;
-      point.multiplyScalar(extent / profile ** (1 / power));
-    }
     let projection = 0;
     for (const limit of planeLimits) projection = Math.max(projection, limit.dot(point));
     if (projection > 1) point.multiplyScalar(1 / projection);
@@ -67,24 +61,33 @@ function roundedDieSurface(planeLimits: THREE.Vector3[], extent: number, rounded
 }
 
 // Sample the same pigment field on both sides of every edge. Only the ink uses face UVs.
-function applyProjectedTexture(material: THREE.MeshStandardMaterial, swirl: boolean) {
-  material.customProgramCacheKey = () => (swirl ? "swirl" : "blocks");
+function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: DiceAppearance["texture"]) {
+  material.customProgramCacheKey = () => texture ?? "plain";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader =
       "varying vec3 pigmentPosition;\n" +
       shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n pigmentPosition = position;");
     const [left, top] = diceTileUv(DICE_SWATCH_TILE, 0, 1, 2);
     const [right, bottom] = diceTileUv(DICE_SWATCH_TILE, 1, 0, 2);
+    // Flagstones need joints on vertical as well as horizontal surfaces. Blend
+    // three object-space projections near their boundaries, keeping mortar sharp.
+    const stone = texture === "dungeon-stone-v1";
+    const stoneSample = (plane: string) =>
+      `texture2D(map, mix(vec2(${left}, ${top}), vec2(${right}, ${bottom}), clamp(0.5 + p.${plane} * 0.48, 0.0, 1.0))).rgb`;
     shader.fragmentShader =
       "varying vec3 pigmentPosition;\n" +
       shader.fragmentShader.replace(
         "#include <map_fragment>",
         `vec3 p = pigmentPosition;
        vec2 flow = vec2(0.81*p.x + 0.55*p.z - 0.21*p.y, 0.91*p.y + 0.34*p.z - 0.12*p.x);
-       ${swirl ? "flow += 0.14 * vec2(sin(2.4*p.y + p.z), cos(2.2*p.x - p.z));" : ""}
+       ${texture === "shinji-swirl-v1" ? "flow += 0.14 * vec2(sin(2.4*p.y + p.z), cos(2.2*p.x - p.z));" : ""}
        vec2 swatchUv = mix(vec2(${left}, ${top}), vec2(${right}, ${bottom}), clamp(0.5 + flow*0.33, 0.0, 1.0));
        vec4 ink = texture2D(map, vMapUv);
-       diffuseColor.rgb *= mix(texture2D(map, swatchUv).rgb, ink.rgb, ink.a);`
+       ${stone ? `vec3 weight = pow(abs(normalize(p)), vec3(12.0));
+       weight /= max(dot(weight, vec3(1.0)), 0.00001);
+       vec3 pigment = ${stoneSample("yz")} * weight.x + ${stoneSample("xz")} * weight.y + ${stoneSample("xy")} * weight.z;` :
+       "vec3 pigment = texture2D(map, swatchUv).rgb;"}
+       diffuseColor.rgb *= mix(pigment, ink.rgb, ink.a);`
       );
   };
 }
@@ -140,9 +143,8 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
   const geometry = geometryFor(die),
     group = new THREE.Group();
   const pentagonalPrism = die.shape === 7 && !die.custom?.geometry;
-  const roundedCube = die.shape === 24 && !die.custom?.geometry;
   const spherical = !die.custom?.geometry && (die.shape === 14 || die.shape === 16);
-  const rounded = pentagonalPrism || roundedCube || spherical;
+  const rounded = pentagonalPrism || spherical;
   const planes = rounded ? geometry.faces.map((face) => vector(faceNormal(geometry, face))) : [];
   const depths = planes.map((normal, index) => normal.dot(vector(geometry.vertices[geometry.faces[index][0]])));
   const radius = spherical ? depths[0] * 1.11 : 0;
@@ -152,11 +154,9 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
   let solid: THREE.BufferGeometry;
   if (rounded) {
     // Keep the numbered flats on the same planes used by the convex collider.
-    let extent = radius;
-    if (roundedCube) extent = 0.98 * Math.max(...geometry.vertices.flatMap((vertex) => vertex.map(Math.abs)));
-    if (pentagonalPrism) extent = 0.94;
+    const extent = pentagonalPrism ? 0.94 : radius;
     const planeLimits = planes.map((plane, index) => plane.clone().divideScalar(depths[index]));
-    solid = roundedDieSurface(planeLimits, extent, roundedCube);
+    solid = roundedDieSurface(planeLimits, extent);
     if (texture) mapDiceTile(solid, DICE_BODY_TILE, 8);
   } else {
     const positions: number[] = [];
@@ -182,7 +182,7 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
     metalness: 0.08,
     flatShading: !rounded
   });
-  if (projected && texture) applyProjectedTexture(material, appearance.texture === "shinji-swirl-v1");
+  if (projected && texture) applyProjectedTexture(material, appearance.texture);
   group.add(new THREE.Mesh(solid, material));
   if (!rounded && !projected) {
     const edgeMaterial = new THREE.LineBasicMaterial({ color: appearance.accent, transparent: true, opacity: 0.48 });

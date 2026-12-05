@@ -180,6 +180,23 @@ export function refuseUninstallableBundle(
   );
   const tablesById = new Map(tables.map((table) => [table.id, table]));
   if (tablesById.size !== tables.length) throw new Error("System table ids must be unique across source documents.");
+  const advancement = system.dccAdvancement;
+  if (advancement) {
+    const funnel = advancement.creation;
+    const writableSkills = new Set(catalogueFields.filter(field => field.kind === "number" || field.kind === "text").map(field => field.key));
+    for (const skills of Object.values(advancement.skills))
+      for (const key of Object.keys(skills))
+        if (!writableSkills.has(key) || key.startsWith("dcc") || Object.hasOwn(Object.prototype,key))
+          throw new Error("Unknown or reserved advancement skill field: " + key);
+
+    const requiredTables = [funnel.occupationTable, funnel.equipmentTable, funnel.augurTable, ...Object.values(funnel.languageTables)];
+    for (const id of requiredTables) {
+      const table = tablesById.get(id);
+      if (!table || !/^1?d[1-9]\d*$/i.test(table.dice) || !table.rows.length ||
+          table.columns.length < (id === funnel.occupationTable ? 3 : 1))
+        throw new Error("Missing or incompatible character creation table: " + id);
+    }
+  }
   for (const table of tables) {
     for (const id of table.requires ?? [])
       if (!moduleIds.has(id)) throw new Error(`Unknown system table dependency: ${table.id}/${id}.`);

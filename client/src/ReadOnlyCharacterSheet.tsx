@@ -1,5 +1,7 @@
+import { DccAbilityTable } from "./DccAbilityTable";
+import { isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
 import { UserRound } from "lucide-react";
-import type { CharacterRuleContext, CharacterSheetDefinition, CharacterVice, SystemId } from "@devils-toys/shared";
+import type { FunnelRules, CharacterRuleContext, CharacterSheetDefinition, CharacterVice, SystemId } from "@devils-toys/shared";
 import { slotIsWeapon, slotWeapon } from "@devils-toys/shared";
 import { entryName, readEntries, singularLabel } from "./character-entries";
 import { InlineMarkdown } from "./InlineMarkdown";
@@ -16,6 +18,7 @@ export interface ReadOnlyCharacter {
   ownerUsername: string | null;
   name: string;
   sheet: Record<string, unknown>;
+  abilityTable?: { order: FunnelRules["abilityOrder"]; modifiers: number[] };
   sheetDefinition?: CharacterSheetDefinition;
   ruleContext?: CharacterRuleContext;
   portraitUrl: string | null;
@@ -55,15 +58,19 @@ export function ReadOnlyCharacterSheet({
   system: SystemId;
 }) {
   const definition = character.sheetDefinition ?? roomDefinition;
+  const headerId = definition.layout?.kind === "rails" ? definition.layout.headerSection : undefined;
+  const header = definition.sections.find((section) => section.id === headerId);
   const roulette = coreRouletteSection(system, character.ruleContext?.profile, definition);
   function renderSection(section: CharacterSheetDefinition["sections"][number]) {
+    const dccScores = character.abilityTable && section.id === "abilities";
     if (section === roulette && character.sheet["left-for-dead"] === true) return <LeftForDead key={section.id} />;
     if (system === "outgunned" && section.id === "personal-ride") {
       return <PersonalRideSection key={`${character.id}:${section.id}`} section={section} sheet={character.sheet} />;
     }
     return (
       <section className={`party-sheet-section${wideSection(section) ? " wide" : ""}`} key={section.id}>
-        <h4>{section.label}</h4>
+        {section !== header && <h4>{section.label}</h4>}
+        {dccScores && <DccAbilityTable {...character.abilityTable} sheet={character.sheet} />}
         {section.layout === "paired-current-max" ? (
           <dl className="party-sheet-stats">
             {pairedStatRows(section).map(({ label, currentField, maximumField }) => (
@@ -80,6 +87,7 @@ export function ReadOnlyCharacterSheet({
         ) : (
           <dl className="party-sheet-fields">
             {visibleRouletteFields(section, roulette).map((field) => {
+              if (dccScores && (isDccAbility(field.key) || isDccAbilityModifier(field.key))) return null;
               if (field.kind === "entries") {
                 const entries = readEntries(character.sheet[field.key]);
                 const singular = singularLabel(field.label);
@@ -198,7 +206,7 @@ export function ReadOnlyCharacterSheet({
 
   return (
     <div className="party-character-sheet">
-      <header className="party-character-profile">
+      <header className={`party-character-profile${header ? " party-profile-with-details" : ""}`}>
         <div className={`party-character-portrait${character.portraitUrl ? " has-portrait" : ""}`}>
           {character.portraitUrl ? (
             <PortraitImage src={character.portraitUrl} alt={`${character.name} portrait`} />
@@ -207,8 +215,9 @@ export function ReadOnlyCharacterSheet({
           )}
         </div>
         <div>
-          <span>Character record</span>
+          {!header && <span>Character record</span>}
           <h3>{character.name}</h3>
+          {header && renderSection(header)}
           <p>
             {activeNames
               ? `Active: ${activeNames}`
@@ -229,7 +238,7 @@ export function ReadOnlyCharacterSheet({
       )}
 
       <div className={`party-sheet-grid party-sheet-${system}`}>
-        {definition.sections.map(renderSection)}
+        {definition.sections.filter((section) => section !== header).map(renderSection)}
         {definition.lists.map(renderList)}
       </div>
     </div>

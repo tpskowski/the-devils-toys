@@ -86,10 +86,8 @@ test("3D dice: room gate, preferences, all shapes, bounded desktop/mobile render
   await expect(page.getByRole("listbox", { name: "Dice themes", exact: true }).getByRole("option")).toHaveCount(
     Object.keys(DICE_THEMES).length + 1
   );
-  const dicePalette = page.locator(".room-dice-theme summary .dice-theme-palette");
-  const paletteBounds = await dicePalette.boundingBox();
-  const lastSwatch = await dicePalette.locator(":scope > span").last().boundingBox();
-  expect(lastSwatch!.x + lastSwatch!.width).toBeCloseTo(paletteBounds!.x + paletteBounds!.width, 0);
+  await expect(page.locator(".room-dice-theme summary .appearance-theme-name")).toHaveText("Grim Adventure");
+  await expect(page.locator(".room-dice-theme summary .appearance-die")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("dice-room-settings.png"), animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath("dice-room-settings-phone.png"), animations: "disabled" });

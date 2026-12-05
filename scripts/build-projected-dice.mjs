@@ -126,3 +126,13 @@ const blocks = await sharp(
   .png()
   .toBuffer();
 await writeAtlas("production-blocks-v1.webp", blocks, "#ffffff");
+
+const stone = await sharp(fileURLToPath(new URL("../artifacts/dice-textures/dungeon-stone/limestone.webp", import.meta.url)))
+  .resize(TILE, TILE)
+  .sharpen()
+  .png()
+  .toBuffer();
+await writeAtlas("dungeon-stone-v1.webp", stone, "#f4e9d0");
+
+const wrappingPaper = await readFile(new URL("../artifacts/dice-textures/christmas-wrap.png", import.meta.url));
+await writeAtlas("christmas-wrap-v1.webp", wrappingPaper, "#fff1cd");

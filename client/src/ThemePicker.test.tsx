@@ -29,13 +29,13 @@ function contrast(first: string, second: string) {
 }
 
 describe("ThemePicker", () => {
-  it("renders a text-free palette row for the selected theme and every option", () => {
+  it("renders a named row with a matching die for the selected theme and every option", () => {
     const html = renderToStaticMarkup(createElement(ThemePicker, { value: "heroic", names, onChange() {} }));
 
-    expect(html.match(/class="theme-palette /g)).toHaveLength(THEME_IDS.length + 1);
+    expect(html.match(/class="appearance-die[ "]/g)).toHaveLength(THEME_IDS.length + 1);
     for (const theme of THEME_IDS) {
-      expect(html).toContain(`class="theme-palette theme-${theme}"`);
-      expect(html).not.toContain(`>Name for ${theme}<`);
+      expect(html).toContain(`class="appearance-swatch theme-${theme}"`);
+      expect(html).toContain(`>${names[theme]}<`);
     }
   });
 });

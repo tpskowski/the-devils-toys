@@ -1,5 +1,9 @@
 # Changelog
 
+- DCC sheets now preview and apply one eligible level at a time. Promotion keeps the funnel record, shows HP and class changes, and supports the judge’s first-adventure survivor rule.
+
+- Added **Classic Dungeons** and **Christmas Town** room and personal themes with Mara Voss lettering and matching dice. Christmas Town adds small twinkling lights around the tabletop frame.
+
 - Added **Chinese Cigarettes** as a room theme, pairing mustard paper and brick-red ink with the matching textured dice.
 
 - **Your view** has a Preview column for trying a theme with a private, local roll of the seven standard dice.

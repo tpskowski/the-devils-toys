@@ -1,0 +1,270 @@
+/* The Devil's Fonts, CC0. Bundled from tpskowski/the-devils-fonts at d1c69df. */
+@font-face {
+  font-family: "Mara Voss";
+  src: url("./assets/mara-voss/MaraVoss-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara Voss Distressed";
+  src: url("./assets/mara-voss/MaraVossDistressed-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara Voss Distressed Text";
+  src: url("./assets/mara-voss/MaraVossDistressedText-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Alegreya";
+  src: url("./assets/alegreya/Alegreya-Variable.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) {
+  --book-body: "Alegreya", Georgia, serif;
+  font-family: var(--book-body);
+  --book-title-weight: 400;
+  --book-title: "Mara Voss Distressed", Georgia, serif;
+  --book-section: "Mara Voss Distressed Text", Georgia, serif;
+  --book-caption: "Mara Voss", Georgia, serif;
+}
+
+/* Comfortable book type for play text and forms, with clean small capitals
+   for the navigation apparatus. Dice expressions retain aligned figures. */
+:is(.theme-classic-dungeons, .theme-christmas-town)
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    option,
+    output,
+    .markdown,
+    .wiki-markdown,
+    .wiki-milkdown .ProseMirror,
+    .character-sheet label,
+    .character-sheet input:not([type="checkbox"]),
+    .character-sheet textarea,
+    .character-sheet-field output,
+    .combatant-statblock dd,
+    .message p,
+    .message time,
+    .room-list small,
+    .account-chip small,
+    .dcc-ability-table thead th
+  ) {
+  font-family: var(--book-body);
+}
+:is(.theme-classic-dungeons, .theme-christmas-town)
+  :is(.table-media-tabs .table-media-tab-main, .tab-picker-menu button, .brand-mark, .system-glyph) {
+  font-family: var(--book-caption);
+  text-transform: none;
+  font-weight: 400;
+}
+:is(.theme-classic-dungeons, .theme-christmas-town) .table-media-tab-main {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+:is(.theme-classic-dungeons, .theme-christmas-town) .brand {
+  font: 400 17px/1.1 var(--book-section);
+}
+:is(.theme-classic-dungeons, .theme-christmas-town) :is(.message p, .chat-form textarea) {
+  font-size: 16px;
+}
+:is(.theme-classic-dungeons, .theme-christmas-town) :is(.message time, .message-roll, .character-sheet-field output) {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+:is(.theme-classic-dungeons, .theme-christmas-town)
+  :is(.message time, .room-list small, .account-chip small, .character-sheet label) {
+  font-size: 12px;
+  letter-spacing: 0.035em;
+}
+:is(.theme-classic-dungeons, .theme-christmas-town)
+  :is(
+    .table-header h1,
+    .modal h2,
+    .room-config-header h1,
+    .standalone-rules-header h1,
+    .party-character-profile h3,
+    .character-sheet .character-sheet-heading > label > input
+  ) {
+  font-family: var(--book-title);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) .scene-copy h2 {
+  font-family: var(--book-caption);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) .table-header h1 {
+  font-size: clamp(20px, 3vw, 32px);
+  line-height: 1.1;
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town)
+  :is(
+    .character-sheet legend,
+    .party-sheet-section h4,
+    .markdown :is(h1, h2, h3, h4),
+    .wiki-markdown :is(h1, h2, h3),
+    .wiki-milkdown .ProseMirror :is(h1, h2, h3)
+  ) {
+  font-family: var(--book-section);
+  font-weight: 400;
+  letter-spacing: 0.025em;
+  text-transform: none;
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) :is(.character-sheet legend, .party-sheet-section h4) {
+  font-size: 15px;
+  border-bottom: 3px double var(--line);
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) :is(.eyebrow, .panel-kicker, .nav-label) {
+  font-family: var(--book-caption);
+  font-weight: 400;
+  letter-spacing: 0.055em;
+  text-transform: none;
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) .table-header {
+  background: var(--surface);
+  border-bottom: 3px double var(--accent);
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) .rules-panel .markdown {
+  font-size: 15px;
+}
+
+.christmas-lights {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 36;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .christmas-filament {
+    animation: christmas-twinkle 3s ease-in-out infinite;
+  }
+}
+@keyframes christmas-twinkle {
+  0%,
+  46%,
+  100% {
+    opacity: 0.12;
+  }
+  20%,
+  67% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 0.55;
+  }
+}
+
+:is(.theme-classic-dungeons, .theme-christmas-town) :is(.room-list .nav-label, .room-list small, .account-chip small) {
+  color: var(--accent-soft);
+}
+
+.theme-christmas-town .table-header {
+  --surface: #98223a;
+  --text: #ffffff;
+  --muted: #fff1e1;
+  --line: #cb7984;
+  --accent: #fff4cf;
+  background: var(--surface);
+  color: var(--text);
+  border-bottom: 3px double #e4c995;
+}
+.theme-christmas-town .room-list > .room-active {
+  background: #205344;
+  box-shadow: inset 3px 0 #e4c995;
+}
+
+/* Cranberry tartan, with fine gold threads running through the checks. */
+.theme-christmas-town .table-header {
+  background-image:
+    repeating-linear-gradient(90deg, transparent 0 41px, #ffdeb445 41px 42px, transparent 42px 56px),
+    repeating-linear-gradient(0deg, transparent 0 41px, #ffdeb437 41px 42px, transparent 42px 56px),
+    repeating-linear-gradient(90deg, transparent 0 12px, #35182c33 12px 26px, transparent 26px 56px),
+    repeating-linear-gradient(0deg, transparent 0 12px, #35182c38 12px 26px, transparent 26px 56px);
+}
+
+.theme-christmas-town .character-modal {
+  background-color: #fffdf7;
+  background-image: url("./assets/christmas-paper.svg");
+}
+
+.theme-christmas-town .character-modal > header {
+  background-color: #faf6e9;
+  background-image:
+    linear-gradient(90deg, #faf6e9 8rem, transparent 75%),
+    url("./assets/christmas-evergreen.svg");
+  background-size: auto, 144px 72px;
+  background-position: center, right center;
+}
+.theme-christmas-town .room-list :is(.new-room, .management-nav-button) {
+  color: #ffe4be;
+}
+.theme-christmas-town .table-media-tab.active {
+  background: var(--rail);
+}
+.theme-christmas-town .table-media-tab.active .table-media-tab-main {
+  color: white;
+}
+
+/* An ornament suspended over the snow in the room's empty scene. */
+.theme-christmas-town .scene-art {
+  background: linear-gradient(164deg, #d5e7e4, #f2f8f5 63%, #fff 63.2%);
+}
+.theme-christmas-town .scene-art::before {
+  opacity: 0.9;
+  background:
+    radial-gradient(circle at 14px 21px, white 1.5px, transparent 2px) 0 0 / 89px 83px,
+    radial-gradient(circle at 47px 13px, white 1px, transparent 1.6px) 0 0 / 67px 61px;
+}
+.theme-christmas-town .scene-art .moon {
+  width: clamp(72px, 11vw, 150px);
+  color: #a31e38;
+  border: 1px solid #952139;
+  background:
+    radial-gradient(ellipse at 31% 23%, #ffffffa8, transparent 18%),
+    linear-gradient(
+      156deg,
+      transparent 44%,
+      #f6e2ac 44.5% 46%,
+      transparent 46.5% 49%,
+      #f6e2ac 49.5% 51%,
+      transparent 51.5%
+    ),
+    radial-gradient(circle at 37% 35%, #cf4355, currentColor 65%, #771b32);
+  box-shadow: inset -3px -4px 7px #66192c33;
+}
+.theme-christmas-town .scene-art .moon::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  width: 17%;
+  height: 8%;
+  border-radius: 3px 3px 0 0;
+  background: repeating-linear-gradient(90deg, #ad8952 0 2px, #e6ce94 2px 4px);
+}
+.theme-christmas-town .scene-art .moon::after {
+  content: "";
+  position: absolute;
+  bottom: 108%;
+  width: 1px;
+  height: 100vh;
+  background: #9e895a;
+}
+.theme-christmas-town .scene-art :is(.moon span, .path-line, .horizon) {
+  display: none;
+}

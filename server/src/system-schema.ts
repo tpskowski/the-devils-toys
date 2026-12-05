@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dccAdvancementSchema } from "./dcc-advancement-schema.js";
 import {
   DICE_SHAPES,
   NPC_STATBLOCK_PARSERS,
@@ -135,6 +136,8 @@ const characterList = z
 const railsLayout = z
   .object({
     kind: z.literal("rails"),
+    playFields: z.array(nonEmpty).optional(),
+    headerSection: nonEmpty.optional(),
     left: z.array(z.string()).optional(),
     feature: z.array(z.string()).optional(),
     right: z
@@ -1025,6 +1028,7 @@ const coreHeroCreation = z
 export const gameSystemSchema = z
   .object({
     coreHeroCreation: coreHeroCreation.optional(),
+    dccAdvancement: dccAdvancementSchema.optional(),
     composition: composition.optional(),
     id: z.string().regex(SYSTEM_ID_PATTERN, "A system id is lowercase, starts with a letter, and is 2-32 characters."),
     name: nonEmpty,

@@ -3179,26 +3179,19 @@ button.wiki-mention:focus-visible {
   z-index: 1;
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.theme-palette {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  width: 100%;
+.theme-picker .appearance-theme-info {
+  min-height: 0;
   height: 100%;
+  padding: 4px 10px;
+  color: var(--text);
+  font-family: var(--book-body, Inter, sans-serif);
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
 }
-.theme-palette-main {
-  background: var(--bg);
-}
-.theme-palette-accent {
-  background: var(--accent);
-}
-.theme-palette-hostile {
-  background: var(--hostile);
-}
-.theme-palette-text {
-  background: var(--text);
-}
-.theme-palette-friendly {
-  background: var(--friendly);
+.theme-picker-menu {
+  max-height: min(390px, 42dvh);
+  overflow-y: auto;
 }
 @media (prefers-reduced-motion: reduce) {
   .theme-picker-menu {

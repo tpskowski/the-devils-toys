@@ -1,4 +1,6 @@
+import { ChristmasLights } from "./ChristmasLights";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -170,7 +172,9 @@ const themeNames: Record<ThemeId, string> = {
   shinji: "Get in the VTT Shinji",
   "production-type": "Production Type",
   "roanapur-1995": "Roanapur, 1995",
-  "chinese-cigarettes": "Chinese Cigarettes"
+  "chinese-cigarettes": "Chinese Cigarettes",
+  "classic-dungeons": "Classic Dungeons",
+  "christmas-town": "Christmas Town"
 };
 
 function emptyRoomAudio(): RoomAudioState {
@@ -477,6 +481,7 @@ function Workspace({
   }
   return (
     <main className={`workspace theme-${displayedTheme}${railCollapsed ? " rail-collapsed" : ""}`}>
+      {displayedTheme === "christmas-town" && <ChristmasLights />}
       <aside className={`rail ${menuOpen ? "rail-open" : ""}`}>
         <a className="brand" href="/" aria-label="The Devil's Toys home">
           <span className="brand-mark">DT</span>
@@ -2143,7 +2148,7 @@ function Chat({
   );
 }
 
-function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isGm: boolean }) {
+const Rules = memo(function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isGm: boolean }) {
   const [markdown, setMarkdown] = useState("");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -2225,7 +2230,7 @@ function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isG
       </div>
     </div>
   );
-}
+});
 
 function DiceModal({
   roomId,
@@ -2578,6 +2583,7 @@ export function RoomSettings({
           <ThemePicker
             value={theme}
             names={themeNames}
+            texturesSupported={supportsDiceTextures(room.dice3dPresentation)}
             onChange={(nextTheme) => {
               setTheme(nextTheme);
               onThemePreview(nextTheme);

@@ -94,7 +94,7 @@ describe("Chinese Cigarettes face atlas", () => {
   });
 });
 
-describe.each(["chinese-cigarettes", "roanapur-1995", "shinji", "production-type"] as const)(
+describe.each(["chinese-cigarettes", "roanapur-1995", "shinji", "production-type", "classic-dungeons", "christmas-town"] as const)(
   "%s rendered textures",
   (theme) => {
     it.each(DICE_SHAPES)("textures the complete d%s mesh and numbers", (shape) => {
@@ -115,7 +115,12 @@ describe.each(["chinese-cigarettes", "roanapur-1995", "shinji", "production-type
       };
       expect(body.material).toBeInstanceOf(MeshStandardMaterial);
       expect((body.material as MeshStandardMaterial).map).toBe(atlas);
-      if (theme === "shinji" || theme === "production-type") {
+      if (shape === 24) {
+        expect(body.geometry.getAttribute("position").count).toBe(24 * 3);
+        expect((body.material as MeshStandardMaterial).flatShading).toBe(true);
+      }
+      if (theme === "shinji" || theme === "production-type" || theme === "classic-dungeons" || theme === "christmas-town") {
+        expect((body.material as MeshStandardMaterial).customProgramCacheKey()).toBe(DICE_THEMES[theme].texture);
         expect(group.children.some((child) => child.type === "LineSegments")).toBe(false);
         expect(body.geometry.hasAttribute("color")).toBe(false);
       }
