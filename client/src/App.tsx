@@ -143,6 +143,7 @@ interface Status {
 }
 
 interface RoomDetail {
+  hasSupplements: boolean;
   presence?: PresenceMember[];
   room: RoomSummary & { calendar: RoomCalendar };
   members: {
@@ -1917,7 +1918,7 @@ function TableRoom({
         <RoomSettings
           room={detail.room}
           optionalRules={systemDefinition.optionalRules}
-          hasComposition={Boolean(systemDefinition.baseProfiles?.length)}
+          hasSupplements={detail.hasSupplements}
           isAdmin={isAdmin}
           onChanged={async () => {
             await load();
@@ -2318,10 +2319,14 @@ function CreateRoom({
 }) {
   // Whatever the server offered first, rather than a system this build happens
   // to ship — an installation may not have that one, or may not offer it.
-  const [system, setSystem] = useState<SystemId>(status.systems[0]?.id ?? "");
-  const [base, setBase] = useState(status.systems[0]?.defaultBase ?? "");
-  const selectedSystem = status.systems.find((item) => item.id === system);
-  useEffect(() => setBase(selectedSystem?.defaultBase ?? ""), [system]);
+  const firstSystem = status.systems[0];
+  const [{ system, base }, setChoice] = useState({ system: firstSystem?.id, base: firstSystem?.defaultBase });
+  const choices = status.systems.flatMap((item) => {
+    const profiles = item.baseProfiles ?? [];
+    return profiles.length > 1
+      ? profiles.map((profile) => ({ item, base: profile.id, label: `${item.name} — ${profile.label}` }))
+      : [{ item, base: item.defaultBase, label: item.name }];
+  });
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2333,7 +2338,7 @@ function CreateRoom({
         body: JSON.stringify({
           name: data.get("name"),
           system,
-          ...(selectedSystem?.baseProfiles ? { configuration: { base, modules: [], resolutions: {} } } : {})
+          ...(base ? { configuration: { base, modules: [], resolutions: {} } } : {})
         })
       });
       onCreated(result.room);
@@ -2351,16 +2356,17 @@ function CreateRoom({
         <fieldset>
           <legend>Game system</legend>
           {status.systems.length ? (
-            status.systems.map((item) => (
+            choices.map(({ item, base: choiceBase, label }) => (
               <button
                 type="button"
-                key={item.id}
-                className={`system-choice ${system === item.id ? "selected" : ""}`}
-                onClick={() => setSystem(item.id)}
+                key={JSON.stringify([item.id, choiceBase])}
+                className={`system-choice ${system === item.id && base === choiceBase ? "selected" : ""}`}
+                aria-pressed={system === item.id && base === choiceBase}
+                onClick={() => setChoice({ system: item.id, base: choiceBase })}
               >
                 <span>{item.glyph}</span>
                 <div>
-                  <strong>{item.name}</strong>
+                  <strong>{label}</strong>
                   <small>{item.tagline}</small>
                 </div>
               </button>
@@ -2373,19 +2379,6 @@ function CreateRoom({
             </p>
           )}
         </fieldset>
-        {selectedSystem?.baseProfiles && (
-          <label>
-            Base rules
-            <select value={base} onChange={(event) => setBase(event.target.value)}>
-              {selectedSystem.baseProfiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.label}
-                </option>
-              ))}
-            </select>
-            <small>The base is fixed when the room is created.</small>
-          </label>
-        )}
         {error && <p className="form-error">{error}</p>}
         <button className="primary-button" disabled={!status.systems.length}>
           Create room
@@ -2488,7 +2481,7 @@ function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void
 
 export function RoomSettings({
   room,
-  hasComposition = false,
+  hasSupplements = false,
   optionalRules,
   isAdmin,
   onChanged,
@@ -2497,7 +2490,7 @@ export function RoomSettings({
   onClose
 }: {
   room: RoomSummary;
-  hasComposition?: boolean;
+  hasSupplements?: boolean;
   /** What the room's system offers rather than imposes, straight from its definition. */
   optionalRules: readonly SystemOptionalRule[];
   isAdmin: boolean;
@@ -2595,9 +2588,9 @@ export function RoomSettings({
           </div>
         )}
         <p className="modal-intro">The game system is fixed as {room.system}. Themes can change at any time.</p>
-        {hasComposition && (
+        {hasSupplements && (
           <details>
-            <summary>Books, Flicks & Roles</summary>
+            <summary>Rules supplements</summary>
             <BooksConfiguration roomId={room.id} onChanged={onChanged} />
           </details>
         )}
