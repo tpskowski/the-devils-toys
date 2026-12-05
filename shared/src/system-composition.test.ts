@@ -3,6 +3,7 @@ import {
   composeCharacterSheet,
   missingCharacterModules,
   resolveSystemConfiguration,
+  roomSupplementModules,
   validateSystemComposition,
   type SystemComposition,
   type SystemConfiguration
@@ -88,6 +89,24 @@ const config = (modules: string[] = [], base = "core", resolutions = {}): System
 });
 
 describe("declarative book composition", () => {
+  it("filters supplements by transitive requirements and conflicts in either direction", () => {
+    const system = definition();
+    const book = system.modules.find((module) => module.id === "world-of-killers")!;
+    const dependency = system.modules.find((module) => module.id === "powers")!;
+    book.requires = [dependency.id];
+    dependency.requires = ["adventure"];
+    const offered = (base: string) => roomSupplementModules(system, base).includes(book);
+    expect(offered("core")).toBe(false);
+    expect(offered("adventure")).toBe(true);
+    dependency.requires = [];
+    dependency.conflictsWith = ["core"];
+    expect(offered("core")).toBe(false);
+    dependency.conflictsWith = [];
+    system.modules.find((module) => module.id === "core")!.conflictsWith = [dependency.id];
+    expect(offered("core")).toBe(false);
+    expect(offered("adventure")).toBe(true);
+  });
+
   it.each(["core", "adventure", "superheroes"])("selects the %s base without enabling other bases", (base) => {
     const result = resolveSystemConfiguration(definition(), config([], base));
     expect(result.base.id).toBe(base);

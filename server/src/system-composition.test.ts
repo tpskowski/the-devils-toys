@@ -10,6 +10,8 @@ import { installToybox } from "./test-fixture.js";
 import { installedSystemRoot } from "./system-content.js";
 import { registerSystem, rulesMarkdown, forgetLinkedRules, ownedRules } from "./systems.js";
 import { createRoom } from "./rooms.js";
+import { sectionsFor } from "./room-config.js";
+import { configurableRoom } from "./room-config-permissions.js";
 import {
   roomSystemConfiguration,
   setRoomSystemConfiguration,
@@ -160,6 +162,32 @@ it("defaults an existing room without a configuration row, without migrating its
   expect(roomSystemConfiguration(roomId)).toMatchObject({ revision: 0, resolved: { configuration: input() } });
   expect(setRoomSystemConfiguration(roomId, input(["addon"]), 0)).toMatchObject({ revision: 1 });
   expect(one("SELECT 1 FROM room_system_configuration WHERE room_id = ?", roomId)).toBeDefined();
+});
+
+it("offers supplements only on room bases with optional content, including after a supplement is saved", () => {
+  const system = structuredClone(fixture);
+  const composition = system.composition!;
+  composition.modules.push({ id: "class", label: "Class", kind: "role", requires: ["addon"], contentModules: [] });
+  composition.bases[1].modules.push("class");
+  registerSystem(system);
+  try {
+    const gm = { id: 811, username: "composition-gm", role: "gm", isAdmin: false } as const;
+    const books = (id: number) => sectionsFor(configurableRoom(gm, id)!).find((section) => section.id === "books");
+    const fixedRoom = createRoom({
+      name: "Fixed class room",
+      system: system.id,
+      theme: "used",
+      gmAccountId: gm.id,
+      configuration: input([], "second")
+    });
+    expect(books(fixedRoom)).toBeUndefined();
+    db.prepare("DELETE FROM room_system_configuration WHERE room_id = ?").run(roomId);
+    expect(books(roomId)).toMatchObject({ label: "Rules supplements" });
+    setRoomSystemConfiguration(roomId, input(["class"]), 0);
+    expect(books(roomId)).toBeDefined();
+  } finally {
+    registerSystem(fixture);
+  }
 });
 it("saves an alternate base sheet without requiring counters that only the default base has", () => {
   const alternate = createRoom({

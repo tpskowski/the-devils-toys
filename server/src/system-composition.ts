@@ -5,6 +5,7 @@ import {
   newCharacterRuleContext,
   resolveCharacterContext,
   resolveSystemConfiguration,
+  roomSupplementModules,
   type GameSystem,
   type SystemConfiguration
 } from "@devils-toys/shared";
@@ -15,20 +16,33 @@ import { systemOrThrow } from "./systems.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { broadcastRoom } from "./realtime.js";
 
+function storedRoomConfiguration(roomId: number) {
+  const row = one<{ configuration_json: string; revision: number }>(
+    "SELECT configuration_json, revision FROM room_system_configuration WHERE room_id = ?",
+    roomId
+  );
+  return {
+    input: row ? systemConfigurationSchema.parse(JSON.parse(row.configuration_json)) : undefined,
+    revision: row?.revision ?? 0
+  };
+}
+
+export function roomHasSupplements(roomId: number, composition: GameSystem["composition"]) {
+  if (!composition) return false;
+  const base = storedRoomConfiguration(roomId).input?.base ?? composition.defaultBase;
+  return roomSupplementModules(composition, base).length > 0;
+}
+
 export function roomSystemConfiguration(roomId: number) {
   const room = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId);
   if (!room) return undefined;
   const definition = systemOrThrow(room.system);
   if (!definition.composition) return undefined;
-  const row = one<{ configuration_json: string; revision: number }>(
-    "SELECT configuration_json, revision FROM room_system_configuration WHERE room_id = ?",
-    roomId
-  );
-  const input = row ? systemConfigurationSchema.parse(JSON.parse(row.configuration_json)) : undefined;
+  const { input, revision } = storedRoomConfiguration(roomId);
   return {
     definition,
     resolved: resolveSystemConfiguration(definition.composition, input),
-    revision: row?.revision ?? 0
+    revision
   };
 }
 

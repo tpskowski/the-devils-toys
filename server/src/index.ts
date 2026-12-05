@@ -55,7 +55,7 @@ import {
 } from "./core-protection.js";
 import { applyCoreProtection } from "@devils-toys/shared";
 import { publicMessage, privateRollMessage } from "./chat-messages.js";
-import { roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
+import { roomHasSupplements, roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { resolveSystemConfiguration } from "@devils-toys/shared";
 import { systemSoundRouter } from "./system-sounds.js";
@@ -539,12 +539,13 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     isAdmin: Boolean(member.is_admin)
   }));
   const { calendar_enabled, calendar_json, map_notation_enabled, music_enabled, wiki_enabled, ...roomFields } = room;
+  const system = findSystem(room.system);
   res.json({
     room: {
       ...roomFields,
       archived: Boolean(room.archived),
       dice3dEnabled: Boolean(room.dice3dEnabled),
-      dice3dPresentation: findSystem(room.system)?.dice3d?.presentation,
+      dice3dPresentation: system?.dice3d?.presentation,
       role,
       calendarEnabled: Boolean(calendar_enabled),
       calendar: calendarForRole(readCalendar(calendar_json), role),
@@ -554,6 +555,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       rules: roomRules(roomId, room.system)
     },
     members,
+    hasSupplements: role === "gm" && roomHasSupplements(roomId, system?.composition),
     ...(playerPreview.getStore() ? { presence: roomMembers(roomId).filter((member) => member.role === "player") } : {}),
     // The declarations rather than the settings: the labels and hints belong to
     // the system, and only the GM's settings panel has anywhere to put them.
