@@ -89,6 +89,7 @@ export interface EncounterRecord {
   active: boolean;
   coreAdrenaline?: number;
   coreReactionRound?: number;
+  dccRound?: number;
   media: MediaAsset | null;
   notes?: string;
   /** What the tab shows above the roster: the chosen map, or the zone board. */

@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { DccRuleBook } from "./DccRuleBook";
 import { InlineMarkdown } from "./InlineMarkdown";
 import "./DccEquipmentRules.css";
@@ -56,7 +56,29 @@ export function DccEquipmentBook({ label, itemId }: { label: string; itemId?: st
   ) : null;
 }
 
-export function DccPossessionRules({ value, markdown = false }: { value: string; markdown?: boolean }) {
+export function DccPossessionRules({
+  value,
+  markdown = false,
+  attack
+}: {
+  value: string;
+  markdown?: boolean;
+  attack?: (line: string) => ReactNode;
+}) {
+  if (attack)
+    return (
+      <>
+        {value.split(/\r?\n/).map((line, index) => (
+          <div className="dcc-weapon-row" key={index}>
+            <span>
+              {line}
+              <DccEquipmentBook label={line} />
+            </span>
+            {attack(line)}
+          </div>
+        ))}
+      </>
+    );
   return (
     <>
       {value.split(/\r?\n/).map((line, index) => (

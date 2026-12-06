@@ -1,3 +1,5 @@
+import { DccRollDetail } from "./DccRollDetail";
+import { DccAttackActions } from "./DccWeaponAttack";
 import { useDialogEscape } from "./useDialogEscape";
 import { ChristmasLights } from "./ChristmasLights";
 import {
@@ -896,6 +898,7 @@ function TableRoom({
       window.removeEventListener("focus", refresh);
     };
   }, [accountId]);
+  const [weaponRollError, setWeaponRollError] = useState<{ room: number; text: string }>();
   const [charactersOpen, setCharactersOpen] = useState(false);
   const [characterToOpen, setCharacterToOpen] = useState<number>();
   const [charactersRevision, setCharactersRevision] = useState(0);
@@ -1003,14 +1006,21 @@ function TableRoom({
   function noteMessage(message: ChatMessage) {
     if (message.roomId !== room.id) return;
     if (message.meterCheck) liveMeterChecks.current.add(message.id);
-    setMessages((current) =>
-      current.some(
-        (currentMessage) =>
-          currentMessage.id === message.id && Boolean(currentMessage.private) === Boolean(message.private)
-      )
-        ? [...current]
-        : [...current, message]
-    );
+    setMessages((current) => {
+      const sourceId = message.dccAttack?.followUp?.attackId ?? message.dccAttack?.damageFor;
+      const used = message.dccAttack?.followUp?.action ?? "damage";
+      const updated = sourceId
+        ? current.map((entry) => {
+            if (entry.private || entry.id !== sourceId || !entry.dccAttack?.actions[used]) return entry;
+            const actions = { ...entry.dccAttack.actions };
+            delete actions[used];
+            return { ...entry, dccAttack: { ...entry.dccAttack, actions } };
+          })
+        : current;
+      return updated.some((entry) => entry.id === message.id && Boolean(entry.private) === Boolean(message.private))
+        ? updated
+        : [...updated, message];
+    });
   }
 
   function openDice(initialSave?: SaveRollSetup, supporting?: CoreSupportingRollSource, target?: CoreAttackTarget) {
@@ -1490,6 +1500,11 @@ function TableRoom({
           )}
         </div>
       </header>
+      {weaponRollError?.room === room.id && (
+        <div role="alert" className="error">
+          {weaponRollError.text} <button onClick={() => setWeaponRollError(undefined)}>Dismiss</button>
+        </div>
+      )}
       <div className="table-grid">
         <section className="scene-stage">
           <TableMediaViewer
@@ -1630,12 +1645,32 @@ function TableRoom({
                     traits={systemDefinition.traits}
                     onChanged={loadEncounters}
                   />
+                  {messages.some((message) => message.dccAttack) && (
+                    <section aria-label="Combat rolls" className="dcc-combat-rolls">
+                      <h4>Combat rolls</h4>
+                      {messages
+                        .filter((message) => message.dccAttack)
+                        .slice(-5)
+                        .reverse()
+                        .map((message) => (
+                          <article key={message.id}>
+                            <strong>{message.body}</strong>
+                            <DccRollDetail message={message} markdown={false} />
+                            {!preview && message.accountId === accountId && (
+                              <DccAttackActions message={message} onRolled={noteMessage} />
+                            )}
+                          </article>
+                        ))}
+                    </section>
+                  )}
                 </div>
               )}
             </section>
           )}
           {combatPicker.menu}
           <Chat
+            accountId={accountId}
+            onRolled={noteMessage}
             roomId={room.id}
             messages={messages}
             liveMeterChecks={liveMeterChecks.current}
@@ -1773,6 +1808,14 @@ function TableRoom({
           revision={charactersRevision}
           initialCharacterId={characterToOpen}
           initialCoreHeroCreation={startingHero?.roomId === room.id ? startingHero.definition : undefined}
+          onWeaponThrow={(pending) => {
+            setWeaponRollError(undefined);
+            void pending
+              .then(({ message }) => {
+                if (currentRoomId.current === message.roomId) noteMessage(message);
+              })
+              .catch((cause: Error) => setWeaponRollError({ room: room.id, text: cause.message }));
+          }}
           onRollSave={(setup) => {
             setCharactersOpen(false);
             setCharacterToOpen(undefined);
@@ -1986,6 +2029,8 @@ function RollTraits({ traits, written }: { traits: readonly ItemTrait[]; written
 }
 
 function Chat({
+  accountId,
+  onRolled,
   roomId,
   messages,
   liveMeterChecks,
@@ -2001,6 +2046,8 @@ function Chat({
   roulettePending,
   onRouletteResolved
 }: {
+  accountId: number;
+  onRolled: (message: ChatMessage) => void;
   roomId: number;
   messages: ChatMessage[];
   liveMeterChecks: Set<number>;
@@ -2111,6 +2158,9 @@ function Chat({
                 )}
               </p>
             )}
+            {!readOnly && message.dccAttack && message.accountId === accountId && (
+              <DccAttackActions message={message} onRolled={onRolled} />
+            )}
             {message.meterCheck && (
               <MeterCheckMessage
                 message={message}
@@ -2121,11 +2171,7 @@ function Chat({
                 onResolved={onRouletteResolved}
               />
             )}
-            {message.detail && !message.keptMatchingResult && (
-              <small>
-                <InlineMarkdown>{message.detail}</InlineMarkdown>
-              </small>
-            )}
+            {message.detail && !message.keptMatchingResult && <DccRollDetail message={message} />}
           </article>
         ))}
         <div ref={onRollHost} className="chat-roll-host">

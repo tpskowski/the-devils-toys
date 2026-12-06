@@ -7,3 +7,183 @@
   display: inline-flex;
   vertical-align: middle;
 }
+
+.dcc-weapon-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+.dcc-weapon-row > span {
+  overflow-wrap: anywhere;
+}
+.dcc-attack-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  justify-self: end;
+  vertical-align: middle;
+}
+.dcc-attack-dialog {
+  width: min(24rem, 94vw);
+  box-sizing: border-box;
+  padding: 1rem 1.25rem;
+  color: #21372f;
+  background: white;
+  color-scheme: light;
+  font:
+    1rem/1.4 Georgia,
+    serif;
+  border: 1px solid #a7b8af;
+}
+.dcc-attack-dialog::backdrop {
+  background: #0008;
+}
+.dcc-attack-dialog form {
+  display: grid;
+  gap: 0.8rem;
+}
+.dcc-attack-dialog h2 {
+  margin: 0;
+  font:
+    small-caps bold 1.55rem/1.15 Georgia,
+    serif;
+  letter-spacing: 0.025em;
+}
+.dcc-attack-dialog header p {
+  margin: 0.5rem 0 0;
+}
+.dcc-attack-dialog :is(strong, legend) {
+  font-size: 0.82rem;
+}
+.dcc-attack-dialog fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.dcc-attack-dialog legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-weight: bold;
+}
+.dcc-mode label {
+  display: inline-block;
+  position: relative;
+  cursor: pointer;
+}
+.dcc-mode input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.dcc-mode span,
+.dcc-attack-dialog button {
+  color: #21372f;
+  background: white;
+  border: 1px solid #a7b8af;
+  border-radius: 0;
+  font: inherit;
+}
+.dcc-mode span {
+  display: inline-block;
+  padding: 0.25rem 0.85rem;
+}
+.dcc-mode label + label span {
+  border-left: 0;
+}
+.dcc-mode input:checked + span {
+  background: #29483b;
+  color: white;
+}
+.dcc-mode input:focus-visible + span {
+  outline: 2px solid #973337;
+  outline-offset: 2px;
+}
+.dcc-step-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem;
+}
+.dcc-step-row > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.dcc-step-row .dice-count-actions {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  gap: 0.25rem;
+}
+.dcc-step-row .dice-count-actions button {
+  width: 2.25rem;
+  height: 2.25rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.dcc-attack-dialog input:not([type="radio"]) {
+  min-width: 0;
+  font: inherit;
+  background: white;
+  color: #21372f;
+  border: 0;
+  border-bottom: 1px solid #a7b8af;
+  padding: 0.35rem 0.12rem;
+}
+.dcc-attack-dialog footer {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+.dcc-attack-dialog footer button {
+  padding: 0.65rem 0.85rem;
+  font-weight: bold;
+}
+.dcc-attack-dialog button[type="submit"] {
+  color: white;
+  background: #963438;
+  border-color: #963438;
+}
+.dcc-attack-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.dcc-combat-rolls article {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--border);
+}
+.dcc-combat-rolls small {
+  white-space: normal;
+}
+
+small.dcc-table-result {
+  display: grid;
+  gap: 0.2rem;
+  line-height: 1.45;
+}
+.dcc-table-result > strong {
+  margin-top: 0.25rem;
+}
+
+.dcc-treasure-coins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(3.2rem, 100%), 1fr));
+  gap: 0.35rem;
+}
+.dcc-treasure-coins label {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.dcc-treasure-coins input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}

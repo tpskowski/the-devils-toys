@@ -1,3 +1,4 @@
+import { displayDccTreasure } from "./DccTreasureFields";
 import { DccClassAbility, isClassAbility } from "./DccClassAbility";
 import { DccLuckySign } from "./DccLuckySign";
 import { trainedWeapons } from "./dcc-weapon-training";
@@ -231,6 +232,8 @@ export function ReadOnlyCharacterSheet({
                           markdown={rulesMarkdown}
                         />
                       </span>
+                    ) : isDcc && field.key === "treasure" ? (
+                      <InlineMarkdown>{fixedValue(displayDccTreasure(character.sheet.treasure))}</InlineMarkdown>
                     ) : isDcc && section.id === "gear" && ["equipment", "weapons"].includes(field.key) ? (
                       <div className="dcc-possession-rules">
                         <DccPossessionRules value={fixedValue(character.sheet[field.key])} markdown />

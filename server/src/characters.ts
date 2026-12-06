@@ -36,6 +36,7 @@ import {
   dccCopper,
   dccStartingStock,
   dccPurse,
+  dccWallet,
   characterEntryChoices,
   concurrentCharacterFields,
   coreStartingSheet,
@@ -577,7 +578,11 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
 });
 
 characterRouter.post(
-  ["/rooms/:roomId/characters/:characterId/finish-build", "/rooms/:roomId/characters/:characterId/shop"],
+  [
+    "/rooms/:roomId/characters/:characterId/finish-build",
+    "/rooms/:roomId/characters/:characterId/shop",
+    "/rooms/:roomId/characters/:characterId/possessions"
+  ],
   requireAuth,
   (req: AuthedRequest, res) => {
     const roomId = Number(req.params.roomId),
@@ -587,7 +592,8 @@ characterRouter.post(
     const rules = access && systemOrThrow(access.row.system).dccAdvancement?.creation;
     if (!access || !rules) return res.status(404).json({ error: "Character builder unavailable." });
     const sheet = characterSheet(access.row);
-    const shopping = /\/shop\/?$/.test(req.path);
+    const adding = /\/possessions\/?$/.test(req.path);
+    const shopping = adding || /\/shop\/?$/.test(req.path);
     const building = [0, 1, 2].some((level) => sheet.dccBuildLevel === level);
     if (sheet.dccPendingAlignment || (shopping ? building : !building || sheet.dccBuildLevel !== sheet.level))
       return res
@@ -602,21 +608,26 @@ characterRouter.post(
     if (!input.success || (!shopping && !input.data.name))
       return res.status(400).json({ error: "Invalid character name or purchase quantities." });
     if (shopping && !Object.keys(input.data.purchases).length)
-      return res.status(400).json({ error: "Select an item to buy." });
-    let copper = dccCopper(String(sheet.treasure ?? ""), rules);
+      return res.status(400).json({ error: "Select at least one item." });
+    const wallet = dccWallet(String(sheet.treasure ?? ""), rules);
+    let copper = wallet.copper;
     const patch: Record<string, unknown> = shopping ? {} : { dccBuildLevel: undefined };
     const catalog = dccStartingStock(characterItemsFor(access.row.system, roomId), rules);
     for (const [id, quantity] of Object.entries(input.data.purchases)) {
       const item = catalog.find((entry) => entry.id === id);
       const price = item && dccCopper(item.cost, rules);
-      if (!item || !price || copper === undefined || price * quantity > copper)
-        return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
-      copper -= price * quantity;
+      if (!item) return res.status(400).json({ error: "That item is unavailable." });
+      if (!adding) {
+        if (!price || copper === undefined || price * quantity > copper)
+          return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
+        copper -= price * quantity;
+      }
       const field = item.weapon ? "weapons" : "equipment";
       const entry = item.label + (quantity > 1 ? " × " + quantity : "");
       patch[field] = [patch[field] ?? sheet[field], entry].filter(Boolean).join("\n");
     }
-    if (Object.keys(input.data.purchases).length && copper !== undefined) patch.treasure = dccPurse(copper, rules);
+    if (!adding && Object.keys(input.data.purchases).length && copper !== undefined)
+      patch.treasure = [dccPurse(copper, rules), wallet.other].filter(Boolean).join(" + ");
     const result = updateCharacter(account, roomId, characterId, {
       name: shopping ? undefined : input.data.name,
       expectedSheetJson: access.row.sheet_json,

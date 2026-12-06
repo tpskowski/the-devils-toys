@@ -1,3 +1,4 @@
+import { DccTreasureFields, displayDccTreasure } from "./DccTreasureFields";
 import { DccManualBuild } from "./DccManualBuild";
 import { DccClassAbility, isClassAbility } from "./DccClassAbility";
 import { DccDisapprovalTracker } from "./DccDisapprovalTracker";
@@ -15,6 +16,7 @@ import { dccInteger, dccLuckyWeaponTypes } from "@devils-toys/shared";
 import { clericPowers } from "./DccClericReview";
 import { DccAbilityTable } from "./DccAbilityTable";
 import { DccLevelButton, DccLevelUp, DccXpTarget } from "./DccLevelUp";
+import { DccWeaponAttack } from "./DccWeaponAttack";
 import { DccPossessionRules } from "./DccEquipmentRules";
 import { DccOccupationHelp } from "./DccOccupationHelp";
 import { DccFunnelAlignment } from "./DccFunnelAlignment";
@@ -238,6 +240,7 @@ export function CharacterModal({
   revision,
   initialCharacterId,
   initialCoreHeroCreation,
+  onWeaponThrow,
   onRollSave,
   onRolled,
   traits,
@@ -251,6 +254,7 @@ export function CharacterModal({
   revision: number;
   initialCharacterId?: number;
   initialCoreHeroCreation?: CoreHeroCreation;
+  onWeaponThrow: (pending: Promise<{ message: ChatMessage }>) => void;
   onRollSave: (setup: SaveRollSetup) => void;
   /** Files a weapon's damage roll in the room's log. */
   onRolled: (message: ChatMessage) => void;
@@ -363,7 +367,7 @@ export function CharacterModal({
   const pendingRoulette = roulettePending.find(({ characterId }) => characterId === selectedId);
   const definition = selected?.sheetDefinition ?? roomDefinition;
   const playFields = definition?.layout?.kind === "rails" ? definition.layout.playFields : undefined;
-  const [shoppingId, setShoppingId] = useState<number>();
+  const [outfitter, setOutfitter] = useState<{ character: number; mode: "buy" | "add" }>();
   const [editingSheet, setEditingSheet] = useState(false);
   const building = characters.find((character) => character.id === buildingId);
   const canWrite = Boolean(
@@ -1666,6 +1670,7 @@ export function CharacterModal({
         ? fields[0]
         : undefined;
     const identitySection = folio?.identity === section.id;
+    const possessions = Boolean(dccAdvancement && section.id === "gear");
     const sectionEditing = !folio || folioEdits.has(sharedStatsEdit ? "stats" : `section:${section.id}`);
     const sectionCanEdit = canEdit && sectionEditing;
     const editingMaxima = editingMaximumSectionId === section.id;
@@ -1751,7 +1756,23 @@ export function CharacterModal({
                 {notesSection
                   ? renderEditToggle("field:characterNotes", "notes", canWrite && !editingSheet)
                   : !hasFieldRules(section) && renderRuleHelp(section.id, rulesQueryForSection(section))}
-                {!notesSection &&
+                {possessions && selected && canWrite && !buildingDcc && !pendingAlignment && (
+                  <button
+                    type="button"
+                    className="character-legend-add"
+                    aria-label="Add possessions"
+                    title="Add possessions"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (await persistCurrent()) setOutfitter({ character: selected.id, mode: "add" });
+                    }}
+                  >
+                    <Plus aria-hidden="true" />
+                  </button>
+                )}
+                {possessions && renderEditToggle("section:gear", section.label, canWrite && !editingSheet)}
+                {!possessions &&
+                  !notesSection &&
                   !sharedStatsEdit &&
                   !section.fields.every((field) => field.meter?.clickable) &&
                   renderEditToggle(`section:${section.id}`, section.label)}
@@ -1862,6 +1883,7 @@ export function CharacterModal({
               if (field.kind === "entries") return renderEntriesField(field, sectionCanEdit);
               if (field.kind === "vices") return renderVicesField(field);
               const fieldCanEdit =
+                (possessions && canWrite && folioEdits.has("section:gear")) ||
                 (notesSection &&
                   field.key === "characterNotes" &&
                   canWrite &&
@@ -1978,13 +2000,24 @@ export function CharacterModal({
                         aria-haspopup="dialog"
                         disabled={busy}
                         onClick={async () => {
-                          if (await persistCurrent()) setShoppingId(selected.id);
+                          if (await persistCurrent()) setOutfitter({ character: selected.id, mode: "buy" });
                         }}
                       >
                         Shop
                       </button>
                     )}
-                  {dccAdvancement && field.key === "disapprovalRange" && !editingSheet ? (
+                  {dccAdvancement && field.key === "treasure" && fieldCanEdit ? (
+                    <DccTreasureFields
+                      id={fieldId}
+                      value={String(sheet.treasure ?? "")}
+                      units={Object.keys(dccAdvancement.creation.coinValues)}
+                      onChange={(value) => setField("treasure", value)}
+                    />
+                  ) : dccAdvancement && field.key === "treasure" ? (
+                    <output id={fieldId} className="character-play-value">
+                      {displayDccTreasure(sheet.treasure) || "\u2014"}
+                    </output>
+                  ) : dccAdvancement && field.key === "disapprovalRange" && !editingSheet ? (
                     <DccDisapprovalTracker
                       id={fieldId}
                       value={sheet[field.key]}
@@ -2036,7 +2069,28 @@ export function CharacterModal({
                     ["equipment", "weapons"].includes(field.key) &&
                     !fieldCanEdit ? (
                     <div id={fieldId} className="character-play-value dcc-possession-rules">
-                      <DccPossessionRules value={String(sheet[field.key] || "—")} />
+                      <DccPossessionRules
+                        value={String(sheet[field.key] || "—")}
+                        attack={
+                          field.key === "weapons" && canRoll && selected
+                            ? (line) => (
+                                <DccWeaponAttack
+                                  modifiers={dccAdvancement.modifiers}
+                                  line={line}
+                                  sheet={sheet}
+                                  items={itemCatalogue.equipment ?? []}
+                                  room={roomId}
+                                  character={selected.id}
+                                  saveSheet={persistCurrent}
+                                  onThrow={(pending) => {
+                                    onWeaponThrow(pending);
+                                    onClose();
+                                  }}
+                                />
+                              )
+                            : undefined
+                        }
+                      />
                     </div>
                   ) : playFields && !fieldCanEdit && !field.meter ? (
                     <output id={fieldId} className="character-play-value">
@@ -2745,6 +2799,48 @@ export function CharacterModal({
             <SheetRuleContext.Provider value={renderRuleHelp}>
               <form
                 className={`character-sheet${compactDcc ? " dcc-compact-sheet" : ""}${folio ? " folio-sheet" : ""}${playFields ? " character-play-sheet" : ""}`}
+                onKeyDown={async (event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.shiftKey ||
+                    event.ctrlKey ||
+                    event.altKey ||
+                    event.metaKey ||
+                    event.nativeEvent.isComposing ||
+                    event.defaultPrevented ||
+                    !canWrite ||
+                    (!editingSheet && !folioEdits.size)
+                  )
+                    return;
+                  const field = event.target;
+                  if (
+                    !(
+                      field instanceof HTMLInputElement ||
+                      field instanceof HTMLTextAreaElement ||
+                      field instanceof HTMLSelectElement
+                    ) ||
+                    field.form !== event.currentTarget ||
+                    field.closest("dialog, [role=dialog]") !== event.currentTarget.closest("dialog, [role=dialog]")
+                  )
+                    return;
+                  if (
+                    field instanceof HTMLInputElement &&
+                    !["text", "number", "search", "url", "email", "checkbox"].includes(field.type)
+                  )
+                    return;
+                  event.preventDefault();
+                  if (event.repeat || !field.reportValidity()) return;
+                  const version = editVersionRef.current;
+                  if (
+                    !(await persistCurrent()) ||
+                    selectedId !== selectedIdRef.current ||
+                    version !== editVersionRef.current
+                  )
+                    return;
+                  setEditingSheet(false);
+                  setFolioEdits(new Set());
+                  field.blur();
+                }}
                 onSubmit={(event) => event.preventDefault()}
               >
                 {!coreHeroCreation && canEdit && selected.ruleContext && contextChoices && (
@@ -3258,20 +3354,23 @@ export function CharacterModal({
             }}
           />
         )}
-      {selected && shoppingId === selected.id && canWrite && dccAdvancement && (
+      {selected && outfitter?.character === selected.id && canWrite && dccAdvancement && (
         <DccOutfitter
-          shopping
+          shopping={outfitter.mode}
           rules={dccAdvancement.creation}
           initialName={selected.name}
           sheet={sheet}
           catalogue={itemCatalogue}
-          onClose={() => setShoppingId(undefined)}
+          onClose={() => setOutfitter(undefined)}
           onFinish={async (_, purchases) => {
-            await api(`/api/rooms/${roomId}/characters/${selected.id}/shop`, {
-              method: "POST",
-              body: JSON.stringify({ purchases })
-            });
-            setShoppingId(undefined);
+            await api(
+              `/api/rooms/${roomId}/characters/${selected.id}/${outfitter.mode === "add" ? "possessions" : "shop"}`,
+              {
+                method: "POST",
+                body: JSON.stringify({ purchases })
+              }
+            );
+            setOutfitter(undefined);
             await load(selected.id);
           }}
         />

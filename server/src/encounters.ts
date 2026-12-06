@@ -50,6 +50,7 @@ interface EncounterRow {
   display: "map" | "zones";
   individual_initiative: number;
   core_adrenaline: number;
+  dcc_round: number;
   core_reaction_round: number;
   created_by: number;
   created_at: string;
@@ -469,6 +470,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     name: encounter.name,
     active: Boolean(encounter.active),
     coreAdrenaline: coreDirector ? encounter.core_adrenaline : undefined,
+    dccRound: systemOrThrow(context.system).dccAdvancement ? encounter.dcc_round : undefined,
     coreReactionRound: coreDirector ? encounter.core_reaction_round : undefined,
     media,
     notes: context.role === "gm" ? encounter.notes : undefined,
@@ -661,6 +663,26 @@ encounterRouter.delete("/rooms/:roomId/encounters/:encounterId/activate", requir
   broadcastRoom(roomId, { type: "encounters-updated" });
   res.status(204).end();
 });
+
+encounterRouter.post(
+  "/rooms/:roomId/encounters/:encounterId/dcc-next-round",
+  requireAuth,
+  (req: AuthedRequest, res) => {
+    const roomId = gmRoom(req, res);
+    if (!roomId) return;
+    const existing = encounterForGm(req.account!.id, roomId, Number(req.params.encounterId));
+    if (!existing || !systemOrThrow(existing.context.system).dccAdvancement)
+      return res.status(404).json({ error: "DCC encounter unavailable." });
+    const input = z.object({ expectedRound: z.number().int().positive() }).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: "Choose the current round." });
+    const result = db
+      .prepare("UPDATE encounters SET dcc_round = dcc_round + 1 WHERE id = ? AND active = 1 AND dcc_round = ?")
+      .run(existing.encounter.id, input.data.expectedRound);
+    if (!result.changes) return res.status(409).json({ error: "The active encounter or round changed." });
+    broadcastRoom(roomId, { type: "encounters-updated" });
+    res.status(204).end();
+  }
+);
 
 encounterRouter.post(
   "/rooms/:roomId/encounters/:encounterId/core-reaction-turn",
