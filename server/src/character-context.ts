@@ -10,6 +10,17 @@ import { roomSystemConfiguration } from "./system-composition.js";
 import { characterRuleContextSchema } from "./system-schema.js";
 import { characterLink } from "./character-links.js";
 
+import { hasActiveCharacterRoom } from "./character-rooms.js";
+
+// Used with c for the character and r for the room being viewed.
+export const roomCharacterScope = `((r.show_other_room_characters = 1 AND ${hasActiveCharacterRoom}) OR
+  COALESCE(c.pool_room_id, c.origin_room_id) = r.id OR (
+    c.pool_room_id IS NULL AND c.origin_room_id IS NULL AND (
+      EXISTS (SELECT 1 FROM legacy_character_rooms legacy WHERE legacy.character_id = c.id AND legacy.room_id = r.id)
+      OR EXISTS (SELECT 1 FROM memberships active WHERE active.room_id = r.id AND active.active_character_id = c.id)
+    )
+  ))`;
+
 interface ContextRow {
   id: number;
   system: string;
@@ -89,7 +100,7 @@ export function newRoomCharacterRules(system: string, roomId?: number, profile?:
 
 export function characterIsAdmitted(characterId: number, roomId: number) {
   const row = one<ContextRow>(
-    "SELECT c.* FROM characters c JOIN rooms r ON r.id = ? AND r.system = c.system WHERE c.id = ?",
+    `SELECT c.* FROM characters c JOIN rooms r ON r.id = ? AND r.system = c.system WHERE c.id = ? AND ${roomCharacterScope}`,
     roomId,
     characterId
   );

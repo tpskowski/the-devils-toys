@@ -59,6 +59,7 @@ const roomsColumns = `
     calendar_json TEXT,
     map_notation_enabled INTEGER NOT NULL DEFAULT 0,
     music_enabled INTEGER NOT NULL DEFAULT 0,
+    show_other_room_characters INTEGER NOT NULL DEFAULT 0,
     wiki_enabled INTEGER NOT NULL DEFAULT 1,
     dice_3d_enabled INTEGER NOT NULL DEFAULT 0,
     dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${diceThemeCheckList})),
@@ -744,6 +745,7 @@ function initializeDatabase() {
       "calendar_json",
       "map_notation_enabled",
       "music_enabled",
+      "show_other_room_characters",
       "wiki_enabled",
       "dice_3d_enabled",
       "dice_3d_theme",
@@ -848,6 +850,38 @@ function initializeDatabase() {
   }
   if (!hasColumn("rooms", "music_enabled")) {
     db.exec("ALTER TABLE rooms ADD COLUMN music_enabled INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!hasColumn("rooms", "show_other_room_characters"))
+    db.exec("ALTER TABLE rooms ADD COLUMN show_other_room_characters INTEGER NOT NULL DEFAULT 0");
+  if (!hasColumn("characters", "origin_room_id")) {
+    db.exec("ALTER TABLE characters ADD COLUMN origin_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL");
+    // Older owned sheets did not record their room. Infer it only when there is one candidate.
+    db.exec(`UPDATE characters SET origin_room_id = (
+      SELECT MIN(r.id) FROM rooms r JOIN memberships m ON m.room_id = r.id
+      WHERE r.system = characters.system AND m.account_id = characters.owner_account_id
+        AND r.created_at <= characters.updated_at HAVING COUNT(*) = 1
+    ) WHERE pool_room_id IS NULL`);
+  }
+  // Snapshot plausible rooms once for older sheets whose origin could not be inferred.
+  // Rooms joined later must still opt in to see these characters.
+  if (!tableExists("legacy_character_rooms")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`CREATE TABLE legacy_character_rooms (
+        character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+        room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+        PRIMARY KEY (character_id, room_id)
+      );
+      INSERT INTO legacy_character_rooms (character_id, room_id)
+        SELECT c.id, r.id FROM characters c
+        JOIN memberships m ON m.account_id = c.owner_account_id
+        JOIN rooms r ON r.id = m.room_id AND r.system = c.system
+        WHERE c.pool_room_id IS NULL AND c.origin_room_id IS NULL AND r.created_at <= c.updated_at`);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   }
   if (!hasColumn("rooms", "wiki_enabled")) {
     db.exec("ALTER TABLE rooms ADD COLUMN wiki_enabled INTEGER NOT NULL DEFAULT 1");
@@ -1302,6 +1336,39 @@ function initializeDatabase() {
   // timestamps a second apart.
   for (const table of ["group_hirelings", "group_assets", "group_obligations"])
     if (!hasColumn(table, "revision")) db.exec(`ALTER TABLE ${table} ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`);
+
+  if (!one("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'characters_require_room'")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      // Preserve the only recorded room for older characters identified solely by their active seat.
+      db.exec(`INSERT OR IGNORE INTO legacy_character_rooms (character_id, room_id)
+        SELECT c.id, m.room_id FROM characters c JOIN memberships m ON m.active_character_id = c.id
+        WHERE c.pool_room_id IS NULL AND c.origin_room_id IS NULL`);
+      const unplaced = `pool_room_id IS NULL AND origin_room_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM legacy_character_rooms link WHERE link.character_id = characters.id)`;
+      for (const { system } of all<{ system: string }>(`SELECT DISTINCT system FROM characters WHERE ${unplaced}`)) {
+        const admin = one<{ id: number; is_admin: number }>(
+          "SELECT id, is_admin FROM accounts ORDER BY is_admin DESC, id LIMIT 1"
+        );
+        if (!admin) continue;
+        const name = `Unassigned characters (${system})`;
+        const room = db
+          .prepare("INSERT INTO rooms (name, slug, system, theme, archived, created_by) VALUES (?, ?, ?, 'used', 1, ?)")
+          .run(name, availableRoomSlug(db, name), system, admin.id).lastInsertRowid;
+        if (admin.is_admin)
+          db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'gm')").run(room, admin.id);
+        db.prepare("INSERT INTO room_state (room_id) VALUES (?)").run(room);
+        db.prepare(`UPDATE characters SET origin_room_id = ? WHERE system = ? AND ${unplaced}`).run(room, system);
+      }
+      db.exec(`CREATE TRIGGER characters_require_room BEFORE INSERT ON characters
+        WHEN NEW.origin_room_id IS NULL AND NEW.pool_room_id IS NULL
+        BEGIN SELECT RAISE(ABORT, 'Choose a room for this character.'); END`);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
 
   // The tag vocabulary is editable, so the tags shipped with the application are
   // seeded rather than fixed. Ignoring a conflict leaves a tag that has since been

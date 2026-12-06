@@ -56,7 +56,7 @@ import {
 } from "./core-protection.js";
 import { applyCoreProtection } from "@devils-toys/shared";
 import { publicMessage, privateRollMessage } from "./chat-messages.js";
-import { freeRollForRoom, roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
+import { freeRollForRoom, roomHasSupplements, roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { resolveSystemConfiguration } from "@devils-toys/shared";
 import { systemSoundRouter } from "./system-sounds.js";
@@ -97,6 +97,7 @@ import { dice3dRouter, keepDiceOnTray, presentDice, withRoomDice, type DiceConti
 import { DicePhysicsError } from "./dice-physics.js";
 import { broadcastCharacterChange, characterRouter } from "./characters.js";
 import { roomAdminRouter } from "./room-admin.js";
+import { roomCharacterImpact } from "./character-rooms.js";
 import { createRoom } from "./rooms.js";
 import { canResetAccountPassword } from "./account-permissions.js";
 import { passwordResetRouter } from "./password-resets.js";
@@ -108,6 +109,8 @@ import {
   broadcastRoom,
   broadcastRoomByRole,
   disconnectAccount,
+  refreshRoomPresence,
+  refreshCharacterRosters,
   sendToRoomAccount,
   sendToRoomGms
 } from "./realtime.js";
@@ -409,26 +412,30 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     calendar_enabled: number;
     map_notation_enabled: number;
     music_enabled: number;
+    show_other_room_characters: number;
     wiki_enabled: number;
   }>(
     // The system's display name comes from the registry rather than from its
     // definition, so a room on a system that is retired — or whose bundle will
     // not load — still says what it is rather than showing a bare id.
     `SELECT r.id, r.name, r.slug, r.system, s.name AS systemName, r.theme, m.role, r.archived, r.calendar_enabled,
-            r.map_notation_enabled, r.music_enabled, r.wiki_enabled, r.dice_3d_enabled AS dice3dEnabled, r.dice_3d_theme AS dice3dTheme FROM rooms r
+            r.map_notation_enabled, r.music_enabled, r.show_other_room_characters, r.wiki_enabled, r.dice_3d_enabled AS dice3dEnabled, r.dice_3d_theme AS dice3dTheme FROM rooms r
      JOIN memberships m ON m.room_id = r.id
      JOIN systems s ON s.id = r.system WHERE m.account_id = ? ORDER BY r.archived, r.name`,
     req.account!.id
-  ).map(({ calendar_enabled, map_notation_enabled, music_enabled, wiki_enabled, ...room }) => ({
-    ...room,
-    archived: Boolean(room.archived),
-    dice3dEnabled: Boolean(room.dice3dEnabled),
-    calendarEnabled: Boolean(calendar_enabled),
-    mapNotationEnabled: Boolean(map_notation_enabled),
-    musicEnabled: Boolean(music_enabled),
-    wikiEnabled: Boolean(wiki_enabled),
-    rules: roomRules(room.id, room.system)
-  }));
+  ).map(
+    ({ calendar_enabled, map_notation_enabled, music_enabled, show_other_room_characters, wiki_enabled, ...room }) => ({
+      ...room,
+      archived: Boolean(room.archived),
+      dice3dEnabled: Boolean(room.dice3dEnabled),
+      calendarEnabled: Boolean(calendar_enabled),
+      mapNotationEnabled: Boolean(map_notation_enabled),
+      musicEnabled: Boolean(music_enabled),
+      showOtherRoomCharacters: Boolean(show_other_room_characters),
+      wikiEnabled: Boolean(wiki_enabled),
+      rules: roomRules(room.id, room.system)
+    })
+  );
   res.json({ rooms });
 });
 
@@ -479,6 +486,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
       calendarEnabled: false,
       mapNotationEnabled: false,
       musicEnabled: false,
+      showOtherRoomCharacters: false,
       wikiEnabled: true,
       dice3dEnabled: true,
       dice3dTheme: "room",
@@ -506,9 +514,10 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     dice3dTheme: DiceThemeId | "room";
     map_notation_enabled: number;
     music_enabled: number;
+    show_other_room_characters: number;
     wiki_enabled: number;
   }>(
-    `SELECT id, name, slug, system, theme, archived, calendar_enabled, calendar_json, map_notation_enabled, music_enabled, wiki_enabled, dice_3d_enabled AS dice3dEnabled, dice_3d_theme AS dice3dTheme
+    `SELECT id, name, slug, system, theme, archived, calendar_enabled, calendar_json, map_notation_enabled, music_enabled, show_other_room_characters, wiki_enabled, dice_3d_enabled AS dice3dEnabled, dice_3d_theme AS dice3dTheme
      FROM rooms WHERE id = ?`,
     roomId
   )!;
@@ -541,23 +550,35 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     role: member.role,
     isAdmin: Boolean(member.is_admin)
   }));
-  const { calendar_enabled, calendar_json, map_notation_enabled, music_enabled, wiki_enabled, ...roomFields } = room;
+  const {
+    calendar_enabled,
+    calendar_json,
+    map_notation_enabled,
+    music_enabled,
+    show_other_room_characters,
+    wiki_enabled,
+    ...roomFields
+  } = room;
+  const system = findSystem(room.system);
   res.json({
     room: {
       ...roomFields,
       archived: Boolean(room.archived),
       dice3dEnabled: Boolean(room.dice3dEnabled),
-      dice3dPresentation: findSystem(room.system)?.dice3d?.presentation,
+      dice3dPresentation: system?.dice3d?.presentation,
       role,
       calendarEnabled: Boolean(calendar_enabled),
       calendar: calendarForRole(readCalendar(calendar_json), role),
       mapNotationEnabled: Boolean(map_notation_enabled),
       musicEnabled: Boolean(music_enabled),
+      showOtherRoomCharacters: Boolean(show_other_room_characters),
       wikiEnabled: Boolean(wiki_enabled),
+      ...(role === "gm" ? { affectedCharacterCount: roomCharacterImpact(roomId) } : {}),
       rules: roomRules(roomId, room.system)
     },
     members,
-    freeRoll: findSystem(room.system) && freeRollForRoom(roomId, findSystem(room.system)!),
+    freeRoll: system && freeRollForRoom(roomId, system),
+    hasSupplements: role === "gm" && roomHasSupplements(roomId, system),
     ...(playerPreview.getStore() ? { presence: roomMembers(roomId).filter((member) => member.role === "player") } : {}),
     // The declarations rather than the settings: the labels and hints belong to
     // the system, and only the GM's settings panel has anywhere to put them.
@@ -577,6 +598,8 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
         calendarEnabled: z.boolean().optional(),
         mapNotationEnabled: z.boolean().optional(),
         musicEnabled: z.boolean().optional(),
+        expectedCharacterCount: z.number().int().nonnegative().optional(),
+        showOtherRoomCharacters: z.boolean().optional(),
         wikiEnabled: z.boolean().optional(),
         dice3dEnabled: z.boolean().optional(),
         dice3dTheme: z.enum(["room", ...DICE_THEME_IDS]).optional(),
@@ -590,6 +613,7 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
           value.calendarEnabled !== undefined ||
           value.mapNotationEnabled !== undefined ||
           value.musicEnabled !== undefined ||
+          value.showOtherRoomCharacters !== undefined ||
           value.wikiEnabled !== undefined ||
           value.dice3dEnabled !== undefined ||
           value.dice3dTheme !== undefined ||
@@ -606,6 +630,12 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     music_enabled: number;
   }>("SELECT system, calendar_enabled, map_notation_enabled, music_enabled FROM rooms WHERE id = ?", roomId);
   if (!currentRoom) return res.status(404).json({ error: "Room not found." });
+  if (
+    body.archived &&
+    body.expectedCharacterCount !== undefined &&
+    body.expectedCharacterCount !== roomCharacterImpact(roomId)
+  )
+    return res.status(409).json({ error: "The character count changed. Reopen Room settings to review it." });
   if (body.rules) {
     const refused = setRoomRules(roomId, currentRoom.system, body.rules);
     if (refused) return res.status(400).json(refused);
@@ -619,8 +649,10 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     !currentRoom.map_notation_enabled &&
     claimRoomEasterEgg(roomId, MAP_NOTATION_ROAD_EGG_ID);
   if (body.theme) db.prepare("UPDATE rooms SET theme = ? WHERE id = ?").run(body.theme, roomId);
-  if (body.archived !== undefined)
+  if (body.archived !== undefined) {
     db.prepare("UPDATE rooms SET archived = ? WHERE id = ?").run(body.archived ? 1 : 0, roomId);
+    refreshCharacterRosters(currentRoom.system);
+  }
   if (body.calendarEnabled !== undefined)
     db.prepare("UPDATE rooms SET calendar_enabled = ? WHERE id = ?").run(body.calendarEnabled ? 1 : 0, roomId);
   if (body.mapNotationEnabled !== undefined)
@@ -628,6 +660,14 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
   if (body.musicEnabled !== undefined) {
     db.prepare("UPDATE rooms SET music_enabled = ? WHERE id = ?").run(body.musicEnabled ? 1 : 0, roomId);
     if (!body.musicEnabled && currentRoom.music_enabled) pauseRoomAudio(roomId);
+  }
+  if (body.showOtherRoomCharacters !== undefined) {
+    db.prepare("UPDATE rooms SET show_other_room_characters = ? WHERE id = ?").run(
+      Number(body.showOtherRoomCharacters),
+      roomId
+    );
+    broadcastRoom(roomId, { type: "characters-updated" });
+    refreshRoomPresence(roomId);
   }
   if (body.wikiEnabled !== undefined)
     db.prepare("UPDATE rooms SET wiki_enabled = ? WHERE id = ?").run(body.wikiEnabled ? 1 : 0, roomId);

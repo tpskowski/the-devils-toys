@@ -1,3 +1,5 @@
+import { refreshCharacterRosters } from "./realtime.js";
+import { deleteRoomCharacters } from "./character-rooms.js";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -112,7 +114,8 @@ export function assignRoomGm(roomId: number, gmAccountId: number): { replaced: n
  * rather than tables of their own.
  */
 export function deleteRoom(roomId: number): boolean {
-  if (!one<{ id: number }>("SELECT id FROM rooms WHERE id = ?", roomId)) return false;
+  const room = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId);
+  if (!room) return false;
   const storedNames = all<{ stored_name: string }>(
     `SELECT stored_name FROM media WHERE room_id = ?
      UNION ALL
@@ -125,7 +128,16 @@ export function deleteRoom(roomId: number): boolean {
     roomId,
     roomId
   );
-  db.prepare("DELETE FROM rooms WHERE id = ?").run(roomId);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const name of deleteRoomCharacters(roomId)) storedNames.push({ stored_name: name });
+    db.prepare("DELETE FROM rooms WHERE id = ?").run(roomId);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  refreshCharacterRosters(room.system);
   const uploadsDir = path.join(config.dataDir, "uploads");
   for (const media of storedNames) {
     if (path.basename(media.stored_name) !== media.stored_name) continue;

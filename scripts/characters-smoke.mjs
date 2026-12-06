@@ -6,7 +6,7 @@ const portraitPng = Buffer.from(
   "base64"
 );
 
-await runSmoke("Character ownership smoke test", async ({ base, request, setup, redeem, upload }) => {
+await runSmoke("Character ownership smoke test", async ({ base, request, setup, redeem, upload, connect, waitFor }) => {
   const gm = await setup("CharacterGM", "character-test-password");
   const gmHeaders = gm.headers;
 
@@ -161,6 +161,20 @@ await runSmoke("Character ownership smoke test", async ({ base, request, setup, 
   const brackenMember = brackenRoom.members.find((member) => member.accountId === redemption.account.id);
   assert.equal(brackenMember.displayName, "Bracken (CharacterPlayer)");
 
+  const secondRoomPath = `/api/rooms/${secondRoom.room.id}`;
+  const localOnly = await request(`${secondRoomPath}/characters`, { headers: playerHeaders });
+  assert.deepEqual(localOnly.characters, []);
+  const setSharing = (enabled) =>
+    request(
+      secondRoomPath,
+      {
+        method: "PATCH",
+        headers: gmHeaders,
+        body: JSON.stringify({ showOtherRoomCharacters: enabled })
+      },
+      204
+    );
+  await setSharing(true);
   const compatible = await request(`/api/rooms/${secondRoom.room.id}/characters`, { headers: playerHeaders });
   assert.deepEqual(compatible.characters.map((character) => character.name).sort(), ["Ash", "Bracken"]);
   const compatibleAsh = compatible.characters.find((character) => character.name === "Ash");
@@ -174,6 +188,19 @@ await runSmoke("Character ownership smoke test", async ({ base, request, setup, 
     headers: playerHeaders
   });
   assert.equal(removedPortrait.character.portraitUrl, null);
+  await request(`${secondRoomPath}/active-character`, {
+    method: "PATCH",
+    headers: playerHeaders,
+    body: JSON.stringify({ characterId: personal.character.id })
+  });
+  const { events } = await connect(playerCookie, secondRoom.room.id);
+  const showsActive = (id) => (event) =>
+    event.type === "presence" &&
+    event.members.some((member) => member.accountId === redemption.account.id && member.activeCharacterId === id);
+  await waitFor(events, showsActive(personal.character.id));
+  events.length = 0;
+  await setSharing(false);
+  await waitFor(events, showsActive(null));
   const incompatible = await request(`/api/rooms/${otherSystemRoom.room.id}/characters`, { headers: playerHeaders });
   assert.equal(incompatible.characters.length, 0);
 

@@ -80,6 +80,7 @@ import type { AudioPlaybackState, RoomAudioState } from "@devils-toys/shared";
 import { InviteScreen } from "./InviteScreen";
 import { MeterCheckMessage } from "./MeterCheckMessage";
 import { unlockMeterCheckAudio } from "./meter-check-audio";
+import { characterImpactMessage } from "./room-management";
 import { BooksConfiguration } from "./BooksConfiguration";
 import { CharacterModal } from "./CharacterModal";
 import { readEntries } from "./character-entries";
@@ -146,6 +147,7 @@ interface Status {
 
 interface RoomDetail {
   freeRoll?: DiceRules["freeRoll"];
+  hasSupplements: boolean;
   presence?: PresenceMember[];
   room: RoomSummary & { calendar: RoomCalendar };
   members: {
@@ -1937,7 +1939,7 @@ function TableRoom({
         <RoomSettings
           room={detail.room}
           optionalRules={systemDefinition.optionalRules}
-          hasComposition={Boolean(systemDefinition.baseProfiles?.length)}
+          hasSupplements={detail.hasSupplements}
           isAdmin={isAdmin}
           onChanged={async () => {
             await load();
@@ -2338,11 +2340,14 @@ function CreateRoom({
 }) {
   // Whatever the server offered first, rather than a system this build happens
   // to ship — an installation may not have that one, or may not offer it.
-  const [system, setSystem] = useState<SystemId>(status.systems[0]?.id ?? "");
-  const [base, setBase] = useState(status.systems[0]?.defaultBase ?? "");
-  const selectedSystem = status.systems.find((item) => item.id === system);
-  const baseProfiles = selectedSystem?.baseProfiles ?? [];
-  const hasBaseChoice = baseProfiles.length > 1;
+  const firstSystem = status.systems[0];
+  const [{ system, base }, setChoice] = useState({ system: firstSystem?.id, base: firstSystem?.defaultBase });
+  const choices = status.systems.flatMap((item) => {
+    const profiles = item.baseProfiles ?? [];
+    return profiles.length > 1
+      ? profiles.map((profile) => ({ item, base: profile.id, label: `${item.name} — ${profile.label}` }))
+      : [{ item, base: item.defaultBase, label: item.name }];
+  });
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2354,7 +2359,7 @@ function CreateRoom({
         body: JSON.stringify({
           name: data.get("name"),
           system,
-          ...(hasBaseChoice ? { configuration: { base, modules: [], resolutions: {} } } : {})
+          ...(base ? { configuration: { base, modules: [], resolutions: {} } } : {})
         })
       });
       onCreated(result.room);
@@ -2372,19 +2377,17 @@ function CreateRoom({
         <fieldset>
           <legend>Game system</legend>
           {status.systems.length ? (
-            status.systems.map((item) => (
+            choices.map(({ item, base: choiceBase, label }) => (
               <button
                 type="button"
-                key={item.id}
-                className={`system-choice ${system === item.id ? "selected" : ""}`}
-                onClick={() => {
-                  setSystem(item.id);
-                  setBase(item.defaultBase ?? "");
-                }}
+                key={JSON.stringify([item.id, choiceBase])}
+                className={`system-choice ${system === item.id && base === choiceBase ? "selected" : ""}`}
+                aria-pressed={system === item.id && base === choiceBase}
+                onClick={() => setChoice({ system: item.id, base: choiceBase })}
               >
                 <span>{item.glyph}</span>
                 <div>
-                  <strong>{item.name}</strong>
+                  <strong>{label}</strong>
                   <small>{item.tagline}</small>
                 </div>
               </button>
@@ -2397,19 +2400,6 @@ function CreateRoom({
             </p>
           )}
         </fieldset>
-        {hasBaseChoice && (
-          <label>
-            Base rules
-            <select value={base} onChange={(event) => setBase(event.target.value)}>
-              {baseProfiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.label}
-                </option>
-              ))}
-            </select>
-            <small>The base is fixed when the room is created.</small>
-          </label>
-        )}
         {error && <p className="form-error">{error}</p>}
         <button className="primary-button" disabled={!status.systems.length}>
           Create room
@@ -2512,7 +2502,7 @@ function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void
 
 export function RoomSettings({
   room,
-  hasComposition = false,
+  hasSupplements = false,
   optionalRules,
   isAdmin,
   onChanged,
@@ -2521,7 +2511,7 @@ export function RoomSettings({
   onClose
 }: {
   room: RoomSummary;
-  hasComposition?: boolean;
+  hasSupplements?: boolean;
   /** What the room's system offers rather than imposes, straight from its definition. */
   optionalRules: readonly SystemOptionalRule[];
   isAdmin: boolean;
@@ -2534,6 +2524,7 @@ export function RoomSettings({
   const [calendarEnabled, setCalendarEnabled] = useState(room.calendarEnabled);
   const [mapNotationEnabled, setMapNotationEnabled] = useState(room.mapNotationEnabled);
   const [musicEnabled, setMusicEnabled] = useState(room.musicEnabled);
+  const [showOtherRoomCharacters, setShowOtherRoomCharacters] = useState(room.showOtherRoomCharacters ?? false);
   const [wikiEnabled, setWikiEnabled] = useState(room.wikiEnabled);
   const [dice3dEnabled, setDice3dEnabled] = useState(Boolean(room.dice3dEnabled));
   const [dice3dTheme, setDice3dTheme] = useState(room.dice3dTheme ?? "room");
@@ -2557,6 +2548,7 @@ export function RoomSettings({
           calendarEnabled,
           mapNotationEnabled,
           musicEnabled,
+          showOtherRoomCharacters,
           wikiEnabled,
           dice3dEnabled,
           dice3dTheme,
@@ -2573,7 +2565,10 @@ export function RoomSettings({
   async function setArchived(archived: boolean) {
     setError("");
     try {
-      await api(`/api/rooms/${room.id}`, { method: "PATCH", body: JSON.stringify({ archived }) });
+      await api(`/api/rooms/${room.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ archived, expectedCharacterCount: room.affectedCharacterCount })
+      });
       await onChanged();
       onClose();
     } catch (cause) {
@@ -2585,7 +2580,10 @@ export function RoomSettings({
     if (confirmName !== room.name) return;
     setError("");
     try {
-      await api(`/api/rooms/${room.id}`, { method: "DELETE" });
+      await api(`/api/rooms/${room.id}`, {
+        method: "DELETE",
+        body: JSON.stringify({ expectedCharacterCount: room.affectedCharacterCount })
+      });
       await onDeleted();
       onClose();
     } catch (cause) {
@@ -2620,9 +2618,9 @@ export function RoomSettings({
           </div>
         )}
         <p className="modal-intro">The game system is fixed as {room.system}. Themes can change at any time.</p>
-        {hasComposition && (
+        {hasSupplements && (
           <details>
-            <summary>Books, Flicks & Roles</summary>
+            <summary>Rules supplements</summary>
             <BooksConfiguration roomId={room.id} onChanged={onChanged} />
           </details>
         )}
@@ -2661,6 +2659,20 @@ export function RoomSettings({
           </span>
           <span className="toggle-control">
             <input type="checkbox" checked={musicEnabled} onChange={(event) => setMusicEnabled(event.target.checked)} />
+            <span aria-hidden="true" />
+          </span>
+        </label>
+        <label className={`toggle-row ${showOtherRoomCharacters ? "enabled" : ""}`}>
+          <span className="toggle-copy">
+            <strong>Show characters from other rooms</strong>
+            <small>Include room members’ compatible characters from their other tables.</small>
+          </span>
+          <span className="toggle-control">
+            <input
+              type="checkbox"
+              checked={showOtherRoomCharacters}
+              onChange={(event) => setShowOtherRoomCharacters(event.target.checked)}
+            />
             <span aria-hidden="true" />
           </span>
         </label>
@@ -2719,6 +2731,7 @@ export function RoomSettings({
         <button className="primary-button" onClick={save}>
           Save changes
         </button>
+        {!room.archived && <p>{characterImpactMessage(room.affectedCharacterCount ?? 0, "archived")}</p>}
         {room.archived ? (
           <button className="secondary-button" onClick={() => setArchived(false)}>
             <RotateCcw size={17} /> Restore room
@@ -2731,6 +2744,7 @@ export function RoomSettings({
         {isAdmin && (
           <details className="danger-zone">
             <summary>Permanent deletion</summary>
+            <p>{characterImpactMessage(room.affectedCharacterCount ?? 0, "deleted")}</p>
             <p>Delete this room and all of its messages, memberships, and stored room data. This cannot be undone.</p>
             <label>
               Type {room.name} to confirm

@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   compositionSelection,
   resolveSystemConfiguration,
+  roomSupplementModules,
   type SystemComposition,
+  type SystemCompositionModule,
   type SystemConfiguration
 } from "@devils-toys/shared";
 import { api } from "./api";
@@ -14,6 +16,12 @@ interface BookState {
   configuration: SystemConfiguration;
   moduleIds: string[];
   revision: number;
+}
+
+export function roleLabel(module: SystemCompositionModule, modules: SystemCompositionModule[]) {
+  const prefix = /^(.+?)\/(?:role|trope)\//.exec(module.id)?.[1];
+  const owner = prefix && modules.find((candidate) => candidate.id === prefix);
+  return owner ? `${module.label} — ${owner.label}` : module.label;
 }
 
 export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onChanged?: () => void | Promise<void> }) {
@@ -31,7 +39,11 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
   useEffect(() => {
     void load().catch((cause: Error) => setError(cause.message));
   }, [roomId]);
-  if (!saved || !draft) return <p className="form-error">{error || "Loading books…"}</p>;
+  const supplements = useMemo(
+    () => (saved ? roomSupplementModules(saved.declaration, saved.configuration.base) : []),
+    [saved]
+  );
+  if (!saved || !draft) return <p className="form-error">{error || "Loading supplements…"}</p>;
   const { declaration } = saved;
   const selected = compositionSelection(declaration, draft);
   const enabled = new Set(selected.selected);
@@ -76,9 +88,9 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
     }
     setDraft(next);
   };
-  const owner = (id: string) =>
-    declaration.modules.find((module) => module.id === id.split(/\/(?:role|trope)\//)[0])?.label ?? "";
-  const roles = declaration.modules.filter((module) => module.kind === "role" && !enabled.has(module.id));
+  const roleModules = supplements.filter((module) => module.kind === "role");
+  const roles = roleModules.filter((module) => !enabled.has(module.id));
+  const addedRoles = roleModules.filter((module) => draft.modules.includes(module.id));
   async function save() {
     if (!draft || !saved || invalid) return;
     if (
@@ -119,12 +131,13 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
           ["flick", "Action Flicks"],
           ["crossover", "Crossover mode"]
         ] as const
-      ).map(([kind, label]) => (
-        <fieldset key={kind}>
-          <legend>{label}</legend>
-          {declaration.modules
-            .filter((module) => module.kind === kind)
-            .map((module) => (
+      ).map(([kind, label]) => {
+        const modules = supplements.filter((module) => module.kind === kind);
+        if (!modules.length) return null;
+        return (
+          <fieldset key={kind}>
+            <legend>{label}</legend>
+            {modules.map((module) => (
               <label className="toggle-row" key={module.id}>
                 <span>
                   {module.label}
@@ -138,8 +151,9 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
                 />
               </label>
             ))}
-        </fieldset>
-      ))}
+          </fieldset>
+        );
+      })}
       {(declaration.modes ?? [])
         .filter((mode) => enabled.has(mode.moduleId))
         .map((mode) => (
@@ -158,41 +172,48 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
             </select>
           </label>
         ))}
-      <fieldset>
-        <legend>Individual Roles</legend>
-        <p>Enable a Role with its required mechanics while keeping the rest of its setting off.</p>
-        <label>
-          Role
-          <select value={role} disabled={busy} onChange={(event) => setRole(event.target.value)}>
-            <option value="">Choose a Role</option>
-            {roles.map((module) => (
-              <option key={module.id} value={module.id}>
-                {module.label} — {owner(module.id)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          disabled={busy || !role}
-          onClick={() => {
-            change(role, true);
-            setRole("");
-          }}
-        >
-          Add Role
-        </button>
-        {draft.modules
-          .filter((id) => declaration.modules.find((module) => module.id === id)?.kind === "role")
-          .map((id) => (
-            <label className="toggle-row" key={id}>
-              <span>
-                {declaration.modules.find((module) => module.id === id)!.label} — {owner(id)}
-              </span>
-              <input type="checkbox" checked disabled={busy || required.has(id)} onChange={() => change(id, false)} />
+      {(roles.length > 0 || addedRoles.length > 0) && (
+        <fieldset>
+          <legend>Individual Roles</legend>
+          {roles.length > 0 && (
+            <>
+              <p>Enable a Role with its required mechanics while keeping the rest of its setting off.</p>
+              <label>
+                Role
+                <select value={role} disabled={busy} onChange={(event) => setRole(event.target.value)}>
+                  <option value="">Choose a Role</option>
+                  {roles.map((module) => (
+                    <option key={module.id} value={module.id}>
+                      {roleLabel(module, declaration.modules)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={busy || !role}
+                onClick={() => {
+                  change(role, true);
+                  setRole("");
+                }}
+              >
+                Add Role
+              </button>
+            </>
+          )}
+          {addedRoles.map((module) => (
+            <label className="toggle-row" key={module.id}>
+              <span>{roleLabel(module, declaration.modules)}</span>
+              <input
+                type="checkbox"
+                checked
+                disabled={busy || required.has(module.id)}
+                onChange={() => change(module.id, false)}
+              />
             </label>
           ))}
-      </fieldset>
+        </fieldset>
+      )}
       {[...variants]
         .filter(([, values]) => values.size > 1)
         .map(([id, values]) => (
@@ -230,14 +251,14 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
           disabled={busy || Boolean(invalid) || JSON.stringify(draft) === JSON.stringify(saved.configuration)}
           onClick={() => void save()}
         >
-          {busy ? "Saving…" : "Save books"}
+          {busy ? "Saving…" : "Save changes"}
         </button>
         <button
           type="button"
           disabled={busy}
           onClick={() => void load().catch((cause: Error) => setError(cause.message))}
         >
-          Reload saved books
+          Reload saved choices
         </button>
       </div>
     </div>

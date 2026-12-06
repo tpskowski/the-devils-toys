@@ -39,9 +39,11 @@ it("spends Fixing actions, preserves failed jobs, and prevents a second repair o
   db.exec(`INSERT INTO accounts (id, username, password_hash, account_role)
     VALUES (101, 'director', '', 'gm'), (102, 'mechanic', '', 'player')`);
   const room = createRoom({ name: "Object repairs", system: system.id, theme: "used", gmAccountId: 101 });
-  const add = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, '{}')");
-  const director = Number(add.run(system.id, 101, "Director Hero").lastInsertRowid);
-  const mechanic = Number(add.run(system.id, 102, "Mechanic").lastInsertRowid);
+  const add = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, '{}')"
+  );
+  const director = Number(add.run(room, system.id, 101, "Director Hero").lastInsertRowid);
+  const mechanic = Number(add.run(room, system.id, 102, "Mechanic").lastInsertRowid);
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(
     director,
     room

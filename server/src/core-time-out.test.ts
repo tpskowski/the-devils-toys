@@ -44,9 +44,11 @@ it("spends Healing once and gives a passing Hero exactly one action on unanimous
     VALUES (101, 'director', '', 'gm'), (102, 'hero', '', 'player')`);
   const room = createRoom({ name: "Time-Out", system: system.id, theme: "used", gmAccountId: 101 });
   const heroSheet = JSON.stringify({ gritLost: 5, tired: true });
-  const add = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?)");
-  const directorHero = Number(add.run(system.id, 101, "Director Hero", heroSheet).lastInsertRowid);
-  const playerHero = Number(add.run(system.id, 102, "Player Hero", heroSheet).lastInsertRowid);
+  const add = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, ?)"
+  );
+  const directorHero = Number(add.run(room, system.id, 101, "Director Hero", heroSheet).lastInsertRowid);
+  const playerHero = Number(add.run(room, system.id, 102, "Player Hero", heroSheet).lastInsertRowid);
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(
     directorHero,
     room

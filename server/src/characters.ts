@@ -10,7 +10,8 @@ import {
   characterRules,
   availableCharacterContexts,
   newRoomCharacterRules,
-  removeIncompatibleActivations
+  removeIncompatibleActivations,
+  roomCharacterScope
 } from "./character-context.js";
 import { characterRuleContextSchema } from "./system-schema.js";
 import {
@@ -232,7 +233,8 @@ export function findVisibleCharacter(accountId: number, roomId: number, characte
   const row = one<CharacterRow>(
     `SELECT c.*, a.username AS owner_username FROM characters c
        LEFT JOIN accounts a ON a.id = c.owner_account_id
-       WHERE c.id = ? AND c.system = ?`,
+       JOIN rooms r ON r.id = ? WHERE c.id = ? AND c.system = ? AND ${roomCharacterScope}`,
+    roomId,
     characterId,
     context.system
   );
@@ -283,22 +285,24 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
   const context = roomContext(req.account!.id, roomId);
   if (!context) return res.status(404).json({ error: "Room not found." });
   const select = `SELECT c.*, a.username AS owner_username FROM characters c
-    LEFT JOIN accounts a ON a.id = c.owner_account_id`;
+    LEFT JOIN accounts a ON a.id = c.owner_account_id JOIN rooms r ON r.id = ?`;
   const rows =
     context.role === "gm"
       ? all<CharacterRow>(
-          `${select} WHERE c.system = ? AND (c.pool_room_id = ? OR c.owner_account_id IN
+          `${select} WHERE ${roomCharacterScope} AND c.system = ? AND (c.pool_room_id = ? OR c.owner_account_id IN
             (SELECT account_id FROM memberships WHERE room_id = ?)) ORDER BY c.owner_account_id IS NULL, a.username, c.name`,
+          roomId,
           context.system,
           roomId,
           roomId
         )
       : all<CharacterRow>(
-          `${select} WHERE c.system = ? AND (c.owner_account_id = ? OR
+          `${select} WHERE ${roomCharacterScope} AND c.system = ? AND (c.owner_account_id = ? OR
             (c.owner_account_id IS NULL AND c.pool_room_id = ?) OR
             c.id IN (SELECT active_character_id FROM memberships
               WHERE room_id = ? AND active_character_id IS NOT NULL))
             ORDER BY c.owner_account_id IS NULL, a.username, c.name`,
+          roomId,
           context.system,
           req.account!.id,
           roomId,
@@ -499,13 +503,14 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   try {
     const result = db
       .prepare(
-        `INSERT INTO characters (system, owner_account_id, pool_room_id, created_by, name, sheet_json, rule_context_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO characters (system, owner_account_id, pool_room_id, origin_room_id, created_by, name, sheet_json, rule_context_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         context.system,
         ownerId,
         poolRoomId,
+        roomId,
         req.account!.id,
         parsed.data.name,
         JSON.stringify(initialSheet),
@@ -1476,7 +1481,8 @@ characterRouter.patch("/rooms/:roomId/active-character", requireAuth, (req: Auth
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid character." });
   if (parsed.data.characterId !== null) {
     const character = one<CharacterRow>(
-      "SELECT * FROM characters WHERE id = ? AND system = ? AND owner_account_id = ?",
+      `SELECT c.* FROM characters c JOIN rooms r ON r.id = ? WHERE c.id = ? AND c.system = ? AND c.owner_account_id = ? AND ${roomCharacterScope}`,
+      roomId,
       parsed.data.characterId,
       context.system,
       req.account!.id

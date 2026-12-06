@@ -186,13 +186,7 @@ export function validateSystemComposition(definition: SystemComposition, content
   }
 }
 
-/** Dependency closure is also used to show choices before a conflict is resolved. */
-export function compositionSelection(definition: SystemComposition, input?: SystemConfiguration) {
-  validateSystemComposition(definition);
-  const configuration = input ?? { base: definition.defaultBase, modules: [], resolutions: {} };
-  const base = definition.bases.find((candidate) => candidate.id === configuration.base);
-  if (!base) throw new Error(`Unknown base profile: ${configuration.base}.`);
-  const byId = new Map(definition.modules.map((module) => [module.id, module]));
+function requiredModuleIds(byId: Map<string, SystemCompositionModule>, roots: string[]) {
   const selected = new Set<string>();
   const include = (id: string) => {
     const module = byId.get(id);
@@ -201,8 +195,35 @@ export function compositionSelection(definition: SystemComposition, input?: Syst
     selected.add(id);
     for (const requirement of module.requires) include(requirement);
   };
-  for (const id of [...base.modules, ...configuration.modules]) include(id);
+  for (const id of roots) include(id);
+  return selected;
+}
+
+/** Dependency closure is also used to show choices before a conflict is resolved. */
+export function compositionSelection(definition: SystemComposition, input?: SystemConfiguration) {
+  validateSystemComposition(definition);
+  const configuration = input ?? { base: definition.defaultBase, modules: [], resolutions: {} };
+  const base = definition.bases.find((candidate) => candidate.id === configuration.base);
+  if (!base) throw new Error(`Unknown base profile: ${configuration.base}.`);
+  const byId = new Map(definition.modules.map((module) => [module.id, module]));
+  const selected = requiredModuleIds(byId, [...base.modules, ...configuration.modules]);
   return { base, byId, selected, modules: ordered(selected).map((id) => byId.get(id)!) };
+}
+
+/** The base and its dependencies are permanent. Only supplements outside it belong in the room editor. */
+export function roomSupplementModules(definition: SystemComposition, base: string) {
+  const fixed = compositionSelection(definition, { base, modules: [], resolutions: {} });
+  const blocked = new Set(fixed.modules.flatMap((module) => module.conflictsWith ?? []));
+  return definition.modules.filter((module) => {
+    if (module.kind === "base" || module.kind === "mechanic" || fixed.selected.has(module.id)) return false;
+    const required = requiredModuleIds(fixed.byId, [module.id]);
+    for (const id of required) {
+      const dependency = fixed.byId.get(id)!;
+      if (blocked.has(id) || (dependency.kind === "base" && !fixed.base.modules.includes(id))) return false;
+      if (dependency.conflictsWith?.some((other) => fixed.selected.has(other) || required.has(other))) return false;
+    }
+    return true;
+  });
 }
 
 /** Resolve once for every reader: no selection-order precedence or implicit replacements. */
@@ -214,13 +235,7 @@ export function resolveSystemConfiguration(
 ) {
   const configuration = input ?? { base: definition.defaultBase, modules: [], resolutions: {} };
   const { base, byId, selected, modules } = compositionSelection(definition, configuration);
-  const baseDependencies = new Set<string>();
-  const includeBase = (id: string) => {
-    if (baseDependencies.has(id)) return;
-    baseDependencies.add(id);
-    for (const requirement of byId.get(id)!.requires) includeBase(requirement);
-  };
-  for (const id of base.modules) includeBase(id);
+  const baseDependencies = requiredModuleIds(byId, base.modules);
   const crossovers = modules.filter((module) => module.kind === "crossover");
   if (crossovers.length > 1) throw new Error("Choose exactly one crossover mode; an existing mode cannot be replaced.");
   if (!crossovers.length && modules.filter((module) => module.kind === "flick").length > 1)

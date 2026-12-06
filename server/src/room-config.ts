@@ -7,6 +7,7 @@ import { one } from "./db.js";
 import { configurableRoom, configurableRooms, requireRoomConfig } from "./room-config-permissions.js";
 import { systemOrThrow } from "./systems.js";
 import { systemRules } from "./system-rules.js";
+import { roomHasSupplements } from "./system-composition.js";
 import type { ConfigurableRoom } from "./room-config-permissions.js";
 
 /**
@@ -27,7 +28,8 @@ export const roomConfigRouter = express.Router();
  * the panel can offer the switch: that is where someone would go looking for it.
  */
 export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
-  const { groupPage, composition } = systemOrThrow(room.system);
+  const definition = systemOrThrow(room.system);
+  const { groupPage } = definition;
   const sections: RoomConfigSection[] = [
     { id: "library", label: "Library", hint: "Maps, scenes, and references", enabled: true },
     { id: "npcs", label: "NPCs", hint: "The room's cast and the bestiary", enabled: true },
@@ -54,11 +56,11 @@ export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
       enabledBy: "wikiEnabled"
     }
   ];
-  if (composition)
+  if (roomHasSupplements(room.id, definition))
     sections.unshift({
       id: "books",
-      label: "Books & Roles",
-      hint: composition.bases.length > 1 ? "Base rules, books and roles" : "Books and roles",
+      label: "Rules supplements",
+      hint: `Optional content for ${definition.name}`,
       enabled: true
     });
   if (groupPage?.hirelings)

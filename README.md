@@ -172,7 +172,7 @@ Do not run `wslc volume remove devils-toys-data` unless you intend to permanentl
 
 ## Prepare players and characters
 
-Server admins and room GMs have a management entry beneath the room list — **Management** for an admin, **Players & characters** for a GM. Use it to create player sign-ins before granting room access, reset player passwords, and prepare character records before choosing their player or room. Admins also install and retire game systems from here. Admins can assign account roles; GMs can create and add player-level accounts only. Downgrading an account that manages rooms requires confirmation and transfers those rooms to the acting admin.
+Server admins and room GMs have a management entry beneath the room list — **Management** for an admin, **Players & characters** for a GM. Use it to create player sign-ins before granting room access, reset player passwords, and prepare character records in a room before choosing their player. Admins also install and retire game systems from here. Admins can assign account roles; GMs can create and add player-level accounts only. Downgrading an account that manages rooms requires confirmation and transfers those rooms to the acting admin.
 
 A character's player and room are independent assignments. When setting both, give the player access to that room first. Full character-sheet details remain available from the room's Characters screen.
 
@@ -181,6 +181,9 @@ Editable character sheets accept PNG, JPEG, or WebP portraits up to 5 MB. Portra
 The room Library accepts PNG, JPEG, or WebP images classified as Maps, Scenes, or References. References may also be UTF-8 Markdown (`.md`) files. The main table gives Maps, Scenes, and revealed References a tab each, alongside the party, the current encounter, and the rules.
 
 Maps and Scenes use `DEVILS_TOYS_SCENE_IMAGE_LIMIT_MB` (60 MB by default); image and Markdown References use `DEVILS_TOYS_REFERENCE_IMAGE_LIMIT_MB` (20 MB by default).
+
+To provision accounts from a setup script or a production terminal, use the
+[`accounts ensure` command](docs/guide/admin/accounts.md#provisioning-accounts-from-the-command-line).
 
 ## Accounts, when nobody can sign in
 

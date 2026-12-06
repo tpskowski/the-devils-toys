@@ -174,6 +174,7 @@ beforeEach(() => {
     gmAccountId: 831,
     configuration: configuration("stuck")
   });
+  db.prepare("UPDATE rooms SET show_other_room_characters = 1 WHERE id IN (?, ?)").run(plainRoom, stuckRoom);
   for (const room of [roomId, plainRoom, stuckRoom])
     for (const id of [832, 833])
       db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'player')").run(room, id);

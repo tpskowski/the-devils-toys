@@ -51,7 +51,7 @@ db.prepare(
   "INSERT INTO memberships (room_id, account_id, role) VALUES (601, 601, 'player'), (601, 602, 'player'), (601, 603, 'gm'), (602, 603, 'gm')"
 ).run();
 db.prepare(
-  "INSERT INTO characters (id, system, owner_account_id, name, sheet_json) VALUES (601, 'toybox', 601, 'Test Hero', '{}')"
+  "INSERT INTO characters (origin_room_id, id, system, owner_account_id, name, sheet_json) VALUES (601, 601, 'toybox', 601, 'Test Hero', '{}')"
 ).run();
 const request = (count = 2) => ({ fieldKey: "bullets", expectedCount: count, requestId: randomUUID() });
 const count = () =>
@@ -103,7 +103,7 @@ it("keeps a failed Core roulette pending without loading another bullet", () => 
   ).run();
   db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (610, 601, 'player')").run();
   db.prepare(
-    "INSERT INTO characters (id, system, owner_account_id, name, sheet_json) VALUES (610, 'outgunned', 601, 'Core Hero', ?)"
+    "INSERT INTO characters (origin_room_id, id, system, owner_account_id, name, sheet_json) VALUES (610, 610, 'outgunned', 601, 'Core Hero', ?)"
   ).run(JSON.stringify({ lethalBullets: 2 }));
   const escape = { ...request(2), fieldKey: "lethalBullets" };
   expect(performMeterCheck(601, 610, 610, escape).message.meterCheck).toMatchObject({ passed: true, after: 3 });

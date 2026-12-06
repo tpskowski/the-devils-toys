@@ -67,7 +67,9 @@ beforeEach(() => {
       id,
       id === 1 ? "gm" : "player"
     );
-  db.prepare("INSERT INTO characters (id, system, owner_account_id, name) VALUES (1, 'toybox', 2, 'Personal')").run();
+  db.prepare(
+    "INSERT INTO characters (origin_room_id, id, system, owner_account_id, name) VALUES (1, 1, 'toybox', 2, 'Personal')"
+  ).run();
   db.prepare("INSERT INTO characters (id, system, pool_room_id, name) VALUES (2, 'toybox', 1, 'Shared')").run();
 });
 const preview = (player: string, path = "/rooms/1", init?: RequestInit) =>

@@ -14,6 +14,7 @@ function renderSettings(wikiEnabled: boolean) {
     theme: "heroic",
     role: "gm",
     archived: false,
+    affectedCharacterCount: 4,
     calendarEnabled: false,
     mapNotationEnabled: false,
     musicEnabled: false,
@@ -32,6 +33,12 @@ function renderSettings(wikiEnabled: boolean) {
     })
   );
 }
+
+it("warns how many characters follow the room before archive or permanent deletion", () => {
+  const settings = renderSettings(false);
+  expect(settings).toContain("4 characters will be archived.");
+  expect(settings).toContain("4 characters will be deleted.");
+});
 
 describe("room Wiki setting", () => {
   it("shows the room's saved Wiki state in its settings toggle", () => {

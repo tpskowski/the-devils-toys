@@ -488,6 +488,29 @@ afterEach(() => {
 });
 
 describe("database migrations", () => {
+  it("keeps ambiguous legacy sheets in their existing rooms without adding future rooms on restart", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    legacy.exec(`
+      INSERT INTO rooms (id, name, system, theme, created_by) VALUES (2, 'Second', 'cairn', 'used', 1);
+      INSERT INTO memberships (room_id, account_id, role) VALUES (2, 1, 'player');
+      INSERT INTO characters (id, system, owner_account_id, name) VALUES (7, 'cairn', 1, 'Legacy hero');
+    `);
+    legacy.close();
+    const migrated = await openDatabase(directory);
+    migrated.db.exec(`
+      INSERT INTO rooms (id, name, system, theme, created_by) VALUES (3, 'Third', 'cairn', 'used', 1);
+      INSERT INTO memberships (room_id, account_id, role) VALUES (3, 1, 'player');
+    `);
+    const restarted = await openDatabase(directory);
+    const { roomCharacterScope } = await import("./character-context.js");
+    expect(
+      restarted.all(`SELECT r.id FROM characters c JOIN rooms r ON r.system = c.system
+      WHERE c.id = 7 AND ${roomCharacterScope} ORDER BY r.id`)
+    ).toEqual([{ id: 1 }, { id: 2 }]);
+  });
+
   it("assigns stable room URLs to existing rooms without changing their IDs or memberships", async () => {
     const directory = dataDir();
     seedLegacyDatabase(directory);
@@ -599,7 +622,17 @@ describe("database migrations", () => {
     expect(loaded.all("SELECT created_by, owner_account_id, pool_room_id FROM characters WHERE id = 1")).toEqual([
       { created_by: 1, owner_account_id: null, pool_room_id: null }
     ]);
+    const recoveryRoom = loaded.all(
+      "SELECT r.id, r.archived FROM rooms r JOIN characters c ON c.origin_room_id = r.id WHERE c.id = 1"
+    );
+    expect(recoveryRoom).toEqual([{ id: expect.any(Number), archived: 1 }]);
+    expect(() => loaded.db.prepare("INSERT INTO characters (system, name) VALUES ('cairn', 'Unplaced')").run()).toThrow(
+      /Choose a room/
+    );
     const reopened = await openDatabase(directory);
+    expect(
+      reopened.all("SELECT r.id, r.archived FROM rooms r JOIN characters c ON c.origin_room_id = r.id WHERE c.id = 1")
+    ).toEqual(recoveryRoom);
     expect(reopened.all("SELECT created_by FROM characters WHERE id = 1")).toEqual([{ created_by: 1 }]);
   });
 
@@ -751,7 +784,9 @@ describe("database migrations", () => {
 
     expect(storedSchemaFor(loaded, "characters")).toMatch(/system\s+TEXT[^,]*REFERENCES\s+systems/i);
     expect(() =>
-      loaded.db.prepare("INSERT INTO characters (system, name) VALUES ('no-such-system', 'Nobody')").run()
+      loaded.db
+        .prepare("INSERT INTO characters (system, name, origin_room_id) VALUES ('no-such-system', 'Nobody', 1)")
+        .run()
     ).toThrow(/FOREIGN KEY/i);
   });
 

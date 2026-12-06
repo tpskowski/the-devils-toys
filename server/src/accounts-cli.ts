@@ -1,30 +1,26 @@
 /**
- * Account recovery from the machine the server runs on.
+ * Account provisioning and recovery from the machine the server runs on.
  *
+ *   npm run accounts -- ensure <username> --role <role> [--password-env <name>]
  *   npm run accounts list
  *   npm run accounts reset <username>
  *   npm run accounts delete <username>
  *
- * This is the way back in when nobody can sign in to let you back in. Everything
- * the application does to an account is normally done by an admin over HTTP, and
- * should be: an admin can already reset any password, including another admin's.
- * The one case that has no answer there is the last admin forgetting theirs, and
- * a server whose only admin is locked out cannot install a system, make a room,
- * or add an account — it is bricked, with all its data intact.
- *
- * So this deliberately answers to the filesystem rather than to a password:
+ * This deliberately answers to the filesystem rather than to a password:
  * whoever can read the database can already read every session token in it and
  * write any row they like. It grants no authority that a person with the
  * database did not already have. It does take care not to *hand out* any:
  *
  * - a password is never taken as an argument, because argv is visible to every
  *   other process on the machine and lands in shell history;
- * - it is asked for twice, with the terminal's echo off;
+ * - it is requested twice with echo off, or read from a named variable for ensure;
  * - it is hashed at the same cost the application uses, and every existing
- *   session for that account is dropped, so a stolen cookie does not outlive the
+ *   session for a password reset is dropped, so a stolen cookie does not outlive the
  *   reset;
  * - nothing here ever prints a hash.
  */
+import { parseArgs } from "node:util";
+import { accountRoleSchema, usernameSchema } from "./account-schema.js";
 import bcrypt from "bcryptjs";
 import { createInterface } from "node:readline/promises";
 import { all, db, one } from "./db.js";
@@ -92,7 +88,7 @@ export function closeInput() {
 
 /** The next line of piped input, or an empty string once it has run out. */
 async function nextPipedLine() {
-  return (await pipedLines()).shift()?.trim() ?? "";
+  return (await pipedLines()).shift() ?? "";
 }
 
 /**
@@ -101,8 +97,11 @@ async function nextPipedLine() {
  * putting a password in argv, where every other process on the machine can read
  * it and the shell writes it to history.
  */
-async function askSecret(prompt: string): Promise<string> {
-  if (!process.stdin.isTTY) return nextPipedLine();
+async function askSecret(prompt: string, trimPipedInput: boolean): Promise<string> {
+  if (!process.stdin.isTTY) {
+    const line = await nextPipedLine();
+    return trimPipedInput ? line.trim() : line;
+  }
 
   const rl = terminal();
   process.stdout.write(prompt);
@@ -120,7 +119,7 @@ async function askSecret(prompt: string): Promise<string> {
 }
 
 async function askLine(prompt: string): Promise<string> {
-  if (!process.stdin.isTTY) return nextPipedLine();
+  if (!process.stdin.isTTY) return (await nextPipedLine()).trim();
   return (await terminal().question(prompt)).trim();
 }
 
@@ -132,7 +131,7 @@ function refuseUnusablePassword(password: string) {
 function list() {
   const rows = accounts();
   if (!rows.length) {
-    console.log("This server has no accounts. Open it in a browser to create the first one.");
+    console.log("This server has no accounts. Use ensure or open it in a browser to create the first one.");
     return;
   }
   const width = Math.max(8, ...rows.map((row) => row.username.length));
@@ -146,17 +145,71 @@ function list() {
   console.log(`\n${rows.length} account${rows.length === 1 ? "" : "s"}, ${admins} admin${admins === 1 ? "" : "s"}.`);
 }
 
+async function confirmedPassword(command: "ensure" | "reset") {
+  const password = await askSecret("New password: ", command === "reset");
+  refuseUnusablePassword(password);
+  const again = await askSecret("Again: ", command === "reset");
+  if (password !== again) throw new Error("Those did not match. Nothing has been changed.");
+  return password;
+}
+
+const ensureUsage = "npm run accounts -- ensure <username> --role <admin|gm|player> [--password-env <name>]";
+
+async function ensure(args: string[]) {
+  const [name, ...options] = args;
+  const username = name?.trim();
+  const { values } = parseArgs({
+    args: options,
+    options: { role: { type: "string" }, "password-env": { type: "string" } }
+  });
+  const parsedRole = accountRoleSchema.safeParse(values.role);
+  if (!username || !parsedRole.success) throw new Error(ensureUsage);
+  const role = parsedRole.data;
+  const variable = values["password-env"];
+  if (variable !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(variable))
+    throw new Error("--password-env requires an environment variable name.");
+
+  function reportExisting(account: AccountRow) {
+    if (account.account_role !== role)
+      throw new Error(`${account.username} already has role ${account.account_role}; requested ${role}.`);
+    console.log(`${account.username} already exists with role ${account.account_role}.`);
+  }
+
+  const existing = findAccount(username);
+  if (existing) return reportExisting(existing);
+  const validName = usernameSchema.safeParse(username);
+  if (!validName.success) throw new Error(validName.error.issues[0].message);
+
+  const password = variable === undefined ? await confirmedPassword("ensure") : process.env[variable];
+  if (password === undefined) throw new Error(`Set the password environment variable ${variable}.`);
+  if (/[\r\n]/.test(password)) {
+    const source = variable ? `Password in ${variable}` : "Password";
+    throw new Error(`${source} must be a single line.`);
+  }
+  refuseUnusablePassword(password);
+  const hash = await bcrypt.hash(password, BCRYPT_COST);
+  // A second provisioner can create the account while the password is being hashed.
+  const result = db
+    .prepare(
+      `INSERT INTO accounts (username, password_hash, is_admin, account_role) VALUES (?, ?, ?, ?)
+       ON CONFLICT(username) DO NOTHING`
+    )
+    .run(username, hash, role === "admin" ? 1 : 0, role);
+  if (result.changes) {
+    console.log(`Created ${username} with role ${role}.`);
+    return;
+  }
+  const concurrent = findAccount(username);
+  if (!concurrent) throw new Error("The account was removed during creation. Run ensure again.");
+  reportExisting(concurrent);
+}
+
 async function reset(username: string) {
   const account = findAccount(username);
   if (!account) throw new Error(`No account called "${username}". Run 'list' to see what there is.`);
 
   console.log(`Resetting the password for ${account.username} (${account.account_role}).`);
-  const password = await askSecret("New password: ");
-  refuseUnusablePassword(password);
-  const again = await askSecret("Again: ");
-  if (password !== again) throw new Error("Those did not match. Nothing has been changed.");
-
-  const hash = await bcrypt.hash(password, BCRYPT_COST);
+  const hash = await bcrypt.hash(await confirmedPassword("reset"), BCRYPT_COST);
   // Both together: a reset that left the old sessions alive would not lock out
   // whoever the reset was prompted by.
   db.exec("BEGIN");
@@ -238,21 +291,24 @@ async function remove(username: string, options: { yes: boolean }) {
   console.log(`${account.username} has been deleted.`);
 }
 
-const [command, ...rest] = process.argv.slice(2).filter((argument) => argument !== "--yes");
+const args = process.argv.slice(2);
+const [command, ...rest] = args.filter((argument) => argument !== "--yes");
 const yes = process.argv.includes("--yes");
 const target = rest[0];
 
 const usage = `Account tools — run on the machine the server's database is on.
 
+  ${ensureUsage}
   npm run accounts list
   npm run accounts reset <username>
   npm run accounts delete <username> [--yes]
 
 Reading ${config.dataDir}. Set DEVILS_TOYS_DATA_DIR to point elsewhere.
-A password is never passed as an argument; it is asked for.`;
+Use --password-env to read the initial password from the named variable, or enter it when prompted.`;
 
 try {
   if (command === "list") list();
+  else if (command === "ensure") await ensure(args.slice(1));
   else if (command === "reset") {
     if (!target) throw new Error("Name the account to reset.\n\n" + usage);
     await reset(target);

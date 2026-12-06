@@ -49,12 +49,14 @@ it("uses the printed Healing rolls and consent, and tracks attempts across Time-
   db.exec(`INSERT INTO accounts (id, username, password_hash, account_role)
     VALUES (101, 'director', '', 'gm'), (102, 'player', '', 'player')`);
   const room = createRoom({ name: "Time-Out recovery", system: system.id, theme: "used", gmAccountId: 101 });
-  const add = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?)");
+  const add = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, ?)"
+  );
   const director = Number(
-    add.run(system.id, 101, "Director Hero", '{"hurt":true,"tired":true,"nervous":true}').lastInsertRowid
+    add.run(room, system.id, 101, "Director Hero", '{"hurt":true,"tired":true,"nervous":true}').lastInsertRowid
   );
   const player = Number(
-    add.run(system.id, 102, "Player Hero", '{"scared":true,"broken":true,"like-a-fool":true,"nervous":true}')
+    add.run(room, system.id, 102, "Player Hero", '{"scared":true,"broken":true,"like-a-fool":true,"nervous":true}')
       .lastInsertRowid
   );
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(

@@ -239,6 +239,11 @@ beforeEach(() => {
     gmAccountId: 821,
     configuration: { base: "super", modules: [], resolutions: {} }
   });
+  db.prepare("UPDATE rooms SET show_other_room_characters = 1 WHERE id IN (?, ?, ?)").run(
+    coreRoom,
+    expandedRoom,
+    superRoom
+  );
   for (const room of [coreRoom, expandedRoom, superRoom])
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, 822, 'player')").run(room);
 });
@@ -249,9 +254,9 @@ function legacy(sheet: Record<string, unknown>, poolRoom: number | null = null) 
   return Number(
     db
       .prepare(
-        "INSERT INTO characters (system, owner_account_id, pool_room_id, name, sheet_json) VALUES (?, ?, ?, 'Travelling Hero', ?)"
+        "INSERT INTO characters (system, owner_account_id, pool_room_id, origin_room_id, name, sheet_json) VALUES (?, ?, ?, ?, 'Travelling Hero', ?)"
       )
-      .run(fixture.id, poolRoom ? null : 822, poolRoom, JSON.stringify(sheet)).lastInsertRowid
+      .run(fixture.id, poolRoom ? null : 822, poolRoom, poolRoom ?? coreRoom, JSON.stringify(sheet)).lastInsertRowid
   );
 }
 async function request(route: string, method = "GET", body?: unknown, account = 822) {
@@ -516,12 +521,12 @@ it("withholds stale incompatible identities from peers, presence and wiki links"
 
 it("finds admitted Wiki characters after the first page of matching unavailable sheets", () => {
   const insert = db.prepare(
-    "INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, 822, ?, ?)"
+    "INSERT INTO characters (system, owner_account_id, origin_room_id, name, sheet_json) VALUES (?, 822, ?, ?, ?)"
   );
   const unavailable = JSON.stringify({ role: "role/armored", power: 2 });
   for (let index = 0; index < 241; index++)
-    insert.run(fixture.id, `Search Hero A ${String(index).padStart(3, "0")}`, unavailable);
-  const admitted = insert.run(fixture.id, "Search Hero Z", JSON.stringify({ role: "role/agent" }));
+    insert.run(fixture.id, coreRoom, `Search Hero A ${String(index).padStart(3, "0")}`, unavailable);
+  const admitted = insert.run(fixture.id, coreRoom, "Search Hero Z", JSON.stringify({ role: "role/agent" }));
   const expected = [{ kind: "pc", id: Number(admitted.lastInsertRowid), label: "Search Hero Z" }];
 
   expect(wikiMentionables(player, coreRoom, "Search Hero")).toEqual(expected);

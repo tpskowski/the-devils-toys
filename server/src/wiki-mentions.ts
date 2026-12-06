@@ -2,7 +2,7 @@ import { plainMentions, plainWikiDirectives, wikiMentions, type WikiMention } fr
 import type { AuthAccount } from "./auth.js";
 import { characterItem, characterItemsFor } from "./character-items.js";
 import { findVisibleCharacter } from "./characters.js";
-import { characterIsAdmitted } from "./character-context.js";
+import { roomCharacterScope, characterIsAdmitted } from "./character-context.js";
 import { all, db, one } from "./db.js";
 import { mayReadWikiFile, wikiRole } from "./wiki-permissions.js";
 
@@ -89,7 +89,7 @@ export function resolveWikiMention(
         role === "gm"
           ? one(
               `SELECT 1 FROM characters c JOIN rooms r ON r.id = ?
-                WHERE c.id = ? AND c.system = r.system
+                WHERE c.id = ? AND c.system = r.system AND ${roomCharacterScope}
                   AND (c.pool_room_id = r.id OR c.owner_account_id IN
                     (SELECT account_id FROM memberships WHERE room_id = r.id))`,
               roomId,
@@ -235,7 +235,7 @@ export function wikiMentionables(account: AuthAccount, roomId: number, query: st
   for (let offset = 0; rows.length < limit; offset += limit) {
     const candidates = all<{ id: number; name: string }>(
       `SELECT c.id, c.name FROM characters c JOIN rooms r ON r.id = ?
-        WHERE c.system = r.system ${gmCharacterScope} AND c.name LIKE ? ESCAPE '\\'
+        WHERE c.system = r.system AND ${roomCharacterScope} ${gmCharacterScope} AND c.name LIKE ? ESCAPE '\\'
         ORDER BY c.name COLLATE NOCASE, c.id LIMIT ? OFFSET ?`,
       roomId,
       like,
