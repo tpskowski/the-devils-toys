@@ -77,12 +77,13 @@ characterLinkRouter.post(
       const result = db
         .prepare(
           `INSERT INTO characters
-      (system, owner_account_id, pool_room_id, created_by, name, sheet_json, rule_context_json) VALUES (?, ?, ?, ?, ?, ?, ?)`
+      (system, owner_account_id, pool_room_id, origin_room_id, created_by, name, sheet_json, rule_context_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           source.row.system,
           source.row.owner_account_id,
           source.row.pool_room_id,
+          roomId,
           req.account!.id,
           parsed.data.name,
           JSON.stringify(avatarSheet),

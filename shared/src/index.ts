@@ -112,6 +112,7 @@ export interface RoomSummary {
   mapNotationEnabled: boolean;
   musicEnabled: boolean;
   wikiEnabled: boolean;
+  showOtherRoomCharacters?: boolean;
   dice3dEnabled?: boolean;
   /** Default set used when a person follows the room dice theme. */
   dice3dTheme?: import("./dice-3d.js").DiceThemeId | "room";
