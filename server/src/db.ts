@@ -59,6 +59,7 @@ const roomsColumns = `
     calendar_json TEXT,
     map_notation_enabled INTEGER NOT NULL DEFAULT 0,
     music_enabled INTEGER NOT NULL DEFAULT 0,
+    show_other_room_characters INTEGER NOT NULL DEFAULT 0,
     wiki_enabled INTEGER NOT NULL DEFAULT 1,
     dice_3d_enabled INTEGER NOT NULL DEFAULT 0,
     dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${diceThemeCheckList})),
@@ -728,6 +729,7 @@ function initializeDatabase() {
       "calendar_json",
       "map_notation_enabled",
       "music_enabled",
+      "show_other_room_characters",
       "wiki_enabled",
       "dice_3d_enabled",
       "dice_3d_theme",
@@ -832,6 +834,38 @@ function initializeDatabase() {
   }
   if (!hasColumn("rooms", "music_enabled")) {
     db.exec("ALTER TABLE rooms ADD COLUMN music_enabled INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!hasColumn("rooms", "show_other_room_characters"))
+    db.exec("ALTER TABLE rooms ADD COLUMN show_other_room_characters INTEGER NOT NULL DEFAULT 0");
+  if (!hasColumn("characters", "origin_room_id")) {
+    db.exec("ALTER TABLE characters ADD COLUMN origin_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL");
+    // Older owned sheets did not record their room. Infer it only when there is one candidate.
+    db.exec(`UPDATE characters SET origin_room_id = (
+      SELECT MIN(r.id) FROM rooms r JOIN memberships m ON m.room_id = r.id
+      WHERE r.system = characters.system AND m.account_id = characters.owner_account_id
+        AND r.created_at <= characters.updated_at HAVING COUNT(*) = 1
+    ) WHERE pool_room_id IS NULL`);
+  }
+  // Snapshot plausible rooms once for older sheets whose origin could not be inferred.
+  // Rooms joined later must still opt in to see these characters.
+  if (!tableExists("legacy_character_rooms")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`CREATE TABLE legacy_character_rooms (
+        character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+        room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+        PRIMARY KEY (character_id, room_id)
+      );
+      INSERT INTO legacy_character_rooms (character_id, room_id)
+        SELECT c.id, r.id FROM characters c
+        JOIN memberships m ON m.account_id = c.owner_account_id
+        JOIN rooms r ON r.id = m.room_id AND r.system = c.system
+        WHERE c.pool_room_id IS NULL AND c.origin_room_id IS NULL AND r.created_at <= c.updated_at`);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   }
   if (!hasColumn("rooms", "wiki_enabled")) {
     db.exec("ALTER TABLE rooms ADD COLUMN wiki_enabled INTEGER NOT NULL DEFAULT 1");

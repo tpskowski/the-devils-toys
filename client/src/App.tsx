@@ -2503,6 +2503,7 @@ export function RoomSettings({
   const [calendarEnabled, setCalendarEnabled] = useState(room.calendarEnabled);
   const [mapNotationEnabled, setMapNotationEnabled] = useState(room.mapNotationEnabled);
   const [musicEnabled, setMusicEnabled] = useState(room.musicEnabled);
+  const [showOtherRoomCharacters, setShowOtherRoomCharacters] = useState(room.showOtherRoomCharacters ?? false);
   const [wikiEnabled, setWikiEnabled] = useState(room.wikiEnabled);
   const [dice3dEnabled, setDice3dEnabled] = useState(Boolean(room.dice3dEnabled));
   const [dice3dTheme, setDice3dTheme] = useState(room.dice3dTheme ?? "room");
@@ -2526,6 +2527,7 @@ export function RoomSettings({
           calendarEnabled,
           mapNotationEnabled,
           musicEnabled,
+          showOtherRoomCharacters,
           wikiEnabled,
           dice3dEnabled,
           dice3dTheme,
@@ -2629,6 +2631,20 @@ export function RoomSettings({
           </span>
           <span className="toggle-control">
             <input type="checkbox" checked={musicEnabled} onChange={(event) => setMusicEnabled(event.target.checked)} />
+            <span aria-hidden="true" />
+          </span>
+        </label>
+        <label className={`toggle-row ${showOtherRoomCharacters ? "enabled" : ""}`}>
+          <span className="toggle-copy">
+            <strong>Show characters from other rooms</strong>
+            <small>Include room members’ compatible characters from their other tables.</small>
+          </span>
+          <span className="toggle-control">
+            <input
+              type="checkbox"
+              checked={showOtherRoomCharacters}
+              onChange={(event) => setShowOtherRoomCharacters(event.target.checked)}
+            />
             <span aria-hidden="true" />
           </span>
         </label>
