@@ -13,7 +13,7 @@ import { isSystemOffered } from "./system-registry.js";
 import { logger } from "./logger.js";
 import { THEME_IDS, type ThemeId } from "@devils-toys/shared";
 import { ANY_SYSTEM, type Campaign } from "./campaign-bundles.js";
-import { applyCampaign, campaignWikiFolderPaths, incomingBytes } from "./campaign-apply.js";
+import { applyCampaign, campaignWikiFolderPaths, importedCharacterPaths, incomingBytes } from "./campaign-apply.js";
 import { exportRoomCampaign } from "./campaign-export.js";
 import { previousImport, type PreviousImport } from "./campaign-ledger.js";
 import {
@@ -84,6 +84,7 @@ interface KindCount {
   kind: string;
   new: number;
   conflict: number;
+  preserved?: number;
 }
 
 export interface CampaignPreview {
@@ -134,6 +135,17 @@ function countKinds(campaign: Campaign, roomId: number): KindCount[] {
     else entry.new += 1;
     counts.set(kind, entry);
   };
+
+  if (campaign.characters.length) {
+    const paths = importedCharacterPaths(roomId, campaign.manifest.campaignId);
+    const preserved = campaign.characters.filter((pc) => paths.has(pc.path)).length;
+    counts.set("characters", {
+      kind: "characters",
+      new: campaign.characters.length - preserved,
+      conflict: 0,
+      ...(preserved > 0 ? { preserved } : {})
+    });
+  }
 
   const npcs = new Set(
     all<{ name: string }>("SELECT name FROM custom_npcs WHERE room_id = ?", roomId).map((row) =>
@@ -467,7 +479,7 @@ campaignRouter.post(
       broadcastRoom(roomId, { type: "wiki-updated" });
     if (result.room.length) broadcastRoom(roomId, { type: "room-updated" });
     const rulesChanged = result.room.includes("required book configuration applied");
-    if (rulesChanged) broadcastRoom(roomId, { type: "characters-updated" });
+    if (rulesChanged || result.characters.added) broadcastRoom(roomId, { type: "characters-updated" });
     if (
       rulesChanged ||
       result.group.added ||
