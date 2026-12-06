@@ -836,7 +836,8 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
   const partySide = sides.find((side) => side.id === "party") ?? sides[0];
   const npcSide = sides.find((side) => side.id === "enemies") ?? sides.find((side) => side !== partySide) ?? partySide;
   const side = parsed.data.side ?? (parsed.data.kind === "npc" ? npcSide : partySide)?.id;
-  if (!side || !validSide(existing.context.system, side)) return res.status(400).json({ error: "Unknown encounter side." });
+  if (!side || !validSide(existing.context.system, side))
+    return res.status(400).json({ error: "Unknown encounter side." });
   const body = { ...parsed.data, side };
   if (body.kind === "character" && body.characterId === undefined)
     return res.status(400).json({ error: "Choose a character." });

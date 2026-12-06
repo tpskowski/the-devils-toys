@@ -27,7 +27,12 @@ export function ChristmasLights({ compact = false }: { compact?: boolean }) {
     { x: inset, y: height - inset, angle: 270, length: height - inset * 2 }
   ];
   return (
-    <svg className={compact ? "room-christmas-lights" : "christmas-lights"} ref={frame} aria-hidden="true" focusable="false">
+    <svg
+      className={compact ? "room-christmas-lights" : "christmas-lights"}
+      ref={frame}
+      aria-hidden="true"
+      focusable="false"
+    >
       <defs>
         <radialGradient id={glowId}>
           <stop stopColor="#fff5ce" stopOpacity=".78" />

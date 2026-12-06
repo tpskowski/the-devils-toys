@@ -47,8 +47,16 @@ export function characterSheet(row: SheetRow) {
   if (row.system === "dcc" && typeof sheet.tradeGood === "string" && !sheet.dccTradeGoodIssued) {
     // Older sheets can have the occupation good recorded only in their funnel history.
     const good = sheet.tradeGood.trim();
-    const holdings = [sheet.equipment, sheet.armor, sheet.weapons].flatMap(value =>
-      typeof value === "string" ? value.split(/\r?\n/).map(line => line.trim().replace(/ \u00d7 \d+$/, "").toLowerCase()) : []);
+    const holdings = [sheet.equipment, sheet.armor, sheet.weapons].flatMap((value) =>
+      typeof value === "string"
+        ? value.split(/\r?\n/).map((line) =>
+            line
+              .trim()
+              .replace(/ \u00d7 \d+$/, "")
+              .toLowerCase()
+          )
+        : []
+    );
     const currency = /^\d+\s*(?:cp|sp|ep|gp|pp)(?:\s*[+,]\s*\d+\s*(?:cp|sp|ep|gp|pp))*$/i;
     if (good && !currency.test(good) && !holdings.includes(good.toLowerCase())) {
       sheet.equipment = [sheet.equipment, good].filter(Boolean).join("\n");

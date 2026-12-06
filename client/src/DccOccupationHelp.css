@@ -1,11 +1,21 @@
-.dcc-standalone-book { display: inline-flex; vertical-align: middle; }
-.dcc-standalone-book > button { anchor-name: var(--book-anchor); }
-.dcc-standalone-book > [popover]:not(:popover-open) { display: none; }
+.dcc-standalone-book {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.dcc-standalone-book > button {
+  anchor-name: var(--book-anchor);
+}
+.dcc-standalone-book > [popover]:not(:popover-open) {
+  display: none;
+}
 .dcc-standalone-book > :popover-open {
   position: fixed;
   position-anchor: var(--book-anchor);
   position-area: bottom span-left;
-  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
   margin: 0.35rem 0;
   inset: auto;
   padding: 0;
@@ -14,31 +24,38 @@
 .dcc-occupation-with-book {
   display: inline-flex;
   align-items: center;
-  gap: .3rem;
+  gap: 0.3rem;
   max-width: 100%;
   vertical-align: middle;
 }
-.dcc-occupation-with-book > .character-rule-help { flex: none; }
+.dcc-occupation-with-book > .character-rule-help {
+  flex: none;
+}
 .dcc-class-ability {
   grid-column: 1 / -1;
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: .3em;
+  gap: 0.3em;
 }
 .dcc-class-ability-name {
   color: var(--muted);
-  font-size: .8em;
+  font-size: 0.8em;
   font-weight: 600;
   text-transform: uppercase;
 }
 .dcc-class-ability .dcc-class-ability-detail {
   display: inline-flex;
   align-items: center;
-  gap: .3em;
+  gap: 0.3em;
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-.dcc-page-book { display: inline-flex; vertical-align: middle; padding: .15rem .25rem; color: inherit; }
+.dcc-page-book {
+  display: inline-flex;
+  vertical-align: middle;
+  padding: 0.15rem 0.25rem;
+  color: inherit;
+}

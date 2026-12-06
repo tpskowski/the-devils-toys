@@ -127,7 +127,9 @@ const blocks = await sharp(
   .toBuffer();
 await writeAtlas("production-blocks-v1.webp", blocks, "#ffffff");
 
-const stone = await sharp(fileURLToPath(new URL("../artifacts/dice-textures/dungeon-stone/limestone.webp", import.meta.url)))
+const stone = await sharp(
+  fileURLToPath(new URL("../artifacts/dice-textures/dungeon-stone/limestone.webp", import.meta.url))
+)
   .resize(TILE, TILE)
   .sharpen()
   .png()

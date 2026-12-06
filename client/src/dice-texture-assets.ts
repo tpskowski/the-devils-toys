@@ -24,7 +24,12 @@ export const diceAtlasUrls: Record<NonNullable<DiceAppearance["texture"]>, strin
 
 export const DICE_SWATCH_TILE = DICE_DECAL_OFFSET + DICE_DECALS.length;
 export function usesProjectedTexture(texture: DiceAppearance["texture"]) {
-  return texture === "christmas-wrap-v1" || texture === "dungeon-stone-v1" || texture === "shinji-swirl-v1" || texture === "production-blocks-v1";
+  return (
+    texture === "christmas-wrap-v1" ||
+    texture === "dungeon-stone-v1" ||
+    texture === "shinji-swirl-v1" ||
+    texture === "production-blocks-v1"
+  );
 }
 
 const standardPreviewTile = CIGARETTE_NUMERALS.indexOf("20");

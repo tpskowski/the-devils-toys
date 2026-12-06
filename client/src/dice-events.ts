@@ -8,7 +8,12 @@ export interface QueuedDiceAnimation {
   receivedAt: number;
 }
 
-export function takeNextDiceAnimation(queue: QueuedDiceAnimation[], now: number, heldId?: string, overlapGroup?: string) {
+export function takeNextDiceAnimation(
+  queue: QueuedDiceAnimation[],
+  now: number,
+  heldId?: string,
+  overlapGroup?: string
+) {
   while (queue.length && now - queue[0].receivedAt > DICE_QUEUE_LIFETIME) queue.shift();
   if (overlapGroup) {
     if (heldId) return;

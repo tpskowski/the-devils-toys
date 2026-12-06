@@ -47,13 +47,18 @@ const character: ReadOnlyCharacter = {
 
 describe("read-only character sheet", () => {
   it("shows the DCC class title starting at level one", () => {
-    const profile: CharacterSheetDefinition = { sections: [{ id: "profile", label: "Details", fields: [
-      { key: "title", label: "Title", kind: "text" }
-    ] }], lists: [] };
-    const render = (sheet: Record<string, unknown>) => renderToStaticMarkup(
-      <ReadOnlyCharacterSheet character={{ ...character, abilityTable: { order: [], modifiers: [] }, sheet }}
-        definition={profile} system="dcc" />
-    );
+    const profile: CharacterSheetDefinition = {
+      sections: [{ id: "profile", label: "Details", fields: [{ key: "title", label: "Title", kind: "text" }] }],
+      lists: []
+    };
+    const render = (sheet: Record<string, unknown>) =>
+      renderToStaticMarkup(
+        <ReadOnlyCharacterSheet
+          character={{ ...character, abilityTable: { order: [], modifiers: [] }, sheet }}
+          definition={profile}
+          system="dcc"
+        />
+      );
     expect(render({ level: 0 })).not.toContain(">Title<");
     expect(render({ class: "zero" })).not.toContain(">Title<");
     const thief = { class: "thief", level: 1, title: "Beggar" };

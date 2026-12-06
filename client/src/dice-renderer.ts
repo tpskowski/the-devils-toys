@@ -83,10 +83,13 @@ function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: Di
        ${texture === "shinji-swirl-v1" ? "flow += 0.14 * vec2(sin(2.4*p.y + p.z), cos(2.2*p.x - p.z));" : ""}
        vec2 swatchUv = mix(vec2(${left}, ${top}), vec2(${right}, ${bottom}), clamp(0.5 + flow*0.33, 0.0, 1.0));
        vec4 ink = texture2D(map, vMapUv);
-       ${stone ? `vec3 weight = pow(abs(normalize(p)), vec3(12.0));
+       ${
+         stone
+           ? `vec3 weight = pow(abs(normalize(p)), vec3(12.0));
        weight /= max(dot(weight, vec3(1.0)), 0.00001);
-       vec3 pigment = ${stoneSample("yz")} * weight.x + ${stoneSample("xz")} * weight.y + ${stoneSample("xy")} * weight.z;` :
-       "vec3 pigment = texture2D(map, swatchUv).rgb;"}
+       vec3 pigment = ${stoneSample("yz")} * weight.x + ${stoneSample("xz")} * weight.y + ${stoneSample("xy")} * weight.z;`
+           : "vec3 pigment = texture2D(map, swatchUv).rgb;"
+       }
        diffuseColor.rgb *= mix(pigment, ink.rgb, ink.a);`
       );
   };
@@ -449,7 +452,10 @@ export class DiceRenderer {
     let frame = 0;
     const play = {
       redraw: () => draw(lastElapsed),
-      clear: () => { cancelAnimationFrame(frame); cleanup(); }
+      clear: () => {
+        cancelAnimationFrame(frame);
+        cleanup();
+      }
     };
     this.plays.add(play);
     const update = (now: number) => {

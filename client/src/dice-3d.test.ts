@@ -94,51 +94,60 @@ describe("Chinese Cigarettes face atlas", () => {
   });
 });
 
-describe.each(["chinese-cigarettes", "roanapur-1995", "shinji", "production-type", "classic-dungeons", "christmas-town"] as const)(
-  "%s rendered textures",
-  (theme) => {
-    it.each(DICE_SHAPES)("textures the complete d%s mesh and numbers", (shape) => {
-      const die: PresentedDie = { definition: `d${shape}`, shape, face: 0, value: 1, kept: true, group: 0 };
-      const atlas = new Texture();
-      const group = buildDie(die, DICE_THEMES[theme], atlas);
-      const surfaces = group.children.filter((child) => child instanceof Mesh);
-      const [body, ...labels] = surfaces;
-      const tiles = (mesh: Mesh) => {
-        const uv = mesh.geometry.getAttribute("uv");
-        return new Set(
-          Array.from(
-            { length: uv.count },
-            (_, i) =>
-              Math.floor(uv.getY(i) * CIGARETTE_ROWS) * CIGARETTE_COLUMNS + Math.floor(uv.getX(i) * CIGARETTE_COLUMNS)
-          )
-        );
-      };
-      expect(body.material).toBeInstanceOf(MeshStandardMaterial);
-      expect((body.material as MeshStandardMaterial).map).toBe(atlas);
-      if (shape === 24) {
-        expect(body.geometry.getAttribute("position").count).toBe(24 * 3);
-        expect((body.material as MeshStandardMaterial).flatShading).toBe(true);
-      }
-      if (theme === "shinji" || theme === "production-type" || theme === "classic-dungeons" || theme === "christmas-town") {
-        expect((body.material as MeshStandardMaterial).customProgramCacheKey()).toBe(DICE_THEMES[theme].texture);
-        expect(group.children.some((child) => child.type === "LineSegments")).toBe(false);
-        expect(body.geometry.hasAttribute("color")).toBe(false);
-      }
-      if (cigaretteFaceUvs(die, physicalGeometry(die))) {
-        expect(labels).toHaveLength(0);
-        expect(tiles(body).has(DICE_BODY_TILE)).toBe(false);
-      } else {
-        expect(tiles(body)).toEqual(new Set([DICE_BODY_TILE]));
-        expect(labels).toHaveLength(diceResultFaces(shape).length);
-        labels.forEach((label, outcome) => {
-          expect(label.material).toBeInstanceOf(MeshBasicMaterial);
-          expect((label.material as MeshBasicMaterial).map).toBe(atlas);
-          expect(tiles(label)).toEqual(new Set([DICE_DECAL_OFFSET + (outcome % shape)]));
-        });
-      }
-    });
-  }
-);
+describe.each([
+  "chinese-cigarettes",
+  "roanapur-1995",
+  "shinji",
+  "production-type",
+  "classic-dungeons",
+  "christmas-town"
+] as const)("%s rendered textures", (theme) => {
+  it.each(DICE_SHAPES)("textures the complete d%s mesh and numbers", (shape) => {
+    const die: PresentedDie = { definition: `d${shape}`, shape, face: 0, value: 1, kept: true, group: 0 };
+    const atlas = new Texture();
+    const group = buildDie(die, DICE_THEMES[theme], atlas);
+    const surfaces = group.children.filter((child) => child instanceof Mesh);
+    const [body, ...labels] = surfaces;
+    const tiles = (mesh: Mesh) => {
+      const uv = mesh.geometry.getAttribute("uv");
+      return new Set(
+        Array.from(
+          { length: uv.count },
+          (_, i) =>
+            Math.floor(uv.getY(i) * CIGARETTE_ROWS) * CIGARETTE_COLUMNS + Math.floor(uv.getX(i) * CIGARETTE_COLUMNS)
+        )
+      );
+    };
+    expect(body.material).toBeInstanceOf(MeshStandardMaterial);
+    expect((body.material as MeshStandardMaterial).map).toBe(atlas);
+    if (shape === 24) {
+      expect(body.geometry.getAttribute("position").count).toBe(24 * 3);
+      expect((body.material as MeshStandardMaterial).flatShading).toBe(true);
+    }
+    if (
+      theme === "shinji" ||
+      theme === "production-type" ||
+      theme === "classic-dungeons" ||
+      theme === "christmas-town"
+    ) {
+      expect((body.material as MeshStandardMaterial).customProgramCacheKey()).toBe(DICE_THEMES[theme].texture);
+      expect(group.children.some((child) => child.type === "LineSegments")).toBe(false);
+      expect(body.geometry.hasAttribute("color")).toBe(false);
+    }
+    if (cigaretteFaceUvs(die, physicalGeometry(die))) {
+      expect(labels).toHaveLength(0);
+      expect(tiles(body).has(DICE_BODY_TILE)).toBe(false);
+    } else {
+      expect(tiles(body)).toEqual(new Set([DICE_BODY_TILE]));
+      expect(labels).toHaveLength(diceResultFaces(shape).length);
+      labels.forEach((label, outcome) => {
+        expect(label.material).toBeInstanceOf(MeshBasicMaterial);
+        expect((label.material as MeshBasicMaterial).map).toBe(atlas);
+        expect(tiles(label)).toEqual(new Set([DICE_DECAL_OFFSET + (outcome % shape)]));
+      });
+    }
+  });
+});
 
 describe("numeric dice geometry and landing", () => {
   it("gives the d7 five sides and two playable ends", () => {
@@ -235,7 +244,8 @@ it("limits preview rolls to permitted shapes, including both d10-based dice", ()
 it("starts the next hit die for the same promotion while the previous die is still visible", () => {
   const group = "promotion-hp:1";
   const entry = (id: string, overlapGroup?: string) => ({
-    animation: { id, overlapGroup, physics: {} } as DicePresentation, receivedAt: 100
+    animation: { id, overlapGroup, physics: {} } as DicePresentation,
+    receivedAt: 100
   });
   const queue = [entry("ordinary"), entry("other", "promotion-hp:2"), entry("d12", group)];
   expect(takeNextDiceAnimation(queue, 101, undefined, group)?.animation.id).toBe("d12");

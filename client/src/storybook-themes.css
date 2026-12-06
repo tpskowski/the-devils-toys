@@ -239,11 +239,13 @@
 
 .theme-christmas-town .character-modal > header {
   background-color: #faf6e9;
-  background-image:
-    linear-gradient(90deg, #faf6e9 8rem, transparent 75%),
-    url("./assets/christmas-evergreen.svg");
-  background-size: auto, 144px 72px;
-  background-position: center, right center;
+  background-image: linear-gradient(90deg, #faf6e9 8rem, transparent 75%), url("./assets/christmas-evergreen.svg");
+  background-size:
+    auto,
+    144px 72px;
+  background-position:
+    center,
+    right center;
 }
 .theme-christmas-town .room-list :is(.new-room, .management-nav-button) {
   color: #ffe4be;

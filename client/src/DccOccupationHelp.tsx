@@ -8,5 +8,9 @@ export function DccOccupationHelp({ occupation, descriptions }: Props) {
   const entry = Object.entries(descriptions).find(([key]) => normalize(key) === name);
   if (!entry) return null;
   const [job, description] = entry;
-  return <DccRuleBook label={job}><p>{description}</p></DccRuleBook>;
+  return (
+    <DccRuleBook label={job}>
+      <p>{description}</p>
+    </DccRuleBook>
+  );
 }

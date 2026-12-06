@@ -1011,7 +1011,13 @@ export function CharacterBuilder<C extends BuilderCharacter>({
               })}
             </ol>
             <div className="cb-sheet">
-              <ReadOnlyCharacterSheet roomId={roomId} rulesMarkdown={rulesMarkdown} character={character} definition={sheetDefinition} system={system} />
+              <ReadOnlyCharacterSheet
+                roomId={roomId}
+                rulesMarkdown={rulesMarkdown}
+                character={character}
+                definition={sheetDefinition}
+                system={system}
+              />
             </div>
           </aside>
         </div>

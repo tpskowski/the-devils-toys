@@ -13,7 +13,9 @@
   text-align: left;
 }
 .dcc-ability-table thead th {
-  font: 500 11px var(--book-body, "DM Mono"), monospace;
+  font:
+    500 11px var(--book-body, "DM Mono"),
+    monospace;
   color: var(--muted);
 }
 .dcc-ability-table tbody th {
@@ -24,10 +26,29 @@
   text-align: center;
 }
 
-.dcc-luck-actions { display: flex; align-items: center; gap: 0.4rem; padding-block: 0.2rem; }
-.dcc-luck-actions .secondary-button { min-height: 1.75rem; padding: 0.15rem 0.55rem; }
-.dcc-luck-book { display: inline-flex; align-items: center; padding: 0.3rem; background: transparent; border: 0; color: inherit; }
-.dcc-luck-rules { text-align: left; margin: 0.4rem 0; line-height: 1.4; }
+.dcc-luck-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-block: 0.2rem;
+}
+.dcc-luck-actions .secondary-button {
+  min-height: 1.75rem;
+  padding: 0.15rem 0.55rem;
+}
+.dcc-luck-book {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem;
+  background: transparent;
+  border: 0;
+  color: inherit;
+}
+.dcc-luck-rules {
+  text-align: left;
+  margin: 0.4rem 0;
+  line-height: 1.4;
+}
 .dcc-luck-recovery {
   width: min(26rem, calc(100% - 2rem));
   padding: 1.25rem;
@@ -36,8 +57,22 @@
   border: 1px solid var(--line);
   font: inherit;
 }
-.dcc-luck-recovery::backdrop { background: rgb(0 0 0 / 58%); }
-.dcc-luck-recovery p { margin: 0 0 1rem; }
-.dcc-luck-amount { display: flex; align-items: center; gap: .5rem; }
-.dcc-luck-amount input { width: 5rem; text-align: center; }
-.dcc-luck-recovery .dcc-luck-actions { justify-content: flex-end; margin-top: 1rem; }
+.dcc-luck-recovery::backdrop {
+  background: rgb(0 0 0 / 58%);
+}
+.dcc-luck-recovery p {
+  margin: 0 0 1rem;
+}
+.dcc-luck-amount {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.dcc-luck-amount input {
+  width: 5rem;
+  text-align: center;
+}
+.dcc-luck-recovery .dcc-luck-actions {
+  justify-content: flex-end;
+  margin-top: 1rem;
+}

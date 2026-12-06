@@ -494,7 +494,9 @@ function Workspace({
     setMenuOpen(!collapsed);
   }
   return (
-    <main className={`workspace theme-${displayedTheme}${railCollapsed ? " rail-collapsed" : ""}${autoClosingRail ? " rail-auto-closing" : ""}`}>
+    <main
+      className={`workspace theme-${displayedTheme}${railCollapsed ? " rail-collapsed" : ""}${autoClosingRail ? " rail-auto-closing" : ""}`}
+    >
       {displayedTheme === "christmas-town" && <ChristmasLights />}
       <aside className={`rail ${menuOpen ? "rail-open" : ""}`}>
         <a className="brand" href="/" aria-label="The Devil's Toys home">

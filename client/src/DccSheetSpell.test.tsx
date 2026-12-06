@@ -24,8 +24,15 @@ it("removes the See below placeholder and keeps the entire result range inside t
 
 it("separates transcribed plain-text spell titles before their level and range", async () => {
   const { dccSpellEntries } = await import("./dcc-spell-entries");
-  const text = ["#### LEVEL 5 WIZARD SPELLS", "First spell", "Level: 5 Range: Self",
-    "**Manifestation** Clouds.", "Second spell", "Level: 5 Range: Touch", "**Manifestation** Sparks."].join("\n\n");
+  const text = [
+    "#### LEVEL 5 WIZARD SPELLS",
+    "First spell",
+    "Level: 5 Range: Self",
+    "**Manifestation** Clouds.",
+    "Second spell",
+    "Level: 5 Range: Touch",
+    "**Manifestation** Sparks."
+  ].join("\n\n");
   const entries = dccSpellEntries(text, "wizard");
   expect(entries.get("first spell")?.effects).toBe("**Manifestation** Clouds.");
   expect(entries.get("second spell")?.effects).toBe("**Manifestation** Sparks.");
@@ -34,10 +41,16 @@ it("separates transcribed plain-text spell titles before their level and range",
 it("rejoins an installed Invoke Patron header while preserving spell result tables", async () => {
   const { dccSpellEntries } = await import("./dcc-spell-entries");
   const results = "| Roll | Result |\n| --- | --- |\n| 12 | Aid |";
-  const source = ["#### LEVEL 1 WIZARD SPELLS", "#### Invoke Patron",
+  const source = [
+    "#### LEVEL 1 WIZARD SPELLS",
+    "#### Invoke Patron",
     "| Level: 1 | Range: Self | Duration: Varies | Casting time: 1 round, limited |\n| --- | --- | --- | --- |\n| | by patron bond. | | Save: None |",
-    "**Manifestation** Varies", results].join("\n\n");
+    "**Manifestation** Varies",
+    results
+  ].join("\n\n");
   const spell = dccSpellEntries(source, "wizard").get("invoke patron")!;
-  expect(spell.overview).toBe("Level: 1 Range: Self Duration: Varies Casting time: 1 round, limited by patron bond. Save: None");
+  expect(spell.overview).toBe(
+    "Level: 1 Range: Self Duration: Varies Casting time: 1 round, limited by patron bond. Save: None"
+  );
   expect(spell.effects).toContain(results);
 });

@@ -19,9 +19,12 @@ function startingLanguages(advancement: DccAdvancement, tables: RollTable[], she
   const rules = advancement.creation;
   const race = occupationAncestry(advancement, sheet.occupation) ?? defaultAncestry(rules);
   const eligible = (dccInteger(sheet.intelligence) ?? 0) >= rules.languageMinimum;
-  const augur = tables.find(table => table.id === rules.augurTable)?.rows.find(row => row.cells[0] === sheet.luckyRoll);
-  const luck = dccInteger(sheet.birthAugurModifier) ?? dccAbilityModifier(sheet.startingLuck, advancement.modifiers) ?? 0;
-  const bonus = augur && rules.augurs.languages.some(n => n >= augur.min && n <= augur.max) ? luck : 0;
+  const augur = tables
+    .find((table) => table.id === rules.augurTable)
+    ?.rows.find((row) => row.cells[0] === sheet.luckyRoll);
+  const luck =
+    dccInteger(sheet.birthAugurModifier) ?? dccAbilityModifier(sheet.startingLuck, advancement.modifiers) ?? 0;
+  const bonus = augur && rules.augurs.languages.some((n) => n >= augur.min && n <= augur.max) ? luck : 0;
   return {
     race,
     native: eligible ? rules.ancestries[race].language : "",
@@ -41,8 +44,10 @@ export function finishFunnelLanguages(
   const rules = advancement.creation;
   const pending = startingLanguages(advancement, tables, sheet);
   const oldNative = rules.ancestries[originalRace].language;
-  const languages = String(sheet.languages ?? "").split(",").map(name => name.trim())
-    .filter(name => name && (name !== oldNative || name === pending.native));
+  const languages = String(sheet.languages ?? "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name && (name !== oldNative || name === pending.native));
   if (pending.native && !languages.includes(pending.native)) languages.push(pending.native);
   const tongue = rules.tongues[alignment];
   const pool = tables
@@ -76,8 +81,11 @@ export function rollFunnelCharacter(
     const table = tables.find((t) => t.id === id);
     if (!table?.rows.length) throw new Error("Missing character creation table: " + id);
     if (manual && label) {
-      const selected = manual.pick(label, table.rows.map(row => row.cells[0]));
-      return table.rows.find(row => row.cells[0] === selected)!.cells;
+      const selected = manual.pick(
+        label,
+        table.rows.map((row) => row.cells[0])
+      );
+      return table.rows.find((row) => row.cells[0] === selected)!.cells;
     }
     const value = total ?? rollTableDie(table);
     const match = table.rows.find((r) => r.min <= value && value <= r.max);
@@ -88,15 +96,27 @@ export function rollFunnelCharacter(
     Array.from({ length: count }, () => die(sides)).reduce((a, b) => a + b);
   const ability: Record<string, number> = {};
   for (const key of rules.abilityOrder) {
-    const score = manual?.number(key[0].toUpperCase() + key.slice(1), rules.abilityDice[0], rules.abilityDice[0] * rules.abilityDice[1], Math.round(rules.abilityDice[0] * (rules.abilityDice[1] + 1) / 2)) ?? dice(...rules.abilityDice);
+    const score =
+      manual?.number(
+        key[0].toUpperCase() + key.slice(1),
+        rules.abilityDice[0],
+        rules.abilityDice[0] * rules.abilityDice[1],
+        Math.round((rules.abilityDice[0] * (rules.abilityDice[1] + 1)) / 2)
+      ) ?? dice(...rules.abilityDice);
     ability[key] = score;
     ability[key + "Modifier"] = dccAbilityModifier(score, advancement.modifiers)!;
   }
   const luck = ability.luckModifier;
   const augurTable = tables.find((t) => t.id === rules.augurTable);
   if (!augurTable?.rows.length) throw new Error("Missing birth augur table.");
-  const selectedSign = manual?.pick("Lucky sign", augurTable.rows.map(r => r.cells[0]));
-  const augur = selectedSign === undefined ? rollTableDie(augurTable) : augurTable.rows.find(r => r.cells[0] === selectedSign)!.min;
+  const selectedSign = manual?.pick(
+    "Lucky sign",
+    augurTable.rows.map((r) => r.cells[0])
+  );
+  const augur =
+    selectedSign === undefined
+      ? rollTableDie(augurTable)
+      : augurTable.rows.find((r) => r.cells[0] === selectedSign)!.min;
   const bonus = (key: string) => (rules.augurs[key].includes(augur) ? luck : 0);
   const startingStat = (key: string) => {
     const stat = rules.statAbilities[key];
@@ -138,12 +158,25 @@ export function rollFunnelCharacter(
   const pending = startingLanguages(advancement, tables, background);
   const known = [rules.commonLanguage, pending.native].filter(Boolean).join(", ");
   const starting = alignment
-    ? finishFunnelLanguages(advancement, tables, { ...background, languages: known }, pending.race, alignment, die, manual)
+    ? finishFunnelLanguages(
+        advancement,
+        tables,
+        { ...background, languages: known },
+        pending.race,
+        alignment,
+        die,
+        manual
+      )
     : known;
-  const hp = Math.max(rules.minimumHpGain, (manual?.number("HP die", 1, rules.hpDie) ?? die(rules.hpDie)) + startingStat("hp"));
+  const hp = Math.max(
+    rules.minimumHpGain,
+    (manual?.number("HP die", 1, rules.hpDie) ?? die(rules.hpDie)) + startingStat("hp")
+  );
   const armorBonus = Object.hasOwn(rules.armor, goods) ? rules.armor[goods] : 0;
   const equipment = [row(rules.equipmentTable, undefined, "Starting equipment")[0]];
-  const startingCopper = manual?.number("Starting copper", rules.copperDice[0], rules.copperDice[0] * rules.copperDice[1]) ?? dice(...rules.copperDice);
+  const startingCopper =
+    manual?.number("Starting copper", rules.copperDice[0], rules.copperDice[0] * rules.copperDice[1]) ??
+    dice(...rules.copperDice);
   const coins = goods.trim() && dccCopper(goods, rules) !== undefined;
   const treasure = [startingCopper + " " + rules.changeCoins[rules.changeCoins.length - 1]];
   if (coins) treasure.push(goods);

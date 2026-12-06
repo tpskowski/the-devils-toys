@@ -15,7 +15,17 @@ interface Props {
   onChoose: (alignment: DccAlignment) => Promise<void>;
 }
 
-export function DccFunnelAlignment({ name, onNameChange, sheet, abilityOrder, descriptions, occupationDescriptions, visible, onDismiss, onChoose }: Props) {
+export function DccFunnelAlignment({
+  name,
+  onNameChange,
+  sheet,
+  abilityOrder,
+  descriptions,
+  occupationDescriptions,
+  visible,
+  onDismiss,
+  onChoose
+}: Props) {
   const [selected, setSelected] = useState<DccAlignment>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -37,8 +47,18 @@ export function DccFunnelAlignment({ name, onNameChange, sheet, abilityOrder, de
   return (
     <DccChoiceDialog<DccAlignment>
       title={`the ${sheet.occupation || "Funnel survivor"}`}
-      titlePrefix={<input className="dcc-funnel-name" aria-label="Character name" placeholder="Character name"
-        autoFocus maxLength={80} value={name} disabled={saving} onChange={(event) => onNameChange(event.target.value)} />}
+      titlePrefix={
+        <input
+          className="dcc-funnel-name"
+          aria-label="Character name"
+          placeholder="Character name"
+          autoFocus
+          maxLength={80}
+          value={name}
+          disabled={saving}
+          onChange={(event) => onNameChange(event.target.value)}
+        />
+      }
       titleHelp={<DccOccupationHelp occupation={sheet.occupation} descriptions={occupationDescriptions} />}
       subtitle="Choose your alignment"
       dismissLabel="Let me see the character sheet first"

@@ -17,7 +17,8 @@ export class ManualDccChoices {
   number(label: string, min: number, max: number, initial = min) {
     const key = this.level + ":" + label;
     const answer = this.answers[key];
-    const value = typeof answer === "number" && Number.isInteger(answer) && answer >= min && answer <= max ? answer : initial;
+    const value =
+      typeof answer === "number" && Number.isInteger(answer) && answer >= min && answer <= max ? answer : initial;
     this.fields.set(key, { key, level: this.level, label, min, max, value });
     return value;
   }
@@ -26,7 +27,10 @@ export class ManualDccChoices {
     if (!options.length) throw new Error("No options available for " + label + ".");
     const key = this.level + ":" + label;
     const answer = this.answers[key];
-    const value = typeof answer === "string" && (options.includes(answer) || (allowCustom && answer.trim())) ? answer.trim() : options[0];
+    const value =
+      typeof answer === "string" && (options.includes(answer) || (allowCustom && answer.trim()))
+        ? answer.trim()
+        : options[0];
     this.fields.set(key, { key, level: this.level, label, options, value, ...(allowCustom ? { allowCustom } : {}) });
     return value;
   }

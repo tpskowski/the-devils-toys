@@ -48,7 +48,11 @@ function iconFaces(geometry: DiceGeometry) {
 function DieFaces({ id, sides, custom }: { id?: string; sides?: number; custom?: CustomDie }) {
   const shape = custom?.shape ?? DICE_SHAPES.find((size) => size === sides) ?? 6;
   const faces = useMemo(() => iconFaces(custom?.geometry ?? diceGeometry(shape)), [custom?.geometry, shape]);
-  return <g id={id} stroke="currentColor" strokeWidth="0.85" strokeLinejoin="round">{faces}</g>;
+  return (
+    <g id={id} stroke="currentColor" strokeWidth="0.85" strokeLinejoin="round">
+      {faces}
+    </g>
+  );
 }
 
 export function DieIcon({ sides }: { sides: number }) {

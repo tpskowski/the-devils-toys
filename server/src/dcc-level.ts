@@ -81,8 +81,9 @@ export function advanceDcc(
   const row = definition.rows[level];
   const prior = definition.rows[level - 1];
   const next = level + 1;
-  const gainsSecondActionDie = actionDieCount(prior?.actionDice ?? rules.creation.baseCombat.actionDice) < 2
-    && actionDieCount(row.actionDice) >= 2;
+  const gainsSecondActionDie =
+    actionDieCount(prior?.actionDice ?? rules.creation.baseCombat.actionDice) < 2 &&
+    actionDieCount(row.actionDice) >= 2;
   const notes = [
     ...(promotion.notes ?? []).filter((note) => gainsSecondActionDie || !secondActionDieNotes.has(note)),
     ...((level ? promotion.laterNotes : promotion.firstLevelNotes) ?? [])
@@ -188,7 +189,12 @@ export function advanceDcc(
   }
   if (row.luckDie) {
     standard("luckDie", row.luckDie!, prior?.luckDie);
-    bonus("scrollCheckModifier", 0, 0, () => ability("intelligence") + birth("castSpellFromScroll") + birth("spellCheck"));
+    bonus(
+      "scrollCheckModifier",
+      0,
+      0,
+      () => ability("intelligence") + birth("castSpellFromScroll") + birth("spellCheck")
+    );
     for (const [key, values] of Object.entries(rules.skills[alignment])) {
       if (typeof values[level] === "string") {
         standard(key, String(values[level]), level ? String(values[level - 1]) : undefined);
@@ -287,26 +293,36 @@ export function advanceDcc(
     const [bond, invoke] = rules.creation.pairedSpells;
     const existing = sheet.spells ?? [];
     if (!Array.isArray(existing)) {
-      if (!level || usesDccArcanePicker(cls) || (divine && dccNewDivineSlots(definition.rows, level, limits.maximum).some(Boolean)))
+      if (
+        !level ||
+        usesDccArcanePicker(cls) ||
+        (divine && dccNewDivineSlots(definition.rows, level, limits.maximum).some(Boolean))
+      )
         throw new Error("Review the handwritten spell list in the pencil editor before advancing.");
     } else {
       const names = existing.map((e) => String(typeof e === "string" ? e : (e?.title ?? "")));
       const all = [...existing];
       const has = (name: string) => names.some((n) => sameText(n, name));
-      const slotNames = existing.map((e, i) => typeof e?.spellSource === "string" ? e.spellSource : names[i]);
+      const slotNames = existing.map((e, i) => (typeof e?.spellSource === "string" ? e.spellSource : names[i]));
       let unresolvedPatron = false;
       const add = (title: string, rank = 1) => {
-        if (slotNames.some(name => sameText(name, title))) return;
+        if (slotNames.some((name) => sameText(name, title))) return;
         let learned = title;
         if (usesDccArcanePicker(cls)) {
           const form = choice.learnedForms?.[title]?.trim();
           const reverse = dccReverseForms[title];
-          if (title === rules.creation.dependentSpell || title === rules.creation.dependentSpell + " (level " + rank + ")") {
-            const suggested = dccPatronGrants.map(p => p.spells[rank - 1]).filter(Boolean);
+          if (
+            title === rules.creation.dependentSpell ||
+            title === rules.creation.dependentSpell + " (level " + rank + ")"
+          ) {
+            const suggested = dccPatronGrants.map((p) => p.spells[rank - 1]).filter(Boolean);
             learned = manual?.pick("Patron grant (level " + rank + ")", suggested, true) ?? form ?? "";
             if (/^patron spell(?:\s*\(level \d+\))?$/i.test(learned))
               throw new Error("Choose a specific patron spell.");
-            if (!learned) { unresolvedPatron = true; learned = title; }
+            if (!learned) {
+              unresolvedPatron = true;
+              learned = title;
+            }
           } else if (reverse) {
             learned = manual?.pick("Learned form of " + title, [title, reverse]) ?? form ?? title;
             if (learned !== title && learned !== reverse) throw new Error("Choose a listed form of " + title + ".");
@@ -315,10 +331,21 @@ export function advanceDcc(
         }
         const text = divine
           ? rules.creation.spellNotes.divine
-          : rules.creation.spellNotes.arcane.replace("1st-level", ["1st", "2nd", "3rd", "4th", "5th"][rank - 1] + "-level") +
+          : rules.creation.spellNotes.arcane.replace(
+              "1st-level",
+              ["1st", "2nd", "3rd", "4th", "5th"][rank - 1] + "-level"
+            ) +
             " " +
-            ((manual?.number("Mercurial magic: " + title, 1, rules.creation.mercurial.sides) ?? (usesDccArcanePicker(cls) ? wizardRoll("mercurial:" + rank + ":" + title) : roll)(rules.creation.mercurial.sides)) + rules.creation.mercurial.luckMultiplier * ability("luck"));
-        all.push({ title: learned, text: dccReverseForms[title] === learned ? text + ". Learned in reverse (" + title + ")." : text, ...(learned !== title ? { spellSource: title } : {}) });
+            ((manual?.number("Mercurial magic: " + title, 1, rules.creation.mercurial.sides) ??
+              (usesDccArcanePicker(cls) ? wizardRoll("mercurial:" + rank + ":" + title) : roll)(
+                rules.creation.mercurial.sides
+              )) +
+              rules.creation.mercurial.luckMultiplier * ability("luck"));
+        all.push({
+          title: learned,
+          text: dccReverseForms[title] === learned ? text + ". Learned in reverse (" + title + ")." : text,
+          ...(learned !== title ? { spellSource: title } : {})
+        });
         slotNames.push(title);
         names.push(learned);
       };
@@ -327,10 +354,20 @@ export function advanceDcc(
         add(invoke);
       }
       if (usesDccArcanePicker(cls)) {
-        wizard = wizardSelection(rules, level === 0, limits.maximum ? Number(patch.spellCapacity ?? startingCount) : 0,
-          maxLevel(row), slotNames, (dccInteger(patch.casterLevel) ?? next) + ability("intelligence"),
-          choice.wizardStarting, checks, wizardRoll("spell-selection"), add, Boolean(promotion.freePatronPair),
-          manual && ((i, pool) => manual.pick("Starting spell " + (i + 1), pool)));
+        wizard = wizardSelection(
+          rules,
+          level === 0,
+          limits.maximum ? Number(patch.spellCapacity ?? startingCount) : 0,
+          maxLevel(row),
+          slotNames,
+          (dccInteger(patch.casterLevel) ?? next) + ability("intelligence"),
+          choice.wizardStarting,
+          checks,
+          wizardRoll("spell-selection"),
+          add,
+          Boolean(promotion.freePatronPair),
+          manual && ((i, pool) => manual.pick("Starting spell " + (i + 1), pool))
+        );
         if (unresolvedPatron) wizard.unresolvedPatron = true;
         if (all.length !== existing.length) patch.spells = all;
       } else if (!level) {
@@ -368,8 +405,11 @@ export function advanceDcc(
       }
       if (divine && level) {
         const slots = dccNewDivineSlots(definition.rows, level, limits.maximum);
-        const catalog = slots.map((_, i) => i === 0 ? rules.clericSpells
-          : [...dccSpellEntries(markdown, "cleric", i + 1).values()].map((entry) => entry.name));
+        const catalog = slots.map((_, i) =>
+          i === 0
+            ? rules.clericSpells
+            : [...dccSpellEntries(markdown, "cleric", i + 1).values()].map((entry) => entry.name)
+        );
         const supplied = choice.divineGrantsByLevel;
         const used = new Set(names.map(spellKey));
         if (supplied?.slice(slots.length).some((group) => group.length)) throw new Error("Invalid spell level.");
@@ -380,11 +420,17 @@ export function advanceDcc(
           const rolled: string[] = [];
           for (let j = 0; j < count; j++) {
             if (!supplied && !pool.length) break; // A judge can fill missing options with custom grants.
-            const index = manual && !supplied ? pool.indexOf(manual.pick("Rank " + (i + 1) + " spell " + (j + 1), pool)) : undefined;
+            const index =
+              manual && !supplied
+                ? pool.indexOf(manual.pick("Rank " + (i + 1) + " spell " + (j + 1), pool))
+                : undefined;
             const name = supplied ? picks[j] : pool.splice(index ?? roll(pool.length) - 1, 1)[0];
             const key = spellKey(name);
             if (used.has(key)) throw new Error("Choose a spell the cleric does not already know.");
-            if (!catalog[i].some((n) => spellKey(n) === key) && catalog.some((group) => group.some((n) => spellKey(n) === key)))
+            if (
+              !catalog[i].some((n) => spellKey(n) === key) &&
+              catalog.some((group) => group.some((n) => spellKey(n) === key))
+            )
               throw new Error(`${name} belongs to a different spell level.`);
             used.add(key);
             names.push(name);

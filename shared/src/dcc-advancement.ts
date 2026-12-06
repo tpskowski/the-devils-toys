@@ -28,9 +28,10 @@ export function dccStartingStock(
   const allowed = rules.startingPurchaseIds && new Set(rules.startingPurchaseIds);
   // Older packages put the mundane core tables in the equipment list.
   const legacyCategories = ["Weapons", "Ammunition", "Armor", "Equipment", "Mounts and related gear"];
-  return (catalogue.equipment ?? []).filter((item) =>
-    (allowed ? allowed.has(item.id) : item.id.startsWith("dcc/") && legacyCategories.includes(item.category)) &&
-    (dccCopper(item.cost, rules) ?? 0) > 0
+  return (catalogue.equipment ?? []).filter(
+    (item) =>
+      (allowed ? allowed.has(item.id) : item.id.startsWith("dcc/") && legacyCategories.includes(item.category)) &&
+      (dccCopper(item.cost, rules) ?? 0) > 0
   );
 }
 
@@ -130,7 +131,11 @@ export interface DccAdvancement {
         languageRolls?: "one" | "modifier";
       };
       hitDie: number;
-      startingGold?: { count: number; sides: number; levelTwoBonus?: number | { count: number; sides: number; multiplier: number } };
+      startingGold?: {
+        count: number;
+        sides: number;
+        levelTwoBonus?: number | { count: number; sides: number; multiplier: number };
+      };
       rows: DccClassRow[];
       titles: Record<DccAlignment, string[]>;
     }
@@ -160,7 +165,11 @@ export function dccInteger(value: unknown) {
   return Number.isSafeInteger(Number(value)) ? Number(value) : undefined;
 }
 
-export function dccSheetModifier(sheet: Record<string, unknown>, key: (typeof dccAbilities)[number], modifiers?: readonly number[]) {
+export function dccSheetModifier(
+  sheet: Record<string, unknown>,
+  key: (typeof dccAbilities)[number],
+  modifiers?: readonly number[]
+) {
   return dccInteger(sheet[key + "Modifier"]) ?? (modifiers && dccAbilityModifier(sheet[key], modifiers));
 }
 
@@ -210,12 +219,15 @@ export interface DccStudyCheck {
 
 /** Older sheets stored inventory damage on the weapon proficiency as well. */
 export function dccTrainingWeaponName(label: string) {
-  return label.trim().replace(/\s*\(\d+d\d+(?:\/\d+d\d+)?\)$/i, "").replace(/(\(as [^()]+),\s*\d+d\d+(?:\/\d+d\d+)?\)$/i, "$1)");
+  return label
+    .trim()
+    .replace(/\s*\(\d+d\d+(?:\/\d+d\d+)?\)$/i, "")
+    .replace(/(\(as [^()]+),\s*\d+d\d+(?:\/\d+d\d+)?\)$/i, "$1)");
 }
 
 export const dccReverseForms: Readonly<Partial<Record<string, string>>> = {
-  "Enlarge": "Reduce",
-  "Mending": "Tear",
+  Enlarge: "Reduce",
+  Mending: "Tear",
   "Read Magic": "Obfuscate Magic",
   "Turn to Stone": "Turn to Flesh",
   "Detect Evil": "Detect Good",

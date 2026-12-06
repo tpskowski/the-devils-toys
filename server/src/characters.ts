@@ -88,9 +88,15 @@ import {
 function funnelTables(system: string, roomId: number, role: RoomRole) {
   const rules = systemOrThrow(system).dccAdvancement?.creation;
   if (!rules) return [];
-  const required = new Set([rules.occupationTable, rules.equipmentTable, rules.augurTable, ...Object.values(rules.languageTables)]);
-  const tables = tablesForSystem(system, roomSystemConfiguration(roomId)?.resolved.configuration)
-    .filter(table => required.has(table.id) && (role === "gm" || table.classification === "player"));
+  const required = new Set([
+    rules.occupationTable,
+    rules.equipmentTable,
+    rules.augurTable,
+    ...Object.values(rules.languageTables)
+  ]);
+  const tables = tablesForSystem(system, roomSystemConfiguration(roomId)?.resolved.configuration).filter(
+    (table) => required.has(table.id) && (role === "gm" || table.classification === "player")
+  );
   return tables.length === required.size ? tables : [];
 }
 
@@ -207,7 +213,9 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     poolRoomId: row.pool_room_id,
     name: row.name,
     sheet,
-    ...(advancement && { abilityTable: { order: advancement.creation.abilityOrder, modifiers: advancement.modifiers } }),
+    ...(advancement && {
+      abilityTable: { order: advancement.creation.abilityOrder, modifiers: advancement.modifiers }
+    }),
     link: publicCharacterLink(row.id),
     lockedResolutions: rules.lockedResolutions,
     ...(rules.context
@@ -359,12 +367,18 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
 function prepareStartingSheet(sheet: Record<string, unknown>, rules: DccAdvancement, target: 0 | 1 | 2) {
   sheet.dccBuildLevel = target;
   if (!target) return;
-  if (!Object.values(rules.classes).every((cls) => cls.startingGold && (target === 1 || cls.startingGold.levelTwoBonus !== undefined)))
+  if (
+    !Object.values(rules.classes).every(
+      (cls) => cls.startingGold && (target === 1 || cls.startingGold.levelTwoBonus !== undefined)
+    )
+  )
     throw new Error(`Install starting gold rules for level ${target} to build this character.`);
   sheet.xp = rules.xp[0];
   // Retain occupational trade goods when class wealth replaces the funnel purse.
-  if (rules.creation.levelOneStart.replaceStartingPurse) sheet.treasure = String(sheet.treasure).split(" + ").slice(1).join(" + ");
-  if (rules.creation.levelOneStart.omitRandomEquipment) sheet.equipment = String(sheet.equipment).split("\n").slice(1).join("\n");
+  if (rules.creation.levelOneStart.replaceStartingPurse)
+    sheet.treasure = String(sheet.treasure).split(" + ").slice(1).join(" + ");
+  if (rules.creation.levelOneStart.omitRandomEquipment)
+    sheet.equipment = String(sheet.equipment).split("\n").slice(1).join("\n");
 }
 
 characterRouter.post("/rooms/:roomId/instafunnel", requireAuth, (req: AuthedRequest, res) => {
@@ -377,7 +391,10 @@ characterRouter.post("/rooms/:roomId/instafunnel", requireAuth, (req: AuthedRequ
     return res.status(403).json({ error: "Instafunnel is unavailable in this room." });
   const alignments = Object.keys(rules.creation.alignmentDescriptions);
   try {
-    const target = z.union([z.literal(1), z.literal(2)]).default(1).parse(req.body?.level);
+    const target = z
+      .union([z.literal(1), z.literal(2)])
+      .default(1)
+      .parse(req.body?.level);
     const candidates = Array.from({ length: 4 }, () => {
       const sheet = rollFunnelCharacter(rules, tables, alignments[randomInt(alignments.length)]);
       prepareStartingSheet(sheet, rules, target);
@@ -391,13 +408,26 @@ characterRouter.post("/rooms/:roomId/instafunnel", requireAuth, (req: AuthedRequ
 
 const buildTarget = z.union([z.literal(0), z.literal(1), z.literal(2)]);
 const manualAnswers = z.record(z.string().max(200), z.union([z.string().max(200), z.number().int().safe()]));
-function manualRoomBuild(room: number, context: { system: SystemId; role: RoomRole }, target: 0 | 1 | 2, answers: Record<string, string | number>) {
+function manualRoomBuild(
+  room: number,
+  context: { system: SystemId; role: RoomRole },
+  target: 0 | 1 | 2,
+  answers: Record<string, string | number>
+) {
   const rules = systemOrThrow(context.system).dccAdvancement;
   if (!rules) throw new Error("This room has no DCC creation rules.");
-  const classField = systemForRoom(room).characterSheet.sections.flatMap(section => section.fields).find(field => field.key === "class");
-  return manualDccBuild(rules, funnelTables(context.system, room, context.role), target, answers,
-    characterItemsFor(context.system, room), target === 2 ? rulesMarkdown(context.system, "player", roomSystemConfiguration(room)?.resolved.configuration) : "",
-    classField?.options?.map(option => option.value));
+  const classField = systemForRoom(room)
+    .characterSheet.sections.flatMap((section) => section.fields)
+    .find((field) => field.key === "class");
+  return manualDccBuild(
+    rules,
+    funnelTables(context.system, room, context.role),
+    target,
+    answers,
+    characterItemsFor(context.system, room),
+    target === 2 ? rulesMarkdown(context.system, "player", roomSystemConfiguration(room)?.resolved.configuration) : "",
+    classField?.options?.map((option) => option.value)
+  );
 }
 characterRouter.post("/rooms/:roomId/manual-build-preview", requireAuth, (req: AuthedRequest, res) => {
   const room = Number(req.params.roomId);
@@ -408,7 +438,9 @@ characterRouter.post("/rooms/:roomId/manual-build-preview", requireAuth, (req: A
   try {
     const { fields } = manualRoomBuild(room, context, input.data.level, input.data.answers);
     res.json({ fields });
-  } catch (error) { res.status(400).json({ error: (error as Error).message }); }
+  } catch (error) {
+    res.status(400).json({ error: (error as Error).message });
+  }
 });
 
 characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedRequest, res) => {
@@ -436,18 +468,26 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   try {
     const buildLevel = parsed.data.dccBuildLevel;
     if (parsed.data.dccManual) {
-      if (buildLevel === undefined || parsed.data.dccFunnel || parsed.data.coreHero || Object.keys(requestedSheet).length)
+      if (
+        buildLevel === undefined ||
+        parsed.data.dccFunnel ||
+        parsed.data.coreHero ||
+        Object.keys(requestedSheet).length
+      )
         throw new Error("Choose a starting level for manual creation.");
       const built = manualRoomBuild(roomId, context, buildLevel, parsed.data.dccManual);
-      if (built.fields.some(field => parsed.data.dccManual![field.key] !== field.value))
+      if (built.fields.some((field) => parsed.data.dccManual![field.key] !== field.value))
         throw new Error("Review the current choices before continuing.");
       requestedSheet = built.sheet;
     } else if (parsed.data.dccFunnel || parsed.data.dccAlignment || buildLevel !== undefined) {
       const advancement = systemOrThrow(context.system).dccAdvancement;
       if (!advancement || parsed.data.coreHero || Object.keys(requestedSheet).length)
         return res.status(400).json({ error: "The level 0 roller requires a new DCC character." });
-      if (parsed.data.dccAlignment && !Object.hasOwn(advancement.creation.alignmentDescriptions, parsed.data.dccAlignment))
-        return res.status(400).json({error: "Unknown starting alignment."});
+      if (
+        parsed.data.dccAlignment &&
+        !Object.hasOwn(advancement.creation.alignmentDescriptions, parsed.data.dccAlignment)
+      )
+        return res.status(400).json({ error: "Unknown starting alignment." });
       const tables = funnelTables(context.system, roomId, context.role);
       if (!tables.length) return res.status(403).json({ error: "The starting tables are unavailable in this room." });
       requestedSheet = rollFunnelCharacter(advancement, tables, parsed.data.dccAlignment);
@@ -536,40 +576,56 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   }
 });
 
-characterRouter.post(["/rooms/:roomId/characters/:characterId/finish-build", "/rooms/:roomId/characters/:characterId/shop"], requireAuth, (req: AuthedRequest, res) => {
-  const roomId = Number(req.params.roomId), characterId = Number(req.params.characterId);
-  const account = req.account!.id;
-  const access = findAccessibleCharacter(account, roomId, characterId);
-  const rules = access && systemOrThrow(access.row.system).dccAdvancement?.creation;
-  if (!access || !rules) return res.status(404).json({ error: "Character builder unavailable." });
-  const sheet = characterSheet(access.row);
-  const shopping = /\/shop\/?$/.test(req.path);
-  const building = [0, 1, 2].some(level => sheet.dccBuildLevel === level);
-  if (sheet.dccPendingAlignment || (shopping ? building : !building || sheet.dccBuildLevel !== sheet.level))
-    return res.status(409).json({ error: "Complete the alignment and class steps before outfitting this character." });
-  const input = z.object({ name: z.string().trim().min(1).max(80).optional(), purchases: z.record(z.number().int().positive().safe()) }).safeParse(req.body);
-  if (!input.success || (!shopping && !input.data.name)) return res.status(400).json({ error: "Invalid character name or purchase quantities." });
-  if (shopping && !Object.keys(input.data.purchases).length) return res.status(400).json({ error: "Select an item to buy." });
-  let copper = dccCopper(String(sheet.treasure ?? ""), rules);
-  const patch: Record<string, unknown> = shopping ? {} : { dccBuildLevel: undefined };
-  const catalog = dccStartingStock(characterItemsFor(access.row.system, roomId), rules);
-  for (const [id, quantity] of Object.entries(input.data.purchases)) {
-    const item = catalog.find((entry) => entry.id === id);
-    const price = item && dccCopper(item.cost, rules);
-    if (!item || !price || copper === undefined || price * quantity > copper)
-      return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
-    copper -= price * quantity;
-    const field = item.weapon ? "weapons" : "equipment";
-    const entry = item.label + (quantity > 1 ? " × " + quantity : "");
-    patch[field] = [patch[field] ?? sheet[field], entry].filter(Boolean).join("\n");
+characterRouter.post(
+  ["/rooms/:roomId/characters/:characterId/finish-build", "/rooms/:roomId/characters/:characterId/shop"],
+  requireAuth,
+  (req: AuthedRequest, res) => {
+    const roomId = Number(req.params.roomId),
+      characterId = Number(req.params.characterId);
+    const account = req.account!.id;
+    const access = findAccessibleCharacter(account, roomId, characterId);
+    const rules = access && systemOrThrow(access.row.system).dccAdvancement?.creation;
+    if (!access || !rules) return res.status(404).json({ error: "Character builder unavailable." });
+    const sheet = characterSheet(access.row);
+    const shopping = /\/shop\/?$/.test(req.path);
+    const building = [0, 1, 2].some((level) => sheet.dccBuildLevel === level);
+    if (sheet.dccPendingAlignment || (shopping ? building : !building || sheet.dccBuildLevel !== sheet.level))
+      return res
+        .status(409)
+        .json({ error: "Complete the alignment and class steps before outfitting this character." });
+    const input = z
+      .object({
+        name: z.string().trim().min(1).max(80).optional(),
+        purchases: z.record(z.number().int().positive().safe())
+      })
+      .safeParse(req.body);
+    if (!input.success || (!shopping && !input.data.name))
+      return res.status(400).json({ error: "Invalid character name or purchase quantities." });
+    if (shopping && !Object.keys(input.data.purchases).length)
+      return res.status(400).json({ error: "Select an item to buy." });
+    let copper = dccCopper(String(sheet.treasure ?? ""), rules);
+    const patch: Record<string, unknown> = shopping ? {} : { dccBuildLevel: undefined };
+    const catalog = dccStartingStock(characterItemsFor(access.row.system, roomId), rules);
+    for (const [id, quantity] of Object.entries(input.data.purchases)) {
+      const item = catalog.find((entry) => entry.id === id);
+      const price = item && dccCopper(item.cost, rules);
+      if (!item || !price || copper === undefined || price * quantity > copper)
+        return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
+      copper -= price * quantity;
+      const field = item.weapon ? "weapons" : "equipment";
+      const entry = item.label + (quantity > 1 ? " × " + quantity : "");
+      patch[field] = [patch[field] ?? sheet[field], entry].filter(Boolean).join("\n");
+    }
+    if (Object.keys(input.data.purchases).length && copper !== undefined) patch.treasure = dccPurse(copper, rules);
+    const result = updateCharacter(account, roomId, characterId, {
+      name: shopping ? undefined : input.data.name,
+      expectedSheetJson: access.row.sheet_json,
+      sheetPatch: patch
+    });
+    if ("error" in result) return res.status(result.status).json({ error: result.error });
+    res.json(result);
   }
-  if (Object.keys(input.data.purchases).length && copper !== undefined) patch.treasure = dccPurse(copper, rules);
-  const result = updateCharacter(account, roomId, characterId, {
-    name: shopping ? undefined : input.data.name, expectedSheetJson: access.row.sheet_json, sheetPatch: patch
-  });
-  if ("error" in result) return res.status(result.status).json({ error: result.error });
-  res.json(result);
-});
+);
 
 characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
@@ -585,7 +641,13 @@ characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (re
       ruleContext: characterRuleContextSchema.optional(),
       expectedRuleContext: characterRuleContextSchema.optional()
     })
-    .refine((value) => value.startingAlignment !== undefined || value.name !== undefined || value.sheet !== undefined || value.ruleContext !== undefined)
+    .refine(
+      (value) =>
+        value.startingAlignment !== undefined ||
+        value.name !== undefined ||
+        value.sheet !== undefined ||
+        value.ruleContext !== undefined
+    )
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
   const result = updateCharacter(req.account!.id, roomId, characterId, parsed.data);
@@ -616,7 +678,11 @@ export function updateCharacter(
     const current = characterSheet(accessible.row);
     if (!systemOrThrow(accessible.row.system).dccAdvancement || !current.dccPendingAlignment)
       return { error: "This character has no pending starting alignment.", status: 409 };
-    changes = { ...changes, sheetPatch: { alignment: changes.startingAlignment }, expectedSheetJson: accessible.row.sheet_json };
+    changes = {
+      ...changes,
+      sheetPatch: { alignment: changes.startingAlignment },
+      expectedSheetJson: accessible.row.sheet_json
+    };
   }
 
   const name = changes.name === undefined ? undefined : changes.name.trim();
@@ -726,11 +792,13 @@ export function updateCharacter(
       const stored = one<{ sheet_json: string }>("SELECT sheet_json FROM characters WHERE id = ?", characterId);
       const saved = stored && parseSheet(stored.sheet_json);
       // A pending full-sheet autosave must never undo a completed creation or advancement.
-      const stale = !stored || (changes.expectedSheetJson !== undefined
-        ? stored.sheet_json !== changes.expectedSheetJson
-        : JSON.stringify(saved?.dccLastAdvancement) !== JSON.stringify(sheet.dccLastAdvancement)
-          || JSON.stringify(saved?.dccPendingAlignment) !== JSON.stringify(sheet.dccPendingAlignment)
-          || saved?.dccBuildLevel !== sheet.dccBuildLevel);
+      const stale =
+        !stored ||
+        (changes.expectedSheetJson !== undefined
+          ? stored.sheet_json !== changes.expectedSheetJson
+          : JSON.stringify(saved?.dccLastAdvancement) !== JSON.stringify(sheet.dccLastAdvancement) ||
+            JSON.stringify(saved?.dccPendingAlignment) !== JSON.stringify(sheet.dccPendingAlignment) ||
+            saved?.dccBuildLevel !== sheet.dccBuildLevel);
       if (stale) {
         db.exec("ROLLBACK");
         return { error: "The character advanced or changed in another view. Reload before saving.", status: 409 };
@@ -738,10 +806,18 @@ export function updateCharacter(
       const advancement = systemOrThrow(accessible.row.system).dccAdvancement;
       if (advancement && saved?.dccPendingAlignment && sheet.alignment) {
         const alignment = z.string().trim().min(1).max(160).safeParse(sheet.alignment);
-        const pending = z.object({
-          race: z.string().min(1).max(160), extra: z.number().int().nonnegative()
-        }).safeParse(saved.dccPendingAlignment);
-        if (!alignment.success || !Object.hasOwn(advancement.creation.alignmentDescriptions, alignment.data) || !pending.success || !Object.hasOwn(advancement.creation.ancestries, pending.data.race)) {
+        const pending = z
+          .object({
+            race: z.string().min(1).max(160),
+            extra: z.number().int().nonnegative()
+          })
+          .safeParse(saved.dccPendingAlignment);
+        if (
+          !alignment.success ||
+          !Object.hasOwn(advancement.creation.alignmentDescriptions, alignment.data) ||
+          !pending.success ||
+          !Object.hasOwn(advancement.creation.ancestries, pending.data.race)
+        ) {
           db.exec("ROLLBACK");
           return { error: "Invalid starting alignment or language roll.", status: 400 };
         }
@@ -750,7 +826,10 @@ export function updateCharacter(
           db.exec("ROLLBACK");
           return { error: "The starting tables are unavailable in this room.", status: 403 };
         }
-        sheet = { ...sheet, languages: finishFunnelLanguages(advancement, tables, sheet, pending.data.race, alignment.data) };
+        sheet = {
+          ...sheet,
+          languages: finishFunnelLanguages(advancement, tables, sheet, pending.data.race, alignment.data)
+        };
         delete sheet.dccPendingAlignment;
       }
     }
@@ -1366,7 +1445,8 @@ characterRouter.delete("/rooms/:roomId/characters/:characterId", requireAuth, (r
   const characterId = Number(req.params.characterId);
   const accessible = findAccessibleCharacter(req.account!.id, roomId, characterId);
   if (!accessible) return res.status(404).json({ error: "Character not found." });
-  if (accessible.context.role !== "gm") return res.status(403).json({ error: "Only the room GM can delete a character." });
+  if (accessible.context.role !== "gm")
+    return res.status(403).json({ error: "Only the room GM can delete a character." });
   if (req.body?.confirmation !== "DELETE") return res.status(400).json({ error: "Type DELETE to confirm." });
   db.exec("BEGIN");
   try {

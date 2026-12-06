@@ -186,13 +186,15 @@ export function CombatantSheet({
               ))}
             </dl>
           ) : combatant.kind === "character" && effectiveCharacterSheet ? (
-            <ReadOnlyCharacterSheet roomId={roomId}
+            <ReadOnlyCharacterSheet
+              roomId={roomId}
               character={combatant.character!}
               definition={effectiveCharacterSheet}
               system={system}
             />
           ) : combatant.kind === "hireling" && hirelingSheet ? (
-            <ReadOnlyCharacterSheet roomId={roomId}
+            <ReadOnlyCharacterSheet
+              roomId={roomId}
               character={hirelingAsCharacter(combatant)}
               definition={hirelingSheet}
               system={system}

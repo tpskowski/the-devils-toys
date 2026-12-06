@@ -29,7 +29,13 @@ export interface DiceAppearance {
   ink: string;
   accent: string;
   finish: "matte" | "satin" | "gloss";
-  texture?: "chinese-cigarettes-v1" | "roanapur-1995-v1" | "shinji-swirl-v1" | "production-blocks-v1" | "dungeon-stone-v1" | "christmas-wrap-v1";
+  texture?:
+    | "chinese-cigarettes-v1"
+    | "roanapur-1995-v1"
+    | "shinji-swirl-v1"
+    | "production-blocks-v1"
+    | "dungeon-stone-v1"
+    | "christmas-wrap-v1";
 }
 export type DiceThemeId = ThemeId;
 export interface DicePreferences {
@@ -66,7 +72,14 @@ export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }>
     finish: "satin",
     texture: "roanapur-1995-v1"
   },
-  "classic-dungeons": { name: "Classic Dungeons", body: "#363635", ink: "#f4e9d0", accent: "#b9ae94", finish: "matte", texture: "dungeon-stone-v1" },
+  "classic-dungeons": {
+    name: "Classic Dungeons",
+    body: "#363635",
+    ink: "#f4e9d0",
+    accent: "#b9ae94",
+    finish: "matte",
+    texture: "dungeon-stone-v1"
+  },
   "christmas-town": {
     name: "Christmas Town",
     body: "#aa2022",

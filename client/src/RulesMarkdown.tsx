@@ -143,7 +143,11 @@ export function RulesMarkdown({
               if (printedPage) {
                 const anchor = printedPage[1].replace("--page-", "-page-").replace(/^judges-rules-/, "judge-s-rules-");
                 if (!knownHeadingIds.has(anchor)) {
-                  return <a {...props} href={rulesAnchorPath("dcc", roomId, anchor)} target="_blank" rel="noreferrer">{children}</a>;
+                  return (
+                    <a {...props} href={rulesAnchorPath("dcc", roomId, anchor)} target="_blank" rel="noreferrer">
+                      {children}
+                    </a>
+                  );
                 }
                 href = "#" + anchor;
               }

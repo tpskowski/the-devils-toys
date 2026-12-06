@@ -152,7 +152,9 @@ it("identifies an explicitly enabled book and allows the upgrade after confirmed
   );
   const refused = await install(replacement);
   expect(refused.ok).toBe(false);
-  expect((await refused.json()).error).toMatch(/Room Config.*Module cleanup.*Explicit campaign.*disable Extra.*confirm removal/);
+  expect((await refused.json()).error).toMatch(
+    /Room Config.*Module cleanup.*Explicit campaign.*disable Extra.*confirm removal/
+  );
   expect(await sections()).toContainEqual(expect.objectContaining({ id: "module-cleanup", enabled: true }));
   expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "books" }));
   const endpoint = origin + "/rooms/" + room + "/system-configuration";
@@ -161,7 +163,11 @@ it("identifies an explicitly enabled book and allows the upgrade after confirmed
   const removed = await fetch(endpoint, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ configuration: { ...expanded, modules: [] }, revision: saved.revision, confirmRemoval: true })
+    body: JSON.stringify({
+      configuration: { ...expanded, modules: [] },
+      revision: saved.revision,
+      confirmRemoval: true
+    })
   });
   expect(removed.status).toBe(200);
   expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "module-cleanup" }));

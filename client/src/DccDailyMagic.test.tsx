@@ -12,14 +12,29 @@ it("preserves spell loss and the original spell source when the sheet is edited 
   expect(readEntries(updateEntry(saved, 0, { lostForDay: false }))).toEqual(entries);
 });
 
-it.each(["elf", "wizard", "cleric"])("shows lost status on the appropriate %s spell card", cls => {
-  const html = renderToStaticMarkup(<DccSheetSpell index={0} characterClass={cls} name="Sleep" note=""
-    markdown="" loading={false} requestRules={() => {}} lostForDay />);
+it.each(["elf", "wizard", "cleric"])("shows lost status on the appropriate %s spell card", (cls) => {
+  const html = renderToStaticMarkup(
+    <DccSheetSpell
+      index={0}
+      characterClass={cls}
+      name="Sleep"
+      note=""
+      markdown=""
+      loading={false}
+      requestRules={() => {}}
+      lostForDay
+    />
+  );
   if (cls === "cleric") expect(html).not.toContain("checkbox");
   else expect(html).toMatch(/type="checkbox"[^>]*disabled=""[^>]*checked=""/);
 });
 
-it.each([["1–7", "1–7"], ["1-4", "1–4"], ["", "1"], ["special", "special"]])("reads existing disapproval %s", (value, expected) => {
+it.each([
+  ["1–7", "1–7"],
+  ["1-4", "1–4"],
+  ["", "1"],
+  ["special", "special"]
+])("reads existing disapproval %s", (value, expected) => {
   const view = renderToStaticMarkup(<DccDisapprovalTracker id="range" value={value} />);
   expect(view).toContain(">" + expected + "</output>");
   expect(view).not.toContain("<button");

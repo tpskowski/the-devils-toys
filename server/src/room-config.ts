@@ -63,7 +63,11 @@ export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
       hint: `Optional content for ${definition.name}`,
       enabled: true
     });
-  if (room.archived && definition.composition && roomSystemConfiguration(room.id)?.resolved.configuration.modules.length)
+  if (
+    room.archived &&
+    definition.composition &&
+    roomSystemConfiguration(room.id)?.resolved.configuration.modules.length
+  )
     sections.push({
       id: "module-cleanup",
       label: "Module cleanup",

@@ -13,10 +13,19 @@ export function readEntries(value: unknown, stringSpellNames = false): Character
   if (!Array.isArray(value)) return [];
 
   return value.flatMap((item) => {
-    if (typeof item === "string") return item.trim() ? [stringSpellNames ? { title: item, text: "" } : { title: "", text: item }] : [];
+    if (typeof item === "string")
+      return item.trim() ? [stringSpellNames ? { title: item, text: "" } : { title: "", text: item }] : [];
     if (!item || typeof item !== "object") return [];
     const { title, text, catalogueId, spellSource, lostForDay } = item as Record<string, unknown>;
-    return [{ title: asText(title), text: asText(text), ...(lostForDay === true ? { lostForDay: true } : {}), ...(typeof spellSource === "string" ? { spellSource } : {}), ...(typeof catalogueId === "string" ? { catalogueId } : {}) }];
+    return [
+      {
+        title: asText(title),
+        text: asText(text),
+        ...(lostForDay === true ? { lostForDay: true } : {}),
+        ...(typeof spellSource === "string" ? { spellSource } : {}),
+        ...(typeof catalogueId === "string" ? { catalogueId } : {})
+      }
+    ];
   });
 }
 

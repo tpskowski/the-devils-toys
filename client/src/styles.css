@@ -968,7 +968,9 @@ button:disabled {
   margin-inline-start: auto;
   border: 3px double var(--accent);
   border-radius: 50%;
-  background: linear-gradient(var(--accent), var(--accent)) center / 8px 8px no-repeat, var(--surface);
+  background:
+    linear-gradient(var(--accent), var(--accent)) center / 8px 8px no-repeat,
+    var(--surface);
   transform: rotate(45deg);
   pointer-events: none;
 }

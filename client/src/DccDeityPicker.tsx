@@ -1,6 +1,12 @@
 import { useMemo } from "react";
 
-export function DccDeityPicker({ alignment, names, markdown, selected, onSelect }: {
+export function DccDeityPicker({
+  alignment,
+  names,
+  markdown,
+  selected,
+  onSelect
+}: {
   alignment: string;
   names: string[];
   markdown: string;
@@ -26,8 +32,14 @@ export function DccDeityPicker({ alignment, names, markdown, selected, onSelect 
       <div className="dcc-faith-options">
         {names.map((name) => (
           <label className="dcc-alignment-option" key={name}>
-            <input type="radio" name="cleric-deity" value={name}
-              checked={selected === name} onChange={() => onSelect(name)} required />
+            <input
+              type="radio"
+              name="cleric-deity"
+              value={name}
+              checked={selected === name}
+              onChange={() => onSelect(name)}
+              required
+            />
             <strong>{name}</strong>
             {descriptions.has(name) && <span>{descriptions.get(name)}</span>}
           </label>

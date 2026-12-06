@@ -203,12 +203,7 @@ export function SheetMeter({
           </g>
         </svg>
         {bulletTarget !== undefined && (
-          <div
-            ref={bulletEscapeRef}
-            className="meter-check-confirm"
-            role="alertdialog"
-            aria-label="Set Lethal Bullets"
-          >
+          <div ref={bulletEscapeRef} className="meter-check-confirm" role="alertdialog" aria-label="Set Lethal Bullets">
             <p>Set Lethal Bullets to {bulletLabel(bulletTarget)}?</p>
             <button
               type="button"

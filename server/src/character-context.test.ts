@@ -672,9 +672,16 @@ it("permits a compatible actor in encounters and rejects the same actor in a roo
 });
 
 it("places a new NPC on the map when the opposing side has a system-specific id", async () => {
-  registerSystem({ ...fixture, initiative: { ...fixture.initiative, sides: [
-    { id: "party", label: "Party" }, { id: "opponents", label: "Opponents" }
-  ] } });
+  registerSystem({
+    ...fixture,
+    initiative: {
+      ...fixture.initiative,
+      sides: [
+        { id: "party", label: "Party" },
+        { id: "opponents", label: "Opponents" }
+      ]
+    }
+  });
   try {
     const root = `/rooms/${coreRoom}/encounters`;
     const created = await request(root, "POST", { name: "Map placement" }, 821);

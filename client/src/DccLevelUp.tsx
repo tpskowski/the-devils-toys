@@ -38,7 +38,14 @@ export function LuckyWeaponHelp({ text, modifier }: { text: string; modifier?: n
   const template = text.includes("{modifier}") ? text : text.replace("at level 1", "at level 1 {modifier}");
   const [before, after] = template.split("{modifier}");
   const signed = modifier === undefined ? "—" : modifier >= 0 ? "+" + modifier : String(modifier);
-  return <small>{before}{after === undefined && " "}<strong className="dcc-luck-modifier">({signed})</strong>{after}</small>;
+  return (
+    <small>
+      {before}
+      {after === undefined && " "}
+      <strong className="dcc-luck-modifier">({signed})</strong>
+      {after}
+    </small>
+  );
 }
 
 export function DccXpTarget({ sheet, thresholds }: { sheet: Sheet; thresholds: number[] }) {
@@ -69,7 +76,12 @@ export function DccLevelButton({
   const target = level === undefined ? undefined : rules.xp[level];
   const survivor = rules.creation.survivorPromotion && gm && level === 0 && xp < rules.xp[0];
   return (
-    <button className="secondary-button" type="button" disabled={busy || (!survivor && target !== undefined && xp < target)} onClick={onOpen}>
+    <button
+      className="secondary-button"
+      type="button"
+      disabled={busy || (!survivor && target !== undefined && xp < target)}
+      onClick={onOpen}
+    >
       <ArrowUp size={16} aria-hidden="true" />
       {survivor ? "Promote funnel survivor" : "Level up"}
     </button>
@@ -132,7 +144,16 @@ export function DccLevelUp({
   const [step, setStep] = useState<"class" | "deity" | "spells">("class");
   const choosingFaith = promotion && Boolean(definition?.rows[0].divineSpells);
   const deities = rules.deities[alignment]?.names ?? [];
-  const [weapon, setWeapon] = useState(() => weaponTypes.find((name) => name.toLowerCase() === String(sheet.luckyWeapon ?? "").trim().toLowerCase()) ?? "");
+  const [weapon, setWeapon] = useState(
+    () =>
+      weaponTypes.find(
+        (name) =>
+          name.toLowerCase() ===
+          String(sheet.luckyWeapon ?? "")
+            .trim()
+            .toLowerCase()
+      ) ?? ""
+  );
   const [luckySpell, setLuckySpell] = useState("");
   const [spellOptions, setSpellOptions] = useState<string[]>([]);
   const [grantMode, setGrantMode] = useState("random");
@@ -141,12 +162,16 @@ export function DccLevelUp({
   const [editedRolls, setEditedRolls] = useState<Record<number, string[]>>({});
   const [customGrants, setCustomGrants] = useState<Record<number, string>>({});
   const selectedAt = (i: number) => {
-    if (grantMode === "custom") return (customGrants[i] ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
+    if (grantMode === "custom")
+      return (customGrants[i] ?? "")
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
     if (grantMode === "choose") return grants[i] ?? [];
     return (grantMode === "editRandom" && editedRolls[i]) || randomGrants[i] || [];
   };
   const knownSpells = Array.isArray(sheet.spells)
-    ? sheet.spells.map((spell) => spellKey(String(typeof spell === "string" ? spell : spell?.title ?? "")))
+    ? sheet.spells.map((spell) => spellKey(String(typeof spell === "string" ? spell : (spell?.title ?? ""))))
     : [];
   const castingAbility = definition?.promotion.castingAbility;
   const canCast = castingAbility && rules.magic[(dccInteger(sheet[castingAbility]) ?? 0) - 3]?.maximum;
@@ -154,36 +179,59 @@ export function DccLevelUp({
   if (promotion && slots.length) slots[0] = Math.max(0, slots[0] - knownSpells.length);
   const spellLevels = slots.map((count, i) => ({ count, i })).filter(({ count }) => count > 0);
   const laterGrants = !promotion && spellLevels.length > 0;
-  const incompleteGrants = spellLevels.some(({ count, i }) => promotion ? !selectedAt(i).length : selectedAt(i).length !== count);
+  const incompleteGrants = spellLevels.some(({ count, i }) =>
+    promotion ? !selectedAt(i).length : selectedAt(i).length !== count
+  );
   const wizardStep = usesDccArcanePicker(cls) && Boolean(canCast);
   const [wizard, setWizard] = useState<DccWizardSelection>();
   const [wizardPicks, setWizardPicks] = useState<string[]>();
   const [learnedForms, setLearnedForms] = useState<Record<string, string>>({});
-  const learning = promotion ? (wizardPicks ?? wizard?.starting ?? []).map(name => ({ name, rank: 1 }))
-    : (wizard?.checks ?? []).filter(c => c.die + c.modifier >= 10 + c.rank);
-  const patronSlot = (name: string, rank: number) => name === rules.creation.dependentSpell ||
-    name === rules.creation.dependentSpell + " (level " + rank + ")";
-  const missingGrant = wizardStep && learning.some(({ name, rank }) => patronSlot(name, rank) && !learnedForms[name]?.trim());
+  const learning = promotion
+    ? (wizardPicks ?? wizard?.starting ?? []).map((name) => ({ name, rank: 1 }))
+    : (wizard?.checks ?? []).filter((c) => c.die + c.modifier >= 10 + c.rank);
+  const patronSlot = (name: string, rank: number) =>
+    name === rules.creation.dependentSpell || name === rules.creation.dependentSpell + " (level " + rank + ")";
+  const missingGrant =
+    wizardStep && learning.some(({ name, rank }) => patronSlot(name, rank) && !learnedForms[name]?.trim());
   const missingForm = wizardStep && learning.some(({ name }) => dccReverseForms[name] && !learnedForms[name]);
-  const invalidStarting = promotion && wizardStep && wizard && wizardPicks &&
-    (wizardPicks.length !== wizard.starting.length || (wizardPicks.includes(rules.creation.dependentSpell) && !definition?.promotion.freePatronPair
-      && ![...wizardPicks, ...knownSpells].some(n => spellKey(n) === spellKey(rules.creation.pairedSpells[0]))));
-  const luckyOptions = wizardStep && wizard
-    ? [...new Set([...spellOptions.filter(name => !wizard.starting.includes(name)), ...(wizardPicks ?? wizard.starting)])]
-    : spellOptions;
+  const invalidStarting =
+    promotion &&
+    wizardStep &&
+    wizard &&
+    wizardPicks &&
+    (wizardPicks.length !== wizard.starting.length ||
+      (wizardPicks.includes(rules.creation.dependentSpell) &&
+        !definition?.promotion.freePatronPair &&
+        ![...wizardPicks, ...knownSpells].some((n) => spellKey(n) === spellKey(rules.creation.pairedSpells[0]))));
+  const luckyOptions =
+    wizardStep && wizard
+      ? [
+          ...new Set([
+            ...spellOptions.filter((name) => !wizard.starting.includes(name)),
+            ...(wizardPicks ?? wizard.starting)
+          ])
+        ]
+      : spellOptions;
   const selectedLuckySpell = luckyOptions.includes(luckySpell) ? luckySpell : "";
   const [hpRolls, setHpRolls] = useState<Record<string, number>>({});
   const hpKey = level + ":" + definition?.hitDie;
   const hp = hpRolls[hpKey];
   useEffect(() => {
     let active = true;
-    api<{ level: number; sides: number; result: number }[]>(endpoint + "/hp-roll").then((records) => {
-      if (!active) return;
-      if (!Array.isArray(records)) throw new Error("The server could not load saved HP rolls. Check that the client and server builds match.");
-      const saved = Object.fromEntries(records.map((r) => [r.level + ":" + r.sides, r.result]));
-      setHpRolls((old) => ({ ...saved, ...old }));
-    }).catch((cause: Error) => { if (active) setError(cause.message); });
-    return () => { active = false; };
+    api<{ level: number; sides: number; result: number }[]>(endpoint + "/hp-roll")
+      .then((records) => {
+        if (!active) return;
+        if (!Array.isArray(records))
+          throw new Error("The server could not load saved HP rolls. Check that the client and server builds match.");
+        const saved = Object.fromEntries(records.map((r) => [r.level + ":" + r.sides, r.result]));
+        setHpRolls((old) => ({ ...saved, ...old }));
+      })
+      .catch((cause: Error) => {
+        if (active) setError(cause.message);
+      });
+    return () => {
+      active = false;
+    };
   }, [endpoint]);
   const [customTitle, setCustomTitle] = useState(String(sheet.title ?? ""));
   const [seed] = useState(() =>
@@ -205,7 +253,11 @@ export function DccLevelUp({
       form!.removeAttribute("data-split-review");
       const rows = Array.from(form!.querySelectorAll<HTMLTableRowElement>("tbody tr"));
       let split = 0;
-      if (window.matchMedia("(min-width: 900px)").matches && rows.length > 1 && modal!.scrollHeight > modal!.clientHeight + 1) {
+      if (
+        window.matchMedia("(min-width: 900px)").matches &&
+        rows.length > 1 &&
+        modal!.scrollHeight > modal!.clientHeight + 1
+      ) {
         const heights = rows.map((row) => row.offsetHeight);
         const half = heights.reduce((sum, height) => sum + height, 0) / 2;
         let cumulative = 0;
@@ -251,11 +303,15 @@ export function DccLevelUp({
     seed,
     luckyWeapon: promotion && definition?.promotion.luckyWeapon ? weapon : undefined,
     deity: promotion && definition?.rows[0].divineSpells ? deity : undefined,
-    luckySpell: promotion && definition?.promotion.luckySpell && (!wizardStep || step === "spells") ? (learnedForms[selectedLuckySpell]?.trim() || selectedLuckySpell) : undefined,
+    luckySpell:
+      promotion && definition?.promotion.luckySpell && (!wizardStep || step === "spells")
+        ? learnedForms[selectedLuckySpell]?.trim() || selectedLuckySpell
+        : undefined,
     learnedForms: wizardStep && step === "spells" ? learnedForms : undefined,
     wizardStarting: wizardStep && promotion && step === "spells" ? wizardPicks : undefined,
     divineGrants: choosingFaith && spellLevels.length ? selectedAt(0) : undefined,
-    divineGrantsByLevel: laterGrants && step === "spells" ? slots.map((count, i) => count ? selectedAt(i) : []) : undefined
+    divineGrantsByLevel:
+      laterGrants && step === "spells" ? slots.map((count, i) => (count ? selectedAt(i) : [])) : undefined
   });
   async function rollHitDie() {
     const result = await api<{ hpRoll: number }>(endpoint + "/hp-roll", {
@@ -283,7 +339,8 @@ export function DccLevelUp({
     setError("");
     try {
       const result = await api<DccWizardSelection>(endpoint, {
-        method: "POST", body: JSON.stringify({ choices: choices(), studySpell: { name, rank } })
+        method: "POST",
+        body: JSON.stringify({ choices: choices(), studySpell: { name, rank } })
       });
       setWizard(result);
     } catch (cause) {
@@ -304,7 +361,10 @@ export function DccLevelUp({
     try {
       const selection = choices();
       if (!preview && wizardStep && step === "class") {
-        const rolled = await api<DccLevelPreview>(endpoint, { method: "POST", body: JSON.stringify({ choices: selection }) });
+        const rolled = await api<DccLevelPreview>(endpoint, {
+          method: "POST",
+          body: JSON.stringify({ choices: selection })
+        });
         if (!rolled.wizard) throw new Error("The server did not return wizard spell choices.");
         if (JSON.stringify(wizard?.starting) !== JSON.stringify(rolled.wizard.starting)) setWizardPicks(undefined);
         setSpellOptions(rolled.spells);
@@ -316,9 +376,12 @@ export function DccLevelUp({
         if (choosingFaith && !deities.includes(deity)) return;
         // Use the same seeded server preview that will be reviewed and confirmed.
         const rolled = await api<DccLevelPreview>(endpoint, {
-          method: "POST", body: JSON.stringify({ choices: { ...selection, divineGrants: undefined } })
+          method: "POST",
+          body: JSON.stringify({ choices: { ...selection, divineGrants: undefined } })
         });
-        const nextRoll = choosingFaith ? [rolled.spells.filter((name) => !knownSpells.includes(spellKey(name)))] : rolled.divineRolls ?? [];
+        const nextRoll = choosingFaith
+          ? [rolled.spells.filter((name) => !knownSpells.includes(spellKey(name)))]
+          : (rolled.divineRolls ?? []);
         if (JSON.stringify(nextRoll) !== JSON.stringify(randomGrants)) {
           setEditedRolls({});
         }
@@ -344,20 +407,48 @@ export function DccLevelUp({
   }
   const currentLuckModifier = dccSheetModifier(sheet, "luck", rules.modifiers);
   const luckySpellPicker = promotion && definition?.promotion.luckySpell && luckyOptions.length > 0 && (
-    <label>Lucky first-level spell (optional)
-      <select value={selectedLuckySpell} onChange={event => { setLuckySpell(event.target.value); setPreview(undefined); }}>
+    <label>
+      Lucky first-level spell (optional)
+      <select
+        value={selectedLuckySpell}
+        onChange={(event) => {
+          setLuckySpell(event.target.value);
+          setPreview(undefined);
+        }}
+      >
         <option value="">None</option>
-        {luckyOptions.map(name => <option key={name} value={name}>{learnedForms[name]?.trim() || name}</option>)}
+        {luckyOptions.map((name) => (
+          <option key={name} value={name}>
+            {learnedForms[name]?.trim() || name}
+          </option>
+        ))}
       </select>
-      <small>Your current Luck modifier stays with this spell as your Luck changes. This bonus will be <strong className="dcc-luck-modifier">{currentLuckModifier === undefined ? "—" : currentLuckModifier > 0 ? "+" + currentLuckModifier : currentLuckModifier}</strong>.</small>
+      <small>
+        Your current Luck modifier stays with this spell as your Luck changes. This bonus will be{" "}
+        <strong className="dcc-luck-modifier">
+          {currentLuckModifier === undefined
+            ? "—"
+            : currentLuckModifier > 0
+              ? "+" + currentLuckModifier
+              : currentLuckModifier}
+        </strong>
+        .
+      </small>
     </label>
   );
   const spellStep = !preview && step === "spells";
   const actions = (
     <div className={spellStep ? "dcc-level-buttons dcc-spell-navigation" : "dcc-level-buttons"}>
       {!preview && step !== "class" && (
-        <button className="secondary-button" type="button" disabled={busy}
-          onClick={() => { setStep(step === "spells" && choosingFaith ? "deity" : "class"); setError(""); }}>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setStep(step === "spells" && choosingFaith ? "deity" : "class");
+            setError("");
+          }}
+        >
           Back
         </button>
       )}
@@ -366,20 +457,37 @@ export function DccLevelUp({
           Edit choices
         </button>
       )}
-      <button className="primary-button" type="submit" form={formId} disabled={busy || hp === undefined || !eligible || !definition || !available(String(cls))
-        || (step === "deity" && !deities.includes(deity))
-        || (step === "spells" && (incompleteGrants || missingGrant || missingForm || Boolean(invalidStarting)))}>
-        {!preview && choosingFaith && step === "class" ? "Pick deity"
-          : !preview && step === "class" && wizardStep ? promotion ? "Pick spells" : "Study spells"
-          : !preview && (step === "deity" || (laterGrants && step === "class")) ? "Pick spells"
-          : !preview && step === "spells" ? "Preview level up"
-          : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
-          ? preview
-            ? "Confirm class"
-            : "Preview class"
-          : preview
-            ? "Apply level " + preview.level
-            : "Preview level up"}
+      <button
+        className="primary-button"
+        type="submit"
+        form={formId}
+        disabled={
+          busy ||
+          hp === undefined ||
+          !eligible ||
+          !definition ||
+          !available(String(cls)) ||
+          (step === "deity" && !deities.includes(deity)) ||
+          (step === "spells" && (incompleteGrants || missingGrant || missingForm || Boolean(invalidStarting)))
+        }
+      >
+        {!preview && choosingFaith && step === "class"
+          ? "Pick deity"
+          : !preview && step === "class" && wizardStep
+            ? promotion
+              ? "Pick spells"
+              : "Study spells"
+            : !preview && (step === "deity" || (laterGrants && step === "class"))
+              ? "Pick spells"
+              : !preview && step === "spells"
+                ? "Preview level up"
+                : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
+                  ? preview
+                    ? "Confirm class"
+                    : "Preview class"
+                  : preview
+                    ? "Apply level " + preview.level
+                    : "Preview level up"}
       </button>
     </div>
   );
@@ -387,28 +495,42 @@ export function DccLevelUp({
   return (
     <Modal
       headerAction={spellStep && actions}
-      titleAction={spellStep && (
-        wizardStep ? <DccRuleBook label={title(String(cls)) + " spell selection"}><p>A starting {cls} rolls spells using Table 5-8.
-          The judge may allow up to half the rolls to be replaced. At later levels choose an eligible spell level,
-          then study a discovered spell or a random candidate. After at least one week per spell level,
-          roll d20 + caster level + Intelligence modifier against DC 10 + spell level.
-          A failed spell can be attempted again after gaining another level.</p></DccRuleBook> :
-        <DccRuleBook label="Cleric spell selection">
-          <p>Your deity determines which spells you can receive. Table 1-5 gives the number of spells
-              a cleric knows at each spell level. You keep your existing spells and receive new grants
-              where that number increases, up to the spell level your Personality allows.</p>
-        </DccRuleBook>
-      )}
+      titleAction={
+        spellStep &&
+        (wizardStep ? (
+          <DccRuleBook label={title(String(cls)) + " spell selection"}>
+            <p>
+              A starting {cls} rolls spells using Table 5-8. The judge may allow up to half the rolls to be replaced. At
+              later levels choose an eligible spell level, then study a discovered spell or a random candidate. After at
+              least one week per spell level, roll d20 + caster level + Intelligence modifier against DC 10 + spell
+              level. A failed spell can be attempted again after gaining another level.
+            </p>
+          </DccRuleBook>
+        ) : (
+          <DccRuleBook label="Cleric spell selection">
+            <p>
+              Your deity determines which spells you can receive. Table 1-5 gives the number of spells a cleric knows at
+              each spell level. You keep your existing spells and receive new grants where that number increases, up to
+              the spell level your Personality allows.
+            </p>
+          </DccRuleBook>
+        ))
+      }
       showEyebrow={Boolean(preview) || step !== "spells"}
       title={
         preview
           ? "Review level " + preview.level + " · " + title(String(cls))
-          : step === "deity" ? "Pick deity"
-          : step === "spells" && wizardStep ? (promotion ? "Starting spells · " : "Study spells · ") + title(String(cls))
-          : step === "spells" ? `${spellLevels.length === 1 ? "Level " + (spellLevels[0].i + 1) + " spells" : "Spell grants"} - ${deity || "Cleric"} (${title(alignment)})`
-          : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
-            ? "Build your level 1 class"
-            : sheet.dccBuildLevel === 2 ? "Build your level 2 character" : "Level up"
+          : step === "deity"
+            ? "Pick deity"
+            : step === "spells" && wizardStep
+              ? (promotion ? "Starting spells · " : "Study spells · ") + title(String(cls))
+              : step === "spells"
+                ? `${spellLevels.length === 1 ? "Level " + (spellLevels[0].i + 1) + " spells" : "Spell grants"} - ${deity || "Cleric"} (${title(alignment)})`
+                : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
+                  ? "Build your level 1 class"
+                  : sheet.dccBuildLevel === 2
+                    ? "Build your level 2 character"
+                    : "Level up"
       }
       onClose={() => {
         if (!busy) onClose();
@@ -423,7 +545,6 @@ export function DccLevelUp({
           void submit();
         }}
       >
-
         {!preview && step === "class" && (
           <fieldset className="dcc-level-choices" disabled={busy}>
             {dccCurrentLevel(sheet) === undefined && (
@@ -529,7 +650,9 @@ export function DccLevelUp({
                 Lucky weapon
                 <select required value={weapon} onChange={(e) => setWeapon(e.target.value)}>
                   <option value="">Choose a weapon type</option>
-                  {weaponTypes.map((name) => <option key={name}>{name}</option>)}
+                  {weaponTypes.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
                 </select>
                 <LuckyWeaponHelp text={rules.creation.luckyWeaponHelp} modifier={currentLuckModifier} />
               </label>
@@ -540,8 +663,14 @@ export function DccLevelUp({
                   HP roll · d{definition.hitDie}
                   <output aria-live="polite">{hp ?? "Not rolled"}</output>
                 </label>
-                <button className="secondary-button" type="button" disabled={hp !== undefined || level === undefined || busy} onClick={() => void rollHp()}
-                  aria-label={`Roll d${definition.hitDie}`} title={`Roll d${definition.hitDie}`}>
+                <button
+                  className="secondary-button"
+                  type="button"
+                  disabled={hp !== undefined || level === undefined || busy}
+                  onClick={() => void rollHp()}
+                  aria-label={`Roll d${definition.hitDie}`}
+                  title={`Roll d${definition.hitDie}`}
+                >
                   Roll <DieIcon sides={definition.hitDie} />
                 </button>
               </div>
@@ -554,29 +683,64 @@ export function DccLevelUp({
           </fieldset>
         )}
         {!preview && step === "deity" && (
-          <DccDeityPicker alignment={alignment} names={deities} markdown={rulesMarkdown}
-            selected={deity} onSelect={setDeity} />
+          <DccDeityPicker
+            alignment={alignment}
+            names={deities}
+            markdown={rulesMarkdown}
+            selected={deity}
+            onSelect={setDeity}
+          />
         )}
         {!preview && step === "spells" && wizardStep && wizard && (
-          <DccWizardSpellPicker data={wizard} starting={promotion} markdown={rulesMarkdown} picks={wizardPicks}
-            forms={{ values: learnedForms, choose: (name, form) => setLearnedForms(old => ({ ...old, [name]: form })) }}
-            setPicks={setWizardPicks} attempt={attemptStudy} busy={busy}
-            pair={rules.creation.pairedSpells} dependent={rules.creation.dependentSpell} freePair={definition?.promotion.freePatronPair}>
+          <DccWizardSpellPicker
+            data={wizard}
+            starting={promotion}
+            markdown={rulesMarkdown}
+            picks={wizardPicks}
+            forms={{
+              values: learnedForms,
+              choose: (name, form) => setLearnedForms((old) => ({ ...old, [name]: form }))
+            }}
+            setPicks={setWizardPicks}
+            attempt={attemptStudy}
+            busy={busy}
+            pair={rules.creation.pairedSpells}
+            dependent={rules.creation.dependentSpell}
+            freePair={definition?.promotion.freePatronPair}
+          >
             {learning.map(({ name, rank }) => {
-              const update = (value: string) => setLearnedForms(previous => ({ ...previous, [name]: value }));
-              if (patronSlot(name, rank)) return <label key={name}>Spell granted by your patron (level {rank})
-                <input maxLength={160} list={`dcc-patron-spells-${rank}`} value={learnedForms[name] ?? ""}
-                  placeholder="Choose or enter the judge’s grant" onChange={e => update(e.target.value)} />
-                <datalist id={`dcc-patron-spells-${rank}`}>{dccPatronGrants.map(({ patron, spells }) =>
-                  <option key={patron} value={spells[rank - 1]}>{patron}</option>)}</datalist>
-              </label>;
+              const update = (value: string) => setLearnedForms((previous) => ({ ...previous, [name]: value }));
+              if (patronSlot(name, rank))
+                return (
+                  <label key={name}>
+                    Spell granted by your patron (level {rank})
+                    <input
+                      maxLength={160}
+                      list={`dcc-patron-spells-${rank}`}
+                      value={learnedForms[name] ?? ""}
+                      placeholder="Choose or enter the judge’s grant"
+                      onChange={(e) => update(e.target.value)}
+                    />
+                    <datalist id={`dcc-patron-spells-${rank}`}>
+                      {dccPatronGrants.map(({ patron, spells }) => (
+                        <option key={patron} value={spells[rank - 1]}>
+                          {patron}
+                        </option>
+                      ))}
+                    </datalist>
+                  </label>
+                );
               return null;
             })}
             {luckySpellPicker}
           </DccWizardSpellPicker>
         )}
         {!preview && step === "spells" && !wizardStep && (
-          <fieldset className="dcc-level-choices dcc-class-picker dcc-spell-step" aria-label="Spell grants" disabled={busy}>
+          <fieldset
+            className="dcc-level-choices dcc-class-picker dcc-spell-step"
+            aria-label="Spell grants"
+            disabled={busy}
+          >
             <div className="dcc-spell-toolbar">
               {spellLevels.length > 0 && (
                 <label className="dcc-grant-mode">
@@ -592,24 +756,50 @@ export function DccLevelUp({
             </div>
             {spellLevels.map(({ count, i }) => {
               const selected = selectedAt(i);
-              return <section key={i}>
-                {!promotion && <h3>Level {i + 1} spells · {selected.length} of {count} selected</h3>}
-                {grantMode === "custom" ? (
-                  <label>Judge-granted spells · one per line
-                    <textarea required value={customGrants[i] ?? ""} onChange={(event) =>
-                      setCustomGrants({ ...customGrants, [i]: event.target.value })} />
-                  </label>
-                ) : <>
-                  {promotion && grantMode !== "random" && <small>{selected.length} of {count} selected. Only selected spells will be granted.</small>}
-                  <DccClericSpellList markdown={rulesMarkdown} level={i + 1}
-                    names={i === 0 ? rules.clericSpells : undefined} known={knownSpells}
-                    choosing={grantMode !== "random"} selected={selected} limit={count}
-                    onChange={(next) => grantMode === "editRandom"
-                      ? setEditedRolls({ ...editedRolls, [i]: next }) : setGrants({ ...grants, [i]: next })}
-                  />
-                  {grantMode === "random" && selected.length < count && <p>Use custom grants to fill the remaining spells.</p>}
-                </>}
-              </section>;
+              return (
+                <section key={i}>
+                  {!promotion && (
+                    <h3>
+                      Level {i + 1} spells · {selected.length} of {count} selected
+                    </h3>
+                  )}
+                  {grantMode === "custom" ? (
+                    <label>
+                      Judge-granted spells · one per line
+                      <textarea
+                        required
+                        value={customGrants[i] ?? ""}
+                        onChange={(event) => setCustomGrants({ ...customGrants, [i]: event.target.value })}
+                      />
+                    </label>
+                  ) : (
+                    <>
+                      {promotion && grantMode !== "random" && (
+                        <small>
+                          {selected.length} of {count} selected. Only selected spells will be granted.
+                        </small>
+                      )}
+                      <DccClericSpellList
+                        markdown={rulesMarkdown}
+                        level={i + 1}
+                        names={i === 0 ? rules.clericSpells : undefined}
+                        known={knownSpells}
+                        choosing={grantMode !== "random"}
+                        selected={selected}
+                        limit={count}
+                        onChange={(next) =>
+                          grantMode === "editRandom"
+                            ? setEditedRolls({ ...editedRolls, [i]: next })
+                            : setGrants({ ...grants, [i]: next })
+                        }
+                      />
+                      {grantMode === "random" && selected.length < count && (
+                        <p>Use custom grants to fill the remaining spells.</p>
+                      )}
+                    </>
+                  )}
+                </section>
+              );
             })}
             {!spellLevels.length && <p>No additional spell slots are available.</p>}
           </fieldset>
@@ -621,26 +811,28 @@ export function DccLevelUp({
               {preview.stamina}, birth augur {preview.augur}.
             </p>
             <div className="dcc-review-tables">
-              {(splitAt ? [preview.changes.slice(0, splitAt), preview.changes.slice(splitAt)] : [preview.changes]).map((changes, index) => (
-                <table key={index}>
-                  <thead>
-                    <tr>
-                      <th>Sheet field</th>
-                      <th>Before</th>
-                      <th>After</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {changes.map((change) => (
-                      <tr key={change.key}>
-                        <th scope="row">{change.label}</th>
-                        <td>{display(change.before)}</td>
-                        <td>{display(change.after)}</td>
+              {(splitAt ? [preview.changes.slice(0, splitAt), preview.changes.slice(splitAt)] : [preview.changes]).map(
+                (changes, index) => (
+                  <table key={index}>
+                    <thead>
+                      <tr>
+                        <th>Sheet field</th>
+                        <th>Before</th>
+                        <th>After</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ))}
+                    </thead>
+                    <tbody>
+                      {changes.map((change) => (
+                        <tr key={change.key}>
+                          <th scope="row">{change.label}</th>
+                          <td>{display(change.before)}</td>
+                          <td>{display(change.after)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              )}
             </div>
             {!preview.wizard && preview.study.some((group) => group.length) && (
               <details>
@@ -658,9 +850,13 @@ export function DccLevelUp({
             {preview.notes.length > 0 && (
               <ul>
                 {preview.notes.map((note) =>
-                  divineWeapons && note === `${rules.creation.notes.divine} ${divineWeapons}`
-                    ? <DccClericReview key={note} weapons={divineWeapons} />
-                    : <li key={note}><DccCitedNote note={note} markdown={rulesMarkdown} roomId={roomId} /></li>
+                  divineWeapons && note === `${rules.creation.notes.divine} ${divineWeapons}` ? (
+                    <DccClericReview key={note} weapons={divineWeapons} />
+                  ) : (
+                    <li key={note}>
+                      <DccCitedNote note={note} markdown={rulesMarkdown} roomId={roomId} />
+                    </li>
+                  )
                 )}
               </ul>
             )}

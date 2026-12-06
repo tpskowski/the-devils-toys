@@ -56,7 +56,12 @@ import {
 } from "./core-protection.js";
 import { applyCoreProtection } from "@devils-toys/shared";
 import { publicMessage, privateRollMessage } from "./chat-messages.js";
-import { freeRollForRoom, roomHasSupplements, roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
+import {
+  freeRollForRoom,
+  roomHasSupplements,
+  roomSystemConfiguration,
+  systemCompositionRouter
+} from "./system-composition.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { resolveSystemConfiguration } from "@devils-toys/shared";
 import { systemSoundRouter } from "./system-sounds.js";
