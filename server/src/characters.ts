@@ -1,3 +1,4 @@
+import { throwMercurialDice } from "./dcc-mercurial-dice.js";
 import { manualDccBuild } from "./dcc-manual-build.js";
 import type { DccAdvancement } from "@devils-toys/shared";
 import { randomInt } from "node:crypto";
@@ -429,15 +430,46 @@ function manualRoomBuild(
     classField?.options?.map((option) => option.value)
   );
 }
-characterRouter.post("/rooms/:roomId/manual-build-preview", requireAuth, (req: AuthedRequest, res) => {
+characterRouter.post("/rooms/:roomId/manual-build-preview", requireAuth, async (req: AuthedRequest, res) => {
   const room = Number(req.params.roomId);
   const context = roomContext(req.account!.id, room);
   if (!context) return res.status(404).json({ error: "Room not found." });
-  const input = z.object({ level: buildTarget, answers: manualAnswers }).safeParse(req.body);
+  const input = z
+    .object({
+      level: buildTarget,
+      answers: manualAnswers,
+      rollMercurialAt: z.union([z.literal(1), z.literal(2)]).optional()
+    })
+    .safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Invalid manual choices." });
   try {
-    const { fields } = manualRoomBuild(room, context, input.data.level, input.data.answers);
-    res.json({ fields });
+    const { level, answers, rollMercurialAt } = input.data;
+    let build = manualRoomBuild(room, context, level, answers);
+    const rolled: Record<string, number> = {};
+    const rolls: DiceResult[] = [];
+    if (rollMercurialAt) {
+      // Resolving 99 or 00 introduces follow-up dice. Keep resolving that batch in this request.
+      for (;;) {
+        const pending = build.fields.filter(
+          (f) =>
+            f.level === rollMercurialAt &&
+            /^Mercurial (magic|extra): /.test(f.label) &&
+            answers[f.key] === undefined &&
+            rolled[f.key] === undefined
+        );
+        if (!pending.length) break;
+        const batch = await throwMercurialDice(room, req.account!.id, new Map(pending.map((f) => [f.key, f.max!])));
+        Object.assign(rolled, Object.fromEntries(batch.values));
+        rolls.push(...batch.rolls);
+        build = manualRoomBuild(room, context, level, { ...answers, ...rolled });
+      }
+    }
+    res.json({
+      fields: build.fields,
+      mercurial: build.mercurial,
+      rolled,
+      diceAnimations: rolls.flatMap((roll) => presentDice(room, req.account!.id, roll, "roller", "Mercurial magic"))
+    });
   } catch (error) {
     res.status(400).json({ error: (error as Error).message });
   }

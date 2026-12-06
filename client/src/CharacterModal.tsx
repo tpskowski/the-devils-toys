@@ -7,6 +7,7 @@ import { DccInstafunnel } from "./DccInstafunnel";
 import { sheetEntryLayout } from "./sheet-entry-layout";
 import { SheetRuleContext } from "./DccRuleBook";
 import { dccNameParts, dccSheetName } from "./dcc-sheet-name";
+import { DccSpellCast } from "./DccSpellCast";
 import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
 import { DccCriticalTableBook } from "./DccCriticalTableBook";
 import { CharacterDeleteDialog } from "./CharacterDeleteDialog";
@@ -476,6 +477,7 @@ export function CharacterModal({
   }, [revision]);
 
   const needsRules = Boolean(
+    manualLevel !== undefined ||
     (activeRule && !activeRule.id.startsWith("inline-")) ||
     building ||
     coreBuildOpen ||
@@ -1447,6 +1449,28 @@ export function CharacterModal({
                     name={name}
                     note={entry.text}
                     characterClass={sheet.class}
+                    castControl={
+                      selected &&
+                      canWrite &&
+                      (canRoll || (role === "gm" && selected.ownerAccountId === null)) &&
+                      ["cleric", "wizard", "elf"].includes(String(sheet.class).toLowerCase()) && (
+                        <DccSpellCast
+                          markdown={rulesMarkdown}
+                          requestRules={() => setRequestedRulesRoom(roomId)}
+                          catalogue={dccAdvancement.arcaneSpells}
+                          name={name}
+                          note={entry.text}
+                          lost={!!entry.lostForDay}
+                          sheet={sheet}
+                          modifiers={dccAdvancement.modifiers}
+                          endpoint={`/api/rooms/${roomId}/characters/${selected.id}/cast-spell`}
+                          onRolled={(message) => {
+                            onRolled(message);
+                            void keepAndClose();
+                          }}
+                        />
+                      )
+                    }
                     lostForDay={entry.lostForDay}
                     onLostChange={
                       canWrite && !busy
@@ -3177,6 +3201,7 @@ export function CharacterModal({
       )}
       {dccStartingOpen === "manual" && manualLevel !== undefined && (
         <DccManualBuild
+          markdown={rulesMarkdown}
           roomId={roomId}
           level={manualLevel}
           busy={busy}

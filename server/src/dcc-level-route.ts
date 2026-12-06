@@ -12,7 +12,8 @@ import { characterItemsFor } from "./character-items.js";
 import { advanceDcc } from "./dcc-level.js";
 import { presentDice, withRoomDice } from "./dice-3d.js";
 import { roomSystemConfiguration } from "./system-composition.js";
-import { rollDice } from "./dice.js";
+import { throwMercurialDice } from "./dcc-mercurial-dice.js";
+import { rollDice, type DiceResult } from "./dice.js";
 
 const choices = z
   .object({
@@ -39,6 +40,7 @@ const choices = z
 const request = z
   .object({
     choices,
+    rollMercurial: z.boolean().optional(),
     studySpell: z.object({ name: z.string().min(1).max(160), rank: z.number().int().min(1).max(5) }).optional(),
     confirm: z.string().length(64).optional()
   })
@@ -144,13 +146,32 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
           )
           .all(character, level) as unknown as DccStudyCheck[])
       : [];
-  const fingerprint = createHmac("sha256", secret)
-    .update(JSON.stringify([room, character, account, sheet, rules, choices, checks, accessible.row.rule_context_json]))
-    .digest("hex");
-  if (confirm && fingerprint !== confirm)
+  const readMercurial = () =>
+    db
+      .prepare(
+        "SELECT die_key, value FROM dcc_mercurial_dice WHERE character_id = ? AND current_level = ? ORDER BY die_key"
+      )
+      .all(character, level ?? -1) as unknown as { die_key: string; value: number }[];
+  const saved = new Map(readMercurial().map((row) => [row.die_key, row.value]));
+  const fingerprint = () =>
+    createHmac("sha256", secret)
+      .update(
+        JSON.stringify([
+          room,
+          character,
+          account,
+          sheet,
+          rules,
+          choices,
+          checks,
+          readMercurial(),
+          accessible.row.rule_context_json
+        ])
+      )
+      .digest("hex");
+  if (confirm && fingerprint() !== confirm)
     return res.status(409).json({ error: "The sheet or rules changed. Close and review the current character." });
   try {
-    const roll = roller(character + ":" + choices.seed);
     const currentLevel = dccCurrentLevel(sheet) ?? choices.currentLevel;
     const lockedHp =
       currentLevel === undefined ? undefined : savedHp(character, currentLevel, rules.classes[choices.class].hitDie);
@@ -162,8 +183,13 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
       !((target === 1 || target === 2) && currentLevel !== undefined && currentLevel < target)
     )
       throw new Error("Finish character creation before advancing.");
-    const calculate = () =>
-      advanceDcc(
+    const pending = new Map<string, number>();
+    const throwing = input.data.rollMercurial && !confirm && !input.data.studySpell;
+    const rolls: DiceResult[] = [];
+    let roll = roller(character + ":" + choices.seed);
+    const calculate = () => {
+      roll = roller(character + ":" + choices.seed);
+      return advanceDcc(
         rules,
         sheet,
         choices,
@@ -173,9 +199,45 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
           ? rulesMarkdown(accessible.row.system, "player", roomSystemConfiguration(room)?.resolved.configuration)
           : "",
         checks,
-        (key) => roller(JSON.stringify([accessible.row.system, character, level, key]), "dcc-wizard")
+        (key) => {
+          const fallback = roller(JSON.stringify([accessible.row.system, character, level, key]), "dcc-wizard");
+          if (!key.startsWith("mercurial:") && !key.startsWith("mercurial-extra:")) return fallback;
+          let index = 0;
+          return (sides) => {
+            const id = JSON.stringify([key, sides, index++]);
+            const value = saved.get(id);
+            if (value !== undefined) return value;
+            if (!throwing) return fallback(sides);
+            pending.set(id, sides);
+            // Follow-up dice depend on the settled parent. Discover them on the next pass.
+            return Math.ceil(sides / 2);
+          };
+        }
       );
+    };
     let advancement = calculate();
+    while (pending.size) {
+      const batch = await throwMercurialDice(room, account, pending);
+      pending.clear();
+      const latest = findAccessibleCharacter(account, room, character);
+      if (!latest || latest.row.sheet_json !== accessible.row.sheet_json)
+        throw new Error("The character changed while rolling. Reopen the level-up review.");
+      const insert = db.prepare(
+        "INSERT OR IGNORE INTO dcc_mercurial_dice (character_id,current_level,die_key,value) VALUES (?,?,?,?)"
+      );
+      let inserted = 0;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (const [key, value] of batch.values) inserted += Number(insert.run(character, level!, key, value).changes);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      if (inserted === batch.values.size) rolls.push(...batch.rolls);
+      for (const row of readMercurial()) saved.set(row.die_key, row.value);
+      advancement = calculate();
+    }
     const attempt = input.data.studySpell;
     if (attempt) {
       if (characterRules(accessible.row, room, { ...sheet, ...advancement.patch }).missingModules.length)
@@ -253,7 +315,12 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
           before: sheet[key] ?? null,
           after
         }));
-      return res.json({ ...preview, changes, fingerprint });
+      return res.json({
+        ...preview,
+        changes,
+        fingerprint: fingerprint(),
+        diceAnimations: rolls.flatMap((roll) => presentDice(room, account, roll, "roller", "Mercurial magic"))
+      });
     }
     if (preview.wizard?.unresolvedPatron) throw new Error("Choose the spell granted by your patron.");
     const result = updateCharacter(account, room, character, {

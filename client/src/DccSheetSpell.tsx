@@ -91,9 +91,11 @@ export function DccSheetSpell({
   markdown,
   loading,
   requestRules,
+  castControl,
   lostForDay = false,
   onLostChange
 }: {
+  castControl?: ReactNode;
   lostForDay?: boolean;
   onLostChange?: (lost: boolean) => void;
   index: number;
@@ -135,6 +137,7 @@ export function DccSheetSpell({
           <strong>{name}</strong>
           <ChevronDown size={16} aria-hidden="true" />
         </button>
+        {castControl}
         {usesDccArcanePicker(characterClass) && (
           <label className="dcc-spell-loss">
             <input

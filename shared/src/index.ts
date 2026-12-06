@@ -411,6 +411,8 @@ export interface ChatMessage {
   detail?: string;
   private?: boolean;
   rollVisibility?: "private" | "invisible";
+  mercurialSource?: { messageId: number; index: number; option: number; target?: string; noSpellLost?: boolean };
+  dccCast?: { characterId: number; spell: string; effects: number[]; rolledSteps?: string[] };
   meterCheck?: MeterCheckResult;
   keptMatchingResult?: KeptMatchingResult;
   createdAt: string;
@@ -1298,3 +1300,5 @@ export interface GameSystem {
 export * from "./dcc-abilities.js";
 export * from "./dcc-advancement.js";
 export * from "./dcc-spell-entries.js";
+export * from "./dcc-cleric-roll.js";
+export * from "./dcc-mercurial-actions.js";
