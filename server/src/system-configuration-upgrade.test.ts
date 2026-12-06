@@ -12,7 +12,8 @@ import { installedSystemRoot } from "./system-content.js";
 import { systemOrThrow } from "./systems.js";
 import { systemRouter } from "./system-routes.js";
 import { createRoom } from "./rooms.js";
-import { roomSystemConfiguration, setRoomSystemConfiguration } from "./system-composition.js";
+import { roomConfigRouter } from "./room-config.js";
+import { roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
 import { configurationAfterSystemUpgrade, applyRoomConfigurationUpgrade } from "./system-configuration-upgrade.js";
 import { characterRouter } from "./characters.js";
 
@@ -88,6 +89,8 @@ beforeAll(async () => {
       next();
     })
     .use(systemRouter)
+    .use(roomConfigRouter)
+    .use(systemCompositionRouter)
     .use(characterRouter);
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -140,6 +143,8 @@ it("identifies an explicitly enabled book and allows the upgrade after confirmed
     theme: "used",
     configuration: expanded
   });
+  const sections = async () => (await (await fetch(origin + "/room-config/" + room)).json()).sections;
+  expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "module-cleanup" }));
   db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?").run(room);
   const replacement = structuredClone(original);
   replacement.system.composition!.modules = replacement.system.composition!.modules.filter(
@@ -147,10 +152,19 @@ it("identifies an explicitly enabled book and allows the upgrade after confirmed
   );
   const refused = await install(replacement);
   expect(refused.ok).toBe(false);
-  expect((await refused.json()).error).toMatch(/Room Config.*Books.*Explicit campaign.*disable Extra.*confirm removal/);
-  const saved = roomSystemConfiguration(room)!;
-  expect(saved.resolved.moduleIds).toContain(expanded.modules[0]);
-  setRoomSystemConfiguration(room, { ...expanded, modules: [] }, saved.revision, true);
+  expect((await refused.json()).error).toMatch(/Room Config.*Module cleanup.*Explicit campaign.*disable Extra.*confirm removal/);
+  expect(await sections()).toContainEqual(expect.objectContaining({ id: "module-cleanup", enabled: true }));
+  expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "books" }));
+  const endpoint = origin + "/rooms/" + room + "/system-configuration";
+  const saved = await (await fetch(endpoint)).json();
+  expect(saved.configuration.modules).toEqual(expanded.modules);
+  const removed = await fetch(endpoint, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ configuration: { ...expanded, modules: [] }, revision: saved.revision, confirmRemoval: true })
+  });
+  expect(removed.status).toBe(200);
+  expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "module-cleanup" }));
   expect((await install(replacement)).status).toBe(200);
 });
 

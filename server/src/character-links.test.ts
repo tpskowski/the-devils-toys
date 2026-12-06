@@ -224,7 +224,8 @@ it("removes module-dependent avatars from the room and preserves the player-owne
   expect(row(owned.avatar.id)).toBeDefined();
   expect(row(owned.real.id)).toBeDefined();
   expect(row(pooled.avatar.id)).toBeUndefined();
-  expect(row(pooled.real.id)).toBeDefined();
+  expect(characterLink(pooled.real.id)).toBeUndefined();
+  expect(characterSheet(row(pooled.real.id))).toMatchObject({ experiences, strength: 3 });
 });
 
 it("validates shared declarations and permanently records an enabled play-mode choice", () => {

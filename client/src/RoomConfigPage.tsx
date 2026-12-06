@@ -35,6 +35,7 @@ import "./room-config.css";
 
 const sectionIcons: Record<RoomConfigSectionId, typeof Images> = {
   books: BookOpen,
+  "module-cleanup": PackageOpen,
   wiki: BookOpen,
   library: Images,
   npcs: UserRound,
@@ -323,9 +324,14 @@ export function RoomConfigPage() {
               {toggleLabels[current.enabledBy]}
             </button>
           </div>
-        ) : current?.id === "books" ? (
+        ) : current?.id === "books" || current?.id === "module-cleanup" ? (
           <div className="room-config-section">
-            <BooksConfiguration key={config.room.id} roomId={config.room.id} />
+            <BooksConfiguration
+              key={config.room.id + ":" + current.id}
+              roomId={config.room.id}
+              cleanupOnly={current.id === "module-cleanup"}
+              onChanged={() => loadConfig(config.room.id)}
+            />
           </div>
         ) : current?.id === "library" ? (
           <div className="room-config-section">

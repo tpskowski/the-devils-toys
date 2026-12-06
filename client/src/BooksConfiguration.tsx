@@ -24,7 +24,15 @@ export function roleLabel(module: SystemCompositionModule, modules: SystemCompos
   return owner ? `${module.label} — ${owner.label}` : module.label;
 }
 
-export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onChanged?: () => void | Promise<void> }) {
+export function BooksConfiguration({
+  roomId,
+  cleanupOnly = false,
+  onChanged
+}: {
+  roomId: number;
+  cleanupOnly?: boolean;
+  onChanged?: () => void | Promise<void>;
+}) {
   const [saved, setSaved] = useState<BookState>();
   const [draft, setDraft] = useState<SystemConfiguration>();
   const [error, setError] = useState("");
@@ -40,8 +48,8 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
     void load().catch((cause: Error) => setError(cause.message));
   }, [roomId]);
   const supplements = useMemo(
-    () => (saved ? roomSupplementModules(saved.declaration, saved.configuration.base) : []),
-    [saved]
+    () => (saved && !cleanupOnly ? roomSupplementModules(saved.declaration, saved.configuration.base) : []),
+    [saved, cleanupOnly]
   );
   if (!saved || !draft) return <p className="form-error">{error || "Loading supplements…"}</p>;
   const { declaration } = saved;
@@ -123,8 +131,26 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
             Base rules: <strong>{selected.base.label}</strong>.{" "}
           </>
         )}
-        Archive this room before disabling a book. Disabling it permanently removes its room assets.
+        {cleanupOnly
+          ? "Clear the modules you want to remove. Saving permanently removes their associated room content."
+          : "Archive this room before disabling a book. Disabling it permanently removes its room assets."}
       </p>
+      {cleanupOnly && (
+        <fieldset>
+          <legend>Saved modules</legend>
+          {saved.configuration.modules.map((id) => (
+            <label className="toggle-row" key={id}>
+              <span>{selected.byId.get(id)!.label}</span>
+              <input
+                type="checkbox"
+                checked={draft.modules.includes(id)}
+                disabled={busy || !saved.archived}
+                onChange={(event) => change(id, event.target.checked)}
+              />
+            </label>
+          ))}
+        </fieldset>
+      )}
       {(
         [
           ["book", "Books"],
@@ -155,7 +181,7 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
         );
       })}
       {(declaration.modes ?? [])
-        .filter((mode) => enabled.has(mode.moduleId))
+        .filter((mode) => !cleanupOnly && enabled.has(mode.moduleId))
         .map((mode) => (
           <label key={mode.id}>
             {mode.label} play mode

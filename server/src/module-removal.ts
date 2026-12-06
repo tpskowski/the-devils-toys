@@ -7,6 +7,7 @@ import {
 } from "@devils-toys/shared";
 import { all, db, one } from "./db.js";
 import { catalogKey, npcCatalog } from "./npcs.js";
+import { detachCharacterForDeletion } from "./character-links.js";
 import { characterIsAdmitted } from "./character-context.js";
 import { readItemCatalog } from "./item-catalog.js";
 import { removeStoredPortrait } from "./portrait-files.js";
@@ -115,6 +116,7 @@ export function removeModuleAssets(
     ).run(pc.id, roomId);
     db.prepare("DELETE FROM room_tags WHERE character_id = ? AND room_id = ?").run(pc.id, roomId);
     if (pc.pool) {
+      detachCharacterForDeletion(pc.id);
       db.prepare("DELETE FROM characters WHERE id = ? AND pool_room_id = ? AND owner_account_id IS NULL").run(
         pc.id,
         roomId

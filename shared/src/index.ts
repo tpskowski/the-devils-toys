@@ -135,6 +135,7 @@ export interface RoomSummary {
  */
 export const ROOM_CONFIG_SECTIONS = [
   "books",
+  "module-cleanup",
   "library",
   "wiki",
   "npcs",

@@ -87,7 +87,7 @@ export function planRoomConfigurationUpgrade(previous: GameSystem | undefined, i
     );
     if (books.length)
       actions.push(
-        `In Room Config → Books for "${room.name}", disable ${books.map((book) => book.label).join(", ")} and confirm removal before retrying the installation.`
+        `In Room Config → Module cleanup for "${room.name}", disable ${books.map((book) => book.label).join(", ")} and confirm removal before retrying the installation.`
       );
   }
   if (actions.length) throw new Error(actions.join(" "));

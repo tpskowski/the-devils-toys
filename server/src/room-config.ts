@@ -7,7 +7,7 @@ import { one } from "./db.js";
 import { configurableRoom, configurableRooms, requireRoomConfig } from "./room-config-permissions.js";
 import { systemOrThrow } from "./systems.js";
 import { systemRules } from "./system-rules.js";
-import { roomHasSupplements } from "./system-composition.js";
+import { roomHasSupplements, roomSystemConfiguration } from "./system-composition.js";
 import type { ConfigurableRoom } from "./room-config-permissions.js";
 
 /**
@@ -61,6 +61,13 @@ export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
       id: "books",
       label: "Rules supplements",
       hint: `Optional content for ${definition.name}`,
+      enabled: true
+    });
+  if (room.archived && definition.composition && roomSystemConfiguration(room.id)?.resolved.configuration.modules.length)
+    sections.push({
+      id: "module-cleanup",
+      label: "Module cleanup",
+      hint: "Remove saved modules and their associated room content",
       enabled: true
     });
   if (groupPage?.hirelings)

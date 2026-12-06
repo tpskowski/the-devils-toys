@@ -11,7 +11,7 @@ additive.
 
 ## Disabling a book or module
 
-Archive the room before saving a removal in **Books**. Archiving changes the room’s status. Take a [server backup](../admin/operating.md#backups) first if you need to restore its contents. The confirmation lists the modules the room will lose, including dependencies. Assets still supplied by another enabled module stay available.
+Archive the room, then open **Room Config → Module cleanup**. Clear the saved modules you want to remove and save your changes. Archiving changes the room’s status. Take a [server backup](../admin/operating.md#backups) first if you need to restore its contents. The confirmation lists the modules the room will lose, including dependencies. Assets still supplied by another enabled module stay available.
 
 Disabling a module permanently removes its identifiable room content, including customized NPC templates, their tracked copies and spawned combatants, and group assets that require a removed kind or profile. Re-enabling it restores the system defaults. Older copies saved without a source have no reliable module association.
 
