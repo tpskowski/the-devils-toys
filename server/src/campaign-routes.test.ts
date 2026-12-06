@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
+import { applyCampaign } from "./campaign-apply.js";
 import { campaignPreview } from "./campaign-routes.js";
 import { stageCampaignArchive, type StagedCampaign } from "./campaign-staging.js";
 import { config } from "./config.js";
@@ -67,6 +68,22 @@ describe("what a preview says would happen", () => {
       { kind: "scenes", new: 1, conflict: 0 },
       { kind: "references", new: 1, conflict: 0 }
     ]);
+  });
+
+  it("separates preserved PCs from new PCs and actionable conflicts", () => {
+    const files = { "characters/vale.json": JSON.stringify({ name: "Vale" }) };
+    const first = stage(files);
+    applyCampaign(first.directory, first.campaign, roomId, ACCOUNT, { policy: "skip", takeRoomSettings: false });
+    expect(preview(files).kinds).toEqual([{ kind: "characters", new: 0, conflict: 0, preserved: 1 }]);
+    hold("map", "keep.png");
+    expect(
+      preview({ ...files, "characters/alix.json": JSON.stringify({ name: "Alix" }), "maps/keep.png": "x" }).kinds
+    ).toEqual(
+      expect.arrayContaining([
+        { kind: "characters", new: 1, conflict: 0, preserved: 1 },
+        { kind: "maps", new: 0, conflict: 1 }
+      ])
+    );
   });
 
   it("counts a playlist as a conflict by name, whatever its case", () => {

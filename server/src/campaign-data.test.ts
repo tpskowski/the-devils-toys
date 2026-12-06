@@ -65,6 +65,47 @@ const statField = toybox.npcStatblock.fields[0];
 const listKey = toybox.characterSheet.lists[0].key;
 
 describe("the room's cast", () => {
+  it("imports a claimable PC once and preserves the claimed sheet on re-import", () => {
+    const path = "characters/vale.json";
+    const files = { [path]: { name: "Vale", sheet: { [listKey]: ["Rope"] } } };
+    expect(apply(files).characters.added).toBe(1);
+    const pc = one<{ id: number; owner_account_id: number | null; origin_room_id: number; sheet_json: string }>(
+      "SELECT * FROM characters WHERE pool_room_id = ? AND name = 'Vale'",
+      roomId
+    )!;
+    expect(pc.owner_account_id).toBeNull();
+    expect(pc.origin_room_id).toBe(roomId);
+    expect(JSON.parse(pc.sheet_json)[listKey]).toEqual(["Rope"]);
+    expect(apply(files).characters.unchanged).toBe(1);
+    db.prepare("UPDATE characters SET owner_account_id = ?, name = 'New name' WHERE id = ?").run(ACCOUNT, pc.id);
+    expect(apply({ [path]: { name: "Revised" } }, { policy: "replace" }).characters.skipped).toBe(1);
+    expect(all("SELECT name FROM characters WHERE origin_room_id = ?", roomId)).toEqual([{ name: "New name" }]);
+  });
+
+  it("rejects malformed declared PC fields and rolls back the preceding PC", () => {
+    for (const [key, value] of Object.entries({
+      hpCurrent: {},
+      notes: [],
+      criticalDamage: 1,
+      knacks: [{}],
+      [listKey]: "Knife"
+    })) {
+      expect(() =>
+        apply({
+          "characters/a.json": { name: "Valid", sheet: { hpCurrent: 3, builderState: { level: 1 } } },
+          "characters/b.json": { name: "Invalid", sheet: { [key]: value } }
+        })
+      ).toThrow(`characters/b.json: sheet.${key}`);
+      expect(all("SELECT id FROM characters WHERE origin_room_id = ?", roomId)).toHaveLength(0);
+    }
+  });
+
+  it("refuses a PC file that attempts to set its owner", () => {
+    expect(() => stage({ "characters/vale.json": { name: "Vale", owner_account_id: ACCOUNT } })).toThrow(
+      /characters\/vale\.json/
+    );
+  });
+
   it("writes an NPC with the statblock its system declares", () => {
     const result = apply({
       "npcs/lady-vane.json": {

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { groupAssetDefinitions } from "@devils-toys/shared";
+import { characterRules, newRoomCharacterRules } from "./character-context.js";
+import { characterSheetDefaults, refuseImportedSheet } from "./sheet-choices.js";
 import { config } from "./config.js";
 import { db, all, one } from "./db.js";
 import { isMp3File } from "./audio.js";
@@ -63,6 +65,7 @@ export interface ApplyTally {
 export interface ApplyResult {
   media: ApplyTally;
   playlists: ApplyTally;
+  characters: ApplyTally;
   npcs: ApplyTally;
   encounters: ApplyTally;
   tables: ApplyTally;
@@ -251,6 +254,7 @@ export function applyCampaign(
   const mediaIds = new Map<string, number>();
   const media = tally();
   const playlists = tally();
+  const characters = tally();
   const npcs = tally();
   const encounters = tally();
   const tables = tally();
@@ -361,6 +365,7 @@ export function applyCampaign(
         media.added += 1;
       }
 
+      applyCharacters(campaign, roomId, accountId, system, characters, skipped, ledger);
       applyPlaylists(campaign, roomId, mediaIds, options.policy, playlists, ledger);
       applyNpcs(campaign, roomId, accountId, options.policy, npcs, skipped, npcIds, ledger);
       const itemIds = new Map<string, string>();
@@ -437,6 +442,7 @@ export function applyCampaign(
   return {
     media,
     playlists,
+    characters,
     npcs,
     encounters,
     tables,
@@ -448,6 +454,67 @@ export function applyCampaign(
     bytes: incoming,
     skipped
   };
+}
+
+export function importedCharacterPaths(roomId: number, campaignId: string) {
+  const entries = all<{ path: string; source_digest: string }>(
+    `SELECT entry.path, entry.source_digest FROM room_import_entries entry
+     JOIN room_imports campaign ON campaign.id = entry.import_id
+     JOIN characters pc ON pc.id = entry.row_id AND pc.origin_room_id = campaign.room_id
+     WHERE campaign.room_id = ? AND campaign.campaign_id = ? AND entry.kind = 'characters'`,
+    roomId,
+    campaignId
+  );
+  return new Map(entries.map((entry) => [entry.path, entry.source_digest]));
+}
+
+function applyCharacters(
+  campaign: Campaign,
+  roomId: number,
+  accountId: number,
+  system: string,
+  tally: ApplyTally,
+  skipped: string[],
+  ledger: CampaignLedger
+) {
+  if (!campaign.characters.length) return;
+  const existing = importedCharacterPaths(roomId, campaign.manifest.campaignId);
+  const context = newRoomCharacterRules(system, roomId);
+  for (const pc of campaign.characters) {
+    const source = digestOf(pc.name, JSON.stringify(pc.sheet));
+    const previous = existing.get(pc.path);
+    if (previous !== undefined) {
+      ledger.keep("characters", pc.path);
+      if (previous === source) tally.unchanged++;
+      else {
+        tally.skipped++;
+        skipped.push(`${pc.path}: kept the previously imported player character.`);
+      }
+      continue;
+    }
+    const rules = characterRules({ id: 0, system, sheet_json: "{}" }, roomId, pc.sheet, context);
+    const sheet = { ...characterSheetDefaults(rules.sheetDefinition), ...pc.sheet };
+    const issue = rules.missingModules.length
+      ? `requires unavailable modules: ${rules.missingModules.join(", ")}`
+      : refuseImportedSheet(rules.sheetDefinition, sheet);
+    if (issue) throw new Error(`${pc.path}: ${issue}`);
+    const row = db
+      .prepare(
+        `INSERT INTO characters (system, pool_room_id, origin_room_id, created_by, name, sheet_json, rule_context_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        system,
+        roomId,
+        roomId,
+        accountId,
+        pc.name,
+        JSON.stringify(sheet),
+        rules.context ? JSON.stringify(rules.context) : null
+      );
+    ledger.record("characters", pc.path, Number(row.lastInsertRowid), source, source);
+    tally.added++;
+  }
 }
 
 export function campaignWikiFolderPaths(wiki: Campaign["wiki"]) {
