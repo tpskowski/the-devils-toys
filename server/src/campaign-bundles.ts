@@ -52,6 +52,7 @@ const FOLDERS = {
   references: { extensions: [".png", ".jpg", ".jpeg", ".webp", ".md"], what: "an image or Markdown" },
   audio: { extensions: [".mp3"], what: "an MP3" },
   playlists: { extensions: [".json"], what: "JSON" },
+  characters: { extensions: [".json"], what: "JSON" },
   npcs: { extensions: [".json"], what: "JSON" },
   encounters: { extensions: [".json"], what: "JSON" },
   items: { extensions: [".json"], what: "JSON" },
@@ -192,6 +193,16 @@ const itemsSchema = z
       .max(2000)
       .default([]),
     retired: z.array(z.string().min(1).max(200)).max(2000).default([])
+  })
+  .strict();
+
+const characterSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    sheet: z
+      .record(z.unknown())
+      .refine((sheet) => JSON.stringify(sheet).length <= 250_000, "Character sheet too large.")
+      .default({})
   })
   .strict();
 
@@ -369,6 +380,7 @@ export interface Campaign {
   room: CampaignRoom;
   media: CampaignMedia[];
   playlists: CampaignPlaylist[];
+  characters: (z.infer<typeof characterSchema> & { path: string })[];
   npcs: CampaignNpc[];
   encounters: CampaignEncounter[];
   tables: CampaignTableSet[];
@@ -792,6 +804,7 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
     media.filter((entry) => entry.folder === "audio")
   );
 
+  const characters = readJsonFolder(directory, "characters", characterSchema, "the player character");
   const npcs = readJsonFolder(directory, "npcs", npcSchema, "the NPC");
   const hirelings: CampaignHireling[] = readJsonFolder(directory, "hirelings", sheetSchema, "the hireling");
   const assets: CampaignAsset[] = readJsonFolder(directory, "assets", assetSchema, "the group asset");
@@ -912,6 +925,7 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
     room,
     media,
     playlists,
+    characters,
     npcs,
     encounters,
     tables,

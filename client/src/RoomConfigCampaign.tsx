@@ -21,6 +21,7 @@ interface KindCount {
   kind: string;
   new: number;
   conflict: number;
+  preserved?: number;
 }
 
 interface Preview {
@@ -57,6 +58,7 @@ interface ImportResult {
   campaign: string;
   media: Tally;
   playlists: Tally;
+  characters: Tally;
   npcs: Tally;
   encounters: Tally;
   tables: Tally;
@@ -75,6 +77,7 @@ const KIND_LABELS: Record<string, string> = {
   references: "References",
   audio: "Music",
   playlists: "Playlists",
+  characters: "Player characters",
   npcs: "NPCs",
   encounters: "Encounters",
   tables: "Table sets",
@@ -122,6 +125,7 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
   const fileInput = useRef<HTMLInputElement>(null);
 
   const conflicts = (preview?.kinds ?? []).reduce((total, kind) => total + kind.conflict, 0);
+  const hasPreserved = preview?.kinds.some((kind) => kind.preserved);
   const fits = !preview || preview.bytes.incoming <= preview.bytes.remaining;
 
   async function stage(event: ChangeEvent<HTMLInputElement>) {
@@ -228,6 +232,7 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
                   <th scope="col">What</th>
                   <th scope="col">New</th>
                   <th scope="col">Already here</th>
+                  {hasPreserved && <th scope="col">Preserved</th>}
                 </tr>
               </thead>
               <tbody>
@@ -236,6 +241,7 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
                     <th scope="row">{KIND_LABELS[kind.kind] ?? kind.kind}</th>
                     <td>{kind.new}</td>
                     <td>{kind.conflict || ""}</td>
+                    {hasPreserved && <td>{kind.preserved || ""}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -359,6 +365,7 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
             {[
               tallyLine("Library", result.media),
               tallyLine("Playlists", result.playlists),
+              tallyLine("Player characters", result.characters),
               tallyLine("NPCs", result.npcs),
               tallyLine("Encounters", result.encounters),
               tallyLine("Items", result.items),
