@@ -2,7 +2,7 @@ import { expect, request as apiRequest, test } from "@playwright/test";
 import sharp from "sharp";
 import { prepareTable } from "./setup";
 
-test("GM configures shared calendar and persistent map notation", async ({ page }) => {
+test("GM configures shared calendar and persistent map notation", async ({ page, baseURL }) => {
   const system = await prepareTable(page.request);
 
   const created = await page.request.post("/api/rooms", {
@@ -120,6 +120,12 @@ test("GM configures shared calendar and persistent map notation", async ({ page 
   await expect(page.locator(".calendar-heading")).toContainText("Thawrise");
   await expect(page.locator(".calendar-now")).toContainText("Thawrise 14, 803");
 
+  await page.getByRole("button", { name: "Set time", exact: true }).click();
+  const timeDialog = page.getByRole("dialog", { name: "Set time", exact: true });
+  await expect(timeDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(timeDialog).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Calendar", exact: true })).toBeVisible();
   await page.getByTitle("Configure calendar").click();
   await expect(page.getByRole("heading", { name: "Calendar entries" })).toBeVisible();
   await expect(page.getByLabel("Names of days")).toHaveValue("Ember, Stone, River, Gale, Star");
@@ -171,7 +177,7 @@ test("GM configures shared calendar and persistent map notation", async ({ page 
     data: { username: "MapPlayer" }
   });
   const token = (await invitation.json()).invitation.token as string;
-  const player = await apiRequest.newContext({ baseURL: "http://127.0.0.1:4321" });
+  const player = await apiRequest.newContext({ baseURL });
   expect(
     (await player.post(`/api/invitations/${token}/redeem`, { data: { password: "map-player-password" } })).status()
   ).toBe(200);

@@ -220,6 +220,22 @@ function initializeDatabase() {
   );
   CREATE TABLE IF NOT EXISTS characters (${charactersColumns}
   );
+  CREATE TABLE IF NOT EXISTS dcc_wizard_studies (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    current_level INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    die INTEGER NOT NULL,
+    modifier INTEGER NOT NULL,
+    PRIMARY KEY(character_id, current_level, name, rank)
+  );
+  CREATE TABLE IF NOT EXISTS dcc_hp_rolls (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    current_level INTEGER NOT NULL,
+    sides INTEGER NOT NULL,
+    result INTEGER NOT NULL,
+    PRIMARY KEY(character_id, current_level, sides)
+  );
   CREATE TABLE IF NOT EXISTS character_links (
     id INTEGER PRIMARY KEY,
     real_character_id INTEGER NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,

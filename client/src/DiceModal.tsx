@@ -19,6 +19,7 @@ import type {
   SavePosition
 } from "@devils-toys/shared";
 import { api } from "./api";
+import { DiceCountRow, DiceStepButtons } from "./DiceCountRow";
 import { Modal } from "./Modal";
 import { RulesMarkdown } from "./RulesMarkdown";
 import { findRuleExcerpt } from "./rules";
@@ -43,6 +44,7 @@ import {
   coreSuccessValue,
   coreSuccessValueLabel,
   SUPPORTED_DIE_SIDES,
+  freeRollSides,
   type CoreCarefreeWeapon,
   type CoreCombatRange,
   type CoreDifficulty,
@@ -55,12 +57,13 @@ import { CoreCoverChooser, type CoverMove } from "./CoreCoverChooser";
 import { coreCoverModifier, coreTargetDiceModifier, type CoreCoverOptions } from "@devils-toys/shared";
 import { MatchingDiceFaces, MatchingResultHeading, matchingMoveLabels, RollDeadline } from "./MatchingRollCard";
 import type { DicePreferences, DicePresentationPolicy, DiceThemeId } from "@devils-toys/shared";
-import { DicePreferencesPanel } from "./DicePreferencesPanel";
+import { DiceThemePicker } from "./ThemePicker";
+import { supportsDiceTextures } from "@devils-toys/shared";
 import { entryName } from "./character-entries";
 
 type RollMode = "dice" | "matching" | "save" | "skill" | "damage";
 type DamagePosition = "normal" | "impaired" | "enhanced";
-type Selection = "" | "kh1" | "kl1";
+type Selection = "" | "separate" | "kh1" | "kl1" | "dh1" | "dl1";
 type RollVisibility = "public" | "private" | "invisible";
 const diceRuleTitles = {
   rolling: "Rolling rules",
@@ -149,7 +152,7 @@ export function rollVisibilityNotice(visibility: RollVisibility, isGm: boolean) 
       : "Only you and the GM see the result. The table is told a roll was made.";
   }
   if (visibility === "invisible") return "Saved in the GM’s roll history. The table is told nothing.";
-  return "";
+  return "Everyone at the table sees the roll and its result.";
 }
 
 function DiceFeats({ name, entries }: { name: string; entries: CharacterEntry[] }) {
@@ -207,6 +210,7 @@ function DiceFeats({ name, entries }: { name: string; entries: CharacterEntry[] 
 
 export function DiceModal({
   roomId,
+  alwaysShowAllDice = false,
   diceRules,
   isGm,
   characterFeats,
@@ -227,10 +231,10 @@ export function DiceModal({
   preferences,
   onPreferences,
   theme = "heroic",
-  room3dEnabled = false,
   presentation
 }: {
   roomId: number;
+  alwaysShowAllDice?: boolean;
   diceRules: DiceRules;
   isGm: boolean;
   characterFeats?: { characterId: number; name: string; entries: CharacterEntry[] };
@@ -251,7 +255,6 @@ export function DiceModal({
   preferences?: DicePreferences;
   onPreferences?: (preferences: DicePreferences) => void;
   theme?: DiceThemeId;
-  room3dEnabled?: boolean;
   presentation?: DicePresentationPolicy;
 }) {
   const [mode, setMode] = useState<RollMode>(
@@ -259,7 +262,7 @@ export function DiceModal({
   );
   const [ruleTopic, setRuleTopic] = useState<DiceRule>();
   const [ruleReference, setRuleReference] = useState<string>();
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [savingDiceTheme, setSavingDiceTheme] = useState(false);
   const returnToRule = useRef<DiceRule | undefined>(undefined);
   const rulePopup = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -317,7 +320,17 @@ export function DiceModal({
   const [gamble, setGamble] = useState(false);
   const [dangerous, setDangerous] = useState(false);
   const [coreDifficulty, setCoreDifficulty] = useState<CoreDifficulty | "">("");
-  const [sides, setSides] = useState<number | "%10">(diceRules.defaultSides ?? 20);
+  const [allDiceOverride, setAllDice] = useState<boolean>();
+  const allDice = alwaysShowAllDice || (allDiceOverride ?? diceRules.freeRoll?.allDiceByDefault ?? false);
+  const visibleSides = freeRollSides(allDice, diceRules.freeRoll);
+  const defaultSides = diceRules.defaultSides ?? 20;
+  const [preferredSides, setSides] = useState<number>(defaultSides);
+  const sides =
+    mode === "dice" && !visibleSides.includes(preferredSides)
+      ? visibleSides.includes(defaultSides)
+        ? defaultSides
+        : visibleSides[0]
+      : preferredSides;
   const [customDice, setCustomDice] = useState<CustomDie[]>([]);
   const [customId, setCustomId] = useState("");
   const [rolling, setRolling] = useState(false);
@@ -470,7 +483,7 @@ export function DiceModal({
       setRolling(false);
     }
   }
-  const selectedCustom = mode === "dice" ? customDice.find((die) => die.id === customId) : undefined;
+  const selectedCustom = mode === "dice" && allDice ? customDice.find((die) => die.id === customId) : undefined;
   const [modifier, setModifier] = useState(0);
   const [selection, setSelection] = useState<Selection>("");
   const [saveLabel, setSaveLabel] = useState(initialSave?.label ?? diceRules.save?.types[0]?.label ?? "Save");
@@ -495,16 +508,10 @@ export function DiceModal({
             ? (diceRules.damage?.impairedSides ?? 4)
             : (diceRules.damage?.enhancedSides ?? 12)
           : sides;
-  const rollSelection =
-    rollSides === "%10"
-      ? ""
-      : mode === "damage" && rollCount > 1
-        ? "kh1"
-        : mode === "dice" && rollCount > 1
-          ? selection
-          : "";
-  const rollModifier = mode === "save" || rollSides === "%10" ? 0 : modifier;
-  const expression = `${rollCount}d${rollSides}${rollSelection}${rollModifier ? `${rollModifier > 0 ? "+" : ""}${rollModifier}` : ""}`;
+  const resultSelection = count === 1 && (selection === "dh1" || selection === "dl1") ? "" : selection;
+  const rollSelection = mode === "damage" && rollCount > 1 ? "kh1" : mode === "dice" ? resultSelection : "";
+  const rollModifier = mode === "save" ? 0 : modifier;
+  const expression = `${rollCount}d${rollSides}${rollSelection === "separate" ? "" : rollSelection}${rollModifier ? `${rollModifier > 0 ? "+" : ""}${rollModifier}` : ""}`;
   const matching = mode === "matching";
   const heroSource = supporting ? undefined : coreHero;
   const manualGmRoll = isGm && !heroSource && !supporting;
@@ -722,6 +729,7 @@ export function DiceModal({
   const gambleAllies = [...new Set([...meleeGamble, ...blastGamble])];
 
   async function roll(move?: MatchingRollMove, aim = false) {
+    if (mode === "dice" && !selectedCustom && !sides) return;
     if (!move && !aim && needsDifficulty) return;
     const useAdrenaline = !coverOnly && !aim && !automaticCover && (bonusDice > 0 || clearOnRoll);
     let spendDetails: { dice: number; clearDistracted: boolean; expected: number; requestId: string } | undefined;
@@ -807,6 +815,7 @@ export function DiceModal({
       : {
           expression: selectedCustom || matching ? undefined : expression,
           customDie: selectedCustom?.id,
+          resultMode: rollSelection && (selectedCustom || rollSelection === "separate") ? rollSelection : undefined,
           count: matching && !heroSource && !supporting ? poolCount : selectedCustom ? count : undefined,
           matchingPool: matching
             ? {
@@ -1387,6 +1396,44 @@ export function DiceModal({
   const currentTurn = timeOutRoll ? "action" : (chase?.turn ?? turn);
   const showDangerous = !timeOutRoll && !chase && !linkedReaction;
   const recklessGamble = Boolean(heroSource && reckless);
+  const diceSettings = preferences && onPreferences && (
+    <DiceThemePicker
+      triggerLabel="Dice settings"
+      value={preferences.theme === "custom" ? undefined : preferences.theme}
+      roomTheme={theme}
+      texturesSupported={supportsDiceTextures(presentation)}
+      saving={savingDiceTheme}
+      onChange={async (theme) => {
+        if (savingDiceTheme || preferences.theme === theme) return;
+        if (readOnly) {
+          onPreferences({ ...preferences, theme });
+          return;
+        }
+        setSavingDiceTheme(true);
+        setError("");
+        try {
+          const response = await api<{ preferences: DicePreferences }>("/api/me/dice", {
+            method: "PATCH",
+            body: JSON.stringify({ theme })
+          });
+          onPreferences(response.preferences);
+        } catch (cause) {
+          setError((cause as Error).message);
+        } finally {
+          setSavingDiceTheme(false);
+        }
+      }}
+    />
+  );
+  const allDiceToggle = mode === "dice" && !supporting && !alwaysShowAllDice && (
+    <label className="dice-all-toggle">
+      All dice
+      <span className="toggle-control">
+        <input type="checkbox" role="switch" checked={allDice} onChange={(event) => setAllDice(event.target.checked)} />
+        <span aria-hidden="true" />
+      </span>
+    </label>
+  );
   return (
     <Modal
       title={
@@ -1403,34 +1450,46 @@ export function DiceModal({
       headerAction={
         !supporting &&
         diceRules.matchingPool && (
-          <button
-            type="button"
-            className="dice-variant-button"
-            onClick={() => {
-              setMode(mode === "dice" ? "matching" : "dice");
-              if (mode === "dice" && sides === "%10") setSides(10);
-            }}
-          >
-            {mode === "dice" ? "Back to roller" : "Free Roll"}
-          </button>
+          <div className="dice-mode-controls">
+            {allDiceToggle}
+            <button
+              type="button"
+              className="dice-variant-button"
+              onClick={() => {
+                setMode(mode === "dice" ? "matching" : "dice");
+              }}
+            >
+              {mode === "dice" ? "Back to roller" : "Free Roll"}
+            </button>
+            {diceSettings}
+          </div>
         )
       }
     >
       <div className="dice-builder">
         {!supporting && alternateModes.length > 0 && (
-          <div className="dice-mode-row" aria-label="Roll type">
-            {alternateModes.map((item) => (
-              <button
-                key={item}
-                className={mode === item ? "selected" : ""}
-                onClick={() => {
-                  setMode(item);
-                  if (item !== "dice" && sides === "%10") setSides(10);
-                }}
-              >
-                {item === "dice" ? "Free roll" : item === "save" ? "Save" : item === "skill" ? "Skill check" : "Damage"}
-              </button>
-            ))}
+          <div className="dice-mode-controls">
+            <div className="dice-mode-row" aria-label="Roll type">
+              {alternateModes.map((item) => (
+                <button
+                  key={item}
+                  className={mode === item ? "selected" : ""}
+                  onClick={() => {
+                    setMode(item);
+                  }}
+                >
+                  {item === "dice"
+                    ? "Free roll"
+                    : item === "save"
+                      ? "Save"
+                      : item === "skill"
+                        ? "Skill check"
+                        : "Damage"}
+                </button>
+              ))}
+            </div>
+            {!diceRules.matchingPool && diceSettings}
+            {!diceRules.matchingPool && allDiceToggle}
           </div>
         )}
 
@@ -2079,16 +2138,6 @@ export function DiceModal({
           </>
         ) : (
           <>
-            <label>
-              Dice
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={count}
-                onChange={(event) => setCount(Number(event.target.value))}
-              />
-            </label>
             {mode === "damage" && (
               <div className="dice-position-row" aria-label="Attack position">
                 {(["normal", "impaired", "enhanced"] as const).map((position) => (
@@ -2102,7 +2151,7 @@ export function DiceModal({
                 ))}
               </div>
             )}
-            {mode === "dice" && customDice.length > 0 && (
+            {mode === "dice" && allDice && customDice.length > 0 && (
               <label className="dice-custom-select">
                 System die
                 <select value={customId} onChange={(e) => setCustomId(e.target.value)}>
@@ -2117,23 +2166,27 @@ export function DiceModal({
             )}
             {!selectedCustom && (mode === "dice" || damagePosition === "normal") && (
               <div className="die-row">
-                {[...SUPPORTED_DIE_SIDES].reverse().map((die) => (
+                {(mode === "dice" ? visibleSides : [...SUPPORTED_DIE_SIDES].reverse()).map((die) => (
                   <button key={die} className={sides === die ? "selected" : ""} onClick={() => setSides(die)}>
                     d{die}
                   </button>
                 ))}
-                {mode === "dice" && (
-                  <button
-                    className={sides === "%10" ? "selected" : ""}
-                    onClick={() => {
-                      setSides("%10");
-                      setSelection("");
-                      setModifier(0);
-                    }}
-                  >
-                    d%10
-                  </button>
-                )}
+              </div>
+            )}
+            <DiceCountRow count={count} sides={rollSides} custom={selectedCustom} onChange={setCount} />
+            {!selectedCustom && (
+              <div className="dice-count-row">
+                <output className="dice-modifier-value">
+                  MODIFIER: <strong>{modifier > 0 ? `+${modifier}` : modifier}</strong>
+                </output>
+                <DiceStepButtons
+                  value={modifier}
+                  min={-100}
+                  max={100}
+                  onChange={setModifier}
+                  increaseLabel="Increase modifier"
+                  decreaseLabel="Decrease modifier"
+                />
               </div>
             )}
             {mode === "damage" && damagePosition !== "normal" && (
@@ -2141,130 +2194,112 @@ export function DiceModal({
                 {damagePosition === "impaired" ? "Impaired damage uses d4." : "Enhanced damage uses d12."}
               </p>
             )}
-            {mode === "dice" && count > 1 && !selectedCustom && sides !== "%10" && (
-              <label>
-                Combine
-                <select value={selection} onChange={(event) => setSelection(event.target.value as Selection)}>
-                  <option value="">Add all dice</option>
-                  <option value="kh1">Keep highest</option>
-                  <option value="kl1">Keep lowest</option>
-                </select>
-              </label>
-            )}
-            {mode === "damage" && count > 1 && (
+            {mode === "damage" && (
               <p className="system-dice-note">
                 Multiple attackers, bonus damage, and dual weapons keep the single highest die.
               </p>
             )}
-            {!selectedCustom && sides !== "%10" && (
-              <label>
-                Modifier
-                <input
-                  type="number"
-                  min={-100}
-                  max={100}
-                  value={modifier}
-                  onChange={(event) => setModifier(Number(event.target.value))}
-                />
-              </label>
-            )}
           </>
         )}
 
-        {!chase && !timeOutRoll && (
-          <div className={`dice-visibility-row${isGm ? "" : " player"}`} aria-label="Roll visibility">
-            {(!supporting || supporting.introduced) && (
-              <button
-                type="button"
-                className={visibility === "public" ? "selected" : ""}
-                aria-pressed={visibility === "public"}
-                onClick={() => setVisibility("public")}
-              >
-                Standard
-              </button>
-            )}
-            <button
-              type="button"
-              className={visibility === "private" ? "selected" : ""}
-              aria-pressed={visibility === "private"}
-              onClick={() => setVisibility("private")}
-            >
-              Private
-            </button>
-            {isGm && (
-              <button
-                type="button"
-                className={visibility === "invisible" ? "selected" : ""}
-                aria-pressed={visibility === "invisible"}
-                onClick={() => setVisibility("invisible")}
-              >
-                Invisible
-              </button>
-            )}
-          </div>
-        )}
-        {!chase && !timeOutRoll && visibility !== "public" && (
-          <p className="system-dice-note">{rollVisibilityNotice(visibility, isGm)}</p>
-        )}
         {error && <p className="form-error">{error}</p>}
         {planB}
-        <button
-          className="primary-button"
-          onClick={() => void roll()}
-          disabled={
-            rolling ||
-            (matching &&
-              (needsDifficulty ||
-                missingAttackTarget ||
-                invalidPool ||
-                aimWaiting ||
-                (!linkedReaction && combatCover?.fullSpent) ||
-                dryWeapon ||
-                shotAdjustment === false ||
-                Boolean(coverWeapon && !selectedCoverRange) ||
-                Boolean(
-                  sacrifice &&
-                  !coverOnly &&
-                  (sacrifice.index === weapon?.index ||
-                    sacrifice.index === secondWeapon?.index ||
-                    sacrifice.index === coverWeapon?.index)
-                )))
-          }
-        >
-          <Dices />{" "}
-          {rolling
-            ? "Rolling…"
-            : needsDifficulty
-              ? "Choose a difficulty to roll"
-              : matching && automaticCover
-                ? "Keep automatic success"
-                : matching && coverOnly
-                  ? "Lay Covering Fire"
-                  : matching && pendingCoverDice > 0
-                    ? "Roll Reaction"
-                    : `Roll ${matching ? `${matchingCount}d6` : selectedCustom ? `${count} × ${selectedCustom.name}` : expression}`}
-        </button>
-        {!matching && preferences && onPreferences && (
-          <>
-            <button
-              type="button"
-              className="dice-appearance-toggle"
-              aria-expanded={appearanceOpen}
-              onClick={() => setAppearanceOpen(!appearanceOpen)}
-            >
-              Your 3D dice {appearanceOpen ? "−" : "+"}
-            </button>
-            {appearanceOpen && (
-              <DicePreferencesPanel
-                preferences={preferences}
-                onChanged={onPreferences}
-                theme={theme}
-                roomEnabled={room3dEnabled}
-                presentation={presentation}
-              />
-            )}
-          </>
-        )}
+        <div className="dice-roll-footer">
+          <button
+            className="primary-button"
+            onClick={() => void roll()}
+            disabled={
+              rolling ||
+              (mode === "dice" && !selectedCustom && !sides) ||
+              (matching &&
+                (needsDifficulty ||
+                  missingAttackTarget ||
+                  invalidPool ||
+                  aimWaiting ||
+                  (!linkedReaction && combatCover?.fullSpent) ||
+                  dryWeapon ||
+                  shotAdjustment === false ||
+                  Boolean(coverWeapon && !selectedCoverRange) ||
+                  Boolean(
+                    sacrifice &&
+                    !coverOnly &&
+                    (sacrifice.index === weapon?.index ||
+                      sacrifice.index === secondWeapon?.index ||
+                      sacrifice.index === coverWeapon?.index)
+                  )))
+            }
+          >
+            <Dices />{" "}
+            {rolling
+              ? "Rolling…"
+              : needsDifficulty
+                ? "Choose a difficulty to roll"
+                : matching && automaticCover
+                  ? "Keep automatic success"
+                  : matching && coverOnly
+                    ? "Lay Covering Fire"
+                    : matching && pendingCoverDice > 0
+                      ? "Roll Reaction"
+                      : mode === "dice" && !sides && !selectedCustom
+                        ? "No dice available"
+                        : `Roll ${matching ? `${matchingCount}d6` : selectedCustom ? `${count} × ${selectedCustom.name}` : expression}`}
+          </button>
+          {mode === "dice" && (
+            <label className="dice-result-mode">
+              RESULT:
+              <select value={resultSelection} onChange={(event) => setSelection(event.target.value as Selection)}>
+                <option value="">Add all dice</option>
+                <option value="separate">Separate values</option>
+                <option value="kh1">Pick highest</option>
+                <option value="kl1">Pick lowest</option>
+                <option value="dh1" disabled={count === 1}>
+                  Drop highest
+                </option>
+                <option value="dl1" disabled={count === 1}>
+                  Drop lowest
+                </option>
+              </select>
+            </label>
+          )}
+          {!chase && !timeOutRoll && (
+            <div className={`dice-visibility-row${isGm ? "" : " player"}`} role="group" aria-label="Roll visibility">
+              {(!supporting || supporting.introduced) && (
+                <button
+                  type="button"
+                  className={visibility === "public" ? "selected" : ""}
+                  title={rollVisibilityNotice("public", isGm)}
+                  aria-pressed={visibility === "public"}
+                  onClick={() => setVisibility("public")}
+                >
+                  Standard
+                </button>
+              )}
+              <button
+                type="button"
+                className={visibility === "private" ? "selected" : ""}
+                title={rollVisibilityNotice("private", isGm)}
+                aria-pressed={visibility === "private"}
+                onClick={() => setVisibility("private")}
+              >
+                Private
+              </button>
+              {isGm && (
+                <button
+                  type="button"
+                  className={visibility === "invisible" ? "selected" : ""}
+                  title={rollVisibilityNotice("invisible", isGm)}
+                  aria-pressed={visibility === "invisible"}
+                  onClick={() => setVisibility("invisible")}
+                >
+                  Invisible
+                </button>
+              )}
+            </div>
+          )}
+          {!chase && !timeOutRoll && visibility !== "public" && (
+            <p className="system-dice-note">{rollVisibilityNotice(visibility, isGm)}</p>
+          )}
+        </div>
       </div>
     </Modal>
   );

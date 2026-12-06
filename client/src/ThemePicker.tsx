@@ -48,10 +48,14 @@ export function ThemePicker({
 export function DiceThemePicker({
   value,
   roomTheme,
+  triggerLabel,
+  saving,
   texturesSupported = true,
   onChange
 }: {
-  value: DiceThemeId | "room";
+  value: DiceThemeId | "room" | undefined;
+  triggerLabel?: string;
+  saving?: boolean;
   roomTheme: ThemeId;
   texturesSupported?: boolean;
   onChange: (theme: DiceThemeId | "room") => void;
@@ -59,6 +63,8 @@ export function DiceThemePicker({
   return (
     <PalettePicker
       value={value}
+      triggerLabel={triggerLabel}
+      saving={saving}
       names={{ room: "Match room theme", ...diceThemeNames }}
       options={["room", ...DICE_THEME_IDS]}
       onChange={onChange}
@@ -82,9 +88,13 @@ function PalettePicker<T extends string>({
   onChange,
   label,
   menuLabel,
+  triggerLabel,
+  saving,
   palette
 }: {
-  value: T;
+  value: T | undefined;
+  triggerLabel?: string;
+  saving?: boolean;
   names: Record<T, string>;
   options: readonly T[];
   onChange: (value: T) => void;
@@ -107,7 +117,7 @@ function PalettePicker<T extends string>({
   return (
     <details
       ref={picker}
-      className="theme-picker"
+      className={triggerLabel ? "theme-picker dice-settings-picker" : "theme-picker"}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !picker.current?.open) return;
         event.preventDefault();
@@ -116,14 +126,20 @@ function PalettePicker<T extends string>({
         picker.current.querySelector("summary")?.focus();
       }}
     >
-      <summary aria-label={`${label}: ${names[value]}`} title={names[value]}>
-        {palette(value)}
+      <summary aria-label={triggerLabel ?? (value && `${label}: ${names[value]}`)} title={value && names[value]}>
+        {triggerLabel ?? (value && palette(value))}
       </summary>
-      <div className="theme-picker-menu" role="listbox" aria-label={menuLabel}>
+      <div
+        className="theme-picker-menu"
+        role="listbox"
+        aria-label={menuLabel}
+        style={triggerLabel ? { gridTemplateRows: `repeat(${Math.ceil(options.length / 2)}, auto)` } : undefined}
+      >
         {options.map((theme) => (
           <button
             type="button"
             role="option"
+            disabled={saving}
             aria-label={names[theme]}
             aria-selected={theme === value}
             title={names[theme]}

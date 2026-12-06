@@ -16,6 +16,16 @@ import { characterLink, characterSheet } from "./character-links.js";
 import { roomSystemConfiguration, setRoomSystemConfiguration } from "./system-composition.js";
 
 const system: GameSystem = structuredClone(installToybox());
+it("preserves a legacy trade-good stack and upgrades only the occupation dagger", () => {
+  const sheet = characterSheet({ id: -1, system: "dcc", sheet_json: JSON.stringify({
+    tradeGood: "Rope", equipment: "Rope × 2", trainedWeapon: "Razor (as dagger, 1d4)",
+    weapons: "Razor (as dagger, 1d4) × 2\nRazor (as dagger, 1d8)"
+  }) });
+  expect(sheet.equipment).toBe("Rope × 2");
+  expect(sheet.dccTradeGoodIssued).toBe(true);
+  expect(sheet.trainedWeapon).toBe("Razor (as dagger)");
+  expect(sheet.weapons).toBe("Razor (as dagger, 1d4/1d10) × 2\nRazor (as dagger, 1d8)");
+});
 system.warningRules = [];
 system.characterSheet = {
   sections: [
@@ -481,7 +491,11 @@ it.each(["real", "avatar"] as const)(
     const pair = await createPair();
     const deleted = pair[side].id,
       survivor = pair[side === "real" ? "avatar" : "real"].id;
-    expect((await request(`/rooms/${roomId}/characters/${deleted}`, "DELETE")).status).toBe(204);
+    const url = `/rooms/${roomId}/characters/${deleted}`;
+    expect((await request(url, "DELETE", { confirmation: "DELETE" })).status).toBe(403);
+    expect((await request(url, "DELETE", {}, 831)).status).toBe(400);
+    expect((await request(url, "DELETE", { confirmation: "delete" }, 831)).status).toBe(400);
+    expect((await request(url, "DELETE", { confirmation: "DELETE" }, 831)).status).toBe(204);
     expect(characterLink(survivor)).toBeUndefined();
     expect(JSON.parse(row(survivor).sheet_json).experiences).toEqual(experiences);
   }

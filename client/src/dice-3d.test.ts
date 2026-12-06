@@ -231,3 +231,14 @@ it("limits preview rolls to permitted shapes, including both d10-based dice", ()
   expect(builtInDiceForPresentation({ shapes: "standard" })).toEqual(STANDARD_DICE);
   expect(rollAppearanceDice(Math.random, builtInDiceForPresentation({ shapes: [] }))).toEqual({ dice: [] });
 });
+
+it("starts the next hit die for the same promotion while the previous die is still visible", () => {
+  const group = "promotion-hp:1";
+  const entry = (id: string, overlapGroup?: string) => ({
+    animation: { id, overlapGroup, physics: {} } as DicePresentation, receivedAt: 100
+  });
+  const queue = [entry("ordinary"), entry("other", "promotion-hp:2"), entry("d12", group)];
+  expect(takeNextDiceAnimation(queue, 101, undefined, group)?.animation.id).toBe("d12");
+  expect(takeNextDiceAnimation(queue, 102, undefined, group)).toBeUndefined();
+  expect(queue.map(({ animation }) => animation.id)).toEqual(["ordinary", "other"]);
+});

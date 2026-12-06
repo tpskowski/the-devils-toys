@@ -1,8 +1,11 @@
+import type { ManualDccChoices } from "./dcc-manual-choices.js";
+import { occupationWeaponLabel } from "./dcc-occupation-weapon.js";
 import { randomInt } from "node:crypto";
 import {
   defaultAncestry,
   occupationAncestry,
   dccCopper,
+  dccTrainingWeaponName,
   dccInteger,
   dccSheetModifier,
   dccAbilityModifier,
@@ -32,7 +35,8 @@ export function finishFunnelLanguages(
   sheet: Record<string, unknown>,
   originalRace: DccAncestry,
   alignment: DccAlignment,
-  die = (sides: number) => randomInt(1, sides + 1)
+  die = (sides: number) => randomInt(1, sides + 1),
+  manual?: ManualDccChoices
 ) {
   const rules = advancement.creation;
   const pending = startingLanguages(advancement, tables, sheet);
@@ -50,7 +54,7 @@ export function finishFunnelLanguages(
   for (let i = 0; i < pending.extra; i++) {
     const available = pool.filter((language) => !languages.includes(language));
     if (!available.length) break;
-    languages.push(available[die(available.length) - 1]);
+    languages.push(manual?.pick("Bonus language " + (i + 1), available) ?? available[die(available.length) - 1]);
   }
   return languages.join(", ");
 }
@@ -59,7 +63,8 @@ export function rollFunnelCharacter(
   advancement: DccAdvancement,
   tables: RollTable[],
   alignment?: DccAlignment,
-  die = (sides: number) => randomInt(1, sides + 1)
+  die = (sides: number) => randomInt(1, sides + 1),
+  manual?: ManualDccChoices
 ) {
   const rules = advancement.creation;
   function rollTableDie(table: RollTable) {
@@ -67,9 +72,13 @@ export function rollFunnelCharacter(
     if (!match) throw new Error("Expected a single die for " + table.name);
     return die(Number(match[1]));
   }
-  function row(id: string, total?: number) {
+  function row(id: string, total?: number, label?: string) {
     const table = tables.find((t) => t.id === id);
     if (!table?.rows.length) throw new Error("Missing character creation table: " + id);
+    if (manual && label) {
+      const selected = manual.pick(label, table.rows.map(row => row.cells[0]));
+      return table.rows.find(row => row.cells[0] === selected)!.cells;
+    }
     const value = total ?? rollTableDie(table);
     const match = table.rows.find((r) => r.min <= value && value <= r.max);
     if (!match) throw new Error("Missing DCC creation table result: " + id + " " + total);
@@ -79,43 +88,45 @@ export function rollFunnelCharacter(
     Array.from({ length: count }, () => die(sides)).reduce((a, b) => a + b);
   const ability: Record<string, number> = {};
   for (const key of rules.abilityOrder) {
-    const score = dice(...rules.abilityDice);
+    const score = manual?.number(key[0].toUpperCase() + key.slice(1), rules.abilityDice[0], rules.abilityDice[0] * rules.abilityDice[1], Math.round(rules.abilityDice[0] * (rules.abilityDice[1] + 1) / 2)) ?? dice(...rules.abilityDice);
     ability[key] = score;
     ability[key + "Modifier"] = dccAbilityModifier(score, advancement.modifiers)!;
   }
   const luck = ability.luckModifier;
   const augurTable = tables.find((t) => t.id === rules.augurTable);
   if (!augurTable?.rows.length) throw new Error("Missing birth augur table.");
-  const augur = rollTableDie(augurTable);
+  const selectedSign = manual?.pick("Lucky sign", augurTable.rows.map(r => r.cells[0]));
+  const augur = selectedSign === undefined ? rollTableDie(augurTable) : augurTable.rows.find(r => r.cells[0] === selectedSign)!.min;
   const bonus = (key: string) => (rules.augurs[key].includes(augur) ? luck : 0);
   const startingStat = (key: string) => {
     const stat = rules.statAbilities[key];
     return (stat ? ability[stat + "Modifier"] : 0) + bonus(key);
   };
-  const [profession, trainedWeapon, goods] = row(rules.occupationTable);
+  const [profession, weapon, goods] = row(rules.occupationTable, undefined, "Occupation");
+  const trainedWeapon = dccTrainingWeaponName(weapon);
   let occupation = profession;
   let tradeGood = goods;
   const notes: string[] = [];
   if (profession === rules.cropOccupation) {
     const crops = rules.crops;
-    occupation = crops[die(crops.length) - 1] + " " + profession.toLowerCase();
+    occupation = (manual?.pick("Crop", crops) ?? crops[die(crops.length) - 1]) + " " + profession.toLowerCase();
   }
   if (rules.livestock.includes(goods)) {
     const animals = rules.animals;
     notes.push(
       "If this is a duplicate farmer or herder in the party, replace the starting animal with a " +
-        animals[die(animals.length) - 1] +
+        (manual?.pick("Alternate livestock", animals) ?? animals[die(animals.length) - 1]) +
         "."
     );
   }
   if (goods === rules.cart) {
     const loads = rules.loads;
-    tradeGood += " (contents: " + loads[die(loads.length) - 1] + ")";
+    tradeGood += " (contents: " + (manual?.pick("Cart contents", loads) ?? loads[die(loads.length) - 1]) + ")";
   }
   const ammunition = rules.ammunition.find((rule) => trainedWeapon.toLowerCase().includes(rule.contains));
-  let weapons = trainedWeapon;
+  let weapons = occupationWeaponLabel(weapon);
   if (ammunition) {
-    const count = die(ammunition.sides);
+    const count = manual?.number("Starting ammunition", 1, ammunition.sides) ?? die(ammunition.sides);
     weapons += ammunition.label ? "\n" + count + " " + ammunition.label : " × " + count;
   }
   const race = occupationAncestry(advancement, profession) ?? defaultAncestry(rules);
@@ -127,12 +138,12 @@ export function rollFunnelCharacter(
   const pending = startingLanguages(advancement, tables, background);
   const known = [rules.commonLanguage, pending.native].filter(Boolean).join(", ");
   const starting = alignment
-    ? finishFunnelLanguages(advancement, tables, { ...background, languages: known }, pending.race, alignment, die)
+    ? finishFunnelLanguages(advancement, tables, { ...background, languages: known }, pending.race, alignment, die, manual)
     : known;
-  const hp = Math.max(rules.minimumHpGain, die(rules.hpDie) + startingStat("hp"));
+  const hp = Math.max(rules.minimumHpGain, (manual?.number("HP die", 1, rules.hpDie) ?? die(rules.hpDie)) + startingStat("hp"));
   const armorBonus = Object.hasOwn(rules.armor, goods) ? rules.armor[goods] : 0;
-  const equipment = [row(rules.equipmentTable)[0]];
-  const startingCopper = dice(...rules.copperDice);
+  const equipment = [row(rules.equipmentTable, undefined, "Starting equipment")[0]];
+  const startingCopper = manual?.number("Starting copper", rules.copperDice[0], rules.copperDice[0] * rules.copperDice[1]) ?? dice(...rules.copperDice);
   const coins = goods.trim() && dccCopper(goods, rules) !== undefined;
   const treasure = [startingCopper + " " + rules.changeCoins[rules.changeCoins.length - 1]];
   if (coins) treasure.push(goods);
@@ -147,6 +158,7 @@ export function rollFunnelCharacter(
     occupation,
     trainedWeapon,
     tradeGood,
+    dccTradeGoodIssued: true,
     occupationNotes: notes.join("\n"),
     startingLuck: ability.luck,
     birthAugurModifier: luck,

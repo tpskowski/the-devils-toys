@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import type { CharacterSheetDefinition, NpcStatblockDefinition, SystemId } from "@devils-toys/shared";
@@ -49,6 +50,7 @@ export function CombatantSheet({
   onChanged: () => void;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLElement>(null);
@@ -57,7 +59,6 @@ export function CombatantSheet({
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     dialog.current?.focus();
     const keepFocusInside = (event: KeyboardEvent) => {
-      if (event.key === "Escape") return onClose();
       if (event.key !== "Tab") return;
       const focusable = [
         ...(dialog.current?.querySelectorAll<HTMLElement>(
@@ -132,6 +133,7 @@ export function CombatantSheet({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
@@ -184,13 +186,13 @@ export function CombatantSheet({
               ))}
             </dl>
           ) : combatant.kind === "character" && effectiveCharacterSheet ? (
-            <ReadOnlyCharacterSheet
+            <ReadOnlyCharacterSheet roomId={roomId}
               character={combatant.character!}
               definition={effectiveCharacterSheet}
               system={system}
             />
           ) : combatant.kind === "hireling" && hirelingSheet ? (
-            <ReadOnlyCharacterSheet
+            <ReadOnlyCharacterSheet roomId={roomId}
               character={hirelingAsCharacter(combatant)}
               definition={hirelingSheet}
               system={system}

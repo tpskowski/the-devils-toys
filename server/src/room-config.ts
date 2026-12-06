@@ -27,7 +27,7 @@ export const roomConfigRouter = express.Router();
  * the panel can offer the switch: that is where someone would go looking for it.
  */
 export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
-  const groupPage = systemOrThrow(room.system).groupPage;
+  const { groupPage, composition } = systemOrThrow(room.system);
   const sections: RoomConfigSection[] = [
     { id: "library", label: "Library", hint: "Maps, scenes, and references", enabled: true },
     { id: "npcs", label: "NPCs", hint: "The room's cast and the bestiary", enabled: true },
@@ -54,11 +54,11 @@ export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
       enabledBy: "wikiEnabled"
     }
   ];
-  if (systemOrThrow(room.system).composition)
+  if (composition)
     sections.unshift({
       id: "books",
       label: "Books & Roles",
-      hint: "Base rules, Flicks, crossover modes and individual Roles",
+      hint: composition.bases.length > 1 ? "Base rules, books and roles" : "Books and roles",
       enabled: true
     });
   if (groupPage?.hirelings)

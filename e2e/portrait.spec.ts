@@ -54,4 +54,10 @@ test("portrait modal contains focus and returns it after every dismissal", async
   await lightbox.click({ position: { x: 2, y: 2 } });
   await expect(lightbox).toHaveCount(0);
   await expect(trigger).toBeFocused();
+  const name = page.getByRole("textbox", { name: "Character name", exact: true });
+  await name.fill("Orchid Vale");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Characters", exact: true })).toHaveCount(0);
+  await page.getByTitle("Manage characters").click();
+  await expect(name).toHaveValue("Orchid Vale");
 });

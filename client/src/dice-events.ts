@@ -8,8 +8,13 @@ export interface QueuedDiceAnimation {
   receivedAt: number;
 }
 
-export function takeNextDiceAnimation(queue: QueuedDiceAnimation[], now: number, heldId?: string) {
+export function takeNextDiceAnimation(queue: QueuedDiceAnimation[], now: number, heldId?: string, overlapGroup?: string) {
   while (queue.length && now - queue[0].receivedAt > DICE_QUEUE_LIFETIME) queue.shift();
+  if (overlapGroup) {
+    if (heldId) return;
+    const index = queue.findIndex(({ animation }) => animation.overlapGroup === overlapGroup && animation.physics);
+    return index < 0 ? undefined : queue.splice(index, 1)[0];
+  }
   if (!heldId) return queue.shift();
   const index = queue.findIndex(({ animation }) => animation.id === heldId || animation.continues === heldId);
   return index < 0 ? undefined : queue.splice(index, 1)[0];

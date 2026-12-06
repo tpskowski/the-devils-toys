@@ -5,7 +5,7 @@ Status: Phase 1 implemented, 2026-09-23. The original design rationale follows; 
 ## Phase 1 decisions
 
 - With the room switch enabled, the server runs Cannon rigid-body physics in background workers and reads results from settled faces. Cryptographic randomness supplies initial positions, orientations, velocities, and spin. A lazy-loaded Three.js renderer replays recorded poses; it neither chooses results nor forces a landing. Personal opt-out does not change the room's roll method. Rooms with 3D dice off retain cryptographic RNG.
-- Rooms start with 3D dice off. Personal animation starts on and is saved per account across rooms and devices. The default set follows the room theme; a named set or custom palette stays fixed. Authorized viewers see the roller's colors.
+- New rooms start with 3D dice on. Personal animation starts on and is saved per account across rooms and devices. The default set follows the room theme; a named set or custom palette stays fixed. Authorized viewers see the roller's colors.
 - All thirteen requested shapes, percentile tens, full percentile pairs, and existing d44/d66 digit pairs are supported. The d3 uses a barrel with repeated labels, d4 reads its upper tip, d5 repeats 1–5 on the d10 shape, d7 reads the upper end or ridge of a slanted pentagonal prism, d14 and d16 use rounded bodies with flat numbered faces, d24 uses a rounded tetrakis hexahedron, and d30 uses a rhombic triacontahedron.
 - `d%` aliases the full `d100` roll. `d%10` rolls the tens die alone, from 00 through 90.
 - The overlay is clipped to the main media panel. Phones use the active Chat/Combat panel when the scene is hidden, excluding the composer. It remains visible over dialogs while allowing all pointer input through.
@@ -43,7 +43,7 @@ Before committing to the motion implementation, demonstrate a convincing d6, rea
 
 ### Room and personal controls
 
-- Add a GM-controlled `dice3dEnabled` room setting, off by default for both new and existing rooms.
+- Add a GM-controlled `dice3dEnabled` room setting, enabled by default for new rooms.
 - Add a personal animation preference for GM and players, on by default. Effective animation requires both the room setting and personal preference to be on.
 - Turning a room off does not erase anyone's colors or opt-out. Turning it back on does not override an explicit opt-out.
 - Propose account-level persistence across rooms and devices, subject to the user's answer. Store preferences in the configured database and validate writes against the signed-in account.

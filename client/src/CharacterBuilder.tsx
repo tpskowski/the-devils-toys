@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Check, Dices, Flag, SkipForward, X } from "lucide-react";
@@ -111,6 +112,9 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const escapeRef = useDialogEscape(() => {
+    if (!busy) onClose();
+  });
   const [error, setError] = useState("");
   /** Narrow screens show one of the two panes at a time; wide ones show both. */
   const [showingSheet, setShowingSheet] = useState(false);
@@ -903,6 +907,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
 
   return createPortal(
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => {
@@ -1006,7 +1011,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
               })}
             </ol>
             <div className="cb-sheet">
-              <ReadOnlyCharacterSheet character={character} definition={sheetDefinition} system={system} />
+              <ReadOnlyCharacterSheet roomId={roomId} rulesMarkdown={rulesMarkdown} character={character} definition={sheetDefinition} system={system} />
             </div>
           </aside>
         </div>

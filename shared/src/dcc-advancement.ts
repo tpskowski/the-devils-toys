@@ -3,7 +3,7 @@ import { dccAbilityModifier, type dccAbilities } from "./dcc-abilities.js";
 export type DccClass = string;
 export type DccAlignment = string;
 export type DccAncestry = string;
-export function dccCopper(value: string, rules: FunnelRules): number | undefined {
+export function dccCopper(value: string, rules: Pick<FunnelRules, "coinValues">): number | undefined {
   if (!value.trim()) return 0;
   let copper = 0;
   for (const part of value.split(/[+,]/)) {
@@ -14,6 +14,24 @@ export function dccCopper(value: string, rules: FunnelRules): number | undefined
     copper += Number(coin[1]) * rules.coinValues[unit];
   }
   return Number.isSafeInteger(copper) ? copper : undefined;
+}
+
+export function dccLuckyWeaponTypes(catalogue: Record<string, import("./index.js").CharacterItem[]>) {
+  const weapons = (catalogue.equipment ?? []).filter((item) => item.weapon && item.category === "Weapons");
+  return [...new Set(weapons.map((item) => item.name))].sort((a, b) => a.localeCompare(b));
+}
+
+export function dccStartingStock(
+  catalogue: Record<string, import("./index.js").CharacterItem[]>,
+  rules: Pick<FunnelRules, "startingPurchaseIds" | "coinValues">
+) {
+  const allowed = rules.startingPurchaseIds && new Set(rules.startingPurchaseIds);
+  // Older packages put the mundane core tables in the equipment list.
+  const legacyCategories = ["Weapons", "Ammunition", "Armor", "Equipment", "Mounts and related gear"];
+  return (catalogue.equipment ?? []).filter((item) =>
+    (allowed ? allowed.has(item.id) : item.id.startsWith("dcc/") && legacyCategories.includes(item.category)) &&
+    (dccCopper(item.cost, rules) ?? 0) > 0
+  );
 }
 
 export function dccPurse(amount: number, rules: FunnelRules) {
@@ -43,8 +61,10 @@ export interface DccClassRow {
 }
 
 export interface FunnelRules {
+  occupationDescriptions?: Record<string, string>;
   minimumHpGain: number;
   survivorPromotion: boolean;
+  startingPurchaseIds?: string[];
   statAbilities: Record<string, (typeof import("./dcc-abilities.js").dccAbilities)[number]>;
   abilityOrder: (typeof import("./dcc-abilities.js").dccAbilities)[number][];
   levelOneStart: { replaceStartingPurse: boolean; omitRandomEquipment: boolean; goldUnit: string };
@@ -78,6 +98,7 @@ export interface FunnelRules {
   equipmentTable: string;
   languageTables: Record<DccAncestry, string>;
   tongues: Record<DccAlignment, string>;
+  instafunnel?: Record<"monster" | "trap" | "event", string[]>;
   alignmentDescriptions: Record<DccAlignment, string>;
   crops: string[];
   animals: string[];
@@ -109,7 +130,7 @@ export interface DccAdvancement {
         languageRolls?: "one" | "modifier";
       };
       hitDie: number;
-      startingGold?: { count: number; sides: number };
+      startingGold?: { count: number; sides: number; levelTwoBonus?: number | { count: number; sides: number; multiplier: number } };
       rows: DccClassRow[];
       titles: Record<DccAlignment, string[]>;
     }
@@ -121,6 +142,17 @@ export interface DccAdvancement {
   occupations: string[];
   arcaneSpells: string[][];
   clericSpells: string[];
+}
+
+export function usesDccArcanePicker(cls: unknown) {
+  return cls === "wizard" || cls === "elf";
+}
+
+export function dccNewDivineSlots(rows: DccClassRow[], current: number, maximum: number) {
+  const prior = rows[current - 1]?.divineSpells;
+  return (rows[current]?.divineSpells ?? []).map((count, i) =>
+    i < maximum ? Math.max(0, count - (prior?.[i] ?? 0)) : 0
+  );
 }
 
 export function dccInteger(value: unknown) {
@@ -156,14 +188,56 @@ export interface DccLevelChoices {
   ancestry?: DccAncestry;
   alignment: DccAlignment;
   currentLevel?: number;
-  survivor: boolean;
+  survivor?: boolean;
   hpRoll?: number;
   luckyWeapon?: string;
   title?: string;
   luckySpell?: string;
   deity?: string;
+  wizardStarting?: string[];
+  learnedForms?: Record<string, string>;
   divineGrants?: string[];
+  divineGrantsByLevel?: string[][];
   seed: string;
+}
+
+export interface DccStudyCheck {
+  name: string;
+  rank: number;
+  die: number;
+  modifier: number;
+}
+
+/** Older sheets stored inventory damage on the weapon proficiency as well. */
+export function dccTrainingWeaponName(label: string) {
+  return label.trim().replace(/\s*\(\d+d\d+(?:\/\d+d\d+)?\)$/i, "").replace(/(\(as [^()]+),\s*\d+d\d+(?:\/\d+d\d+)?\)$/i, "$1)");
+}
+
+export const dccReverseForms: Readonly<Partial<Record<string, string>>> = {
+  "Enlarge": "Reduce",
+  "Mending": "Tear",
+  "Read Magic": "Obfuscate Magic",
+  "Turn to Stone": "Turn to Flesh",
+  "Detect Evil": "Detect Good",
+  "Protection from Evil": "Protection from Good"
+};
+
+export const dccPatronGrants = [
+  { patron: "Bobugbubilz", spells: ["Tadpole Transformation", "Glorious Mire", "Bottomfeeder Bond"] },
+  { patron: "Azi Dahaka", spells: ["Snake Trick", "Kith of the Hydra", "Reap the Whirlwind"] },
+  { patron: "Sezrekan", spells: ["Sequester", "Shield Maiden", "Phylactery of the Soul"] },
+  { patron: "The King of Elfland", spells: ["Forest Walk", "Warhorn of Elfland", "The Dreaming"] },
+  { patron: "The Three Fates", spells: ["Blade of Atropos", "Curse of Moirae", "Warp & Weft"] }
+];
+
+export interface DccWizardSelection {
+  unresolvedPatron?: boolean;
+  starting: string[];
+  options: string[][];
+  candidates: string[][];
+  remaining: number;
+  modifier: number;
+  checks: DccStudyCheck[];
 }
 
 export interface DccLevelPreview {
@@ -177,4 +251,6 @@ export interface DccLevelPreview {
   notes: string[];
   spells: string[];
   study: string[][];
+  wizard?: DccWizardSelection;
+  divineRolls?: string[][];
 }

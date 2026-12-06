@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import type { CharacterFieldDefinition } from "@devils-toys/shared";
 import { playMeterSpin } from "./meter-spin";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -43,6 +44,7 @@ export function SheetMeter({
   canEdit: boolean;
   onChange: (value: number | string) => void;
 }) {
+  const bulletEscapeRef = useDialogEscape(() => closeBulletConfirmation());
   const meter = field.meter!;
   const capacity = meterCapacity(meter.max, capacityValue);
   const displayedValue = fieldDisplayValue(field, value);
@@ -50,6 +52,9 @@ export function SheetMeter({
   const [confirming, setConfirming] = useState(false);
   const [bulletTarget, setBulletTarget] = useState<number>();
   const [checking, setChecking] = useState(false);
+  const checkEscapeRef = useDialogEscape(() => {
+    if (!checking) setConfirming(false);
+  });
   const checkPending = useRef(false);
   const captionPathId = useId();
   const numeric = typeof displayedValue === "number" ? displayedValue : Number(displayedValue);
@@ -199,15 +204,10 @@ export function SheetMeter({
         </svg>
         {bulletTarget !== undefined && (
           <div
+            ref={bulletEscapeRef}
             className="meter-check-confirm"
             role="alertdialog"
             aria-label="Set Lethal Bullets"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                closeBulletConfirmation();
-              }
-            }}
           >
             <p>Set Lethal Bullets to {bulletLabel(bulletTarget)}?</p>
             <button
@@ -226,7 +226,12 @@ export function SheetMeter({
           </div>
         )}
         {confirming && onCheck && (
-          <div className="meter-check-confirm" role="alertdialog" aria-label={`Confirm ${meter.check?.label}`}>
+          <div
+            ref={checkEscapeRef}
+            className="meter-check-confirm"
+            role="alertdialog"
+            aria-label={`Confirm ${meter.check?.label}`}
+          >
             <p>Are you sure you want to roll a {meter.check?.label.toLowerCase()} check?</p>
             <button
               type="button"

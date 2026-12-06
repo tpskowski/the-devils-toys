@@ -1,3 +1,4 @@
+import { updateOccupationWeapon } from "./dcc-occupation-weapon.js";
 import { db, one } from "./db.js";
 import type { CharacterSheetDefinition } from "@devils-toys/shared";
 
@@ -14,6 +15,7 @@ export interface CharacterLinkRow {
   revision: number;
 }
 interface SheetRow {
+  system?: string;
   id: number;
   sheet_json: string;
 }
@@ -41,7 +43,20 @@ export function linkedCharacterIds(characterId: number) {
 }
 export function characterSheet(row: SheetRow) {
   const link = characterLink(row.id);
-  return { ...object(row.sheet_json), ...(link ? object(link.shared_json) : {}) };
+  const sheet = { ...object(row.sheet_json), ...(link ? object(link.shared_json) : {}) };
+  if (row.system === "dcc" && typeof sheet.tradeGood === "string" && !sheet.dccTradeGoodIssued) {
+    // Older sheets can have the occupation good recorded only in their funnel history.
+    const good = sheet.tradeGood.trim();
+    const holdings = [sheet.equipment, sheet.armor, sheet.weapons].flatMap(value =>
+      typeof value === "string" ? value.split(/\r?\n/).map(line => line.trim().replace(/ \u00d7 \d+$/, "").toLowerCase()) : []);
+    const currency = /^\d+\s*(?:cp|sp|ep|gp|pp)(?:\s*[+,]\s*\d+\s*(?:cp|sp|ep|gp|pp))*$/i;
+    if (good && !currency.test(good) && !holdings.includes(good.toLowerCase())) {
+      sheet.equipment = [sheet.equipment, good].filter(Boolean).join("\n");
+    }
+    sheet.dccTradeGoodIssued = true;
+  }
+  if (row.system === "dcc") updateOccupationWeapon(sheet);
+  return sheet;
 }
 export function missingSharedField(
   keys: readonly string[],

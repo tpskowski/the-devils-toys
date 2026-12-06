@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useRef, useState, type ClipboardEvent, type ChangeEvent } from "react";
 import { BookOpen, Eye, FileText, FileUp, Radio, Trash2, X } from "lucide-react";
 import type { MediaAsset } from "@devils-toys/shared";
@@ -46,6 +47,7 @@ export function MediaModal({
   wikiPageSlug?: string;
   assetToOpen?: number;
 }) {
+  const escapeRef = useDialogEscape(() => requestClose());
   const [kind, setKind] = useState<"map" | "scene" | "reference">("scene");
   const [tab, setTab] = useState<"assets" | "wiki">("assets");
   const [busy, setBusy] = useState(false);
@@ -144,6 +146,7 @@ export function MediaModal({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && requestClose()}

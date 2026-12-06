@@ -46,6 +46,23 @@ const character: ReadOnlyCharacter = {
 };
 
 describe("read-only character sheet", () => {
+  it("shows the DCC class title starting at level one", () => {
+    const profile: CharacterSheetDefinition = { sections: [{ id: "profile", label: "Details", fields: [
+      { key: "title", label: "Title", kind: "text" }
+    ] }], lists: [] };
+    const render = (sheet: Record<string, unknown>) => renderToStaticMarkup(
+      <ReadOnlyCharacterSheet character={{ ...character, abilityTable: { order: [], modifiers: [] }, sheet }}
+        definition={profile} system="dcc" />
+    );
+    expect(render({ level: 0 })).not.toContain(">Title<");
+    expect(render({ class: "zero" })).not.toContain(">Title<");
+    const thief = { class: "thief", level: 1, title: "Beggar" };
+    expect(render(thief)).toContain("<h3>Orchid the Beggar</h3>");
+    expect(render({ ...thief, titleConnector: "known as" })).toContain("<h3>Orchid known as Beggar</h3>");
+    expect(render({ ...thief, titleConnector: "" })).toContain("<h3>Orchid Beggar</h3>");
+    expect(render({ ...thief, level: 0 })).toContain("<h3>Orchid</h3>");
+  });
+
   it("uses the Hero’s resolved Core roulette section and only shows the recovery action on an editable sheet", () => {
     const heroDefinition: CharacterSheetDefinition = {
       lists: [],

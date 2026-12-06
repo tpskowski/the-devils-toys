@@ -1,18 +1,21 @@
 import { useState } from "react";
 import { dccAbilities, type DccAlignment } from "@devils-toys/shared";
+import { DccOccupationHelp } from "./DccOccupationHelp";
 import { DccChoiceDialog } from "./DccChoiceDialog";
 
 interface Props {
+  name: string;
+  onNameChange: (name: string) => void;
   sheet: Record<string, unknown>;
   abilityOrder: readonly (typeof dccAbilities)[number][];
+  occupationDescriptions?: Record<string, string>;
   descriptions: Record<DccAlignment, string>;
   visible: boolean;
-  onEdit: () => void;
   onDismiss: () => void;
   onChoose: (alignment: DccAlignment) => Promise<void>;
 }
 
-export function DccFunnelAlignment({ sheet, abilityOrder, descriptions, visible, onEdit, onDismiss, onChoose }: Props) {
+export function DccFunnelAlignment({ name, onNameChange, sheet, abilityOrder, descriptions, occupationDescriptions, visible, onDismiss, onChoose }: Props) {
   const [selected, setSelected] = useState<DccAlignment>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -33,18 +36,17 @@ export function DccFunnelAlignment({ sheet, abilityOrder, descriptions, visible,
   if (!visible) return null;
   return (
     <DccChoiceDialog<DccAlignment>
-      title="Choose your alignment"
-      subtitle={`${sheet.occupation} · Level 0 · ${sheet.hpMax} HP`}
-      dismissLabel="View sheet"
+      title={`the ${sheet.occupation || "Funnel survivor"}`}
+      titlePrefix={<input className="dcc-funnel-name" aria-label="Character name" placeholder="Character name"
+        autoFocus maxLength={80} value={name} disabled={saving} onChange={(event) => onNameChange(event.target.value)} />}
+      titleHelp={<DccOccupationHelp occupation={sheet.occupation} descriptions={occupationDescriptions} />}
+      subtitle="Choose your alignment"
+      dismissLabel="Let me see the character sheet first"
+      dismissInFooter
       onDismiss={onDismiss}
       selected={selected}
       onSelect={setSelected}
       busy={saving}
-      headerAction={
-        <button type="button" disabled={saving} onClick={onEdit}>
-          Edit sheet
-        </button>
-      }
       onConfirm={confirm}
       options={Object.keys(descriptions).map((value) => ({ value, label: value, description: descriptions[value] }))}
     >

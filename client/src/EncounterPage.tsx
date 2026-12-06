@@ -34,6 +34,7 @@ export interface EncounterCombatant {
   /** Public current and maximum Grit for Outgunned NPCs in the fight. */
   npcGrit?: { current: number; maximum: number };
   npcAttackDifficulty?: CoreDifficulty;
+  npcDefenseDifficulty?: CoreDifficulty;
   /** Manual meters declared by this character's own effective sheet. */
   resources?: EncounterResource[];
   /** What they are wearing, where the system records any. */

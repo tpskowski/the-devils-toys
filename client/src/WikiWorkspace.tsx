@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import {
   Component,
   lazy,
@@ -193,6 +194,8 @@ export function WikiWorkspace({
   /** A mention outside the Library can open a specific page directly. */
   initialSlug?: string;
 }) {
+  const escapeRef = useDialogEscape(() => requestNavigation({ kind: "close" }));
+  const discardEscapeRef = useDialogEscape(() => setPendingNavigation(undefined));
   const [wiki, setWiki] = useState<WikiPayload>();
   const [selectedSlug, setSelectedSlug] = useState<string>();
   const [page, setPage] = useState<WikiPage>();
@@ -394,20 +397,11 @@ export function WikiWorkspace({
     requestNavigation({ kind: "new", folderId });
   }
 
-  const requestNavigationRef = useRef(requestNavigation);
-  requestNavigationRef.current = requestNavigation;
-
   useEffect(() => {
     if (embedded) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     const focusTimer = window.setTimeout(() => closeButtonRef.current?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        if (pendingNavigationRef.current) setPendingNavigation(undefined);
-        else requestNavigationRef.current({ kind: "close" });
-        return;
-      }
       if (event.key !== "Tab") return;
       const focusScope = pendingNavigationRef.current
         ? modalRef.current?.querySelector<HTMLElement>(".wiki-discard-draft")
@@ -775,6 +769,7 @@ export function WikiWorkspace({
         )}
         {pendingNavigation && (
           <aside
+            ref={discardEscapeRef}
             className="wiki-discard-draft"
             role="alertdialog"
             aria-labelledby="wiki-discard-title"
@@ -957,6 +952,7 @@ export function WikiWorkspace({
   if (embedded) return body;
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim wiki-modal-scrim"
       role="presentation"
       onMouseDown={(event) => {

@@ -35,7 +35,7 @@ are setting up.
 
 ## 3D dice
 
-The GM can enable **3D dice** in **Room settings**. It starts off for each room.
+New rooms start with **3D dice** enabled. The GM can turn them off in **Room settings**.
 When enabled, **Dice theme** chooses the room’s default set, or follows the room’s
 app theme. Settled dice stay visible for 3.65 seconds, including their fade.
 Once enabled, rolls appear across the main table area; on a phone with Chat or

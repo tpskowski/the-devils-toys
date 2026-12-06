@@ -44,6 +44,7 @@ export function privateRollMessage(row: {
 }) {
   const result = JSON.parse(row.result) as {
     total: number;
+    separateValues?: number[];
     detail?: string;
     matchingPool?: { label: string };
     keptMatchingResult?: KeptMatchingResult;
@@ -56,7 +57,7 @@ export function privateRollMessage(row: {
     username: row.username,
     displayName: roomDisplayName(row.room_id, row.account_id, row.username),
     kind: "roll" as const,
-    body: `${row.expression} → ${result.matchingPool?.label ?? result.total}`,
+    body: `${row.expression} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}`,
     detail: result.detail,
     keptMatchingResult: result.keptMatchingResult,
     private: true,

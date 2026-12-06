@@ -56,6 +56,7 @@ describe("making a room", () => {
     const roomId = make();
 
     expect(one<{ created_by: number }>("SELECT created_by FROM rooms WHERE id = ?", roomId)?.created_by).toBe(OUTGOING);
+    expect(one("SELECT dice_3d_enabled FROM rooms WHERE id = ?", roomId)).toEqual({ dice_3d_enabled: 1 });
     expect(membership(roomId, OUTGOING)?.role).toBe("gm");
     expect(one("SELECT room_id FROM room_state WHERE room_id = ?", roomId)).toBeTruthy();
   });

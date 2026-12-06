@@ -332,7 +332,7 @@ campaignRouter.post(
           calendarEnabled: Boolean(campaign.calendar),
           mapNotationEnabled: Boolean(campaign.room.mapNotationEnabled),
           musicEnabled: Boolean(campaign.room.musicEnabled),
-          dice3dEnabled: Boolean(campaign.room.dice3dEnabled),
+          dice3dEnabled: campaign.room.dice3dEnabled ?? true,
           dice3dTheme: campaign.room.dice3dTheme ?? "room"
         },
         campaign: campaign.manifest.name,

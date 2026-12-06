@@ -425,6 +425,8 @@ export type CharacterFieldKind = "text" | "number" | "checkbox" | "textarea" | "
 
 /** One item of an `entries` field: a short title and free-form rules text. */
 export interface CharacterEntry {
+  spellSource?: string;
+  lostForDay?: boolean;
   catalogueId?: string;
   title: string;
   text: string;
@@ -587,6 +589,8 @@ export interface CharacterSheetRailsLayout {
   playFields?: readonly string[];
   /** Section displayed beneath the character name beside the portrait. */
   headerSection?: string;
+  /** Entry field keys rendered as separate, full-width sections above the sheet footer. */
+  fullWidthEntries?: readonly string[];
   /** Section ids on the narrow left rail. */
   left?: readonly string[];
   /** Section ids in the highlighted column beside the middle. */
@@ -866,7 +870,13 @@ export interface KeptMatchingResult extends MatchingPoolResult {
   notes?: string;
 }
 
+export interface FreeRollRules {
+  allDiceByDefault?: boolean;
+  sides?: Record<string, boolean>;
+}
+
 export interface DiceRules {
+  freeRoll?: FreeRollRules;
   /** Default free-roll die and guidance, without interpreting a game's results. */
   defaultSides?: number;
   rollHint?: string;
@@ -1284,3 +1294,4 @@ export interface GameSystem {
 
 export * from "./dcc-abilities.js";
 export * from "./dcc-advancement.js";
+export * from "./dcc-spell-entries.js";

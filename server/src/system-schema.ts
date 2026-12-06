@@ -2,6 +2,7 @@ import { z } from "zod";
 import { dccAdvancementSchema } from "./dcc-advancement-schema.js";
 import {
   DICE_SHAPES,
+  SUPPORTED_DIE_SIDES,
   NPC_STATBLOCK_PARSERS,
   SYSTEM_CREATION_DERIVE_OPS,
   SYSTEM_CREATION_STEPS,
@@ -138,6 +139,7 @@ const railsLayout = z
     kind: z.literal("rails"),
     playFields: z.array(nonEmpty).optional(),
     headerSection: nonEmpty.optional(),
+    fullWidthEntries: z.array(nonEmpty).optional(),
     left: z.array(z.string()).optional(),
     feature: z.array(z.string()).optional(),
     right: z
@@ -270,8 +272,19 @@ const groupPage = z
 
 const saveOutcomes = z.object({ success: z.string(), failure: z.string() }).strict();
 
+const freeRoll = z
+  .object({
+    allDiceByDefault: z.boolean().optional(),
+    sides: z
+      .object(Object.fromEntries(SUPPORTED_DIE_SIDES.map((die) => [String(die), z.boolean().optional()])))
+      .strict()
+      .optional()
+  })
+  .strict();
+
 const dice = z
   .object({
+    freeRoll: freeRoll.optional(),
     defaultSides: z
       .union([z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(20)])
       .optional(),
@@ -865,6 +878,7 @@ const composition = z
           requires: z.array(nonEmpty),
           conflictsWith: z.array(nonEmpty).optional(),
           contentModules: z.array(nonEmpty),
+          freeRoll: freeRoll.optional(),
           crossoverOnly: z.boolean().optional(),
           mechanics: z
             .array(z.object({ id: nonEmpty, variant: nonEmpty, scope: z.enum(["room", "character"]) }).strict())

@@ -59,7 +59,14 @@ const encounter: EncounterRecord = {
   individualInitiative: false,
   sides: [],
   combatants: [hero],
-  initiative: { model: "side", sideOrder: "fixed", sides: [{ id: "party", label: "Party" }] },
+  initiative: {
+    model: "side",
+    sideOrder: "fixed",
+    sides: [
+      { id: "party", label: "Party" },
+      { id: "enemies", label: "Enemies" }
+    ]
+  },
   rangedWeaponIcon: "bow",
   system: "toybox"
 };
@@ -161,6 +168,19 @@ it("opens the Hero's effective sheet in encounter details instead of the room de
   expect(html).toContain("Hero powers");
   expect(html).toContain("Manual power");
   expect(html).not.toContain("Room-only section");
+});
+
+it("shows NPC Defense directly below Attack in the tracker", () => {
+  const html = render("player", 2, {
+    ...hero,
+    kind: "npc",
+    side: "enemies",
+    npcAttackDifficulty: "double-critical",
+    npcDefenseDifficulty: "basic"
+  });
+  expect(html).toContain(
+    '<span class="combat-tracker-difficulty"><span>Attack: 2 Critical</span><span>Defense: Basic</span></span>'
+  );
 });
 
 it("shows current NPC Grit on the encounter sheet, including zero, and keeps private statblocks hidden", () => {
