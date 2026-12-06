@@ -77,6 +77,7 @@ import type { AudioPlaybackState, RoomAudioState } from "@devils-toys/shared";
 import { InviteScreen } from "./InviteScreen";
 import { MeterCheckMessage } from "./MeterCheckMessage";
 import { unlockMeterCheckAudio } from "./meter-check-audio";
+import { characterImpactMessage } from "./room-management";
 import { BooksConfiguration } from "./BooksConfiguration";
 import { CharacterModal } from "./CharacterModal";
 import { readEntries } from "./character-entries";
@@ -2544,7 +2545,10 @@ export function RoomSettings({
   async function setArchived(archived: boolean) {
     setError("");
     try {
-      await api(`/api/rooms/${room.id}`, { method: "PATCH", body: JSON.stringify({ archived }) });
+      await api(`/api/rooms/${room.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ archived, expectedCharacterCount: room.affectedCharacterCount })
+      });
       await onChanged();
       onClose();
     } catch (cause) {
@@ -2556,7 +2560,10 @@ export function RoomSettings({
     if (confirmName !== room.name) return;
     setError("");
     try {
-      await api(`/api/rooms/${room.id}`, { method: "DELETE" });
+      await api(`/api/rooms/${room.id}`, {
+        method: "DELETE",
+        body: JSON.stringify({ expectedCharacterCount: room.affectedCharacterCount })
+      });
       await onDeleted();
       onClose();
     } catch (cause) {
@@ -2703,6 +2710,7 @@ export function RoomSettings({
         <button className="primary-button" onClick={save}>
           Save changes
         </button>
+        {!room.archived && <p>{characterImpactMessage(room.affectedCharacterCount ?? 0, "archived")}</p>}
         {room.archived ? (
           <button className="secondary-button" onClick={() => setArchived(false)}>
             <RotateCcw size={17} /> Restore room
@@ -2715,6 +2723,7 @@ export function RoomSettings({
         {isAdmin && (
           <details className="danger-zone">
             <summary>Permanent deletion</summary>
+            <p>{characterImpactMessage(room.affectedCharacterCount ?? 0, "deleted")}</p>
             <p>Delete this room and all of its messages, memberships, and stored room data. This cannot be undone.</p>
             <label>
               Type {room.name} to confirm

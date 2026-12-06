@@ -111,8 +111,7 @@ manage.
 ## Characters
 
 Players make their own, in the room. You can also prepare characters ahead of
-time from **Players & characters** in the rail, and assign them to a player and
-a room independently — useful for a one-shot with pre-generated characters.
+time from **Players & characters** in the rail. Choose a room when creating a character, then assign its player when they join.
 
 Give a player access to the room before assigning them a character in it.
 

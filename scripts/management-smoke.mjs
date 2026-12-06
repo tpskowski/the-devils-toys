@@ -89,17 +89,26 @@ await runSmoke("Management planning smoke test", async ({ request, setup, login 
   const assignedLedger = await request("/api/management", { headers: gmHeaders });
   assert.equal(assignedLedger.players.find((item) => item.id === player.player.id).rooms[0].id, gmRoom.room.id);
 
+  await request(
+    "/api/management/characters",
+    {
+      method: "POST",
+      headers: gmHeaders,
+      body: JSON.stringify({ name: "Missing room", system: "toybox" })
+    },
+    400
+  );
   const character = await request(
     "/api/management/characters",
     {
       method: "POST",
       headers: gmHeaders,
-      body: JSON.stringify({ name: "Unplaced Warden", system: "toybox", ownerAccountId: null, roomId: null })
+      body: JSON.stringify({ name: "Unplaced Warden", system: "toybox", ownerAccountId: null, roomId: gmRoom.room.id })
     },
     201
   );
   assert.equal(character.character.ownerAccountId, null);
-  assert.equal(character.character.roomId, null);
+  assert.equal(character.character.roomId, gmRoom.room.id);
 
   const placed = await request(`/api/management/characters/${character.character.id}`, {
     method: "PATCH",

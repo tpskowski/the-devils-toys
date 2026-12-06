@@ -10,8 +10,10 @@ import { roomSystemConfiguration } from "./system-composition.js";
 import { characterRuleContextSchema } from "./system-schema.js";
 import { characterLink } from "./character-links.js";
 
+import { hasActiveCharacterRoom } from "./character-rooms.js";
+
 // Used with c for the character and r for the room being viewed.
-export const roomCharacterScope = `(r.show_other_room_characters = 1 OR
+export const roomCharacterScope = `((r.show_other_room_characters = 1 AND ${hasActiveCharacterRoom}) OR
   COALESCE(c.pool_room_id, c.origin_room_id) = r.id OR (
     c.pool_room_id IS NULL AND c.origin_room_id IS NULL AND (
       EXISTS (SELECT 1 FROM legacy_character_rooms legacy WHERE legacy.character_id = c.id AND legacy.room_id = r.id)

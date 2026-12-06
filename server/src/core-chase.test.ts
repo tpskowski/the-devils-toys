@@ -47,10 +47,10 @@ it("fills Need at the Action Turn boundary and damages a Ride only for a failed 
     VALUES (101, 'chase-driver', '', 'gm'), (102, 'chase-passenger', '', 'player')`);
   const room = createRoom({ name: "Chase", system: system.id, theme: "used", gmAccountId: 101 });
   const character = db.prepare(
-    "INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, '{}')"
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, '{}')"
   );
-  const driver = Number(character.run(system.id, 101, "Driver").lastInsertRowid);
-  const passenger = Number(character.run(system.id, 102, "Passenger").lastInsertRowid);
+  const driver = Number(character.run(room, system.id, 101, "Driver").lastInsertRowid);
+  const passenger = Number(character.run(room, system.id, 102, "Passenger").lastInsertRowid);
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(driver, room);
   db.prepare(
     "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, 102, 'player', ?)"
@@ -112,7 +112,7 @@ it("fills Need at the Action Turn boundary and damages a Ride only for a failed 
   db.exec(
     "INSERT INTO accounts (id, username, password_hash, account_role) VALUES (103, 'parallel-driver', '', 'player')"
   );
-  const third = Number(character.run(system.id, 103, "Parallel driver").lastInsertRowid);
+  const third = Number(character.run(room, system.id, 103, "Parallel driver").lastInsertRowid);
   db.prepare(
     "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, 103, 'player', ?)"
   ).run(room, third);

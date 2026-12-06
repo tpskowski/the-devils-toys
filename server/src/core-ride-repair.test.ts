@@ -39,10 +39,12 @@ it("applies kept Focus + Fix results to shared and personal Armor and uses one a
   db.exec(`INSERT INTO accounts (id, username, password_hash, account_role)
     VALUES (101, 'director', '', 'gm'), (102, 'mechanic', '', 'player')`);
   const room = createRoom({ name: "Time-Out repairs", system: system.id, theme: "used", gmAccountId: 101 });
-  const addHero = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?)");
-  const director = Number(addHero.run(system.id, 101, "Director Hero", "{}").lastInsertRowid);
+  const addHero = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, ?)"
+  );
+  const director = Number(addHero.run(room, system.id, 101, "Director Hero", "{}").lastInsertRowid);
   const mechanic = Number(
-    addHero.run(system.id, 102, "Mechanic", '{"ride.name":"Bike","ride.armor-lost":3}').lastInsertRowid
+    addHero.run(room, system.id, 102, "Mechanic", '{"ride.name":"Bike","ride.armor-lost":3}').lastInsertRowid
   );
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(
     director,

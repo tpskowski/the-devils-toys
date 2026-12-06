@@ -5,6 +5,7 @@ import { requireAuth, roomRole } from "./auth.js";
 import { all, db, one } from "./db.js";
 import { refreshRoomAccess } from "./realtime.js";
 import { canDeleteRoom } from "./room-management-permissions.js";
+import { roomCharacterImpact } from "./character-rooms.js";
 import { deleteRoom } from "./rooms.js";
 
 export const roomAdminRouter = express.Router();
@@ -79,6 +80,8 @@ roomAdminRouter.delete(
 roomAdminRouter.delete("/rooms/:roomId", requireAuth, (req: AuthedRequest, res: express.Response) => {
   if (!canDeleteRoom(req.account!.role)) return res.status(403).json({ error: "Server admin access required." });
   const roomId = Number(req.params.roomId);
+  if (req.body?.expectedCharacterCount !== undefined && req.body.expectedCharacterCount !== roomCharacterImpact(roomId))
+    return res.status(409).json({ error: "The character count changed. Refresh the room before deleting it." });
   if (!deleteRoom(roomId)) return res.status(404).json({ error: "Room not found." });
   refreshRoomAccess(roomId);
   res.status(204).end();

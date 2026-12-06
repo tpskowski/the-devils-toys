@@ -160,9 +160,9 @@ function character(profile = "core", modules: string[] = [], owner = 842) {
   const id = Number(
     db
       .prepare(
-        "INSERT INTO characters (system, owner_account_id, name, sheet_json, rule_context_json) VALUES (?, ?, 'Resource Hero', ?, ?)"
+        "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json, rule_context_json) VALUES (?, ?, ?, 'Resource Hero', ?, ?)"
       )
-      .run(bundle.system.id, owner, JSON.stringify(sheet), JSON.stringify(context)).lastInsertRowid
+      .run(room, bundle.system.id, owner, JSON.stringify(sheet), JSON.stringify(context)).lastInsertRowid
   );
   const combatant = Number(
     db

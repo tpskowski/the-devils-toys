@@ -18,6 +18,7 @@ import { accountRoleLabels, requiresOwnedRoomDowngradeWarning } from "./account-
 import {
   playsInRoom,
   roomCastSummary,
+  characterImpactMessage,
   roomDeletionArmed,
   seatableGms,
   type ManagedRoomRecord,
@@ -42,6 +43,7 @@ interface ManagedPlayer {
 }
 
 interface ManagedCharacter {
+  archived: boolean;
   id: number;
   system: SystemId;
   name: string;
@@ -448,6 +450,7 @@ function RoomManagement({
               {isAdmin && (
                 <details className="danger-zone">
                   <summary>Permanent deletion</summary>
+                  <p>{characterImpactMessage(selected.affectedCharacterCount ?? 0, "deleted")}</p>
                   <p>
                     Delete this room and all of its messages, memberships, and stored room data. This cannot be undone —
                     archive it from the room's own settings if you may want it back.
@@ -466,7 +469,10 @@ function RoomManagement({
                     disabled={busy || !roomDeletionArmed(confirmName, selected.name)}
                     onClick={() =>
                       act(async () => {
-                        await api(`/api/management/rooms/${selected.id}`, { method: "DELETE" });
+                        await api(`/api/management/rooms/${selected.id}`, {
+                          method: "DELETE",
+                          body: JSON.stringify({ expectedCharacterCount: selected.affectedCharacterCount })
+                        });
                         await onRoomsChanged?.();
                       }, `${selected.name} deleted.`)
                     }
@@ -805,22 +811,22 @@ function CharacterManagement({
 
   async function createCharacter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!data.systems.length) return;
     const form = event.currentTarget;
     const values = new FormData(form);
+    const room = data.rooms.find((candidate) => candidate.id === Number(values.get("roomId")));
+    if (!room) return;
     await act(async () => {
       const result = await api<{ character: ManagedCharacter }>("/api/management/characters", {
         method: "POST",
         body: JSON.stringify({
           name: values.get("name"),
-          system: values.get("system"),
-          ownerAccountId: null,
-          roomId: null
+          system: room.system,
+          roomId: room.id
         })
       });
       onCreated(result.character.id);
       form.reset();
-    }, "Character created and left unassigned.");
+    }, "Character created in the room pool.");
   }
 
   async function saveCharacter(event: FormEvent<HTMLFormElement>) {
@@ -847,7 +853,7 @@ function CharacterManagement({
           <ContactRound size={19} />
           <span>
             Add a character
-            <small>Start a record without choosing its player or room.</small>
+            <small>Create a character in a room and assign its player later.</small>
           </span>
         </div>
         <label>
@@ -855,22 +861,21 @@ function CharacterManagement({
           <input name="name" minLength={1} maxLength={80} required placeholder="Bracken Vale" />
         </label>
         <label>
-          System
-          <select name="system" defaultValue={data.systems[0]?.id} disabled={!data.systems.length}>
-            {data.systems.map((system) => (
-              <option value={system.id} key={system.id}>
-                {system.name}
-              </option>
-            ))}
+          Room
+          <select name="roomId" required defaultValue="">
+            <option value="" disabled>
+              Choose a room
+            </option>
+            {data.rooms
+              .filter((room) => !room.archived)
+              .map((room) => (
+                <option value={room.id} key={room.id}>
+                  {room.name} · {room.system}
+                </option>
+              ))}
           </select>
         </label>
-        {!data.systems.length && (
-          <p className="form-error">
-            No game systems are available. An administrator must install or restore one before a character can be
-            created.
-          </p>
-        )}
-        <button className="primary-button compact" disabled={busy || !data.systems.length}>
+        <button className="primary-button compact" disabled={busy || !data.rooms.some((room) => !room.archived)}>
           <Plus size={16} /> Create character
         </button>
       </form>
@@ -895,7 +900,8 @@ function CharacterManagement({
                 <span className="ledger-name">
                   {character.name}
                   <small>
-                    {character.ownerUsername ?? "No player"} · {character.roomName ?? "No room"}
+                    {character.ownerUsername ?? "No player"} · {character.roomName ?? "Choose a room"}
+                    {character.archived ? " · Archived" : ""}
                   </small>
                 </span>
                 <span className={`registry-status ${character.ownerAccountId || character.roomId ? "" : "open"}`}>
@@ -940,8 +946,10 @@ function CharacterManagement({
                 </label>
                 <label>
                   Room
-                  <select value={roomId} onChange={(event) => setRoomId(event.target.value)}>
-                    <option value="">Unassigned</option>
+                  <select required value={roomId} onChange={(event) => setRoomId(event.target.value)}>
+                    <option value="" disabled>
+                      Choose a room
+                    </option>
                     {compatibleRooms.map((room) => (
                       <option key={room.id} value={room.id}>
                         {room.name}

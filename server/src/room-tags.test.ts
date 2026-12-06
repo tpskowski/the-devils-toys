@@ -28,8 +28,9 @@ beforeEach(() => {
   db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, 1, 'gm')").run(roomId);
   db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, 2, 'player')").run(roomId);
   characterId = Number(
-    db.prepare("INSERT INTO characters (system, owner_account_id, name) VALUES ('toybox', 2, 'Vex')").run()
-      .lastInsertRowid
+    db
+      .prepare("INSERT INTO characters (system, origin_room_id, owner_account_id, name) VALUES ('toybox', ?, 2, 'Vex')")
+      .run(roomId).lastInsertRowid
   );
   npcId = Number(
     db.prepare("INSERT INTO custom_npcs (room_id, created_by, name) VALUES (?, 1, 'The Broker')").run(roomId)

@@ -38,9 +38,9 @@ beforeAll(async () => {
     INSERT INTO systems (id,name,origin) VALUES ('outgunned','Outgunned','installed');
     INSERT INTO accounts (id,username,password_hash) VALUES (1,'director',''), (2,'first',''), (3,'second','');
     INSERT INTO rooms (id,name,system,theme,created_by) VALUES (1,'Table','outgunned','used',1);
-    INSERT INTO characters (id,system,name,owner_account_id,sheet_json) VALUES
-      (10,'outgunned','Fallen',1,'{"spotlight":0,"lethalBullets":3}'),
-      (20,'outgunned','First',2,'{"spotlight":1}'), (30,'outgunned','Second',3,'{"spotlight":1}');
+    INSERT INTO characters (origin_room_id,id,system,name,owner_account_id,sheet_json) VALUES
+      (1,10,'outgunned','Fallen',1,'{"spotlight":0,"lethalBullets":3}'),
+      (1,20,'outgunned','First',2,'{"spotlight":1}'), (1,30,'outgunned','Second',3,'{"spotlight":1}');
     INSERT INTO memberships (room_id,account_id,role,active_character_id) VALUES
       (1,1,'gm',NULL), (1,2,'player',20), (1,3,'player',30);
     INSERT INTO core_roulette_outcomes (check_id,room_id,character_id,bullets) VALUES ('roll',1,10,3);

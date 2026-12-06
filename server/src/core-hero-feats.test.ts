@@ -125,10 +125,15 @@ it("applies a named session once and pays Cash calls at the following Time-Out",
   db.exec(`INSERT INTO accounts (id, username, password_hash, account_role)
     VALUES (101, 'director', '', 'gm'), (102, 'player', '', 'player')`);
   const room = createRoom({ name: "Hero Feats", system: system.id, theme: "used", gmAccountId: 101 });
-  const add = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?)");
-  const director = Number(add.run(system.id, 101, "Director Hero", '{"cash":3,"feats":["Cash Flow"]}').lastInsertRowid);
+  const add = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, ?)"
+  );
+  const director = Number(
+    add.run(room, system.id, 101, "Director Hero", '{"cash":3,"feats":["Cash Flow"]}').lastInsertRowid
+  );
   const player = Number(
     add.run(
+      room,
       system.id,
       102,
       "Player Hero",

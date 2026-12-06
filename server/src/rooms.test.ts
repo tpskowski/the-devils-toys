@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { config } from "./config.js";
 import { all, db, one } from "./db.js";
+import { roomCharacterImpact, hasActiveCharacterRoom } from "./character-rooms.js";
 import { assignRoomGm, createRoom, deleteRoom } from "./rooms.js";
 import { installToybox } from "./test-fixture.js";
 
@@ -82,8 +83,10 @@ describe("handing a room to another GM", () => {
     const roomId = make();
     const characterId = Number(
       db
-        .prepare("INSERT INTO characters (system, owner_account_id, name) VALUES ('toybox', ?, 'Bracken')")
-        .run(INCOMING).lastInsertRowid
+        .prepare(
+          "INSERT INTO characters (system, origin_room_id, owner_account_id, name) VALUES ('toybox', ?, ?, 'Bracken')"
+        )
+        .run(roomId, INCOMING).lastInsertRowid
     );
     db.prepare(
       "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, ?, 'player', ?)"
@@ -129,6 +132,29 @@ describe("deleting a room", () => {
     expect(all("SELECT room_id FROM memberships WHERE room_id = ?", roomId)).toHaveLength(0);
     expect(fs.existsSync(scene)).toBe(false);
     expect(fs.existsSync(portrait)).toBe(false);
+  });
+
+  it("archives and restores the last active room and preserves a hero playing elsewhere on deletion", () => {
+    const home = make("Home");
+    const visit = make("Visit");
+    const add = db.prepare(
+      "INSERT INTO characters (system, owner_account_id, origin_room_id, name) VALUES ('toybox', ?, ?, ?)"
+    );
+    const lone = Number(add.run(PLAYER, home, "Lone").lastInsertRowid);
+    const shared = Number(add.run(PLAYER, home, "Shared").lastInsertRowid);
+    db.prepare(
+      "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, ?, 'player', ?)"
+    ).run(visit, PLAYER, shared);
+    const active = () => all(`SELECT id FROM characters c WHERE ${hasActiveCharacterRoom} ORDER BY id`);
+    expect(roomCharacterImpact(home)).toBe(1);
+    db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?").run(home);
+    expect(active()).toEqual([{ id: shared }]);
+    db.prepare("UPDATE rooms SET archived = 0 WHERE id = ?").run(home);
+    expect(active()).toEqual([{ id: lone }, { id: shared }]);
+    expect(deleteRoom(home)).toBe(true);
+    db.prepare("UPDATE memberships SET active_character_id = NULL WHERE room_id = ?").run(visit);
+    expect(all("SELECT id, origin_room_id FROM characters")).toEqual([{ id: shared, origin_room_id: visit }]);
+    expect(roomCharacterImpact(visit)).toBe(1);
   });
 
   it("reports a room that was not there rather than pretending it deleted one", () => {

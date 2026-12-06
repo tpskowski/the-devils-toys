@@ -39,9 +39,9 @@ it("accounts for cover actions, Piercing Bullets, and moving a friend with extra
     `INSERT INTO accounts (id, username, password_hash, account_role) VALUES (101, 'director', '', 'gm'), (102, 'ally', '', 'player')`
   );
   const room = createRoom({ name: "Combat Cover", system: system.id, theme: "used", gmAccountId: 101 });
-  const add = db.prepare("INSERT INTO characters (system, owner_account_id, name) VALUES (?, ?, ?)");
-  const hero = Number(add.run(system.id, 101, "Hero").lastInsertRowid);
-  const ally = Number(add.run(system.id, 102, "Ally").lastInsertRowid);
+  const add = db.prepare("INSERT INTO characters (origin_room_id, system, owner_account_id, name) VALUES (?, ?, ?, ?)");
+  const hero = Number(add.run(room, system.id, 101, "Hero").lastInsertRowid);
+  const ally = Number(add.run(room, system.id, 102, "Ally").lastInsertRowid);
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(hero, room);
   db.prepare(
     "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, 102, 'player', ?)"

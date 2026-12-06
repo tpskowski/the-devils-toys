@@ -1,5 +1,9 @@
 import type { AccountRole, SystemId, ThemeId } from "@devils-toys/shared";
 
+export function characterImpactMessage(count: number, action: "archived" | "deleted") {
+  return `${count} character${count === 1 ? "" : "s"} will be ${action}.`;
+}
+
 /**
  * What the Rooms section of the management panel works on: the room, whoever
  * runs it, and whoever plays in it. The panel manages a table from the room's
@@ -7,6 +11,7 @@ import type { AccountRole, SystemId, ThemeId } from "@devils-toys/shared";
  * same memberships, and this is only the other way round.
  */
 export interface ManagedRoomRecord {
+  affectedCharacterCount?: number;
   id: number;
   name: string;
   system: SystemId;

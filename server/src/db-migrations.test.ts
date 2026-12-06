@@ -622,7 +622,17 @@ describe("database migrations", () => {
     expect(loaded.all("SELECT created_by, owner_account_id, pool_room_id FROM characters WHERE id = 1")).toEqual([
       { created_by: 1, owner_account_id: null, pool_room_id: null }
     ]);
+    const recoveryRoom = loaded.all(
+      "SELECT r.id, r.archived FROM rooms r JOIN characters c ON c.origin_room_id = r.id WHERE c.id = 1"
+    );
+    expect(recoveryRoom).toEqual([{ id: expect.any(Number), archived: 1 }]);
+    expect(() => loaded.db.prepare("INSERT INTO characters (system, name) VALUES ('cairn', 'Unplaced')").run()).toThrow(
+      /Choose a room/
+    );
     const reopened = await openDatabase(directory);
+    expect(
+      reopened.all("SELECT r.id, r.archived FROM rooms r JOIN characters c ON c.origin_room_id = r.id WHERE c.id = 1")
+    ).toEqual(recoveryRoom);
     expect(reopened.all("SELECT created_by FROM characters WHERE id = 1")).toEqual([{ created_by: 1 }]);
   });
 
@@ -774,7 +784,9 @@ describe("database migrations", () => {
 
     expect(storedSchemaFor(loaded, "characters")).toMatch(/system\s+TEXT[^,]*REFERENCES\s+systems/i);
     expect(() =>
-      loaded.db.prepare("INSERT INTO characters (system, name) VALUES ('no-such-system', 'Nobody')").run()
+      loaded.db
+        .prepare("INSERT INTO characters (system, name, origin_room_id) VALUES ('no-such-system', 'Nobody', 1)")
+        .run()
     ).toThrow(/FOREIGN KEY/i);
   });
 

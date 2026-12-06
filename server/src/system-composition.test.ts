@@ -204,9 +204,9 @@ it("saves an alternate base sheet without requiring counters that only the defau
   const id = Number(
     db
       .prepare(
-        "INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, 811, 'Alternate Hero', ?)"
+        "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, 811, 'Alternate Hero', ?)"
       )
-      .run(fixture.id, JSON.stringify({ power: 1 })).lastInsertRowid
+      .run(alternate, fixture.id, JSON.stringify({ power: 1 })).lastInsertRowid
   );
   expect(updateCharacter(811, alternate, id, { sheet: { power: 2 }, expectedMeterCounts: {} })).not.toHaveProperty(
     "error"
