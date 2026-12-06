@@ -13,6 +13,7 @@ import { createRoom } from "./rooms.js";
 import { sectionsFor } from "./room-config.js";
 import { configurableRoom } from "./room-config-permissions.js";
 import {
+  roomHasSupplements,
   roomSystemConfiguration,
   setRoomSystemConfiguration,
   systemForRoom,
@@ -182,9 +183,12 @@ it("offers supplements only on room bases with optional content, including after
     });
     expect(books(fixedRoom)).toBeUndefined();
     db.prepare("DELETE FROM room_system_configuration WHERE room_id = ?").run(roomId);
-    expect(books(roomId)).toMatchObject({ label: "Rules supplements" });
+    expect(books(roomId)).toBeUndefined();
+    const outgunned = { ...system, id: "outgunned" };
+    expect(roomHasSupplements(fixedRoom, outgunned)).toBe(false);
+    expect(roomHasSupplements(roomId, outgunned)).toBe(true);
     setRoomSystemConfiguration(roomId, input(["class"]), 0);
-    expect(books(roomId)).toBeDefined();
+    expect(roomHasSupplements(roomId, outgunned)).toBe(true);
   } finally {
     registerSystem(fixture);
   }

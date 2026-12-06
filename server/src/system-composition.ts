@@ -27,8 +27,9 @@ function storedRoomConfiguration(roomId: number) {
   };
 }
 
-export function roomHasSupplements(roomId: number, composition: GameSystem["composition"]) {
-  if (!composition) return false;
+export function roomHasSupplements(roomId: number, system: GameSystem | undefined) {
+  if (system?.id !== "outgunned" || !system.composition) return false;
+  const { composition } = system;
   const base = storedRoomConfiguration(roomId).input?.base ?? composition.defaultBase;
   return roomSupplementModules(composition, base).length > 0;
 }
