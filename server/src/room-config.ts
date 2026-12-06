@@ -56,7 +56,7 @@ export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
       enabledBy: "wikiEnabled"
     }
   ];
-  if (roomHasSupplements(room.id, definition.composition))
+  if (roomHasSupplements(room.id, definition))
     sections.unshift({
       id: "books",
       label: "Rules supplements",

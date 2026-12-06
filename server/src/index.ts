@@ -555,7 +555,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       rules: roomRules(roomId, room.system)
     },
     members,
-    hasSupplements: role === "gm" && roomHasSupplements(roomId, system?.composition),
+    hasSupplements: role === "gm" && roomHasSupplements(roomId, system),
     ...(playerPreview.getStore() ? { presence: roomMembers(roomId).filter((member) => member.role === "player") } : {}),
     // The declarations rather than the settings: the labels and hints belong to
     // the system, and only the GM's settings panel has anywhere to put them.
