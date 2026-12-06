@@ -57,6 +57,7 @@ import { CoreCoverChooser, type CoverMove } from "./CoreCoverChooser";
 import { coreCoverModifier, coreTargetDiceModifier, type CoreCoverOptions } from "@devils-toys/shared";
 import { MatchingDiceFaces, MatchingResultHeading, matchingMoveLabels, RollDeadline } from "./MatchingRollCard";
 import type { DicePreferences, DicePresentationPolicy, DiceThemeId } from "@devils-toys/shared";
+import { DicePreferencesPanel } from "./DicePreferencesPanel";
 import { DiceThemePicker } from "./ThemePicker";
 import { supportsDiceTextures } from "@devils-toys/shared";
 import { entryName } from "./character-entries";
@@ -230,6 +231,7 @@ export function DiceModal({
   readOnly = false,
   preferences,
   onPreferences,
+  room3dEnabled = false,
   theme = "heroic",
   presentation
 }: {
@@ -252,6 +254,7 @@ export function DiceModal({
   encounterRevision?: number;
   characterRevision?: number;
   readOnly?: boolean;
+  room3dEnabled?: boolean;
   preferences?: DicePreferences;
   onPreferences?: (preferences: DicePreferences) => void;
   theme?: DiceThemeId;
@@ -262,6 +265,7 @@ export function DiceModal({
   );
   const [ruleTopic, setRuleTopic] = useState<DiceRule>();
   const [ruleReference, setRuleReference] = useState<string>();
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [savingDiceTheme, setSavingDiceTheme] = useState(false);
   const returnToRule = useRef<DiceRule | undefined>(undefined);
   const rulePopup = useRef<HTMLDivElement>(null);
@@ -2300,6 +2304,28 @@ export function DiceModal({
             <p className="system-dice-note">{rollVisibilityNotice(visibility, isGm)}</p>
           )}
         </div>
+        {preferences && onPreferences && !readOnly && (
+          <>
+            <button
+              type="button"
+              className="dice-appearance-toggle"
+              aria-expanded={appearanceOpen}
+              onClick={() => setAppearanceOpen(!appearanceOpen)}
+            >
+              Your 3D dice {appearanceOpen ? "−" : "+"}
+            </button>
+            {appearanceOpen && (
+              <DicePreferencesPanel
+                key={preferences.theme}
+                preferences={preferences}
+                onChanged={onPreferences}
+                theme={theme}
+                roomEnabled={room3dEnabled}
+                presentation={presentation}
+              />
+            )}
+          </>
+        )}
       </div>
     </Modal>
   );

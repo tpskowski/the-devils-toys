@@ -1903,6 +1903,7 @@ function TableRoom({
         <SystemDiceModal
           roomId={room.id}
           alwaysShowAllDice={room.system === "dcc"}
+          room3dEnabled={detail.room.dice3dEnabled}
           preferences={dicePreferences ?? DEFAULT_DICE_PREFERENCES}
           onPreferences={setDicePreferences}
           theme={roomDiceTheme}

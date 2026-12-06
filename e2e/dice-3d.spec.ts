@@ -62,7 +62,9 @@ test("3D dice: room gate, preferences, all shapes, bounded desktop/mobile render
   const roomName = `3D Dice Workshop ${randomUUID().slice(0, 8)}`;
   const created = await (await page.request.post("/api/rooms", { data: { name: roomName, system } })).json();
   const roomId = created.room.id;
-  expect(created.room.dice3dEnabled).toBe(false);
+  expect(created.room.dice3dEnabled).toBe(true);
+  const disableRoomDice = await page.request.patch(`/api/rooms/${roomId}`, { data: { dice3dEnabled: false } });
+  expect(disableRoomDice.ok()).toBe(true);
   const disabled = await (
     await page.request.post(`/api/rooms/${roomId}/rolls`, { data: { expression: "d16" } })
   ).json();
