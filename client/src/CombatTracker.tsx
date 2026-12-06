@@ -377,6 +377,26 @@ export function CombatTracker({
   return (
     // The rail's own header names the encounter, so this starts at the controls.
     <div className="combat-tracker">
+      {encounter.active && encounter.dccRound !== undefined && (
+        <div className="combat-tracker-actions">
+          <span>Round {encounter.dccRound}</span>
+          {isGm && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void act(() =>
+                  api("/api/rooms/" + roomId + "/encounters/" + encounter.id + "/dcc-next-round", {
+                    method: "POST",
+                    body: JSON.stringify({ expectedRound: encounter.dccRound })
+                  })
+                )
+              }
+            >
+              Next round
+            </button>
+          )}
+        </div>
+      )}
       {!encounter.active && <p className="combat-tracker-note">This encounter is not active.</p>}
 
       {isGm && (rules.sideOrder === "roll" || rules.entrySave) && (

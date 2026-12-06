@@ -12,6 +12,7 @@ export function publicMessage(row: {
   kind: "chat" | "roll" | "system";
   body: string;
   detail?: string;
+  dcc_attack_json?: string | null;
   matching_result_json?: string | null;
   created_at: string;
 }) {
@@ -21,6 +22,7 @@ export function publicMessage(row: {
     accountId: row.account_id,
     username: row.username,
     displayName: roomDisplayName(row.room_id, row.account_id, row.username),
+    dccAttack: row.dcc_attack_json ? JSON.parse(row.dcc_attack_json) : undefined,
     meterCheck: meterCheckForMessage(row.id),
     keptMatchingResult: row.matching_result_json
       ? (JSON.parse(row.matching_result_json) as KeptMatchingResult)

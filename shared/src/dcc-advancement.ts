@@ -16,6 +16,33 @@ export function dccCopper(value: string, rules: Pick<FunnelRules, "coinValues">)
   return Number.isSafeInteger(copper) ? copper : undefined;
 }
 
+export function splitDccTreasure(value: string, units: string[]) {
+  const counts = new Map<string, number>();
+  const parts = value.split(/([+,])/);
+  const notes: string[] = [];
+  let pending = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    const coin = /^\s*(\d+)\s*([a-z]+)\s*$/i.exec(parts[i]);
+    const unit = coin?.[2].toLowerCase();
+    const count = (counts.get(unit ?? "") ?? 0) + Number(coin?.[1]);
+    if (unit && units.includes(unit) && Number.isSafeInteger(count)) {
+      counts.set(unit, count);
+      if (pending.trim()) notes.push(pending.trim());
+      pending = "";
+    } else {
+      pending += (pending && i ? parts[i - 1] : "") + parts[i];
+    }
+  }
+  if (pending.trim()) notes.push(pending.trim());
+  return { counts, other: notes.join(" + ") };
+}
+
+export function dccWallet(value: string, rules: Pick<FunnelRules, "coinValues">) {
+  const { counts, other } = splitDccTreasure(value, Object.keys(rules.coinValues));
+  const total = [...counts].reduce((sum, [unit, count]) => sum + count * rules.coinValues[unit], 0);
+  return { copper: Number.isSafeInteger(total) ? total : undefined, other };
+}
+
 export function dccLuckyWeaponTypes(catalogue: Record<string, import("./index.js").CharacterItem[]>) {
   const weapons = (catalogue.equipment ?? []).filter((item) => item.weapon && item.category === "Weapons");
   return [...new Set(weapons.map((item) => item.name))].sort((a, b) => a.localeCompare(b));

@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { attackOutcome, closeRangeStrength, combatAugur, combatTableEntry, weaponProfile } from "./dcc-attack.js";
+
+describe("DCC attacks", () => {
+  it("uses occupation aliases, level-zero training and the DCC die chain", () => {
+    const weapon = "Razor (as dagger, 1d4/1d10) × 2";
+    expect(weaponProfile(weapon, { level: 1, actionDice: "1d20+1d14" }, [], "Dagger")).toMatchObject({
+      sides: 20,
+      damage: "1d4"
+    });
+    expect(weaponProfile(weapon, { level: 1 }, [], "Spear").sides).toBe(16);
+    expect(weaponProfile(weapon, { level: 0 }, [], "Spear").sides).toBe(20);
+  });
+  it("applies Pack hunter to the occupation weapon, including its annotated inventory label", () => {
+    const sheet = {
+      luckyRoll: "Pack hunter: Attack and damage rolls",
+      trainedWeapon: "Pitchfork (as spear)",
+      birthAugurModifier: -2
+    };
+    expect(combatAugur(sheet, "Pitchfork (as spear, 1d8) \u00d7 2", []).weapon).toBe(-2);
+    expect(combatAugur(sheet, "Spear (1d8)", []).weapon).toBe(0);
+  });
+  it("keeps the critical and fumble augurs separate from current Luck", () => {
+    const sheet = { birthAugurModifier: 2, luckModifier: -1 };
+    expect(combatAugur({ ...sheet, luckyRoll: "Warrior\u2019s arm: Critical hit tables" }, "", [])).toEqual({
+      weapon: 0,
+      critical: 2,
+      fumble: 0
+    });
+    expect(combatAugur({ ...sheet, luckyRoll: "The Broken Star: Fumbles" }, "", [])).toEqual({
+      weapon: 0,
+      critical: 0,
+      fumble: -2
+    });
+  });
+  it("defaults a missing or malformed threat range to a natural 20", () => {
+    for (const threat of [undefined, "", " ", "invalid", "0-20"]) {
+      expect(attackOutcome(2, 20, 18, 12, threat)).toBe("Hit");
+      expect(attackOutcome(19, 20, 20, undefined, threat)).toBe("");
+      expect(attackOutcome(20, 20, 20, undefined, threat)).toBe("Critical hit");
+    }
+  });
+  it("uses ordinary garrote damage and recognizes close-range Strength weapons", () => {
+    expect(weaponProfile("Garrote (1/3d4)", {}, [], "").damage).toBe("1");
+    for (const name of ["Dagger", "Dart", "Handaxe", "Javelin", "Sling"]) expect(closeRangeStrength(name)).toBe(true);
+    expect(closeRangeStrength("Longbow (1d6)")).toBe(false);
+  });
+  it("resolves threats using the natural die and optional AC", () => {
+    expect(attackOutcome(1, 20, 30, 10, "19-20")).toBe("Fumble");
+    expect(attackOutcome(20, 20, 17, 30, "19-20")).toBe("Critical hit");
+    expect(attackOutcome(19, 20, 20, 21, "19-20")).toBe("Miss");
+    expect(attackOutcome(19, 20, 21, 21, "19-20")).toBe("Critical hit");
+    expect(attackOutcome(23, 24, 30, undefined, "19-20")).toBe("Critical threat");
+    expect(attackOutcome(16, 16, 20, 15, "19-20")).toBe("Hit");
+  });
+  it("looks up Luck-adjusted results against the selected table's bounds", () => {
+    const rows = "**Roll** Result\n\n**0 or less** Low\n\n**1** Middle\n\n**2+** High\n\n";
+    const book =
+      "#### Table 4-2: Fumbles\n\n" +
+      rows +
+      "### Combat\n\n" +
+      rows.replace("High", "Critical") +
+      "#### Crit Table I: Test";
+    expect(combatTableEntry(book, "Fumbles", -2)).toBe("Low");
+    expect(combatTableEntry(book, "I", 12)).toBe("Critical");
+    expect(combatTableEntry(book, "V", 1)).toBeUndefined();
+  });
+});

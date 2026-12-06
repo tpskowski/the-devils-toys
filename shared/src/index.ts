@@ -401,6 +401,7 @@ export interface MeterCheckResult {
 }
 
 export interface ChatMessage {
+  dccAttack?: import("./dcc-attack.js").DccAttackRecord;
   id: number;
   roomId: number;
   accountId: number;
@@ -1295,6 +1296,7 @@ export interface GameSystem {
   dice: DiceRules;
 }
 
+export * from "./dcc-attack.js";
 export * from "./dcc-abilities.js";
 export * from "./dcc-advancement.js";
 export * from "./dcc-spell-entries.js";

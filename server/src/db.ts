@@ -545,6 +545,13 @@ function initializeDatabase() {
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS dcc_round_deeds (
+    encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    round INTEGER NOT NULL,
+    result INTEGER NOT NULL,
+    PRIMARY KEY(encounter_id, character_id, round)
+  );
   CREATE TABLE IF NOT EXISTS encounter_sides (
     encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
     side TEXT NOT NULL,
@@ -824,6 +831,7 @@ function initializeDatabase() {
     }
   }
 
+  if (!hasColumn("messages", "dcc_attack_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_attack_json TEXT");
   if (!hasColumn("messages", "matching_result_json"))
     db.exec("ALTER TABLE messages ADD COLUMN matching_result_json TEXT");
   if (!hasColumn("core_roulette_outcomes", "heat_bullets"))
@@ -1110,6 +1118,8 @@ function initializeDatabase() {
     db.exec("ALTER TABLE encounters ADD COLUMN display TEXT NOT NULL DEFAULT 'map'");
   if (!hasColumn("encounters", "core_adrenaline"))
     db.exec("ALTER TABLE encounters ADD COLUMN core_adrenaline INTEGER NOT NULL DEFAULT 0 CHECK(core_adrenaline >= 0)");
+  if (!hasColumn("encounters", "dcc_round"))
+    db.exec("ALTER TABLE encounters ADD COLUMN dcc_round INTEGER NOT NULL DEFAULT 1");
   if (!hasColumn("encounters", "core_reaction_round"))
     db.exec("ALTER TABLE encounters ADD COLUMN core_reaction_round INTEGER NOT NULL DEFAULT 0");
   if (!hasColumn("encounter_combatants", "zone_id"))
