@@ -56,7 +56,7 @@ import {
 } from "./core-protection.js";
 import { applyCoreProtection } from "@devils-toys/shared";
 import { publicMessage, privateRollMessage } from "./chat-messages.js";
-import { roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
+import { freeRollForRoom, roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { resolveSystemConfiguration } from "@devils-toys/shared";
 import { systemSoundRouter } from "./system-sounds.js";
@@ -81,6 +81,7 @@ import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { invitationRouter } from "./invitations.js";
 import {
+  applyFreeRollResult,
   evaluateCheck,
   evaluateMatchingPool,
   evaluateSave,
@@ -479,7 +480,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
       mapNotationEnabled: false,
       musicEnabled: false,
       wikiEnabled: true,
-      dice3dEnabled: false,
+      dice3dEnabled: true,
       dice3dTheme: "room",
       // Nothing is recorded for a room this new, so these are the system's
       // own defaults — which is what the room is actually playing by.
@@ -556,6 +557,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       rules: roomRules(roomId, room.system)
     },
     members,
+    freeRoll: findSystem(room.system) && freeRollForRoom(roomId, findSystem(room.system)!),
     ...(playerPreview.getStore() ? { presence: roomMembers(roomId).filter((member) => member.role === "player") } : {}),
     // The declarations rather than the settings: the labels and hints belong to
     // the system, and only the GM's settings panel has anywhere to put them.
@@ -1215,7 +1217,13 @@ function postRollMessage(
   accountId: number,
   role: "gm" | "player",
   label: string,
-  result: { total: number; detail: string; matchingPool?: { label: string }; keptMatchingResult?: KeptMatchingResult },
+  result: {
+    total: number;
+    separateValues?: number[];
+    detail: string;
+    matchingPool?: { label: string };
+    keptMatchingResult?: KeptMatchingResult;
+  },
   options: {
     private: boolean;
     invisible: boolean;
@@ -1240,7 +1248,7 @@ function postRollMessage(
     }
     return message;
   }
-  const text = `${label} → ${result.matchingPool?.label ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
+  const text = `${label} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
   const inserted = db
     .prepare(
       "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json) VALUES (?, ?, 'roll', ?, ?, ?)"
@@ -1820,6 +1828,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   const body = parse(
     z.object({
       expression: z.string().min(1).max(24).optional(),
+      resultMode: z.enum(["separate", "kh1", "kl1", "dh1", "dl1"]).optional(),
       customDie: z
         .string()
         .regex(/^[a-z][a-z0-9-]{0,31}$/)
@@ -2490,6 +2499,15 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
                     ),
               previous?.diceContinuation?.fixed
             );
+    if (
+      body.resultMode &&
+      !matching &&
+      !body.save &&
+      !body.check &&
+      !body.attack &&
+      (body.resultMode === "separate" || customDie)
+    )
+      applyFreeRollResult(rolled, body.resultMode);
     if (coverEffect?.automatic) {
       rolled.detail = `Automatic success in Total Cover against ${encounterAttack!.targetName}`;
       rolled.matchingPool = { ...evaluateMatchingPool([]), label: "Automatic success" };

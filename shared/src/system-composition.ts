@@ -3,6 +3,7 @@ import type {
   CharacterSheetSection,
   CharacterListDefinition,
   DiceRules,
+  FreeRollRules,
   GroupPageDefinition
 } from "./index.js";
 
@@ -14,6 +15,7 @@ export interface SystemConfiguration {
 }
 
 export interface SystemCompositionModule {
+  freeRoll?: FreeRollRules;
   id: string;
   label: string;
   kind: "base" | "book" | "flick" | "crossover" | "role" | "mechanic";

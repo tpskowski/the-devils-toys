@@ -255,3 +255,33 @@
     grid-column: auto;
   }
 }
+
+.dcc-party-sheet {
+  container: dcc-party / inline-size;
+  gap: 12px;
+}
+.dcc-party-sheet .party-character-profile {
+  grid-template-columns: min(22%, 96px) minmax(0, 1fr);
+}
+.dcc-party-sheet .party-sheet-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.dcc-party-sheet .party-sheet-grid > div {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.dcc-party-sheet .party-sheet-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+}
+.dcc-party-sheet .party-sheet-fields > .wide {
+  grid-column: 1 / -1;
+}
+@container dcc-party (max-width: 48rem) {
+  .dcc-party-sheet .party-sheet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container dcc-party (max-width: 31rem) {
+  .dcc-party-sheet .party-sheet-grid { grid-template-columns: minmax(0, 1fr); }
+}

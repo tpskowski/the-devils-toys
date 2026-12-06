@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from "react";
+import { useDialogEscape } from "./useDialogEscape";
+import type { ReactNode } from "react";
 import { X } from "lucide-react";
 
 export function Modal({
@@ -20,11 +21,7 @@ export function Modal({
   showEyebrow?: boolean;
   wide?: boolean;
 }) {
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    addEventListener("keydown", close);
-    return () => removeEventListener("keydown", close);
-  }, [onClose]);
+  const escapeRef = useDialogEscape(onClose);
 
   const close = (
     <button onClick={onClose} aria-label="Close">
@@ -62,6 +59,7 @@ export function Modal({
   );
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => {

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Check, EyeOff } from "lucide-react";
+import { useDialogEscape } from "./useDialogEscape";
 
 export interface TabPickerOption {
   id: string;
@@ -49,6 +50,21 @@ export function useTabPicker({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const close = useCallback(() => setOpen(false), []);
+  const escapeRef = useDialogEscape(() => {
+    close();
+    toggleRef.current?.focus();
+  });
+  const attachMenu = useCallback(
+    (element: HTMLDivElement | null) => {
+      menuRef.current = element;
+      const detach = escapeRef(element);
+      return () => {
+        menuRef.current = null;
+        detach?.();
+      };
+    },
+    [escapeRef]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -60,12 +76,6 @@ export function useTabPicker({
       const target = event.target as Node;
       if (!toggleRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
     };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        toggleRef.current?.focus();
-      }
-    };
     const closeOnViewportChange = () => setOpen(false);
     const closeOnScroll = (event: Event) => {
       const target = event.target;
@@ -73,13 +83,11 @@ export function useTabPicker({
       setOpen(false);
     };
     document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
     addEventListener("resize", closeOnViewportChange);
     addEventListener("scroll", closeOnScroll, true);
     return () => {
       window.clearTimeout(focusInitialOption);
       document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
       removeEventListener("resize", closeOnViewportChange);
       removeEventListener("scroll", closeOnScroll, true);
     };
@@ -121,7 +129,7 @@ export function useTabPicker({
     open && options.length > 0
       ? createPortal(
           <div
-            ref={menuRef}
+            ref={attachMenu}
             className="tab-picker-menu"
             style={position}
             role="listbox"

@@ -5,9 +5,13 @@ import { requireAuth, type AuthedRequest } from "./auth.js";
 import { characterSheet } from "./character-links.js";
 import { characterRules } from "./character-context.js";
 import { findAccessibleCharacter, updateCharacter } from "./characters.js";
-import { systemOrThrow } from "./systems.js";
+import { rulesMarkdown, systemOrThrow } from "./systems.js";
+import { db, one } from "./db.js";
+import { dccCurrentLevel, dccLuckyWeaponTypes, usesDccArcanePicker, type DccStudyCheck } from "@devils-toys/shared";
+import { characterItemsFor } from "./character-items.js";
 import { advanceDcc } from "./dcc-level.js";
 import { presentDice, withRoomDice } from "./dice-3d.js";
+import { roomSystemConfiguration } from "./system-composition.js";
 import { rollDice } from "./dice.js";
 
 const choices = z
@@ -16,27 +20,30 @@ const choices = z
     alignment: z.string().min(1).max(160),
     ancestry: z.string().min(1).max(160).optional(),
     currentLevel: z.number().int().min(1).max(100).optional(),
-    survivor: z.boolean(),
+    survivor: z.boolean().optional(),
     hpRoll: z.number().int().positive().optional(),
     luckyWeapon: z.string().trim().max(100).optional(),
     title: z.string().trim().max(160).optional(),
     luckySpell: z.string().trim().max(160).optional(),
     deity: z.string().max(160).optional(),
+    learnedForms: z.record(z.string().max(160), z.string().trim().max(160)).optional(),
+    wizardStarting: z.array(z.string().min(1).max(160)).max(20).optional(),
     divineGrants: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
+    divineGrantsByLevel: z.array(z.array(z.string().trim().min(1).max(160)).max(20)).max(5).optional(),
     seed: z.string().regex(/^[a-f0-9]{32}$/)
   })
   .strict();
-const request = z.object({ choices, confirm: z.string().length(64).optional() }).strict();
+const request = z.object({ choices, studySpell: z.object({ name: z.string().min(1).max(160), rank: z.number().int().min(1).max(5) }).optional(), confirm: z.string().length(64).optional() }).strict();
 const secret = randomBytes(32);
 
 // Recalculate exactly the dice shown in the review, including spells and languages.
 // A new process invalidates outstanding reviews. No drafts or dice are saved on preview.
-function roller(seed: string) {
+function roller(seed: string, key: string | Buffer = secret) {
   let count = 0;
   return (sides: number) => {
     let n: number;
     do {
-      n = createHmac("sha256", secret)
+      n = createHmac("sha256", key)
         .update(seed + ":" + count++)
         .digest()
         .readUInt32BE();
@@ -46,28 +53,49 @@ function roller(seed: string) {
 }
 
 export const dccLevelRouter = Router();
+function savedHp(character: number, level: number, sides: number) {
+  return one<{ result: number }>("SELECT result FROM dcc_hp_rolls WHERE character_id = ? AND current_level = ? AND sides = ?", character, level, sides)?.result;
+}
+
+const hpRoute = "/rooms/:roomId/characters/:characterId/level-up/hp-roll";
+dccLevelRouter.get(hpRoute, requireAuth, (req: AuthedRequest, res) => {
+  const character = Number(req.params.characterId);
+  const access = findAccessibleCharacter(req.account!.id, Number(req.params.roomId), character);
+  if (!access) return res.status(404).json({ error: "Character unavailable." });
+  res.json(db.prepare("SELECT current_level AS level, sides, result FROM dcc_hp_rolls WHERE character_id = ?").all(character));
+});
 dccLevelRouter.post(
-  "/rooms/:roomId/characters/:characterId/level-up/hp-roll",
+  hpRoute,
   requireAuth,
   async (req: AuthedRequest, res) => {
     const room = Number(req.params.roomId);
     const account = req.account!.id;
     const access = findAccessibleCharacter(account, room, Number(req.params.characterId));
     const rules = access && systemOrThrow(access.row.system).dccAdvancement;
-    if (!rules) return res.status(404).json({ error: "Character advancement is unavailable." });
+    if (!access || !rules) return res.status(404).json({ error: "Character advancement is unavailable." });
     const cls = z.string().min(1).max(160).safeParse(req.body?.class);
     if (!cls.success || !Object.hasOwn(rules.classes, cls.data))
       return res.status(400).json({ error: "Choose a class before rolling hit points." });
-    const expression = "1d" + rules.classes[cls.data].hitDie;
+    const level = dccCurrentLevel(characterSheet(access.row)) ?? req.body?.currentLevel;
+    if (!Number.isInteger(level) || level < 0 || level >= rules.xp.length)
+      return res.status(400).json({ error: "Choose the current level before rolling hit points." });
+    const sides = rules.classes[cls.data].hitDie;
+    const existing = savedHp(access.row.id, level, sides);
+    if (existing !== undefined) return res.json({ hpRoll: existing, diceAnimations: [] });
+    const expression = "1d" + sides;
     const roll = await withRoomDice(room, account, () => rollDice(expression));
+    const inserted = db.prepare("INSERT INTO dcc_hp_rolls (character_id, current_level, sides, result) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .run(access.row.id, level, sides, roll.total);
+    if (!inserted.changes) return res.json({ hpRoll: savedHp(access.row.id, level, sides), diceAnimations: [] });
     res.json({
       hpRoll: roll.total,
-      diceAnimations: presentDice(room, account, roll, "roller", "HP roll · " + expression)
+      diceAnimations: presentDice(room, account, roll, "roller", "HP roll Â· " + expression, undefined,
+        level === 0 ? `promotion-hp:${access.row.id}` : undefined)
     });
   }
 );
 
-dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAuth, (req: AuthedRequest, res) => {
+dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAuth, async (req: AuthedRequest, res) => {
   const room = Number(req.params.roomId),
     character = Number(req.params.characterId),
     account = req.account!.id;
@@ -82,27 +110,85 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
     return res.status(400).json({ error: "Unknown alignment." });
   const sheet = characterSheet(accessible.row);
   if (sheet.dccPendingAlignment)
-    return res.status(409).json({ error: "Choose this character’s starting alignment before advancing." });
+    return res.status(409).json({ error: "Choose this characterâ€™s starting alignment before advancing." });
   // Check the review against the original sheet before eligibility, including a second
   // click after a successful promotion. The same-second SQLite timestamp is insufficient.
+  const level = dccCurrentLevel(sheet) ?? choices.currentLevel;
+  const checks = usesDccArcanePicker(choices.class) && level ? db.prepare(
+    "SELECT name, rank, die, modifier FROM dcc_wizard_studies WHERE character_id = ? AND current_level = ? ORDER BY rowid"
+  ).all(character, level) as unknown as DccStudyCheck[] : [];
   const fingerprint = createHmac("sha256", secret)
-    .update(JSON.stringify([room, character, account, sheet, rules, choices, accessible.row.rule_context_json]))
+    .update(JSON.stringify([room, character, account, sheet, rules, choices, checks, accessible.row.rule_context_json]))
     .digest("hex");
   if (confirm && fingerprint !== confirm)
     return res.status(409).json({ error: "The sheet or rules changed. Close and review the current character." });
   try {
     const roll = roller(character + ":" + choices.seed);
-    const starting = sheet.dccBuildLevel === 1 && sheet.level === 0;
-    const { patch, ...preview } = advanceDcc(rules, sheet, choices, accessible.context.role === "gm", roll);
-    if (starting) {
+    const currentLevel = dccCurrentLevel(sheet) ?? choices.currentLevel;
+    const lockedHp = currentLevel === undefined ? undefined : savedHp(character, currentLevel, rules.classes[choices.class].hitDie);
+    if (lockedHp !== undefined && choices.hpRoll !== lockedHp)
+      throw new Error("Use the recorded HP roll for this level.");
+    const target = sheet.dccBuildLevel;
+    if (target !== undefined && !((target === 1 || target === 2) && currentLevel !== undefined && currentLevel < target))
+      throw new Error("Finish character creation before advancing.");
+    const calculate = () => advanceDcc(rules, sheet, choices, accessible.context.role === "gm", roll,
+      currentLevel && rules.classes[choices.class].rows[currentLevel]?.divineSpells
+        ? rulesMarkdown(accessible.row.system, "player", roomSystemConfiguration(room)?.resolved.configuration) : "",
+      checks, key => roller(JSON.stringify([accessible.row.system, character, level, key]), "dcc-wizard"));
+    let advancement = calculate();
+    const attempt = input.data.studySpell;
+    if (attempt) {
+      if (characterRules(accessible.row, room, { ...sheet, ...advancement.patch }).missingModules.length)
+        return res.status(409).json({ error: "This class is unavailable in the room." });
+      if (confirm || !level || !advancement.wizard) throw new Error("Study requires an advancing wizard or elf.");
+      if (!checks.some(c => c.name === attempt.name && c.rank === attempt.rank)) {
+        if (!advancement.wizard.remaining || !advancement.wizard.options[attempt.rank - 1]?.includes(attempt.name))
+          throw new Error("Choose an available spell within the character’s spell capacity.");
+        const die = await withRoomDice(room, account, () => rollDice("1d20"));
+        const latest = findAccessibleCharacter(account, room, character);
+        if (!latest || JSON.stringify(characterSheet(latest.row)) !== JSON.stringify(sheet))
+          return res.status(409).json({ error: "The character changed while rolling. Reopen the level-up review." });
+        const recorded = db.prepare("SELECT name, rank, die, modifier FROM dcc_wizard_studies WHERE character_id = ? AND current_level = ? ORDER BY rowid")
+          .all(character, level) as unknown as DccStudyCheck[];
+        if (recorded.length !== checks.length) {
+          checks.splice(0, checks.length, ...recorded);
+          advancement = calculate();
+          if (recorded.some(c => c.name === attempt.name && c.rank === attempt.rank)) return res.json(advancement.wizard);
+          if (!advancement.wizard?.remaining || !advancement.wizard.options[attempt.rank - 1]?.includes(attempt.name))
+            throw new Error("This spell is no longer available to study.");
+        }
+        const check = { ...attempt, die: die.total, modifier: advancement.wizard!.modifier };
+        checks.push(check);
+        advancement = calculate();
+        db.prepare("INSERT INTO dcc_wizard_studies (character_id,current_level,name,rank,die,modifier) VALUES (?,?,?,?,?,?)")
+          .run(character, level, check.name, check.rank, check.die, check.modifier);
+        return res.json({ ...advancement.wizard, diceAnimations: presentDice(room, account, die, "roller", "Learning check · " + check.name) });
+      }
+      return res.json(advancement.wizard);
+    }
+    const { patch, ...preview } = advancement;
+    if (typeof patch.luckyWeapon === "string") {
+      const types = dccLuckyWeaponTypes(characterItemsFor(accessible.row.system, room));
+      const weapon = types.find((name) => name.toLowerCase() === patch.luckyWeapon?.toString().toLowerCase());
+      if (!weapon) throw new Error("Choose a lucky weapon from the weapon types available in this room.");
+      patch.luckyWeapon = weapon;
+    }
+    if (target === 2 && preview.level === 1) patch.xp = rules.xp[1];
+    if (target !== undefined && preview.level === target) {
       const dice = rules.classes[choices.class].startingGold;
       if (!dice) throw new Error("This class has no starting gold rule.");
-      const gold = Array.from({ length: dice.count }, () => roll(dice.sides)).reduce((a, b) => a + b, 0);
+      const rollSum = (count: number, sides: number) => Array.from({ length: count }, () => roll(sides)).reduce((a, b) => a + b, 0);
+      let gold = rollSum(dice.count, dice.sides);
+      let expression = `${dice.count}d${dice.sides}`;
+      if (target === 2) {
+        const bonus = dice.levelTwoBonus;
+        if (bonus === undefined) throw new Error("This class has no level 2 starting gold rule.");
+        gold += typeof bonus === "number" ? bonus : rollSum(bonus.count, bonus.sides) * bonus.multiplier;
+        expression += typeof bonus === "number" ? ` + ${bonus}` : ` + (${bonus.count}d${bonus.sides} × ${bonus.multiplier})`;
+      }
       const unit = rules.creation.levelOneStart.goldUnit;
       patch.treasure = [gold + " " + unit, sheet.treasure].filter(Boolean).join(" + ");
-      preview.notes.push(`Starting gold: ${dice.count}d${dice.sides} = ${gold} ${unit}.`);
-    } else if (sheet.dccBuildLevel !== undefined) {
-      throw new Error("Finish character creation before advancing.");
+      preview.notes.push(`Starting gold: ${expression} = ${gold} ${unit}.`);
     }
     const resolved = characterRules(accessible.row, room, { ...sheet, ...patch });
     if (resolved.missingModules.length)
@@ -113,12 +199,13 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
         .filter(([k, v]) => JSON.stringify(sheet[k]) !== JSON.stringify(v))
         .map(([key, after]) => ({
           key,
-          label: fields.find((f) => f.key === key)?.label ?? key,
+          label: fields.find((f) => f.key === key)?.label ?? (key === "weaponTraining" ? "Trained weapons" : key),
           before: sheet[key] ?? null,
           after
         }));
       return res.json({ ...preview, changes, fingerprint });
     }
+    if (preview.wizard?.unresolvedPatron) throw new Error("Choose the spell granted by your patron.");
     const result = updateCharacter(account, room, character, {
       expectedSheetJson: accessible.row.sheet_json,
       sheetPatch: {

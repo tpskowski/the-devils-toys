@@ -229,7 +229,10 @@ export function RoomConfigPlaylists({ roomId, revision }: { roomId: number; revi
                     }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") event.currentTarget.blur();
-                      if (event.key === "Escape") setRenaming(undefined);
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        setRenaming(undefined);
+                      }
                     }}
                   />
                 ) : (

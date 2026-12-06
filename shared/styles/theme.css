@@ -206,7 +206,8 @@
   --muted: #485e56;
   --line: #afc4bb;
   --accent: #a31e38;
-  --accent-soft: #f7dfe2;
+  --accent-soft: #dfefe3;
+  --selection-background: var(--accent-soft);
   --button-text: #ffffff;
   --friendly: #176047;
   --hostile: #a31e38;

@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react";
 import { Clock3, Eye, EyeOff, Plus, Settings2, Trash2, TriangleAlert, X } from "lucide-react";
 import {
@@ -31,6 +32,7 @@ export function CalendarModal({
   onChanged: (calendar: RoomCalendar) => void;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [editing, setEditing] = useState(false);
   const [calendar, setCalendar] = useState(serverCalendar);
   const [draft, setDraft] = useState(serverCalendar);
@@ -125,6 +127,7 @@ export function CalendarModal({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim calendar-scrim"
       role="presentation"
       onMouseDown={(event) => {
@@ -292,6 +295,7 @@ function CalendarEntryDialog({
   onAdd: (input: { name: string; year: number; month: number; day: number; hidden: boolean }) => Promise<void>;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [name, setName] = useState("");
   const [hidden, setHidden] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -313,6 +317,7 @@ function CalendarEntryDialog({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim calendar-dialog-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
@@ -377,6 +382,7 @@ function CalendarTimeDialog({
   onSet: (input: { year: number; month: number; day: number; segment: number }) => Promise<void>;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [year, setYear] = useState(calendar.year);
   const [month, setMonth] = useState(calendar.month);
   const [day, setDay] = useState(calendar.day);
@@ -400,6 +406,7 @@ function CalendarTimeDialog({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim calendar-dialog-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

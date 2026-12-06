@@ -145,12 +145,14 @@ export interface DicePresentation {
   createdAt: number;
   seed: number;
   label: string;
+  separateValues?: number[];
   total: number;
   modifier: number;
   appearance: DiceAppearance;
   dice: PresentedDie[];
   physics?: DicePhysicsReplay;
   continues?: string;
+  overlapGroup?: string;
 }
 
 export type DicePose = [number, number, number, number, number, number, number];

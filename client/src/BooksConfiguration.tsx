@@ -106,8 +106,12 @@ export function BooksConfiguration({ roomId, onChanged }: { roomId: number; onCh
   return (
     <div className="stack-form books-configuration">
       <p>
-        Base rules: <strong>{selected.base.label}</strong>. Archive this room before disabling a book. Disabling it
-        permanently removes its room assets.
+        {declaration.bases.length > 1 && (
+          <>
+            Base rules: <strong>{selected.base.label}</strong>.{" "}
+          </>
+        )}
+        Archive this room before disabling a book. Disabling it permanently removes its room assets.
       </p>
       {(
         [

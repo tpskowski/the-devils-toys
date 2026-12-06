@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, Plus, Save, Search, Trash2, X } from "lucide-react";
 import { tagsMatch, type NpcStatblockDefinition } from "@devils-toys/shared";
@@ -25,6 +26,7 @@ interface CustomNpc {
 }
 
 export function NpcModal({ roomId, revision, onClose }: { roomId: number; revision: number; onClose: () => void }) {
+  const escapeRef = useDialogEscape(onClose);
   const [catalog, setCatalog] = useState<CatalogNpc[]>([]);
   const [definition, setDefinition] = useState<NpcStatblockDefinition>();
   const [portraits, setPortraits] = useState(false);
@@ -143,6 +145,7 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

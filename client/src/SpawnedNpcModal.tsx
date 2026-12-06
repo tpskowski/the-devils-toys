@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useRef, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import { api } from "./api";
@@ -30,6 +31,7 @@ export function SpawnedNpcModal({
   encounterRevision: number;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [spawned, setSpawned] = useState<SpawnedNpc[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -83,6 +85,7 @@ export function SpawnedNpcModal({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

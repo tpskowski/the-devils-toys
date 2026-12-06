@@ -8,15 +8,15 @@ function asText(value: unknown) {
  * Reads an `entries` field from a stored sheet. Sheets written before the field
  * became a list hold a single block of text, which reads back as one untitled entry.
  */
-export function readEntries(value: unknown): CharacterEntry[] {
+export function readEntries(value: unknown, stringSpellNames = false): CharacterEntry[] {
   if (typeof value === "string") return value.trim() ? [{ title: "", text: value }] : [];
   if (!Array.isArray(value)) return [];
 
   return value.flatMap((item) => {
-    if (typeof item === "string") return item.trim() ? [{ title: "", text: item }] : [];
+    if (typeof item === "string") return item.trim() ? [stringSpellNames ? { title: item, text: "" } : { title: "", text: item }] : [];
     if (!item || typeof item !== "object") return [];
-    const { title, text, catalogueId } = item as Record<string, unknown>;
-    return [{ title: asText(title), text: asText(text), ...(typeof catalogueId === "string" ? { catalogueId } : {}) }];
+    const { title, text, catalogueId, spellSource, lostForDay } = item as Record<string, unknown>;
+    return [{ title: asText(title), text: asText(text), ...(lostForDay === true ? { lostForDay: true } : {}), ...(typeof spellSource === "string" ? { spellSource } : {}), ...(typeof catalogueId === "string" ? { catalogueId } : {}) }];
   });
 }
 

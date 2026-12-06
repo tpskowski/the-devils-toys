@@ -1387,7 +1387,7 @@ export function GroupPage({
                     </header>
                     {expanded && partyDefinition && (
                       <div id={detailsId}>
-                        <ReadOnlyCharacterSheet character={character} definition={partyDefinition} system={system} />
+                        <ReadOnlyCharacterSheet roomId={roomId} character={character} definition={partyDefinition} system={system} />
                       </div>
                     )}
                   </article>

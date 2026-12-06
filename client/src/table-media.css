@@ -76,6 +76,7 @@
 .table-media-panel > .scene-viewer,
 .table-references,
 .table-group-panel,
+.table-encounter-panel,
 .table-wiki-panel,
 .table-rules-panel {
   min-width: 0;
@@ -113,7 +114,8 @@
   height: 100%;
 }
 
-.table-group-panel {
+.table-group-panel,
+.table-encounter-panel {
   overflow: hidden;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -123,7 +125,8 @@
   display: none;
 }
 
-.table-group-panel > .group-page {
+.table-group-panel > .group-page,
+.table-encounter-panel > :is(.encounter-page, .encounter-empty) {
   height: 100%;
 }
 

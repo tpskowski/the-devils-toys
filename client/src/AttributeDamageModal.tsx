@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useRef, useState } from "react";
 import { Dices, X } from "lucide-react";
 import { ArrowUpRight } from "lucide-react";
@@ -61,6 +62,7 @@ export function AttributeDamageModal({
   onRolled: (message: ChatMessage) => void;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [error, setError] = useState("");
   const [rolling, setRolling] = useState(false);
   // The rail is not the chat pane, so the roll it just made is reported here too.
@@ -70,12 +72,7 @@ export function AttributeDamageModal({
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     dialog.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", closeOnEscape);
     return () => {
-      document.removeEventListener("keydown", closeOnEscape);
       previous?.focus();
     };
   }, [onClose]);
@@ -132,6 +129,7 @@ export function AttributeDamageModal({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

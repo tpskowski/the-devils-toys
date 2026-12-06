@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<defs>
+<mask id="ink">
+<rect width="96" height="96" fill="black"/>
+<g fill="white">
+<path d="m20 73 9-12 7 7-11 11-2 5-6-6zm11-24 7 6 29-34 12-6-2 14-31 34 7 5-4 5-23-20z"/>
+<path d="m18 25 13 5 11 9-7 8-9-10zm39 32 6-7 8 8-6 7zM61 69l12-14 4 4-13 14zm6 2 6-6 8 9 3 2-6 7-3-4z"/>
+<g fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round">
+<path d="m42 58 28-32m-46 50 7-8"/>
+</g>
+<g fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round">
+<path d="m16 48 5 1m30-29 1-6m28 32 5-1"/>
+</g>
+</g>
+</mask>
+</defs>
+<g fill="none" stroke="currentColor" opacity=".42">
+<path d="M12 64a40 40 0 1 1 72 0M17 71l3 4m56 0 3-4"/>
+<path d="M12 48a36 36 0 0 1 29-35m14 0a36 36 0 0 1 26 21" stroke-dasharray="2 3"/>
+</g>
+<rect width="96" height="96" fill="currentColor" mask="url(#ink)"/>
+</svg>

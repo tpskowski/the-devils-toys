@@ -31,8 +31,10 @@ export const dccAdvancementSchema = z
     modifiers: z.array(integer).length(16),
     creation: z
       .object({
+        occupationDescriptions: z.record(label, z.string().trim().min(1).max(2000)).optional(),
         minimumHpGain: integer.nonnegative(),
         survivorPromotion: z.boolean(),
+        startingPurchaseIds: z.array(label).optional(),
         statAbilities: z.record(label, z.enum(dccAbilities)),
         abilityOrder: z
           .array(z.enum(dccAbilities))
@@ -81,6 +83,9 @@ export const dccAdvancementSchema = z
         equipmentTable: label,
         languageTables: z.record(label, label),
         tongues: z.record(label, label),
+        instafunnel: z.object({
+          monster: z.array(label).min(1), trap: z.array(label).min(1), event: z.array(label).min(1)
+        }).optional(),
         alignmentDescriptions: z.record(label, z.string().min(1).max(1000)),
         crops: names,
         animals: names,
@@ -132,7 +137,11 @@ export const dccAdvancementSchema = z
             })
             .strict(),
           hitDie: positive,
-          startingGold: z.object({ count: positive, sides: positive }).strict().optional(),
+          startingGold: z.object({
+            count: positive, sides: positive,
+            levelTwoBonus: z.union([z.number().int().nonnegative().max(10000),
+              z.object({ count: positive, sides: positive, multiplier: positive }).strict()]).optional()
+          }).strict().optional(),
           rows: z.array(row).min(1).max(100),
           titles: z.record(label, z.array(label).max(100))
         })

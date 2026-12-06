@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { ChevronDown, ChevronLeft, Dices, Library, Plus, Save, Search, Trash2, X } from "lucide-react";
 import {
@@ -51,6 +52,7 @@ export function TablesModal({
   onRolled: (message: ChatMessage) => void;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [sets, setSets] = useState<RollTableSet[]>([]);
   const [vocabulary, setVocabulary] = useState<TableTagDefinition[]>([]);
   const [setId, setSetId] = useState("");
@@ -237,6 +239,7 @@ export function TablesModal({
   const custom = sets.filter((entry) => entry.origin === "custom");
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

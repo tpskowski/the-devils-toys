@@ -34,6 +34,16 @@ export function roomSystemConfiguration(roomId: number) {
   };
 }
 
+export function freeRollForRoom(roomId: number, definition: GameSystem) {
+  const state = roomSystemConfiguration(roomId);
+  const rules = { ...(state?.resolved.base.dice?.freeRoll ?? definition.dice.freeRoll) };
+  for (const module of definition.composition?.modules ?? []) {
+    if (!module.freeRoll || !state?.resolved.moduleIds.includes(module.id)) continue;
+    Object.assign(rules, module.freeRoll, { sides: { ...rules.sides, ...module.freeRoll.sides } });
+  }
+  return rules;
+}
+
 export function systemForRoom(roomId: number): GameSystem {
   const room = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId);
   if (!room) throw new Error("Room not found.");

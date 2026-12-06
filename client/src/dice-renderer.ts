@@ -298,15 +298,14 @@ export class DiceRenderer {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 5000);
-  private frame = 0;
+  private plays = new Set<{ clear: () => void; redraw: () => void }>();
   private width = 1;
   private height = 1;
   private disposed = false;
   private playId = 0;
   private atlasLoads = new Map<string, Promise<THREE.Texture | undefined>>();
   private atlases = new Set<THREE.Texture>();
-  private cleanup?: () => void;
-  private redraw?: () => void;
+
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
@@ -334,7 +333,7 @@ export class DiceRenderer {
     this.camera.top = this.height / 2;
     this.camera.bottom = -this.height / 2;
     this.camera.updateProjectionMatrix();
-    this.redraw?.();
+    for (const play of this.plays) play.redraw();
   }
   private async loadAtlas(url: string) {
     let load = this.atlasLoads.get(url);
@@ -375,9 +374,10 @@ export class DiceRenderer {
     presentation: DicePresentation,
     onDone: () => void,
     staticOnly = false,
-    hold: boolean | (() => boolean) = false
+    hold: boolean | (() => boolean) = false,
+    overlap = false
   ) {
-    this.clear();
+    if (!overlap) this.clear();
     const playId = this.playId;
     const dice = presentation.dice;
     // Only the appearance preview runs local physics. Real rolls always replay
@@ -407,7 +407,7 @@ export class DiceRenderer {
         kept: die.kept
       };
     });
-    this.cleanup = () =>
+    const cleanup = () =>
       objects.forEach(({ object, shadow }) => {
         this.scene.remove(object, shadow);
         disposeObject(object, atlas);
@@ -421,7 +421,7 @@ export class DiceRenderer {
     const draw = (elapsed: number) => {
       const settled = elapsed >= duration;
       const fade = shouldHold() ? 1 : Math.max(0, Math.min(1, (duration + 3650 - elapsed) / 350));
-      this.host.style.opacity = String(fade);
+
       for (const [index, die] of objects.entries()) {
         const scale = Math.max(0.01, Math.min((this.width - 24) / motion.width, (this.height - 24) / motion.height));
         const size = die.size * scale;
@@ -436,36 +436,43 @@ export class DiceRenderer {
         die.object.position.set(x, y, pose.z * scale);
         die.shadow.position.set(x + size * 0.18, y - size * 0.18, 0);
         die.shadow.scale.setScalar(size * (2.5 + (bounce / size) * 0.25));
-        (die.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.15, 1 - bounce / (size * 6));
+        (die.shadow.material as THREE.MeshBasicMaterial).opacity = fade * Math.max(0.15, 1 - bounce / (size * 6));
         die.object.traverse((child) => {
           if (child instanceof THREE.Mesh) {
             child.material.transparent = true;
-            child.material.opacity = settled && !die.kept ? 0.38 : 1;
+            child.material.opacity = fade * (settled && !die.kept ? 0.38 : 1);
           }
         });
       }
       this.renderer.render(this.scene, this.camera);
     };
-    this.redraw = () => draw(lastElapsed);
+    let frame = 0;
+    const play = {
+      redraw: () => draw(lastElapsed),
+      clear: () => { cancelAnimationFrame(frame); cleanup(); }
+    };
+    this.plays.add(play);
     const update = (now: number) => {
       if (this.disposed) return;
       lastElapsed = now - started;
       draw(lastElapsed);
-      if (lastElapsed < (shouldHold() ? duration : duration + 3650)) this.frame = requestAnimationFrame(update);
+      if (lastElapsed < (shouldHold() ? duration : duration + 3650)) frame = requestAnimationFrame(update);
       else {
-        if (!shouldHold()) this.clear();
+        if (!shouldHold()) {
+          play.clear();
+          this.plays.delete(play);
+          this.renderer.render(this.scene, this.camera);
+        }
         onDone();
       }
     };
     draw(0);
-    this.frame = requestAnimationFrame(update);
+    frame = requestAnimationFrame(update);
   }
   clear() {
     this.playId++;
-    cancelAnimationFrame(this.frame);
-    this.redraw = undefined;
-    this.cleanup?.();
-    this.cleanup = undefined;
+    for (const play of this.plays) play.clear();
+    this.plays.clear();
     this.renderer.clear();
     this.host.style.opacity = "1";
   }

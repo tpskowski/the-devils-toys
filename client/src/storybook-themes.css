@@ -26,9 +26,18 @@
   --book-body: "Alegreya", Georgia, serif;
   font-family: var(--book-body);
   --book-title-weight: 400;
-  --book-title: "Mara Voss Distressed", Georgia, serif;
+  --book-title: "Mara Voss", Georgia, serif;
   --book-section: "Mara Voss Distressed Text", Georgia, serif;
   --book-caption: "Mara Voss", Georgia, serif;
+}
+
+.room-link:is(.theme-classic-dungeons, .theme-christmas-town) {
+  --room-title-font: var(--book-title);
+  --room-body-font: var(--book-body);
+}
+.lobby-room:is(.theme-classic-dungeons, .theme-christmas-town) .lobby-room-name {
+  font-size: 18px;
+  font-weight: var(--book-title-weight);
 }
 
 /* Comfortable book type for play text and forms, with clean small capitals
@@ -106,6 +115,17 @@
   line-height: 1.1;
 }
 
+:is(.theme-classic-dungeons, .theme-christmas-town) .scene-copy .scene-waiting-title {
+  font-family: "Mara Voss Distressed", Georgia, serif;
+}
+
+/* The display cut's ink chips need more pixels than compact headings allow. */
+@media (min-width: 66.67rem) {
+  :is(.theme-classic-dungeons, .theme-christmas-town) .table-header h1 {
+    font-family: "Mara Voss Distressed", Georgia, serif;
+  }
+}
+
 :is(.theme-classic-dungeons, .theme-christmas-town)
   :is(
     .character-sheet legend,
@@ -127,6 +147,7 @@
 
 :is(.theme-classic-dungeons, .theme-christmas-town) :is(.eyebrow, .panel-kicker, .nav-label) {
   font-family: var(--book-caption);
+  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0.055em;
   text-transform: none;
@@ -147,6 +168,17 @@
   width: 100%;
   height: 100%;
   z-index: 36;
+  pointer-events: none;
+}
+
+.room-link.theme-christmas-town {
+  position: relative;
+}
+.room-link > .room-christmas-lights {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 12px;
   pointer-events: none;
 }
 
@@ -190,7 +222,9 @@
 }
 
 /* Cranberry tartan, with fine gold threads running through the checks. */
-.theme-christmas-town .table-header {
+.theme-christmas-town .table-header,
+.lobby-room.theme-christmas-town,
+.room-list > a.room-link.theme-christmas-town {
   background-image:
     repeating-linear-gradient(90deg, transparent 0 41px, #ffdeb445 41px 42px, transparent 42px 56px),
     repeating-linear-gradient(0deg, transparent 0 41px, #ffdeb437 41px 42px, transparent 42px 56px),

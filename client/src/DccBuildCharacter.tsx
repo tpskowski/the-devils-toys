@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { dccCopper, dccPurse, type FunnelRules, type CharacterItem } from "@devils-toys/shared";
+import { useRef, useState } from "react";
+import { dccCopper, dccPurse, dccStartingStock, type FunnelRules, type CharacterItem } from "@devils-toys/shared";
 import { Modal } from "./Modal";
+import { DccEquipmentBook } from "./DccEquipmentRules";
+import { DccOccupationHelp } from "./DccOccupationHelp";
 import { DccChoiceDialog } from "./DccChoiceDialog";
 
 export function DccStartingLevel({
@@ -8,17 +10,19 @@ export function DccStartingLevel({
   onClose,
   busy,
   error,
-  levelOne
+  levelOne, levelTwo, levelZero
 }: {
-  onStart: (level: 0 | 1) => void;
+  onStart: (level: 0 | 1 | 2) => void;
   onClose: () => void;
   busy: boolean;
   error: string;
+  levelZero: boolean;
   levelOne: boolean;
+  levelTwo: boolean;
 }) {
-  const [level, setLevel] = useState<0 | 1>();
+  const [level, setLevel] = useState<0 | 1 | 2>();
   return (
-    <DccChoiceDialog<0 | 1>
+    <DccChoiceDialog<0 | 1 | 2>
       title="Choose a starting level"
       dismissLabel="Cancel"
       onDismiss={onClose}
@@ -27,18 +31,21 @@ export function DccStartingLevel({
       onConfirm={onStart}
       busy={busy}
       options={[
-        {
-          value: 0,
-          label: "Level 0",
-          description: "Roll a funnel character, choose alignment, and spend starting copper."
-        },
+        ...(levelZero ? [{ value: 0 as const, label: "Level 0", description: "Start with an occupation and shop with your starting purse." }] : []),
         {
           value: 1,
           label: "Level 1",
           disabled: !levelOne,
           description: levelOne
-            ? "Roll a background, choose alignment, build your class, and spend starting gold."
+            ? "Advance from level 0 to level 1, then shop with your class’s starting gold."
             : "Install the DCC starting gold rules to build at level 1."
+        },
+        {
+          value: 2,
+          label: "Level 2",
+          disabled: !levelTwo,
+          description: levelTwo ? "Advance through levels 1 and 2 in order, then shop with your level 2 starting gold."
+            : "Install the DCC level 2 starting gold rules to build at level 2."
         }
       ]}
     >
@@ -50,12 +57,14 @@ export function DccStartingLevel({
 export function DccOutfitter({
   rules,
   initialName,
+  shopping = false,
   sheet,
   catalogue,
   onFinish,
   onClose
 }: {
   initialName: string;
+  shopping?: boolean;
   rules: FunnelRules;
   sheet: Record<string, unknown>;
   catalogue: Record<string, CharacterItem[]>;
@@ -66,9 +75,11 @@ export function DccOutfitter({
   const [purchases, setPurchases] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const items = Object.values(catalogue)
-    .flat()
-    .filter((item) => dccCopper(item.cost, rules));
+  const picker = useRef<HTMLDialogElement>(null);
+  const [search, setSearch] = useState("");
+  const items = dccStartingStock(catalogue, rules);
+  const query = search.trim().toLowerCase();
+  const matches = items.filter((item) => (item.label + " " + item.category).toLowerCase().includes(query));
   const purse = dccCopper(String(sheet.treasure ?? ""), rules);
   const spent = items.reduce((sum, item) => sum + (purchases[item.id] ?? 0) * dccCopper(item.cost, rules)!, 0);
   const remaining = (purse ?? 0) - spent;
@@ -83,9 +94,42 @@ export function DccOutfitter({
       setBusy(false);
     }
   }
+  const classShop = shopping || sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2;
+  const shop = (<>
+        <label>
+          Find equipment
+          <input type="search" autoFocus={!classShop} value={search} onChange={(event) => setSearch(event.target.value)} />
+        </label>
+        <p aria-live="polite">Remaining <strong>{dccPurse(remaining, rules)}</strong></p>
+        <div className="dcc-equipment-results">
+          {Array.from(new Set(matches.map((item) => item.category))).map((category) => (
+            <section key={category}>
+              <h3>{category}</h3>
+              {matches.filter((item) => item.category === category).map((item) => (
+                <div key={item.id} className="dcc-equipment-result">
+                  <div className="dcc-equipment-item-label">{item.label} · {item.cost}{purchases[item.id] ? ` · ×${purchases[item.id]}` : ""}
+                    <DccEquipmentBook itemId={item.id} label={item.label} />
+                  </div>
+                  <button type="button" className="secondary-button" aria-label={`Add one ${item.name}`}
+                    disabled={dccCopper(item.cost, rules)! > remaining}
+                    onClick={() => setPurchases((old) => ({ ...old, [item.id]: (old[item.id] ?? 0) + 1 }))}>
+                    Add
+                  </button>
+                </div>
+              ))}
+            </section>
+          ))}
+          {!matches.length && (items.length ? (
+            <div>
+              <p>No equipment matches “{search.trim()}”.</p>
+              <button type="button" className="secondary-button" onClick={() => setSearch("")}>Show all equipment</button>
+            </div>
+          ) : <p>No starting equipment is available to buy in this room.</p>)}
+        </div>
+  </>);
   return (
     <Modal
-      title={`Finish level ${sheet.level} character`}
+      title={shopping ? "Equipment shop" : `Finish level ${sheet.level} character`}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -98,51 +142,39 @@ export function DccOutfitter({
           void finish();
         }}
       >
-        <label>
-          Character name
-          <input value={name} required maxLength={80} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <p>
-          {String(sheet.occupation)} · {String(sheet.alignment)} · {String(sheet.hpMax)} HP
-        </p>
-        <h3>Starting equipment</h3>
-        <p>{[sheet.weapons, sheet.armor, sheet.equipment].filter(Boolean).join(" · ")}</p>
-        <p>
-          Starting purse <strong>{String(sheet.treasure || "0 cp")}</strong>
-        </p>
-        <label>
-          Buy equipment
-          <select
-            value=""
-            disabled={busy}
-            onChange={(event) => {
-              const id = event.target.value;
-              if (id) setPurchases((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
-            }}
-          >
-            <option value="">Select an item</option>
-            {Array.from(new Set(items.map((item) => item.category))).map((category) => (
-              <optgroup key={category} label={category}>
-                {items
-                  .filter((item) => item.category === category)
-                  .map((item) => (
-                    <option key={item.id} value={item.id} disabled={dccCopper(item.cost, rules)! > remaining}>
-                      {item.label} · {item.cost}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
+        {!shopping && <>
+          <label>
+            Character name
+            <input value={name} required maxLength={80} onChange={(event) => setName(event.target.value)} />
+          </label>
+          <div>
+            <div className="dcc-occupation-with-book">
+              <span>{String(sheet.occupation)}</span>
+              <DccOccupationHelp occupation={sheet.occupation} descriptions={rules.occupationDescriptions} />
+            </div> · {String(sheet.alignment)} · {String(sheet.hpMax)} HP
+          </div>
+          <h3>Starting equipment</h3>
+          <p>{[sheet.weapons, sheet.armor, sheet.equipment].filter(Boolean).join(" · ")}</p>
+          <p>
+            Starting purse <strong>{String(sheet.treasure || "0 cp")}</strong>
+          </p>
+        </>}
+        {classShop ? <section className="dcc-starting-shop" aria-label="Equipment shop">
+          {!shopping && <h3>Equipment shop</h3>}{shop}
+        </section> : <button className="secondary-button" type="button" disabled={busy} aria-haspopup="dialog"
+          onClick={() => { setSearch(""); picker.current?.showModal(); }}>
+          Browse mundane equipment
+        </button>}
+        {purse === undefined && <p role="alert">The purse could not be read. Review the treasure on the sheet to buy equipment.</p>}
         {items
           .filter((item) => purchases[item.id])
           .map((item) => (
             <div key={item.id} className="dcc-purchase">
               <span>
-                {item.label} × {purchases[item.id]}
+                {item.label} × {purchases[item.id]} · {dccPurse(purchases[item.id] * dccCopper(item.cost, rules)!, rules)}
               </span>
               <button
-                type="button"
+                className="secondary-button" type="button"
                 disabled={busy}
                 aria-label={`Remove one ${item.name}`}
                 onClick={() =>
@@ -163,10 +195,17 @@ export function DccOutfitter({
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={busy || !name.trim() || remaining < 0}>
-          Finish character
+        <button className="primary-button" type="submit" disabled={busy || (shopping ? spent === 0 : !name.trim()) || remaining < 0}>
+          {shopping ? "Buy items" : "Finish character"} ({dccPurse(spent, rules).replace(/(\d) (?=[a-z])/gi, "$1")})
         </button>
       </form>
+      {!classShop && <dialog ref={picker} className="dcc-equipment-picker" aria-label="Mundane equipment">
+        <header>
+          <h2>Mundane equipment</h2>
+          <button className="secondary-button" type="button" onClick={() => picker.current?.close()}>Done</button>
+        </header>
+        {shop}
+      </dialog>}
     </Modal>
   );
 }

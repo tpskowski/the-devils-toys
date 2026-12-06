@@ -453,6 +453,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
         hpMax: context.role === "gm" ? row.hp_max : undefined,
         npcGrit,
         npcAttackDifficulty: showNpcTracker ? coreStatblockDifficulty(npcStats.attack) : undefined,
+        npcDefenseDifficulty: showNpcTracker ? coreStatblockDifficulty(npcStats.defense) : undefined,
         armor: statblockArmor(context.system, npcStats),
         criticalDamage: markedCritical(context.system, npcStats),
         ...statblockWeapons(context.system, catalogue, npcStats),
@@ -831,10 +832,12 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
     })
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid combatant." });
-  // The side follows the kind unless the GM names one. A blanket "enemies" default
-  // would reject every character and hireling add, since neither may sit there.
-  const body = { ...parsed.data, side: parsed.data.side ?? (parsed.data.kind === "npc" ? "enemies" : "party") };
-  if (!validSide(existing.context.system, body.side)) return res.status(400).json({ error: "Unknown encounter side." });
+  const sides = sidesFor(existing.context.system);
+  const partySide = sides.find((side) => side.id === "party") ?? sides[0];
+  const npcSide = sides.find((side) => side.id === "enemies") ?? sides.find((side) => side !== partySide) ?? partySide;
+  const side = parsed.data.side ?? (parsed.data.kind === "npc" ? npcSide : partySide)?.id;
+  if (!side || !validSide(existing.context.system, side)) return res.status(400).json({ error: "Unknown encounter side." });
+  const body = { ...parsed.data, side };
   if (body.kind === "character" && body.characterId === undefined)
     return res.status(400).json({ error: "Choose a character." });
   if (body.kind === "hireling" && body.hirelingId === undefined)
