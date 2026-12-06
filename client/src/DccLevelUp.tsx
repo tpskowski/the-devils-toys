@@ -1,3 +1,4 @@
+import { DccMercurialTable } from "./DccMercurialTable";
 import { DccWizardSpellPicker } from "./DccWizardSpellPicker";
 import { DccCitedNote } from "./DccPageBook";
 import { DccRuleBook } from "./DccRuleBook";
@@ -237,6 +238,7 @@ export function DccLevelUp({
   const [seed] = useState(() =>
     Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")
   );
+  const [mercurialPreview, setMercurialPreview] = useState<DccLevelPreview>();
   const [preview, setPreview] = useState<DccLevelPreview>();
   const formRef = useRef<HTMLFormElement>(null);
   const formId = useId();
@@ -356,6 +358,11 @@ export function DccLevelUp({
       setError("");
       return;
     }
+    if (mercurialPreview) {
+      setPreview(mercurialPreview);
+      setMercurialPreview(undefined);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -389,13 +396,18 @@ export function DccLevelUp({
         setStep("spells");
         return;
       }
-      const body = JSON.stringify({ choices: selection, confirm: preview?.fingerprint });
+      const body = JSON.stringify({
+        choices: selection,
+        confirm: preview?.fingerprint,
+        rollMercurial: (!preview && wizardStep && step === "spells") || undefined
+      });
       if (preview) {
         await api(endpoint, { method: "POST", body });
         await onApplied();
       } else {
         const result = await api<DccLevelPreview>(endpoint, { method: "POST", body });
-        setPreview(result);
+        if (wizardStep && result.mercurial?.length) setMercurialPreview(result);
+        else setPreview(result);
         if (!wizardStep) setSpellOptions(result.spells);
       }
     } catch (cause) {
@@ -436,7 +448,7 @@ export function DccLevelUp({
       </small>
     </label>
   );
-  const spellStep = !preview && step === "spells";
+  const spellStep = !preview && !mercurialPreview && step === "spells";
   const actions = (
     <div className={spellStep ? "dcc-level-buttons dcc-spell-navigation" : "dcc-level-buttons"}>
       {!preview && step !== "class" && (
@@ -445,6 +457,10 @@ export function DccLevelUp({
           type="button"
           disabled={busy}
           onClick={() => {
+            if (mercurialPreview) {
+              setMercurialPreview(undefined);
+              return;
+            }
             setStep(step === "spells" && choosingFaith ? "deity" : "class");
             setError("");
           }}
@@ -479,15 +495,21 @@ export function DccLevelUp({
               : "Study spells"
             : !preview && (step === "deity" || (laterGrants && step === "class"))
               ? "Pick spells"
-              : !preview && step === "spells"
-                ? "Preview level up"
-                : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
-                  ? preview
-                    ? "Confirm class"
-                    : "Preview class"
-                  : preview
-                    ? "Apply level " + preview.level
-                    : "Preview level up"}
+              : !preview &&
+                  !mercurialPreview &&
+                  step === "spells" &&
+                  wizardStep &&
+                  (learning.length > 0 || (promotion && definition?.promotion.freePatronPair))
+                ? "Roll mercurial magic for all spells"
+                : !preview && step === "spells"
+                  ? "Preview level up"
+                  : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
+                    ? preview
+                      ? "Confirm class"
+                      : "Preview class"
+                    : preview
+                      ? "Apply level " + preview.level
+                      : "Preview level up"}
       </button>
     </div>
   );
@@ -520,17 +542,19 @@ export function DccLevelUp({
       title={
         preview
           ? "Review level " + preview.level + " · " + title(String(cls))
-          : step === "deity"
-            ? "Pick deity"
-            : step === "spells" && wizardStep
-              ? (promotion ? "Starting spells · " : "Study spells · ") + title(String(cls))
-              : step === "spells"
-                ? `${spellLevels.length === 1 ? "Level " + (spellLevels[0].i + 1) + " spells" : "Spell grants"} - ${deity || "Cleric"} (${title(alignment)})`
-                : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
-                  ? "Build your level 1 class"
-                  : sheet.dccBuildLevel === 2
-                    ? "Build your level 2 character"
-                    : "Level up"
+          : mercurialPreview
+            ? "Mercurial magic"
+            : step === "deity"
+              ? "Pick deity"
+              : step === "spells" && wizardStep
+                ? (promotion ? "Starting spells · " : "Study spells · ") + title(String(cls))
+                : step === "spells"
+                  ? `${spellLevels.length === 1 ? "Level " + (spellLevels[0].i + 1) + " spells" : "Spell grants"} - ${deity || "Cleric"} (${title(alignment)})`
+                  : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
+                    ? "Build your level 1 class"
+                    : sheet.dccBuildLevel === 2
+                      ? "Build your level 2 character"
+                      : "Level up"
       }
       onClose={() => {
         if (!busy) onClose();
@@ -691,7 +715,10 @@ export function DccLevelUp({
             onSelect={setDeity}
           />
         )}
-        {!preview && step === "spells" && wizardStep && wizard && (
+        {mercurialPreview?.mercurial && (
+          <DccMercurialTable rows={mercurialPreview.mercurial} markdown={rulesMarkdown} />
+        )}
+        {spellStep && wizardStep && wizard && (
           <DccWizardSpellPicker
             data={wizard}
             starting={promotion}

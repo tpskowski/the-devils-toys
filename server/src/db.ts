@@ -1,3 +1,4 @@
+import { migrateMercurialHistory } from "./dcc-mercurial-history.js";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -229,6 +230,13 @@ function initializeDatabase() {
     die INTEGER NOT NULL,
     modifier INTEGER NOT NULL,
     PRIMARY KEY(character_id, current_level, name, rank)
+  );
+  CREATE TABLE IF NOT EXISTS dcc_mercurial_dice (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    current_level INTEGER NOT NULL,
+    die_key TEXT NOT NULL,
+    value INTEGER NOT NULL,
+    PRIMARY KEY(character_id, current_level, die_key)
   );
   CREATE TABLE IF NOT EXISTS dcc_hp_rolls (
     character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -824,6 +832,46 @@ function initializeDatabase() {
     }
   }
 
+  if (!hasColumn("messages", "dcc_cast_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_cast_json TEXT");
+  if (!hasColumn("messages", "mercurial_option")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const hadMercurialLinks = hasColumn("messages", "mercurial_message_id");
+      if (!hadMercurialLinks) {
+        db.exec("ALTER TABLE messages ADD COLUMN mercurial_message_id INTEGER");
+        db.exec("ALTER TABLE messages ADD COLUMN mercurial_effect_index INTEGER");
+      }
+      db.exec("ALTER TABLE messages ADD COLUMN mercurial_option INTEGER NOT NULL DEFAULT 0");
+      db.exec("ALTER TABLE messages ADD COLUMN mercurial_draft TEXT");
+      db.exec("DROP INDEX IF EXISTS mercurial_chat_roll");
+      db.exec(
+        "CREATE UNIQUE INDEX mercurial_chat_roll ON messages(mercurial_message_id, mercurial_effect_index, mercurial_option) WHERE mercurial_message_id IS NOT NULL"
+      );
+      migrateMercurialHistory(db, hadMercurialLinks);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  if (!hasColumn("messages", "mercurial_target")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec("ALTER TABLE messages ADD COLUMN mercurial_target TEXT NOT NULL DEFAULT ''");
+      db.exec("ALTER TABLE messages ADD COLUMN mercurial_result_json TEXT");
+      db.exec("DROP INDEX IF EXISTS mercurial_chat_roll");
+      db.exec(
+        "CREATE UNIQUE INDEX mercurial_chat_roll ON messages(mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_target) WHERE mercurial_message_id IS NOT NULL"
+      );
+      db.exec(
+        "CREATE UNIQUE INDEX mercurial_dialog_roll ON messages(room_id, account_id, mercurial_draft, mercurial_effect_index, mercurial_option, mercurial_target) WHERE mercurial_draft IS NOT NULL AND mercurial_result_json IS NOT NULL"
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   if (!hasColumn("messages", "matching_result_json"))
     db.exec("ALTER TABLE messages ADD COLUMN matching_result_json TEXT");
   if (!hasColumn("core_roulette_outcomes", "heat_bullets"))

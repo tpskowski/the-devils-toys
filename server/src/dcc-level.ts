@@ -14,6 +14,7 @@ import {
   dccSheetModifier,
   occupationAncestry,
   type DccAdvancement,
+  type DccMercurialRoll,
   type DccClassRow,
   type DccStudyCheck,
   type DccWizardSelection,
@@ -244,6 +245,7 @@ export function advanceDcc(
     if (additions.length) patch.languages = [original, ...additions].filter(Boolean).join(", ");
   }
   let wizard: DccWizardSelection | undefined;
+  const mercurial: DccMercurialRoll[] = [];
   let spells: string[] = [];
   let study: string[][] = [];
   const divineRolls: string[][] = [];
@@ -329,18 +331,48 @@ export function advanceDcc(
           }
           if (has(learned)) throw new Error("The character already knows " + learned + ".");
         }
-        const text = divine
-          ? rules.creation.spellNotes.divine
-          : rules.creation.spellNotes.arcane.replace(
+        let text = rules.creation.spellNotes.divine;
+        if (!divine) {
+          const { sides, luckMultiplier } = rules.creation.mercurial;
+          const die =
+            manual?.number("Mercurial magic: " + title, 1, sides) ??
+            (usesDccArcanePicker(cls) ? wizardRoll("mercurial:" + rank + ":" + title) : roll)(sides);
+          const adjustment = luckMultiplier * ability("luck");
+          const total = die + adjustment;
+          const result: DccMercurialRoll = { name: learned, source: title, roll: die, adjustment, total };
+          // Table 5-2 ends in two instructions to roll twice. Save the terminal effects with the spell.
+          if (total >= 99) {
+            const extra: NonNullable<DccMercurialRoll["extra"]> = [];
+            const follow = (parent: number, path: string) => {
+              const sides = parent >= 100 ? 20 : 100;
+              for (let child = 1; child <= 2; child++) {
+                const branch = path + child;
+                const draw = wizardRoll("mercurial-extra:" + rank + ":" + title + ":" + branch);
+                const dice = Array.from(
+                  { length: sides === 20 ? 4 : 1 },
+                  (_, i) =>
+                    manual?.number("Mercurial extra: " + title + " " + branch + " d" + sides + "." + i, 1, sides) ??
+                    draw(sides)
+                );
+                const score = dice.reduce((sum, value) => sum + value, adjustment);
+                if (score >= 99 && branch.length < 6) follow(score, branch);
+                else extra.push({ dice, total: score });
+              }
+            };
+            follow(total, "");
+            result.extra = extra;
+          }
+          mercurial.push(result);
+          text =
+            rules.creation.spellNotes.arcane.replace(
               "1st-level",
               ["1st", "2nd", "3rd", "4th", "5th"][rank - 1] + "-level"
             ) +
             " " +
-            ((manual?.number("Mercurial magic: " + title, 1, rules.creation.mercurial.sides) ??
-              (usesDccArcanePicker(cls) ? wizardRoll("mercurial:" + rank + ":" + title) : roll)(
-                rules.creation.mercurial.sides
-              )) +
-              rules.creation.mercurial.luckMultiplier * ability("luck"));
+            total;
+          if (result.extra)
+            text += ". Mercurial effects: " + result.extra.map((effect) => effect.total).join(", ") + ".";
+        }
         all.push({
           title: learned,
           text: dccReverseForms[title] === learned ? text + ". Learned in reverse (" + title + ")." : text,
@@ -459,5 +491,5 @@ export function advanceDcc(
       }
     }
   }
-  return { patch, notes, spells, study, wizard, divineRolls, level: next, hpRoll, hpGain, stamina, augur };
+  return { patch, notes, spells, study, wizard, mercurial, divineRolls, level: next, hpRoll, hpGain, stamina, augur };
 }

@@ -75,6 +75,9 @@ import { attributionLines, quoteScale, randomQuote } from "./quotes";
 import { tablesAppUrl, type TablesApp } from "./tables-app";
 import { TablesAppDialog } from "./TablesAppDialog";
 import { shouldSubmitChatOnEnter } from "./chat";
+import { mercurialStep } from "@devils-toys/shared";
+import { DccChatMercurial, type ChatCaster } from "./DccChatMercurial";
+import { RollDetail } from "./RollDetail";
 import { InlineMarkdown } from "./InlineMarkdown";
 import type { AudioPlaybackState, RoomAudioState } from "@devils-toys/shared";
 import { InviteScreen } from "./InviteScreen";
@@ -988,7 +991,9 @@ function TableRoom({
       ? pendingResults.rolls.filter(({ token }) => token !== localRollToken && !closedResults.includes(token))
       : [];
   const canPromptForHero = room.role === "player" && !preview;
-  const rosterRevision = canPromptForHero ? charactersRevision : 0;
+  const [chatRoster, setChatRoster] = useState<{ room: number; casters: ChatCaster[] }>();
+  const dccChat = systemDefinition.id === "dcc";
+  const rosterRevision = canPromptForHero || dccChat ? charactersRevision : 0;
   const [previewPlayer, setPreviewPlayer] = useState(preview?.player ?? "generic");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewFailure, setPreviewFailure] = useState<string>();
@@ -1125,6 +1130,11 @@ function TableRoom({
           character: result.sheetDefinition,
           coreHero: Boolean(result.coreHeroCreation)
         }));
+        if (dccChat)
+          setChatRoster({
+            room: room.id,
+            casters: result.characters.filter((c) => c.ownerAccountId === null || c.ownerAccountId === accountId)
+          });
         const needsHero = result.activeCharacterId == null;
         const active = canPromptForHero
           ? result.characters.find(
@@ -1154,7 +1164,7 @@ function TableRoom({
     return () => {
       current = false;
     };
-  }, [room.id, accountId, canPromptForHero, rosterRevision]);
+  }, [room.id, accountId, canPromptForHero, rosterRevision, dccChat]);
 
   useEffect(() => {
     let current = true;
@@ -1638,6 +1648,8 @@ function TableRoom({
           <Chat
             roomId={room.id}
             messages={messages}
+            casters={dccChat && chatRoster?.room === room.id ? chatRoster.casters : undefined}
+            accountId={accountId}
             liveMeterChecks={liveMeterChecks.current}
             playedMeterChecks={playedMeterChecks.current}
             director={detail.room.role === "gm"}
@@ -1986,6 +1998,8 @@ function RollTraits({ traits, written }: { traits: readonly ItemTrait[]; written
 }
 
 function Chat({
+  casters,
+  accountId,
   roomId,
   messages,
   liveMeterChecks,
@@ -2003,6 +2017,8 @@ function Chat({
 }: {
   roomId: number;
   messages: ChatMessage[];
+  casters?: ChatCaster[];
+  accountId: number;
   liveMeterChecks: Set<number>;
   playedMeterChecks: Set<number>;
   director: boolean;
@@ -2018,6 +2034,18 @@ function Chat({
   onRouletteResolved: (message: ChatMessage, checkId: string) => void;
 }) {
   const [error, setError] = useState("");
+  const rolledEffects = useMemo(() => {
+    const byMessage = new globalThis.Map<number, Set<string>>();
+    for (const { mercurialSource } of messages) {
+      if (!mercurialSource) continue;
+      const { messageId, index, option } = mercurialSource;
+      const effects = byMessage.get(messageId) ?? new Set<string>();
+      effects.add(mercurialStep(index, option, mercurialSource.target));
+      if (mercurialSource.noSpellLost) effects.add(mercurialStep(index, 1));
+      byMessage.set(messageId, effects);
+    }
+    return byMessage;
+  }, [messages]);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     end.current?.scrollIntoView?.({ behavior: "smooth" });
@@ -2123,8 +2151,11 @@ function Chat({
             )}
             {message.detail && !message.keptMatchingResult && (
               <small>
-                <InlineMarkdown>{message.detail}</InlineMarkdown>
+                <RollDetail detail={message.detail} />
               </small>
+            )}
+            {!readOnly && casters && message.accountId === accountId && (
+              <DccChatMercurial message={message} casters={casters} completed={rolledEffects.get(message.id)} />
             )}
           </article>
         ))}

@@ -4,6 +4,7 @@ import {
   occupationAncestry,
   type CharacterItem,
   type DccAdvancement,
+  type DccMercurialRoll,
   type DccLevelChoices,
   type DccStudyCheck,
   type RollTable
@@ -21,6 +22,7 @@ export function manualDccBuild(
   markdown: string,
   enabledClasses?: string[]
 ) {
+  const mercurial: (DccMercurialRoll & { level: number })[] = [];
   const manual = new ManualDccChoices(answers);
   const alignment = manual.pick("Alignment", Object.keys(rules.creation.alignmentDescriptions));
   // Random candidates that do not become sheet data (e.g. the study shortlist) need no roll.
@@ -91,6 +93,7 @@ export function manualDccBuild(
       checks.push({ ...option, die: manual.number("Study check " + attempt, 1, 20), modifier: wizard.modifier });
       result = calculate();
     }
+    mercurial.push(...result.mercurial.map((row) => ({ ...row, level })));
     Object.assign(sheet, result.patch);
     if (level === target) {
       const dice = definition.startingGold;
@@ -108,5 +111,5 @@ export function manualDccBuild(
       sheet.treasure = [gold + " " + rules.creation.levelOneStart.goldUnit, sheet.treasure].filter(Boolean).join(" + ");
     }
   }
-  return { fields: [...manual.fields.values()], sheet };
+  return { fields: [...manual.fields.values()], sheet, mercurial };
 }

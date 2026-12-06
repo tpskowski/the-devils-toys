@@ -256,7 +256,7 @@
   margin-top: 0.5rem;
 }
 @media (min-width: 800px) {
-  .modal:has(.dcc-spell-step) {
+  .modal:has(.dcc-spell-step, .dcc-mercurial-results) {
     width: min(100%, 90rem);
   }
   .dcc-spell-library {
@@ -322,4 +322,31 @@
 }
 .dcc-luck-modifier {
   color: var(--accent);
+}
+
+.dcc-mercurial-results {
+  overflow-x: auto;
+}
+.dcc-mercurial-results table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+.dcc-mercurial-results :is(td, th) {
+  text-align: start;
+  vertical-align: top;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.dcc-mercurial-results th[scope="row"] {
+  min-width: 7rem;
+}
+.dcc-mercurial-results :is(th, td):nth-child(n + 2):nth-child(-n + 4) {
+  white-space: nowrap;
+  width: 1%;
+}
+.dcc-mercurial-results td:last-child {
+  min-width: 15rem;
+  width: 65%;
+  overflow-wrap: break-word;
 }

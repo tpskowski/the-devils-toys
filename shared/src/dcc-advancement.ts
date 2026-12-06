@@ -252,7 +252,17 @@ export interface DccWizardSelection {
   checks: DccStudyCheck[];
 }
 
+export interface DccMercurialRoll {
+  extra?: { dice: number[]; total: number }[];
+  name: string;
+  source: string;
+  roll: number;
+  adjustment: number;
+  total: number;
+}
+
 export interface DccLevelPreview {
+  mercurial?: DccMercurialRoll[];
   fingerprint: string;
   level: number;
   hpRoll: number;

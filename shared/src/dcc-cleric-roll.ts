@@ -1,0 +1,133 @@
+import { dccSpellEntries, spellKey } from "./dcc-spell-entries.js";
+import { dccReverseForms, dccInteger, dccSheetModifier, usesDccArcanePicker } from "./dcc-advancement.js";
+
+export const clericDice = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30];
+export function spellCastingStats(sheet: Record<string, unknown>, modifiers?: readonly number[], name = "", note = "") {
+  const level = dccInteger(sheet.casterLevel) ?? dccInteger(sheet.level) ?? 1;
+  const arcane = usesDccArcanePicker(sheet.class);
+  const ability = arcane ? "intelligence" : "personality";
+  const abilityModifier = dccSheetModifier(sheet, ability, modifiers) ?? 0;
+  const bonus = dccInteger(arcane ? sheet.baseSpellCheck : sheet.spellCheck) ?? level + abilityModifier;
+  const luckySpell =
+    sheet.class === "elf" && name && String(sheet.luckyFirstLevelSpell).toLowerCase() === name.toLowerCase()
+      ? (dccInteger(sheet.birthAugurModifier) ??
+        dccSheetModifier({ luck: sheet.startingLuck ?? sheet.luck }, "luck", modifiers) ??
+        0)
+      : 0;
+  const die = Number(/d(\d+)/i.exec(String(sheet.actionDice))?.[1]) || 20;
+  const range = Number(/^(?:1\s*[-–—]\s*)?(\d+)$/.exec(String(sheet.disapprovalRange || 1).trim())?.[1]);
+  const mercurial = arcane ? Number(/mercurial magic[^:\n]*:\s*(-?\d+)/i.exec(note)?.[1]) : NaN;
+  const extra = /Mercurial effects: ([-\d, ]+)\./i.exec(note);
+  const effects = arcane && extra ? extra[1].split(",").map(Number) : [mercurial];
+  const shifts = { 2: -2, 5: -1, 96: 1, 98: 2 } as Record<number, number>;
+  const dieShift = effects.reduce((sum, score) => sum + (shifts[score] ?? 0), 0);
+  const dieIndex = clericDice.indexOf(clericDice.includes(die) ? die : 20);
+  const known =
+    Array.isArray(sheet.spells) && sheet.spells.find((s) => spellKey(String(s?.title ?? s)) === spellKey(name));
+  const freed = effects.some((score, i) => score === 30 && known?.mercurialState?.[i + "-30"]?.dispelled);
+  return {
+    level,
+    bonus,
+    mercurial,
+    effects,
+    ability,
+    abilityModifier,
+    luckySpell,
+    arcane,
+    die: freed ? 24 : clericDice[Math.min(clericDice.length - 1, Math.max(0, dieIndex + dieShift))],
+    range,
+    luck: dccSheetModifier(sheet, "luck", modifiers) ?? 0
+  };
+}
+
+export function spellCastingRules(
+  markdown: string,
+  name: string,
+  note: string,
+  arcane: boolean,
+  catalogue: string[][]
+) {
+  const forms = Object.entries(dccReverseForms).find((pair) =>
+    pair.some((form) => form && spellKey(form) === spellKey(name))
+  );
+  const key = spellKey(forms?.[0] ?? name);
+  const primary = dccSpellEntries(markdown, arcane ? "wizard" : "cleric").get(key);
+  const entry = primary ?? dccSpellEntries(markdown, arcane ? "cleric" : "wizard").get(key);
+  const printed = Number(/Level:\s*([1-5])/i.exec(entry?.overview ?? "")?.[1]);
+  const rank =
+    Number(/^([1-5])(?:st|nd|rd|th)-level/i.exec(note)?.[1]) ||
+    (arcane && catalogue.findIndex((names) => names.some((n) => spellKey(n) === key)) + 1) ||
+    printed ||
+    1;
+  const borrowed = arcane && !primary && !!entry;
+  const minimum =
+    (
+      {
+        "chill touch": 1,
+        "find familiar": 10,
+        "invoke patron": 1,
+        "ray of enfeeblement": 1,
+        "demon summoning": 1,
+        "eldritch hound": 1
+      } as Record<string, number>
+    )[key] ?? 0;
+  return {
+    forms,
+    key,
+    entry,
+    rank,
+    borrowed,
+    minimum,
+    borrowedPenalty: borrowed && printed && printed !== rank ? -2 : 0
+  };
+}
+
+export function mercurialEffect(markdown: string, score: number) {
+  if (!Number.isFinite(score)) return;
+  const section = markdown
+    .split(/^#### Table 5-2: Mercurial Magic\s*$/im)[1]
+    ?.split(/^#### (?!Table 5-2: Mercurial Magic, continued)/im)[0];
+  return section && spellResult(section.replace(/^\*\*00\*\*/gm, "**100**"), Math.min(100, Math.max(1, score)))?.text;
+}
+
+/** Result paragraphs may span a printed page or several terrain/target descriptions. */
+export function spellResult(text: string, total: number) {
+  text = text.replace(/^(\d+(?:[-–—]\d+|\+)?):[ \t]+/gm, "**$1** ");
+  text = text
+    .replace(/^\*\*(\d+)-\d+ and \d+-(\d+)\*\*/gm, "**$1-$2**")
+    .replace(/^\| (\d+(?:-\d+|\+)?) \| (.+?) \|$/gm, "**$1** $2")
+    .replace(/^\|  \| (.+?) \|$/gm, "$1")
+    .replace(/^(\d+(?:-\d+|\+)?) (?=\d+ (?:round|turn|hour|day)|instantaneous)/gim, "**$1** ");
+  const rows = [...text.matchAll(/^\*\*(\d+)(?:[-–—](\d+)|(\+))?\*\*[ \t]+/gm)];
+  const score = Math.max(1, total);
+  const i = rows.findIndex((row) => score >= Number(row[1]) && (row[3] || score <= Number(row[2] ?? row[1])));
+  if (i < 0) return;
+  const row = rows[i];
+  return {
+    band: row[0].replace(/\*/g, "").trim(),
+    text: text
+      .slice(row.index! + row[0].length, rows[i + 1]?.index)
+      .split(/^#{1,4} /m)[0]
+      .trim()
+  };
+}
+
+export function arcaneFumbleEffect(row: string, score: number) {
+  const choices = [...row.matchAll(/\((\d+)(?:[-–](\d+)|( or less)|(\+))?\)\s*/g)];
+  const i = choices.findIndex(
+    ([, low, high, below, above]) => (below || score >= Number(low)) && (above || score <= Number(high ?? low))
+  );
+  if (i < 0) return;
+  const start = choices[i];
+  return row
+    .slice(start.index! + start[0].length, choices[i + 1]?.index)
+    .trim()
+    .replace(/[.,;]+$/, "");
+}
+
+export function mercurialReminder(markdown: string, scores: number[]) {
+  return scores
+    .map((score) => mercurialEffect(markdown, score))
+    .filter(Boolean)
+    .join(" · ");
+}
