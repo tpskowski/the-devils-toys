@@ -140,7 +140,9 @@ function countKinds(campaign: Campaign, roomId: number): KindCount[] {
     const paths = importedCharacterPaths(roomId, campaign.manifest.campaignId);
     const preserved = campaign.characters.filter((pc) => paths.has(pc.path)).length;
     counts.set("characters", {
-      kind: "characters", new: campaign.characters.length - preserved, conflict: 0,
+      kind: "characters",
+      new: campaign.characters.length - preserved,
+      conflict: 0,
       ...(preserved > 0 ? { preserved } : {})
     });
   }
