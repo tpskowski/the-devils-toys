@@ -1317,6 +1317,39 @@ function initializeDatabase() {
   for (const table of ["group_hirelings", "group_assets", "group_obligations"])
     if (!hasColumn(table, "revision")) db.exec(`ALTER TABLE ${table} ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`);
 
+  if (!one("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'characters_require_room'")) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      // Preserve the only recorded room for older characters identified solely by their active seat.
+      db.exec(`INSERT OR IGNORE INTO legacy_character_rooms (character_id, room_id)
+        SELECT c.id, m.room_id FROM characters c JOIN memberships m ON m.active_character_id = c.id
+        WHERE c.pool_room_id IS NULL AND c.origin_room_id IS NULL`);
+      const unplaced = `pool_room_id IS NULL AND origin_room_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM legacy_character_rooms link WHERE link.character_id = characters.id)`;
+      for (const { system } of all<{ system: string }>(`SELECT DISTINCT system FROM characters WHERE ${unplaced}`)) {
+        const admin = one<{ id: number; is_admin: number }>(
+          "SELECT id, is_admin FROM accounts ORDER BY is_admin DESC, id LIMIT 1"
+        );
+        if (!admin) continue;
+        const name = `Unassigned characters (${system})`;
+        const room = db
+          .prepare("INSERT INTO rooms (name, slug, system, theme, archived, created_by) VALUES (?, ?, ?, 'used', 1, ?)")
+          .run(name, availableRoomSlug(db, name), system, admin.id).lastInsertRowid;
+        if (admin.is_admin)
+          db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'gm')").run(room, admin.id);
+        db.prepare("INSERT INTO room_state (room_id) VALUES (?)").run(room);
+        db.prepare(`UPDATE characters SET origin_room_id = ? WHERE system = ? AND ${unplaced}`).run(room, system);
+      }
+      db.exec(`CREATE TRIGGER characters_require_room BEFORE INSERT ON characters
+        WHEN NEW.origin_room_id IS NULL AND NEW.pool_room_id IS NULL
+        BEGIN SELECT RAISE(ABORT, 'Choose a room for this character.'); END`);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   // The tag vocabulary is editable, so the tags shipped with the application are
   // seeded rather than fixed. Ignoring a conflict leaves a tag that has since been
   // relabelled exactly as the instance renamed it.

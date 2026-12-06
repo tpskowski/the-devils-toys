@@ -112,6 +112,7 @@ export interface RoomSummary {
   mapNotationEnabled: boolean;
   musicEnabled: boolean;
   wikiEnabled: boolean;
+  affectedCharacterCount?: number;
   showOtherRoomCharacters?: boolean;
   dice3dEnabled?: boolean;
   /** Default set used when a person follows the room dice theme. */

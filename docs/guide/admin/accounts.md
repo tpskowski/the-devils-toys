@@ -150,8 +150,7 @@ lists the accounts — and the two write the same memberships. See
 ## Characters
 
 The **Characters** tab of the same screen prepares character records before a
-campaign starts: make the character, then choose its player and its room
-independently.
+campaign starts. Choose its room when creating the character. You can assign its player later. On upgrade, older sheets with no recorded room are preserved in an archived “Unassigned characters” room for their system.
 
 Give the player access to the room _before_ assigning them a character in it.
 Full sheets stay where they belong, on the room's own Characters screen.

@@ -47,12 +47,14 @@ it("prices and sells the active Hero’s personal Ride without changing other pr
   db.exec(`INSERT INTO accounts (id, username, password_hash, account_role)
     VALUES (101, 'director', '', 'gm'), (102, 'driver', '', 'player'), (103, 'other', '', 'player')`);
   const room = createRoom({ name: "Personal Ride sale", system: system.id, theme: "used", gmAccountId: 101 });
-  const addHero = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?)");
+  const addHero = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, ?)"
+  );
   const driver = Number(
-    addHero.run(system.id, 102, "Driver", '{"cash":4,"job":"Mechanic","ride.name":"Old car","ride.speed":0}')
+    addHero.run(room, system.id, 102, "Driver", '{"cash":4,"job":"Mechanic","ride.name":"Old car","ride.speed":0}')
       .lastInsertRowid
   );
-  const other = Number(addHero.run(system.id, 103, "Other Hero", "{}").lastInsertRowid);
+  const other = Number(addHero.run(room, system.id, 103, "Other Hero", "{}").lastInsertRowid);
   db.prepare(
     "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, 102, 'player', ?), (?, 103, 'player', ?)"
   ).run(room, driver, room, other);

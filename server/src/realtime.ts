@@ -190,6 +190,12 @@ export function sendToRoomPlayers(roomId: number, event: unknown) {
     if (client.roomId === roomId && roomRole(client.accountId, roomId) === "player") send(client, event);
 }
 
+export function refreshCharacterRosters(system: string) {
+  for (const room of all<{ id: number }>("SELECT id FROM rooms WHERE system = ?", system)) {
+    broadcastRoom(room.id, { type: "characters-updated" });
+  }
+}
+
 export function refreshRoomPresence(roomId: number) {
   publishPresence(roomId);
 }

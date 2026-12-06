@@ -72,8 +72,10 @@ it("buys stocked gear, services and Rides in one Time-Out action at server-calcu
   const room = createRoom({ name: "Time-Out shopping", system: system.id, theme: "used", gmAccountId: 101 });
   const hero = Number(
     db
-      .prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, 102, ?, ?)")
-      .run(system.id, "Buyer", '{"cash":5,"inventory":["Map"],"storage":["","Notebook"]}').lastInsertRowid
+      .prepare(
+        "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, 102, ?, ?)"
+      )
+      .run(room, system.id, "Buyer", '{"cash":5,"inventory":["Map"],"storage":["","Notebook"]}').lastInsertRowid
   );
   db.prepare(
     "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, 102, 'player', ?)"

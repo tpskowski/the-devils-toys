@@ -66,8 +66,7 @@ Archiving is a GM's action, in the room's own settings, not an admin-only one.
 An archived room drops out of the main room list into an **Archived** section
 and can be restored from the same place.
 
-Archiving changes nothing about the room's contents. It is a way of saying "not
-this campaign, for now".
+Room settings show how many characters will be archived. Characters with another active room stay available there. Restoring a room also restores its characters.
 
 **Prefer archiving to deleting.** It is the reversible one.
 
@@ -88,7 +87,7 @@ It also removes its Wiki pages, folders, links, and map legends.
 What is _not_ deleted:
 
 - **Accounts.** Members lose the room, not their sign-in.
-- **Characters** owned by a player rather than pooled in that room.
+- **Characters with another active room.** Both deletion screens show how many characters will be deleted with the room, including player-owned sheets.
 
 There is no undo and no trash. If you are not certain, archive it, and delete it
 next month when you still feel the same way.

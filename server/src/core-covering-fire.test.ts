@@ -38,10 +38,12 @@ it("gives Covering Fire to eligible allies once, includes Rapid Fire, and respec
   db.exec(`INSERT INTO accounts (id, username, password_hash, account_role)
     VALUES (101, 'director', '', 'gm'), (102, 'ally', '', 'player'), (103, 'observer', '', 'player')`);
   const room = createRoom({ name: "Covering Fire", system: system.id, theme: "used", gmAccountId: 101 });
-  const add = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, '{}')");
-  const gunner = Number(add.run(system.id, 101, "Gunner").lastInsertRowid);
-  const ally = Number(add.run(system.id, 102, "Ally").lastInsertRowid);
-  const observer = Number(add.run(system.id, 103, "Observer").lastInsertRowid);
+  const add = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, '{}')"
+  );
+  const gunner = Number(add.run(room, system.id, 101, "Gunner").lastInsertRowid);
+  const ally = Number(add.run(room, system.id, 102, "Ally").lastInsertRowid);
+  const observer = Number(add.run(room, system.id, 103, "Observer").lastInsertRowid);
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(gunner, room);
   db.prepare(
     "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, 102, 'player', ?), (?, 103, 'player', ?)"

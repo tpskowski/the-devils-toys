@@ -600,9 +600,9 @@ beforeEach(() => {
   characterId = Number(
     db
       .prepare(
-        "INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES ('toybox', 1, 'Nobody', '{}')"
+        "INSERT INTO characters (system, origin_room_id, owner_account_id, name, sheet_json) VALUES ('toybox', ?, 1, 'Nobody', '{}')"
       )
-      .run().lastInsertRowid
+      .run(roomId).lastInsertRowid
   );
 });
 

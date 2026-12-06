@@ -95,6 +95,7 @@ import { dice3dRouter, keepDiceOnTray, presentDice, withRoomDice, type DiceConti
 import { DicePhysicsError } from "./dice-physics.js";
 import { broadcastCharacterChange, characterRouter } from "./characters.js";
 import { roomAdminRouter } from "./room-admin.js";
+import { roomCharacterImpact } from "./character-rooms.js";
 import { createRoom } from "./rooms.js";
 import { canResetAccountPassword } from "./account-permissions.js";
 import { passwordResetRouter } from "./password-resets.js";
@@ -107,6 +108,7 @@ import {
   broadcastRoomByRole,
   disconnectAccount,
   refreshRoomPresence,
+  refreshCharacterRosters,
   sendToRoomAccount,
   sendToRoomGms
 } from "./realtime.js";
@@ -568,6 +570,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       musicEnabled: Boolean(music_enabled),
       showOtherRoomCharacters: Boolean(show_other_room_characters),
       wikiEnabled: Boolean(wiki_enabled),
+      ...(role === "gm" ? { affectedCharacterCount: roomCharacterImpact(roomId) } : {}),
       rules: roomRules(roomId, room.system)
     },
     members,
@@ -591,6 +594,7 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
         calendarEnabled: z.boolean().optional(),
         mapNotationEnabled: z.boolean().optional(),
         musicEnabled: z.boolean().optional(),
+        expectedCharacterCount: z.number().int().nonnegative().optional(),
         showOtherRoomCharacters: z.boolean().optional(),
         wikiEnabled: z.boolean().optional(),
         dice3dEnabled: z.boolean().optional(),
@@ -622,6 +626,12 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     music_enabled: number;
   }>("SELECT system, calendar_enabled, map_notation_enabled, music_enabled FROM rooms WHERE id = ?", roomId);
   if (!currentRoom) return res.status(404).json({ error: "Room not found." });
+  if (
+    body.archived &&
+    body.expectedCharacterCount !== undefined &&
+    body.expectedCharacterCount !== roomCharacterImpact(roomId)
+  )
+    return res.status(409).json({ error: "The character count changed. Reopen Room settings to review it." });
   if (body.rules) {
     const refused = setRoomRules(roomId, currentRoom.system, body.rules);
     if (refused) return res.status(400).json(refused);
@@ -635,8 +645,10 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     !currentRoom.map_notation_enabled &&
     claimRoomEasterEgg(roomId, MAP_NOTATION_ROAD_EGG_ID);
   if (body.theme) db.prepare("UPDATE rooms SET theme = ? WHERE id = ?").run(body.theme, roomId);
-  if (body.archived !== undefined)
+  if (body.archived !== undefined) {
     db.prepare("UPDATE rooms SET archived = ? WHERE id = ?").run(body.archived ? 1 : 0, roomId);
+    refreshCharacterRosters(currentRoom.system);
+  }
   if (body.calendarEnabled !== undefined)
     db.prepare("UPDATE rooms SET calendar_enabled = ? WHERE id = ?").run(body.calendarEnabled ? 1 : 0, roomId);
   if (body.mapNotationEnabled !== undefined)

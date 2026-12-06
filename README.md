@@ -172,7 +172,7 @@ Do not run `wslc volume remove devils-toys-data` unless you intend to permanentl
 
 ## Prepare players and characters
 
-Server admins and room GMs have a management entry beneath the room list — **Management** for an admin, **Players & characters** for a GM. Use it to create player sign-ins before granting room access, reset player passwords, and prepare character records before choosing their player or room. Admins also install and retire game systems from here. Admins can assign account roles; GMs can create and add player-level accounts only. Downgrading an account that manages rooms requires confirmation and transfers those rooms to the acting admin.
+Server admins and room GMs have a management entry beneath the room list — **Management** for an admin, **Players & characters** for a GM. Use it to create player sign-ins before granting room access, reset player passwords, and prepare character records in a room before choosing their player. Admins also install and retire game systems from here. Admins can assign account roles; GMs can create and add player-level accounts only. Downgrading an account that manages rooms requires confirmation and transfers those rooms to the acting admin.
 
 A character's player and room are independent assignments. When setting both, give the player access to that room first. Full character-sheet details remain available from the room's Characters screen.
 

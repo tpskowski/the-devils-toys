@@ -41,11 +41,13 @@ it("limits shooting Gambles to eligible allies and applies the Core armor and tr
   db.exec(`INSERT INTO accounts (id, username, password_hash, account_role)
     VALUES (101, 'director', '', 'gm'), (102, 'ally-one', '', 'player'), (103, 'ally-two', '', 'player'), (104, 'observer', '', 'player')`);
   const room = createRoom({ name: "Shooting Gamble", system: system.id, theme: "used", gmAccountId: 101 });
-  const add = db.prepare("INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?)");
-  const shooter = Number(add.run(system.id, 101, "Shooter", "{}").lastInsertRowid);
-  const melee = Number(add.run(system.id, 102, "Melee Hero", '{"gritLost":10,"adrenaline":2}').lastInsertRowid);
-  const nearby = Number(add.run(system.id, 103, "Nearby Hero", '{"gritLost":7}').lastInsertRowid);
-  const observer = Number(add.run(system.id, 104, "Observer", "{}").lastInsertRowid);
+  const add = db.prepare(
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, ?)"
+  );
+  const shooter = Number(add.run(room, system.id, 101, "Shooter", "{}").lastInsertRowid);
+  const melee = Number(add.run(room, system.id, 102, "Melee Hero", '{"gritLost":10,"adrenaline":2}').lastInsertRowid);
+  const nearby = Number(add.run(room, system.id, 103, "Nearby Hero", '{"gritLost":7}').lastInsertRowid);
+  const observer = Number(add.run(room, system.id, 104, "Observer", "{}").lastInsertRowid);
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(
     shooter,
     room

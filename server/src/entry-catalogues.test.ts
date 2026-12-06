@@ -204,10 +204,11 @@ it("enforces catalogue dependencies on actual sheet saves and preserves editable
   const id = Number(
     db
       .prepare(
-        "INSERT INTO characters (system, owner_account_id, name, sheet_json, rule_context_json) VALUES (?, 840, 'Catalogue character', '{}', ?)"
+        "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json, rule_context_json) VALUES (?, ?, 840, 'Catalogue character', '{}', ?)"
       )
-      .run(system.id, JSON.stringify(context)).lastInsertRowid
+      .run(expandedRoom, system.id, JSON.stringify(context)).lastInsertRowid
   );
+  db.prepare("UPDATE rooms SET show_other_room_characters = 1 WHERE id = ?").run(coreRoom);
   expect(updateCharacter(840, coreRoom, id, { sheetPatch: chosen })).toMatchObject({ status: 409 });
   expect(
     updateCharacter(840, expandedRoom, id, {

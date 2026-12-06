@@ -23,8 +23,9 @@ it("reserves the aiming turn and uses Accurate only on the next turn against the
   ).run();
   const room = createRoom({ name: "Aiming", system: system.id, theme: "used", gmAccountId: 101 });
   const hero = Number(
-    db.prepare("INSERT INTO characters (system, owner_account_id, name) VALUES (?, 101, 'Hero')").run(system.id)
-      .lastInsertRowid
+    db
+      .prepare("INSERT INTO characters (origin_room_id, system, owner_account_id, name) VALUES (?, ?, 101, 'Hero')")
+      .run(room, system.id).lastInsertRowid
   );
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(hero, room);
   const encounter = Number(

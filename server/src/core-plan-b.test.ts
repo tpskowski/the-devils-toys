@@ -33,10 +33,10 @@ it("spends one Plan B per Shot and excludes a Hero who used one alone from later
     VALUES (101, 'plan-b-first', '', 'gm'), (102, 'plan-b-second', '', 'player')`);
   const room = createRoom({ name: "Plan B", system: system.id, theme: "used", gmAccountId: 101 });
   const character = db.prepare(
-    "INSERT INTO characters (system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, '{}')"
+    "INSERT INTO characters (origin_room_id, system, owner_account_id, name, sheet_json) VALUES (?, ?, ?, ?, '{}')"
   );
-  const first = Number(character.run(system.id, 101, "First Hero").lastInsertRowid);
-  const second = Number(character.run(system.id, 102, "Second Hero").lastInsertRowid);
+  const first = Number(character.run(room, system.id, 101, "First Hero").lastInsertRowid);
+  const second = Number(character.run(room, system.id, 102, "Second Hero").lastInsertRowid);
   db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 101").run(first, room);
   db.prepare(
     "INSERT INTO memberships (room_id, account_id, role, active_character_id) VALUES (?, 102, 'player', ?)"
