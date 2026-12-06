@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import {
   Check,
@@ -45,6 +46,10 @@ export function LibraryModal({
   wikiPageSlug?: string;
   assetToOpen?: number;
 }) {
+  const escapeRef = useDialogEscape(() => {
+    if (editingId !== undefined) setEditingId(undefined);
+    else requestClose();
+  });
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [tab, setTab] = useState<"assets" | "wiki">("assets");
   const [query, setQuery] = useState("");
@@ -69,12 +74,6 @@ export function LibraryModal({
     if (tab === "wiki" && wikiLeaveRequest.current) wikiLeaveRequest.current(() => setTab(next));
     else setTab(next);
   }
-
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && !editingId && requestClose();
-    addEventListener("keydown", close);
-    return () => removeEventListener("keydown", close);
-  }, [editingId, onClose, tab]);
 
   const library = media.library ?? [];
   const items = useMemo(() => {
@@ -228,6 +227,7 @@ export function LibraryModal({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim library-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && requestClose()}
@@ -389,7 +389,11 @@ export function LibraryModal({
                 return (
                   <article className={`library-item${active ? " is-active" : ""}`} key={item.id}>
                     <div className="library-thumb">
-                      {isMarkdownAsset(item) ? <FileText /> : <img src={item.url} alt="" />}
+                      {isMarkdownAsset(item) ? (
+                        <FileText />
+                      ) : (
+                        <img src={item.thumbnailUrl ?? item.url} alt="" loading="lazy" decoding="async" />
+                      )}
                       <span className="library-kind">{mediaKindLabel(item.kind)}</span>
                       {active && (
                         <span className="library-active-badge">

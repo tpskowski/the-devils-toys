@@ -4,6 +4,8 @@ export const DICE_SHAPES = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30] as con
 export type DiceShape = (typeof DICE_SHAPES)[number];
 export const STANDARD_DICE = ["d4", "d6", "d8", "d10", "d12", "d20", "d00"] as const;
 export type StandardDie = (typeof STANDARD_DICE)[number];
+export type BuiltInDie = `d${DiceShape}` | "d00";
+export const BUILT_IN_DICE: readonly BuiltInDie[] = [...DICE_SHAPES.map((shape) => `d${shape}` as const), "d00"];
 export interface DicePresentationPolicy {
   shapes?: "standard" | DiceShape[];
   customDice?: boolean;
@@ -27,7 +29,13 @@ export interface DiceAppearance {
   ink: string;
   accent: string;
   finish: "matte" | "satin" | "gloss";
-  texture?: "chinese-cigarettes-v1" | "roanapur-1995-v1";
+  texture?:
+    | "chinese-cigarettes-v1"
+    | "roanapur-1995-v1"
+    | "shinji-swirl-v1"
+    | "production-blocks-v1"
+    | "dungeon-stone-v1"
+    | "christmas-wrap-v1";
 }
 export type DiceThemeId = ThemeId;
 export interface DicePreferences {
@@ -40,8 +48,22 @@ export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }>
   digital: { name: "Digital Future", body: "#285b73", ink: "#e9f9ff", accent: "#18e1d1", finish: "gloss" },
   used: { name: "Used Universe", body: "#5e5340", ink: "#fff1d2", accent: "#c47751", finish: "matte" },
   grim: { name: "Grim Adventure", body: "#a9ada6", ink: "#202020", accent: "#9f2634", finish: "matte" },
-  shinji: { name: "Get in the VTT Shinji", body: "#614298", ink: "#f2e8ff", accent: "#8bd450", finish: "gloss" },
-  "production-type": { name: "Production Type", body: "#f3ab73", ink: "#291d2d", accent: "#ec2323", finish: "satin" },
+  shinji: {
+    name: "Get in the VTT Shinji",
+    body: "#6335a4",
+    ink: "#abf52f",
+    accent: "#19181e",
+    finish: "satin",
+    texture: "shinji-swirl-v1"
+  },
+  "production-type": {
+    name: "Production Type",
+    body: "#af2428",
+    ink: "#ffffff",
+    accent: "#18181c",
+    finish: "satin",
+    texture: "production-blocks-v1"
+  },
   "roanapur-1995": {
     name: "Roanapur, 1995",
     body: "#284944",
@@ -49,6 +71,22 @@ export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }>
     accent: "#e79b48",
     finish: "satin",
     texture: "roanapur-1995-v1"
+  },
+  "classic-dungeons": {
+    name: "Classic Dungeons",
+    body: "#363635",
+    ink: "#f4e9d0",
+    accent: "#b9ae94",
+    finish: "matte",
+    texture: "dungeon-stone-v1"
+  },
+  "christmas-town": {
+    name: "Christmas Town",
+    body: "#aa2022",
+    ink: "#fff1cd",
+    accent: "#e9d9af",
+    finish: "satin",
+    texture: "christmas-wrap-v1"
   },
   "chinese-cigarettes": {
     name: "Chinese Cigarettes",
@@ -68,11 +106,11 @@ export const DEFAULT_DICE_PREFERENCES: DicePreferences = {
 export function diceAppearance(
   preferences: DicePreferences,
   theme: DiceThemeId,
-  standardTextures = true
+  texturesSupported = true
 ): DiceAppearance {
   if (preferences.theme === "custom") return preferences.custom;
   const { body, ink, accent, finish, texture } = DICE_THEMES[preferences.theme === "room" ? theme : preferences.theme];
-  return { body, ink, accent, finish, ...(texture && standardTextures ? { texture } : {}) };
+  return { body, ink, accent, finish, ...(texture && texturesSupported ? { texture } : {}) };
 }
 export function contrastingDiceInk(body: string) {
   const rgb = [1, 3, 5]
@@ -99,19 +137,18 @@ export function standardDie(die: PresentedDie): StandardDie | undefined {
   return STANDARD_DICE.find((entry) => entry === id);
 }
 
-export function standardDieShape(die: StandardDie): DiceShape {
+export function builtInDieShape(die: BuiltInDie): DiceShape {
   return die === "d00" ? 10 : (Number(die.slice(1)) as DiceShape);
 }
 
-export function standardDiceForPresentation(policy?: DicePresentationPolicy): readonly StandardDie[] {
+export function builtInDiceForPresentation(policy?: DicePresentationPolicy): readonly BuiltInDie[] {
   const shapes = policy?.shapes;
-  return !shapes || shapes === "standard"
-    ? STANDARD_DICE
-    : STANDARD_DICE.filter((die) => shapes.includes(standardDieShape(die)));
+  if (shapes === "standard") return STANDARD_DICE;
+  return shapes ? BUILT_IN_DICE.filter((die) => shapes.includes(builtInDieShape(die))) : BUILT_IN_DICE;
 }
 
-export function supportsStandardDiceTextures(policy?: DicePresentationPolicy): boolean {
-  return standardDiceForPresentation(policy).length > 0;
+export function supportsDiceTextures(policy?: DicePresentationPolicy): boolean {
+  return builtInDiceForPresentation(policy).length > 0;
 }
 export interface DicePresentation {
   version: 1;
@@ -121,12 +158,14 @@ export interface DicePresentation {
   createdAt: number;
   seed: number;
   label: string;
+  separateValues?: number[];
   total: number;
   modifier: number;
   appearance: DiceAppearance;
   dice: PresentedDie[];
   physics?: DicePhysicsReplay;
   continues?: string;
+  overlapGroup?: string;
 }
 
 export type DicePose = [number, number, number, number, number, number, number];
@@ -167,6 +206,30 @@ export function faceNormal(geometry: DiceGeometry, face: number[]): DiceVector {
       vSub(geometry.vertices[face[2]], geometry.vertices[face[0]])
     )
   );
+}
+
+export function diceFaceBasis(die: PresentedDie, geometry: DiceGeometry, face: number[]) {
+  const normal = faceNormal(geometry, face);
+  if ((die.shape === 5 || die.shape === 10) && !die.custom?.geometry) {
+    // The long diagonal of each kite points toward its polar vertex.
+    const pole = face
+      .map((index) => geometry.vertices[index])
+      .reduce((furthest, vertex) => (Math.abs(vertex[2]) > Math.abs(furthest[2]) ? vertex : furthest));
+    const up = vUnit(vSub(pole, faceCenter(geometry, face)));
+    return { normal, right: vCross(up, normal), up };
+  }
+  if (die.shape === 24 && !die.custom?.geometry) {
+    // Each group of four triangles reads toward the tip of its shallow pyramid.
+    const tip = face
+      .map((index) => geometry.vertices[index])
+      .reduce((furthest, vertex) =>
+        Math.max(...vertex.map(Math.abs)) > Math.max(...furthest.map(Math.abs)) ? vertex : furthest
+      );
+    const up = vUnit(vSub(tip, faceCenter(geometry, face)));
+    return { normal, right: vCross(up, normal), up };
+  }
+  const right = vUnit(vSub(geometry.vertices[face[1]], geometry.vertices[face[0]]));
+  return { normal, right, up: vCross(normal, right) };
 }
 
 /** Small convex solids only. Merge coplanar triangles into ordered polygon faces. */
@@ -215,6 +278,7 @@ function dual(geometry: DiceGeometry) {
 }
 const cache = new Map<number, DiceGeometry>();
 export function diceGeometry(sides: DiceShape): DiceGeometry {
+  if (sides === 5) return diceGeometry(10);
   const cached = cache.get(sides);
   if (cached) return cached;
   let vertices: DiceVector[] = [];
@@ -240,33 +304,56 @@ export function diceGeometry(sides: DiceShape): DiceGeometry {
     ];
   else if (sides === 20 || sides === 12 || sides === 30) {
     for (const a of [-1, 1]) for (const b of [-phi, phi]) vertices.push([0, a, b], [a, b, 0], [b, 0, a]);
-  } else if ([3, 5, 7].includes(sides)) {
+  } else if (sides === 3) {
     // Twice as many barrel facets: opposite faces are parallel and values repeat.
     for (const z of [-0.8, 0.8])
-      for (let i = 0; i < sides * 2; i++)
-        vertices.push([Math.cos((i * Math.PI) / sides), Math.sin((i * Math.PI) / sides), z]);
+      for (let i = 0; i < 6; i++) vertices.push([Math.cos((i * Math.PI) / 3), Math.sin((i * Math.PI) / 3), z]);
     vertices.push([0, 0, 1.8], [0, 0, -1.8]);
+  } else if (sides === 7) {
+    // Five parallelogram sides and two pentagonal ends form an oblique prism.
+    // This height keeps the end and side landing rates close in the dice tray.
+    for (const z of [-0.79, 0.79])
+      for (let i = 0; i < 5; i++) {
+        const angle = (i * Math.PI * 2) / 5;
+        vertices.push([Math.cos(angle) + z * 0.16, Math.sin(angle) + z * 0.06, z]);
+      }
   } else if (sides === 24) {
-    // Dual of a rhombicuboctahedron: 24 broad kite faces that settle readily.
-    const long = 1 + Math.sqrt(2);
-    for (const x of [-1, 1])
-      for (const y of [-1, 1])
-        for (const z of [-1, 1]) vertices.push([x * long, y, z], [x, y * long, z], [x, y, z * long]);
+    // A tetrakis hexahedron puts a shallow square pyramid on each side of a cube.
+    for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) vertices.push([x, y, z]);
+    for (const tip of [-1.5, 1.5]) vertices.push([tip, 0, 0], [0, tip, 0], [0, 0, tip]);
+  } else if (sides === 14) {
+    // The dual uses six axial and eight diagonal landing planes.
+    vertices = [
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 1, 0],
+      [0, -1, 0],
+      [0, 0, 1],
+      [0, 0, -1]
+    ];
+    for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) vertices.push(vUnit([x, y, z]));
   } else if (sides === 16) {
-    for (let i = 0; i < sides / 2; i++)
-      vertices.push([Math.cos((i * Math.PI * 4) / sides), Math.sin((i * Math.PI * 4) / sides), 0]);
-    vertices.push([0, 0, 1.25], [0, 0, -1.25]);
+    // Four staggered rings of face normals, paired across the center so
+    // every landing plane has a matching face pointing straight up.
+    for (const z of [-0.83, -0.394, 0.394, 0.83]) {
+      const radius = Math.sqrt(1 - z * z);
+      for (let i = 0; i < 4; i++) {
+        const angle = ((i + (Math.abs(z) < 0.5 ? 0.5 : 0)) * Math.PI) / 2;
+        vertices.push([radius * Math.cos(angle), radius * Math.sin(angle), z]);
+      }
+    }
   } else {
     // The dual of an antiprism gives a trapezohedron with kite-shaped faces.
     const n = sides / 2;
+    const halfHeight = 0.84;
     for (let layer = 0; layer < 2; layer++)
       for (let i = 0; i < n; i++) {
         const angle = ((i * 2 + layer) * Math.PI) / n;
-        vertices.push([Math.cos(angle), Math.sin(angle), (layer ? 1 : -1) * 0.45]);
+        vertices.push([Math.cos(angle), Math.sin(angle), layer ? halfHeight : -halfHeight]);
       }
   }
   result = normalized(convexDiceGeometry(vertices));
-  if (sides === 12 || sides === 24) result = dual(result);
+  if (sides === 12 || sides === 14 || sides === 16) result = dual(result);
   else if (sides === 30) {
     const edges = new Map<string, DiceVector>();
     for (const face of result.faces)
@@ -276,13 +363,17 @@ export function diceGeometry(sides: DiceShape): DiceGeometry {
         edges.set([a, b].sort((x, y) => x - y).join(","), vScale(vAdd(result.vertices[a], result.vertices[b]), 0.5));
       }
     result = dual(convexDiceGeometry([...edges.values()]));
-  } else if ([10, 14].includes(sides)) result = dual(result);
+  } else if (sides === 10) result = dual(result);
   cache.set(sides, result);
   return result;
 }
 /** Returns geometric face indices in stable outcome order; d4 reads its upper tip. */
 export function diceResultFaces(sides: DiceShape, geometry = diceGeometry(sides)) {
-  return geometry.faces.flatMap((face, i) => ([3, 5, 7].includes(sides) && face.length !== 4 ? [] : [i]));
+  if (sides === 7) {
+    const sidesThenEnds = [4, 5];
+    return sidesThenEnds.flatMap((length) => geometry.faces.flatMap((face, i) => (face.length === length ? [i] : [])));
+  }
+  return geometry.faces.flatMap((face, i) => (sides === 3 && face.length !== 4 ? [] : [i]));
 }
 
 /** Validate authored meshes as a closed convex solid, with outward wound faces. */

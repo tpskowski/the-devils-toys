@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { DicePresentation } from "@devils-toys/shared";
-import { DICE_EVENT, DiceInbox } from "./dice-events";
+import {
+  DICE_EVENT,
+  DICE_QUEUE_LIFETIME,
+  DiceInbox,
+  takeNextDiceAnimation,
+  type QueuedDiceAnimation
+} from "./dice-events";
 import { DiceRollSound } from "./dice-sound";
 import type { DiceRenderer } from "./dice-renderer";
 import "./dice-3d.css";
@@ -32,12 +38,17 @@ export function DiceOverlay({
       busy = false,
       failed = false;
     let generation = 0;
+    let overlapGroup: string | undefined;
+    const playing = new Set<string>();
     let displayedId: string | undefined;
     let retainedId = retainedRoll.current?.id;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
-    const queue: { animation: DicePresentation; receivedAt: number }[] = [];
+    const queue: QueuedDiceAnimation[] = [];
     const hasContinuation = (id: string) =>
-      queue.some(({ animation, receivedAt }) => animation.continues === id && performance.now() - receivedAt <= 15000);
+      queue.some(
+        ({ animation, receivedAt }) =>
+          animation.continues === id && performance.now() - receivedAt <= DICE_QUEUE_LIFETIME
+      );
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const bounds = () => {
       const stage = document.querySelector<HTMLElement>(".scene-stage .table-media-panel");
@@ -64,6 +75,8 @@ export function DiceOverlay({
     };
     const finish = () => {
       sound.stop();
+      playing.clear();
+      overlapGroup = undefined;
       busy = false;
       if (!displayedId || displayedId !== retainedRoll.current?.id || reduced.matches || failed) {
         displayedId = undefined;
@@ -72,16 +85,28 @@ export function DiceOverlay({
       void next();
     };
     const next = async () => {
-      if (stopped || busy || document.hidden) return;
-      const entry = queue.shift();
-      if (entry && performance.now() - entry.receivedAt > 15000) return void next();
-      const roll = entry?.animation ?? retainedRoll.current;
+      if (stopped || document.hidden) return;
+      const overlap = busy;
+      if (overlap && (!overlapGroup || !renderer || failed || reduced.matches)) return;
+      const held = retainedRoll.current;
+      const heldId = held?.physics && !reduced.matches && !failed ? held.id : undefined;
+      const entry = takeNextDiceAnimation(queue, performance.now(), heldId, overlap ? overlapGroup : undefined);
+      if (overlap && !entry) return;
+      const roll = entry?.animation ?? held;
       if (!roll || (!entry && (roll.id === displayedId || !roll.physics || reduced.matches || failed))) return;
       displayedId = roll.id;
       busy = true;
-      const current = ++generation;
+      const current = overlap ? generation : ++generation;
+      playing.add(roll.id);
+      overlapGroup = entry && roll.physics ? roll.overlapGroup : undefined;
+      const done = () => {
+        if (current !== generation || !playing.delete(roll.id)) return;
+        if (!playing.size) finish();
+      };
       bounds();
-      setCaption(`${roll.label} → ${roll.total}${roll.dice.some((die) => !die.kept) ? " · faded dice dropped" : ""}`);
+      setCaption(
+        `${roll.label} → ${roll.separateValues?.join(", ") ?? roll.total}${roll.dice.some((die) => !die.kept) ? " · faded dice dropped" : ""}`
+      );
       if (reduced.matches || failed) {
         fallbackTimer = setTimeout(finish, 1800);
         return;
@@ -95,11 +120,15 @@ export function DiceOverlay({
         }
         await renderer.play(
           roll,
-          finish,
+          done,
           !entry,
-          () => roll.id === retainedRoll.current?.id || hasContinuation(roll.id)
+          () => roll.id === retainedRoll.current?.id || hasContinuation(roll.id),
+          overlap
         );
-        if (!stopped && current === generation && busy && entry && roll.physics) void sound.play();
+        if (!stopped && current === generation && playing.has(roll.id) && entry && roll.physics) {
+          void sound.play();
+          if (overlapGroup) void next();
+        }
       } catch {
         if (stopped || current !== generation) return;
         failed = true;
@@ -138,6 +167,8 @@ export function DiceOverlay({
         renderer?.clear();
         clearTimeout(fallbackTimer);
         displayedId = undefined;
+        playing.clear();
+        overlapGroup = undefined;
         busy = false;
         setCaption("");
       } else {

@@ -1,5 +1,23 @@
+import { DccClassAbility, isClassAbility } from "./DccClassAbility";
+import { DccLuckySign } from "./DccLuckySign";
+import { trainedWeapons } from "./dcc-weapon-training";
+import { sheetEntryLayout } from "./sheet-entry-layout";
+import { dccSheetName } from "./dcc-sheet-name";
+import { useEffect, useState } from "react";
+import { DccPossessionRules } from "./DccEquipmentRules";
+import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
+import { api } from "./api";
+import { DccCriticalTableBook } from "./DccCriticalTableBook";
+import { DccAbilityTable } from "./DccAbilityTable";
+import { isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
 import { UserRound } from "lucide-react";
-import type { CharacterRuleContext, CharacterSheetDefinition, CharacterVice, SystemId } from "@devils-toys/shared";
+import type {
+  FunnelRules,
+  CharacterRuleContext,
+  CharacterSheetDefinition,
+  CharacterVice,
+  SystemId
+} from "@devils-toys/shared";
 import { slotIsWeapon, slotWeapon } from "@devils-toys/shared";
 import { entryName, readEntries, singularLabel } from "./character-entries";
 import { InlineMarkdown } from "./InlineMarkdown";
@@ -16,6 +34,7 @@ export interface ReadOnlyCharacter {
   ownerUsername: string | null;
   name: string;
   sheet: Record<string, unknown>;
+  abilityTable?: { order: FunnelRules["abilityOrder"]; modifiers: number[] };
   sheetDefinition?: CharacterSheetDefinition;
   ruleContext?: CharacterRuleContext;
   portraitUrl: string | null;
@@ -48,22 +67,53 @@ function wideSection(section: CharacterSheetDefinition["sections"][number]) {
 export function ReadOnlyCharacterSheet({
   character,
   definition: roomDefinition,
-  system
+  system,
+  roomId,
+  rulesMarkdown
 }: {
   character: ReadOnlyCharacter;
   definition: CharacterSheetDefinition;
   system: SystemId;
+  roomId?: number;
+  rulesMarkdown?: string;
 }) {
+  const [requestedRoom, setRequestedRoom] = useState<number>();
+  const [loaded, setLoaded] = useState<{ roomId: number; markdown: string }>();
+  useEffect(() => {
+    if (!roomId || requestedRoom !== roomId || rulesMarkdown) return;
+    let active = true;
+    api<string>(`/api/rooms/${roomId}/rules`)
+      .then((markdown) => {
+        if (active) setLoaded({ roomId, markdown });
+      })
+      .catch(() => {
+        if (active) setLoaded({ roomId, markdown: "" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestedRoom, roomId, rulesMarkdown]);
+  const isDcc = system === "dcc" || Boolean(character.abilityTable);
   const definition = character.sheetDefinition ?? roomDefinition;
+  const { sections: sheetSections, fullWidthEntries } = sheetEntryLayout(definition, isDcc, character.sheet);
+  const headerId = definition.layout?.kind === "rails" ? definition.layout.headerSection : undefined;
+  const header = sheetSections.find((section) => section.id === headerId);
   const roulette = coreRouletteSection(system, character.ruleContext?.profile, definition);
   function renderSection(section: CharacterSheetDefinition["sections"][number]) {
+    const dccScores = character.abilityTable && section.id === "abilities";
     if (section === roulette && character.sheet["left-for-dead"] === true) return <LeftForDead key={section.id} />;
     if (system === "outgunned" && section.id === "personal-ride") {
       return <PersonalRideSection key={`${character.id}:${section.id}`} section={section} sheet={character.sheet} />;
     }
     return (
       <section className={`party-sheet-section${wideSection(section) ? " wide" : ""}`} key={section.id}>
-        <h4>{section.label}</h4>
+        {section !== header && (
+          <h4>
+            {section.label}
+            {section.id === "spells" && <SpellbookToggle />}
+          </h4>
+        )}
+        {dccScores && <DccAbilityTable roomId={roomId} {...character.abilityTable} sheet={character.sheet} />}
         {section.layout === "paired-current-max" ? (
           <dl className="party-sheet-stats">
             {pairedStatRows(section).map(({ label, currentField, maximumField }) => (
@@ -80,8 +130,31 @@ export function ReadOnlyCharacterSheet({
         ) : (
           <dl className="party-sheet-fields">
             {visibleRouletteFields(section, roulette).map((field) => {
+              if (isDcc && (field.key === "title" || field.key === "birthAugurModifier")) return null;
+              if (isDcc && field.key === "luckyRoll")
+                return <DccLuckySign key={field.key} sheet={character.sheet} party />;
+              if (isDcc && isClassAbility(section.id, field.key)) {
+                return (
+                  <DccClassAbility
+                    key={field.key}
+                    party
+                    section={section.id}
+                    fieldKey={field.key}
+                    label={field.label}
+                    value={character.sheet[field.key]}
+                    markdown={rulesMarkdown || (loaded?.roomId === roomId ? loaded?.markdown : "") || ""}
+                    loading={Boolean(roomId && !rulesMarkdown && loaded?.roomId !== roomId)}
+                    requestRules={() => setRequestedRoom(roomId)}
+                  />
+                );
+              }
+              if (
+                dccScores &&
+                (field.key === "startingLuck" || isDccAbility(field.key) || isDccAbilityModifier(field.key))
+              )
+                return null;
               if (field.kind === "entries") {
-                const entries = readEntries(character.sheet[field.key]);
+                const entries = readEntries(character.sheet[field.key], isDcc && field.key === "spells");
                 const singular = singularLabel(field.label);
                 return (
                   <div className="wide party-sheet-entry-field" key={field.key}>
@@ -91,8 +164,24 @@ export function ReadOnlyCharacterSheet({
                         <div className="party-sheet-entries">
                           {entries.map((entry, index) => (
                             <article key={index}>
-                              <strong>{entryName(entry, index, singular)}</strong>
-                              {entry.text.trim() && <p>{entry.text}</p>}
+                              {field.key === "spells" && (system === "dcc" || character.abilityTable) ? (
+                                <DccSheetSpell
+                                  index={index}
+                                  key={entry.title}
+                                  name={entryName(entry, index, singular)}
+                                  note={entry.text}
+                                  characterClass={character.sheet.class}
+                                  lostForDay={entry.lostForDay}
+                                  markdown={rulesMarkdown || (loaded?.roomId === roomId ? loaded?.markdown : "") || ""}
+                                  loading={Boolean(roomId && !rulesMarkdown && loaded?.roomId !== roomId)}
+                                  requestRules={() => setRequestedRoom(roomId)}
+                                />
+                              ) : (
+                                <>
+                                  <strong>{entryName(entry, index, singular)}</strong>
+                                  {entry.text.trim() && <p>{entry.text}</p>}
+                                </>
+                              )}
                             </article>
                           ))}
                         </div>
@@ -133,8 +222,27 @@ export function ReadOnlyCharacterSheet({
                 <div className={field.kind === "textarea" ? "wide" : ""} key={field.key}>
                   <dt>{field.label}</dt>
                   <dd className={field.kind === "textarea" ? "multiline" : ""}>
-                    {field.kind === "text" || field.kind === "textarea" ? (
-                      <InlineMarkdown>{fixedValue(character.sheet[field.key])}</InlineMarkdown>
+                    {field.key === "criticalTable" && (system === "dcc" || character.abilityTable) ? (
+                      <span className="dcc-critical-value">
+                        {fixedValue(character.sheet[field.key])}
+                        <DccCriticalTableBook
+                          value={character.sheet[field.key]}
+                          roomId={roomId}
+                          markdown={rulesMarkdown}
+                        />
+                      </span>
+                    ) : isDcc && section.id === "gear" && ["equipment", "weapons"].includes(field.key) ? (
+                      <div className="dcc-possession-rules">
+                        <DccPossessionRules value={fixedValue(character.sheet[field.key])} markdown />
+                      </div>
+                    ) : field.kind === "text" || field.kind === "textarea" ? (
+                      <InlineMarkdown>
+                        {fixedValue(
+                          isDcc && field.key === "trainedWeapon"
+                            ? trainedWeapons(character.sheet)
+                            : character.sheet[field.key]
+                        )}
+                      </InlineMarkdown>
                     ) : (
                       fixedValue(fieldDisplayValue(field, character.sheet[field.key]))
                     )}
@@ -194,11 +302,12 @@ export function ReadOnlyCharacterSheet({
     );
   }
 
+  const rails = character.abilityTable && definition.layout?.kind === "rails" ? definition.layout : undefined;
   const activeNames = character.activeBy.map((member) => member.displayName).join(", ");
 
   return (
-    <div className="party-character-sheet">
-      <header className="party-character-profile">
+    <div className={rails ? "party-character-sheet dcc-party-sheet" : "party-character-sheet"}>
+      <header className={`party-character-profile${header ? " party-profile-with-details" : ""}`}>
         <div className={`party-character-portrait${character.portraitUrl ? " has-portrait" : ""}`}>
           {character.portraitUrl ? (
             <PortraitImage src={character.portraitUrl} alt={`${character.name} portrait`} />
@@ -207,8 +316,9 @@ export function ReadOnlyCharacterSheet({
           )}
         </div>
         <div>
-          <span>Character record</span>
-          <h3>{character.name}</h3>
+          {!header && <span>Character record</span>}
+          <h3>{isDcc ? dccSheetName(character.name, character.sheet) : character.name}</h3>
+          {header && renderSection(header)}
           <p>
             {activeNames
               ? `Active: ${activeNames}`
@@ -229,9 +339,40 @@ export function ReadOnlyCharacterSheet({
       )}
 
       <div className={`party-sheet-grid party-sheet-${system}`}>
-        {definition.sections.map(renderSection)}
+        {rails
+          ? (() => {
+              const sections = sheetSections.filter((section) => section !== header);
+              const left = rails.left ?? [];
+              const right = rails.right?.sections ?? [];
+              return (
+                <>
+                  <div>{sections.filter(({ id }) => left.includes(id)).map(renderSection)}</div>
+                  <div>{sections.filter(({ id }) => !left.includes(id) && !right.includes(id)).map(renderSection)}</div>
+                  <div>{right.flatMap((id) => sections.filter((section) => section.id === id)).map(renderSection)}</div>
+                </>
+              );
+            })()
+          : sheetSections.filter((section) => section !== header).map(renderSection)}
         {definition.lists.map(renderList)}
       </div>
+      {fullWidthEntries.map((field) => {
+        const section = (
+          <div className="character-workspace-section" key={field.key}>
+            {renderSection({ id: field.key, label: field.label, fields: [field] })}
+          </div>
+        );
+        return isDcc && field.key === "spells" ? (
+          <DccSpellbook
+            key={character.id}
+            count={readEntries(character.sheet.spells).length}
+            requestRules={() => setRequestedRoom(roomId)}
+          >
+            {section}
+          </DccSpellbook>
+        ) : (
+          section
+        );
+      })}
     </div>
   );
 }

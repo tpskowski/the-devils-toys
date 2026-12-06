@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { DiceAppearance, PresentedDie, StandardDie } from "@devils-toys/shared";
+import type { BuiltInDie, DiceAppearance, PresentedDie } from "@devils-toys/shared";
 import type { DiceRenderer } from "./dice-renderer";
 
 export interface AppearancePreview {
@@ -30,7 +30,7 @@ export function AppearanceDicePreview({
   definitions
 }: {
   preview: AppearancePreview;
-  definitions: readonly StandardDie[];
+  definitions: readonly BuiltInDie[];
 }) {
   const { host, renderer } = usePreviewRenderer();
   const [result, setResult] = useState<{ preview: AppearancePreview; dice: PresentedDie[]; animated: boolean }>();
@@ -104,7 +104,7 @@ export function AppearanceDicePreview({
                 {die.definition} <strong>{die.role === "tens" ? String(die.value).padStart(2, "0") : die.value}</strong>
               </span>
             ))
-          : "Rolling standard dice…"}
+          : "Rolling preview dice…"}
       </div>
       {definitions.includes("d6") && <PreviewD6 appearance={preview.appearance} />}
     </section>

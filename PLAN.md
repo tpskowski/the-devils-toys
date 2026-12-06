@@ -63,7 +63,7 @@ is. The standing guidelines below are current.
 - License project code under MIT.
 - Clearly note that bundled rules text remains covered by CC BY-SA 4.0 as identified by the source material in `/raw`.
 - Include licenses and attribution for bundled fonts and other third-party assets.
-- Use a documented filesystem backup procedure for the first release; in-app export/import is deferred.
+- Use a documented filesystem backup procedure for the first release.
 
 # First-release feature checklist
 
@@ -311,5 +311,4 @@ These features are intentionally not required for the first release.
 - [ ] **Add guided or automated character creation.**
 - [ ] **Add automated character-sheet rolling and broad rules validation.**
 - [ ] **Allow users to create custom themes.**
-- [ ] **Add in-app backup export/import.**
 - [ ] **Bring the complete GM interface to mobile parity.**

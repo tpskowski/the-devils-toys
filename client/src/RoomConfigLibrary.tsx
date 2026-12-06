@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -75,6 +76,7 @@ function activeLabel(asset: MediaAsset, payload: LibraryPayload) {
 }
 
 export function RoomConfigLibrary({ roomId, revision }: { roomId: number; revision: number }) {
+  const escapeRef = useDialogEscape(() => setPendingRefile(undefined));
   const [payload, setPayload] = useState<LibraryPayload>();
   const [wikiPages, setWikiPages] = useState<WikiPageChoice[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
@@ -484,7 +486,10 @@ export function RoomConfigLibrary({ roomId, revision }: { roomId: number; revisi
                             onBlur={() => saveName(asset)}
                             onKeyDown={(event) => {
                               if (event.key === "Enter") saveName(asset);
-                              if (event.key === "Escape") setRenaming(undefined);
+                              if (event.key === "Escape") {
+                                event.preventDefault();
+                                setRenaming(undefined);
+                              }
                             }}
                           />
                         ) : (
@@ -654,6 +659,7 @@ export function RoomConfigLibrary({ roomId, revision }: { roomId: number; revisi
 
       {pendingRefile && (
         <div
+          ref={escapeRef}
           className="modal-scrim"
           role="presentation"
           onMouseDown={(event) => event.target === event.currentTarget && setPendingRefile(undefined)}

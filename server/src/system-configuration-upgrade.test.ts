@@ -12,7 +12,8 @@ import { installedSystemRoot } from "./system-content.js";
 import { systemOrThrow } from "./systems.js";
 import { systemRouter } from "./system-routes.js";
 import { createRoom } from "./rooms.js";
-import { roomSystemConfiguration } from "./system-composition.js";
+import { roomConfigRouter } from "./room-config.js";
+import { roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
 import { configurationAfterSystemUpgrade, applyRoomConfigurationUpgrade } from "./system-configuration-upgrade.js";
 import { characterRouter } from "./characters.js";
 
@@ -88,6 +89,8 @@ beforeAll(async () => {
       next();
     })
     .use(systemRouter)
+    .use(roomConfigRouter)
+    .use(systemCompositionRouter)
     .use(characterRouter);
   server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -128,6 +131,115 @@ it("upgrades real installed rooms atomically and is idempotent on reinstall", as
   expect(roomSystemConfiguration(plain)?.revision).toBe(0);
   expect((await install(replacement)).status).toBe(200);
   expect(roomSystemConfiguration(room)?.revision).toBe(1);
+});
+
+it("identifies an explicitly enabled book and allows the upgrade after confirmed removal", async () => {
+  const original = content("upgrade-explicit");
+  expect((await install(original)).status).toBe(201);
+  const room = createRoom({
+    name: "Explicit campaign",
+    system: original.system.id,
+    gmAccountId: 870,
+    theme: "used",
+    configuration: expanded
+  });
+  const sections = async () => (await (await fetch(origin + "/room-config/" + room)).json()).sections;
+  expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "module-cleanup" }));
+  db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?").run(room);
+  const replacement = structuredClone(original);
+  replacement.system.composition!.modules = replacement.system.composition!.modules.filter(
+    (module) => !expanded.modules.includes(module.id)
+  );
+  const refused = await install(replacement);
+  expect(refused.ok).toBe(false);
+  expect((await refused.json()).error).toMatch(
+    /Room Config.*Module cleanup.*Explicit campaign.*disable Extra.*confirm removal/
+  );
+  expect(await sections()).toContainEqual(expect.objectContaining({ id: "module-cleanup", enabled: true }));
+  expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "books" }));
+  const endpoint = origin + "/rooms/" + room + "/system-configuration";
+  const saved = await (await fetch(endpoint)).json();
+  expect(saved.configuration.modules).toEqual(expanded.modules);
+  const removed = await fetch(endpoint, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      configuration: { ...expanded, modules: [] },
+      revision: saved.revision,
+      confirmRemoval: true
+    })
+  });
+  expect(removed.status).toBe(200);
+  expect(await sections()).not.toContainEqual(expect.objectContaining({ id: "module-cleanup" }));
+  expect((await install(replacement)).status).toBe(200);
+});
+
+it("removes only NPCs sourced from a retired module during an upgrade", async () => {
+  const original = structuredClone(content("upgrade-keep-assets"));
+  const moduleId = "upgrade-box/optional-enemies";
+  const source = "upgrade-keep-assets/sentinel";
+  const composition = original.system.composition!;
+  composition.modules.push({ id: moduleId, label: "Enemies", kind: "book", requires: [], contentModules: [] });
+  composition.modules[1].requires = [moduleId];
+  original.system.npcCatalog.entries = [
+    { id: source, name: "Sentinel", markdown: "A guard.", statblock: {}, requires: [moduleId] }
+  ];
+  const moved = {
+    id: "upgrade-keep-assets/scout",
+    name: "Scout",
+    markdown: "Scout",
+    statblock: {},
+    requires: [moduleId]
+  };
+  original.system.npcCatalog.entries.push(moved);
+  expect((await install(original)).status).toBe(201);
+  const room = createRoom({
+    name: "Keep assets",
+    system: original.system.id,
+    gmAccountId: 870,
+    theme: "used",
+    configuration: expanded
+  });
+  expect(roomSystemConfiguration(room)?.resolved.moduleIds).toContain(moduleId);
+  db.prepare("INSERT INTO custom_npcs (room_id, created_by, name, catalog_key) VALUES (?, 870, 'My Sentinel', ?)").run(
+    room,
+    `id:${source}`
+  );
+  const copy = db.prepare(
+    "INSERT INTO custom_npcs (room_id, created_by, name, source_catalog_key) VALUES (?, 870, 'Renamed copy', ?)"
+  );
+  copy.run(room, `id:${source}`);
+  copy.run(room, null);
+  copy.run(room, `id:${moved.id}`);
+  const replacement = structuredClone(original);
+  replacement.system.composition = structuredClone(after);
+  replacement.system.npcCatalog.entries = [{ ...moved, requires: ["upgrade-box/core"] }];
+  const settings = { system: original.system.id, gmAccountId: 870, theme: "used" as const };
+  const second = createRoom({ ...settings, name: "Second campaign", configuration: expanded });
+  createRoom({ ...settings, name: "Core only" });
+  const blocked = await install(replacement);
+  expect(blocked.ok).toBe(false);
+  const message = (await blocked.json()).error;
+  expect(message).toMatch(/Archive.*Keep assets/);
+  expect(message).toContain("Second campaign");
+  expect(message).not.toContain("Core only");
+  const archive = db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?");
+  archive.run(room);
+  const stillBlocked = await install(replacement);
+  expect(stillBlocked.ok).toBe(false);
+  expect((await stillBlocked.json()).error).toMatch(/Archive.*Second campaign/);
+  expect(roomSystemConfiguration(room)?.resolved.moduleIds).toContain(moduleId);
+  expect(db.prepare("SELECT id FROM custom_npcs WHERE room_id = ?").all(room)).toHaveLength(4);
+  archive.run(second);
+  expect((await install(replacement)).status).toBe(200);
+  expect(roomSystemConfiguration(room)?.resolved.moduleIds).not.toContain(moduleId);
+  expect(roomSystemConfiguration(room)?.revision).toBe(1);
+  expect(
+    db.prepare("SELECT name, source_catalog_key FROM custom_npcs WHERE room_id = ? ORDER BY id").all(room)
+  ).toEqual([
+    { name: "Renamed copy", source_catalog_key: null },
+    { name: "Renamed copy", source_catalog_key: `id:${moved.id}` }
+  ]);
 });
 
 it("preserves checkbox data through a counter upgrade, then saves counts and manual capacity independently", async () => {

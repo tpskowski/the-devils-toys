@@ -213,6 +213,7 @@ export function CombatTracker({
     const hp = draft ?? combatant.npcGrit?.current ?? combatant.hpCurrent ?? 0;
     const hpMax = combatant.npcGrit?.maximum ?? (typeof combatant.hpMax === "number" ? combatant.hpMax : undefined);
     const attackDifficulty = combatant.npcAttackDifficulty;
+    const defenseDifficulty = combatant.npcDefenseDifficulty;
     const attackLabel = attackDifficulty ? `React to ${combatant.name}` : `Attack ${combatant.name}`;
     const removeLabel = `Remove ${combatant.name} from scene`;
     const gritTrack =
@@ -230,8 +231,11 @@ export function CombatTracker({
         >
           {combatant.name}
         </button>
-        {attackDifficulty && (
-          <span className="combat-tracker-difficulty">Attack: {coreDifficultyLabel(attackDifficulty)}</span>
+        {(attackDifficulty || defenseDifficulty) && (
+          <span className="combat-tracker-difficulty">
+            {attackDifficulty && <span>Attack: {coreDifficultyLabel(attackDifficulty)}</span>}
+            {defenseDifficulty && <span>Defense: {coreDifficultyLabel(defenseDifficulty)}</span>}
+          </span>
         )}
         {onAttack && combatant.kind === "npc" && combatant.included && combatant.side === "enemies" && (
           <button
@@ -356,6 +360,7 @@ export function CombatTracker({
                 field={resource.field}
                 value={resources.draft(key) ?? resource.value}
                 capacityValue={resource.capacityValue}
+                showReminders={!inlineGrit}
                 editing={false}
                 canEdit={canEdit}
                 onChange={(value) => {

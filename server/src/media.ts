@@ -45,6 +45,7 @@ function isMarkdownUpload(file: Express.Multer.File) {
 }
 
 const upload = multer({
+  defParamCharset: "utf8",
   storage: multer.diskStorage({
     destination: uploadsDir,
     filename(_req, file, callback) {

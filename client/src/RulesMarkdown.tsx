@@ -12,6 +12,7 @@ import {
 import {
   extractRuleHeadings,
   headingSlug,
+  rulesAnchorPath,
   ruleSubsectionIdPrefix,
   stripMarkdownMetadata,
   type RuleHeading
@@ -137,6 +138,18 @@ export function RulesMarkdown({
                   );
                 }
                 return <span>{children}</span>;
+              }
+              const printedPage = /^(?:players|judge)\.md#([a-z0-9-]+-page-\d+)$/.exec(href);
+              if (printedPage) {
+                const anchor = printedPage[1].replace("--page-", "-page-").replace(/^judges-rules-/, "judge-s-rules-");
+                if (!knownHeadingIds.has(anchor)) {
+                  return (
+                    <a {...props} href={rulesAnchorPath("dcc", roomId, anchor)} target="_blank" rel="noreferrer">
+                      {children}
+                    </a>
+                  );
+                }
+                href = "#" + anchor;
               }
               if (href.startsWith("#")) {
                 const fragment = decodeFragment(href.slice(1));

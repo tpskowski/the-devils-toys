@@ -1,0 +1,325 @@
+.dcc-level-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.dcc-build-form,
+.dcc-level-form {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(0.75rem, 3vw, 1rem);
+}
+.dcc-level-choices {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.dcc-hp-roll {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+}
+.dcc-hp-roll button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+}
+.dcc-level-form table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.dcc-level-form th,
+.dcc-level-form td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.4rem;
+  border-bottom: 1px solid var(--line);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.dcc-level-form select,
+.dcc-level-form option {
+  background: var(--surface);
+  color: var(--text);
+  font-family: Inter, sans-serif;
+}
+.dcc-level-form select {
+  min-width: 0;
+  width: 100%;
+  height: 2.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+.dcc-level-form input[type="checkbox"] {
+  width: auto;
+  justify-self: start;
+}
+
+.dcc-class-picker {
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.dcc-class-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.dcc-class-panels .dcc-alignment-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.4rem 0.65rem;
+}
+.dcc-class-portrait {
+  grid-row: 1;
+  grid-column: 1;
+  width: 3rem;
+  height: 3rem;
+  background: currentColor;
+  mask: var(--class-art) center / contain no-repeat;
+}
+.dcc-class-panels strong {
+  grid-column: 2;
+  grid-row: 1;
+}
+.dcc-class-caption {
+  grid-column: 1 / -1;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.dcc-level-form:not([data-split-review]) .dcc-review-tables table + table thead {
+  display: none;
+}
+@media (min-width: 900px) {
+  .modal:has(> .dcc-level-form[data-split-review]) {
+    width: min(100%, 64rem);
+  }
+  .dcc-level-form[data-split-review] .dcc-review-tables {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    align-items: start;
+  }
+}
+
+.dcc-faith-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.dcc-faith-options label:has(input[type="checkbox"]) {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  padding: 0.65rem;
+}
+
+.dcc-spell-library {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+}
+.dcc-arcane-spells .dcc-spell-library {
+  display: grid;
+  columns: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dcc-reversible-spell {
+  display: grid;
+  gap: 0.5rem;
+}
+.dcc-reversible-spell > p {
+  margin: 0;
+  color: var(--accent);
+  font-weight: 700;
+  text-align: center;
+}
+.dcc-form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+.dcc-form-pair .secondary-button {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  text-align: left;
+  white-space: normal;
+}
+.dcc-form-pair .secondary-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+.dcc-spell-card {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+}
+.dcc-spell-card[data-selected="true"] {
+  border-color: var(--accent);
+}
+.dcc-spell-card [aria-label="Selected at random"] {
+  vertical-align: middle;
+  color: var(--accent);
+}
+.dcc-spell-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.dcc-spell-toolbar .dcc-grant-mode {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+.modal-header-actions .dcc-spell-navigation {
+  flex-wrap: nowrap;
+}
+.modal-header-actions .dcc-spell-navigation button {
+  min-height: 2rem;
+  padding: 0.35rem 0.65rem;
+}
+@media (max-width: 550px) {
+  .modal:has(.dcc-spell-step) > header {
+    padding: 0.6rem;
+    column-gap: 0.25rem;
+  }
+  .modal:has(.dcc-spell-step) > header h2 {
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+}
+.dcc-spell-navigation {
+  justify-content: flex-end;
+}
+.dcc-spell-card:has(.dcc-spell-choice) {
+  position: relative;
+}
+.dcc-spell-choice {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.dcc-spell-choice::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+}
+.dcc-spell-choice:disabled::after {
+  cursor: default;
+}
+.dcc-spell-choice:focus-visible::after {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.dcc-spell-card :is(details, a) {
+  position: relative;
+  z-index: 1;
+}
+.dcc-spell-card > .dcc-spell-mobile-title {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+}
+.dcc-spell-desktop-title,
+.dcc-spell-card[data-expanded="false"] .dcc-spell-text {
+  display: none;
+}
+.dcc-spell-text {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dcc-spell-text details {
+  margin-top: 0.5rem;
+}
+@media (min-width: 800px) {
+  .modal:has(.dcc-spell-step) {
+    width: min(100%, 90rem);
+  }
+  .dcc-spell-library {
+    display: block;
+    columns: 20rem;
+    column-gap: 0.65rem;
+  }
+  .dcc-patron-spell-rules .dcc-spell-library {
+    columns: 1;
+  }
+  .dcc-spell-card {
+    display: inline-block;
+    width: 100%;
+    box-sizing: border-box;
+    vertical-align: top;
+    break-inside: avoid;
+    margin-bottom: 0.65rem;
+  }
+  .dcc-spell-desktop-title,
+  .dcc-spell-card[data-expanded="false"] .dcc-spell-text {
+    display: block;
+  }
+  .dcc-spell-card > .dcc-spell-mobile-title {
+    display: none;
+  }
+  .dcc-spell-desktop-title {
+    margin: 0;
+  }
+}
+
+.dcc-power-book {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  padding: 0.3rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.dcc-critical-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.dcc-critical-value input {
+  width: 100%;
+  min-width: 0;
+}
+.dcc-critical-results {
+  padding: 0 1rem 1rem;
+}
+
+.dcc-starting-shop {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+}
+.dcc-starting-shop .dcc-equipment-results {
+  max-height: min(36vh, 22rem);
+  overflow-y: auto;
+}
+.dcc-luck-modifier {
+  color: var(--accent);
+}

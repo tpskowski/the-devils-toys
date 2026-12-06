@@ -1,22 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { Vector3, Quaternion } from "three";
+import { Mesh, MeshBasicMaterial, MeshStandardMaterial, Texture, Vector3, Quaternion } from "three";
 import {
+  BUILT_IN_DICE,
   DICE_SHAPES,
+  DICE_THEMES,
+  builtInDiceForPresentation,
   diceGeometry,
   diceResultFaces,
   faceNormal,
   invalidDiceGeometry,
   STANDARD_DICE,
-  standardDiceForPresentation,
   type DicePresentation,
   type DiceShape,
   type PresentedDie
 } from "@devils-toys/shared";
 import { physicalGeometry } from "@devils-toys/shared/dice-physics";
 
-import { DiceInbox } from "./dice-events";
+import { DiceInbox, takeNextDiceAnimation } from "./dice-events";
 import { rollAppearanceDice } from "./appearance-dice-roll";
 import { cigaretteFaceUvs } from "./chinese-cigarettes-atlas";
+import { buildDie } from "./dice-renderer";
 import {
   CIGARETTE_COLUMNS,
   CIGARETTE_CORNERS,
@@ -25,6 +28,8 @@ import {
   CIGARETTE_NUMERALS,
   CIGARETTE_ROWS,
   CIGARETTE_TETRAHEDRON_FACES,
+  DICE_BODY_TILE,
+  DICE_DECAL_OFFSET,
   cigaretteTileUv
 } from "./chinese-cigarettes-layout";
 
@@ -67,10 +72,16 @@ describe("Chinese Cigarettes face atlas", () => {
         const labels = die.shape === 10 ? CIGARETTE_D10_NUMERALS : CIGARETTE_NUMERALS;
         const offset = die.shape === 10 ? CIGARETTE_D10_OFFSET : 0;
         expect(uv.map((point) => labels[tile(point) - offset])).toEqual(face.map(() => printed));
+        if (die.shape === 10) {
+          const pole = face.findIndex((vertex) => Math.abs(geometry.vertices[vertex][2]) > 0.9);
+          const [u, v] = uv[pole];
+          expect(u * CIGARETTE_COLUMNS - Math.floor(u * CIGARETTE_COLUMNS)).toBeCloseTo(0.5);
+          expect(v).toBe(Math.min(...uv.map((point) => point[1])));
+        }
       }
     }
   });
-  it("uses a baked zero for percentile units and leaves unsupported dice solid", () => {
+  it("uses a baked zero for percentile units and skips baking for other meshes", () => {
     const die: PresentedDie = { ...makeDie(10), role: "units", labels: Array.from({ length: 10 }, (_, i) => i) };
     const geometry = physicalGeometry(die);
     expect(cigaretteFaceUvs(die, geometry)![diceResultFaces(10, geometry)[0]].map(tile)).toEqual(
@@ -83,17 +94,94 @@ describe("Chinese Cigarettes face atlas", () => {
   });
 });
 
+describe.each([
+  "chinese-cigarettes",
+  "roanapur-1995",
+  "shinji",
+  "production-type",
+  "classic-dungeons",
+  "christmas-town"
+] as const)("%s rendered textures", (theme) => {
+  it.each(DICE_SHAPES)("textures the complete d%s mesh and numbers", (shape) => {
+    const die: PresentedDie = { definition: `d${shape}`, shape, face: 0, value: 1, kept: true, group: 0 };
+    const atlas = new Texture();
+    const group = buildDie(die, DICE_THEMES[theme], atlas);
+    const surfaces = group.children.filter((child) => child instanceof Mesh);
+    const [body, ...labels] = surfaces;
+    const tiles = (mesh: Mesh) => {
+      const uv = mesh.geometry.getAttribute("uv");
+      return new Set(
+        Array.from(
+          { length: uv.count },
+          (_, i) =>
+            Math.floor(uv.getY(i) * CIGARETTE_ROWS) * CIGARETTE_COLUMNS + Math.floor(uv.getX(i) * CIGARETTE_COLUMNS)
+        )
+      );
+    };
+    expect(body.material).toBeInstanceOf(MeshStandardMaterial);
+    expect((body.material as MeshStandardMaterial).map).toBe(atlas);
+    if (shape === 24) {
+      expect(body.geometry.getAttribute("position").count).toBe(24 * 3);
+      expect((body.material as MeshStandardMaterial).flatShading).toBe(true);
+    }
+    if (
+      theme === "shinji" ||
+      theme === "production-type" ||
+      theme === "classic-dungeons" ||
+      theme === "christmas-town"
+    ) {
+      expect((body.material as MeshStandardMaterial).customProgramCacheKey()).toBe(DICE_THEMES[theme].texture);
+      expect(group.children.some((child) => child.type === "LineSegments")).toBe(false);
+      expect(body.geometry.hasAttribute("color")).toBe(false);
+    }
+    if (cigaretteFaceUvs(die, physicalGeometry(die))) {
+      expect(labels).toHaveLength(0);
+      expect(tiles(body).has(DICE_BODY_TILE)).toBe(false);
+    } else {
+      expect(tiles(body)).toEqual(new Set([DICE_BODY_TILE]));
+      expect(labels).toHaveLength(diceResultFaces(shape).length);
+      labels.forEach((label, outcome) => {
+        expect(label.material).toBeInstanceOf(MeshBasicMaterial);
+        expect((label.material as MeshBasicMaterial).map).toBe(atlas);
+        expect(tiles(label)).toEqual(new Set([DICE_DECAL_OFFSET + (outcome % shape)]));
+      });
+    }
+  });
+});
+
 describe("numeric dice geometry and landing", () => {
+  it("gives the d7 five sides and two playable ends", () => {
+    const geometry = diceGeometry(7);
+    expect(geometry.faces).toHaveLength(7);
+    expect(diceResultFaces(7).map((index) => geometry.faces[index].length)).toEqual([4, 4, 4, 4, 4, 5, 5]);
+  });
+  it("gives the d10 a broad waist and ten kite faces", () => {
+    const geometry = diceGeometry(10);
+    const radius = Math.max(...geometry.vertices.map(([x, y]) => Math.hypot(x, y)));
+    const halfHeight = Math.max(...geometry.vertices.map(([, , z]) => Math.abs(z)));
+    expect(radius / halfHeight).toBeGreaterThan(0.9);
+    expect(geometry.faces.map((face) => face.length)).toEqual(Array(10).fill(4));
+  });
+  it("gives the d24 four numbered triangles around each of six pyramid tips", () => {
+    const geometry = diceGeometry(24);
+    expect(geometry.faces.map((face) => face.length)).toEqual(Array(24).fill(3));
+    const tips = geometry.vertices.flatMap((vertex, index) =>
+      vertex.filter((coordinate) => coordinate !== 0).length === 1 ? [index] : []
+    );
+    expect(tips).toHaveLength(6);
+    expect(tips.map((tip) => geometry.faces.filter((face) => face.includes(tip)).length)).toEqual(Array(6).fill(4));
+  });
   for (const sides of DICE_SHAPES)
     it(`d${sides} has a closed solid and every result lands correctly`, () => {
       const geometry = diceGeometry(sides);
       expect(invalidDiceGeometry(geometry)).toBeUndefined();
       const results = diceResultFaces(sides);
-      expect(results.length).toBe([3, 5, 7].includes(sides) ? sides * 2 : sides);
+      expect(results.length).toBe(sides === 3 || sides === 5 ? sides * 2 : sides);
       for (let face = 0; face < sides; face++) {
         const normal = new Vector3(
           ...(sides === 4 ? geometry.vertices[face] : faceNormal(geometry, geometry.faces[results[face]]))
         ).normalize();
+        if (sides === 7) normal.negate();
         const orientation = new Quaternion().setFromUnitVectors(normal, new Vector3(0, 0, 1));
         expect(normal.applyQuaternion(orientation).z).toBeCloseTo(1, 8);
         // A stable floor has at least three coplanar lowest vertices.
@@ -120,21 +208,47 @@ it("deduplicates live HTTP/socket delivery across rooms without relying on synch
   expect(inbox.accept({ ...roll, id: "two", roomId: 9 })).toBe(false);
   expect(inbox.accept({ ...roll, id: "three", createdAt: now - 3600000 })).toBe(true);
 });
-it("rolls one of every standard die for the local appearance preview", () => {
+
+it("leaves other players' rolls queued while a local result is held", () => {
+  const roll = (id: string, continues?: string) => ({ id, continues }) as DicePresentation;
+  const queue = [
+    { animation: roll("old"), receivedAt: 0 },
+    { animation: roll("other-player"), receivedAt: 20_000 },
+    { animation: roll("re-roll", "held"), receivedAt: 20_001 }
+  ];
+  expect(takeNextDiceAnimation(queue, 20_002, "held")?.animation.id).toBe("re-roll");
+  expect(takeNextDiceAnimation(queue, 20_003, "re-roll")).toBeUndefined();
+  expect(takeNextDiceAnimation(queue, 20_004)?.animation.id).toBe("other-player");
+  expect(queue).toEqual([]);
+});
+it("rolls one of every built-in die for the local appearance preview", () => {
   let seed = 19;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
   const result = rollAppearanceDice(random);
-  expect(result.dice.map((die) => die.definition)).toEqual(STANDARD_DICE);
+  expect(result.dice.map((die) => die.definition)).toEqual(BUILT_IN_DICE);
   expect(result.dice.at(-1)).toMatchObject({ shape: 10, role: "tens" });
   for (const die of result.dice) {
     expect(die.value).toBe(die.role === "tens" ? die.face * 10 : die.face + 1);
   }
-  expect(result.physics?.frames[0]).toHaveLength(STANDARD_DICE.length * 7);
+  expect(result.physics?.frames[0]).toHaveLength(BUILT_IN_DICE.length * 7);
 });
 
-it("limits preview rolls to permitted standard shapes, including both d10-based dice", () => {
-  const allowed = standardDiceForPresentation({ shapes: [10, 16], customDice: false });
+it("limits preview rolls to permitted shapes, including both d10-based dice", () => {
+  const allowed = builtInDiceForPresentation({ shapes: [10, 16], customDice: false });
   const result = rollAppearanceDice(Math.random, allowed);
-  expect(result.dice.map((die) => die.definition)).toEqual(["d10", "d00"]);
-  expect(rollAppearanceDice(Math.random, standardDiceForPresentation({ shapes: [] }))).toEqual({ dice: [] });
+  expect(result.dice.map((die) => die.definition)).toEqual(["d10", "d16", "d00"]);
+  expect(builtInDiceForPresentation({ shapes: "standard" })).toEqual(STANDARD_DICE);
+  expect(rollAppearanceDice(Math.random, builtInDiceForPresentation({ shapes: [] }))).toEqual({ dice: [] });
+});
+
+it("starts the next hit die for the same promotion while the previous die is still visible", () => {
+  const group = "promotion-hp:1";
+  const entry = (id: string, overlapGroup?: string) => ({
+    animation: { id, overlapGroup, physics: {} } as DicePresentation,
+    receivedAt: 100
+  });
+  const queue = [entry("ordinary"), entry("other", "promotion-hp:2"), entry("d12", group)];
+  expect(takeNextDiceAnimation(queue, 101, undefined, group)?.animation.id).toBe("d12");
+  expect(takeNextDiceAnimation(queue, 102, undefined, group)).toBeUndefined();
+  expect(queue.map(({ animation }) => animation.id)).toEqual(["ordinary", "other"]);
 });

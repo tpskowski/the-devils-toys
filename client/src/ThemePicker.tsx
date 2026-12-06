@@ -1,10 +1,11 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { diceTexturePreviewStyle } from "./dice-texture-assets";
+import { ThemeInfo } from "./ThemeInfo";
 import {
   DICE_THEMES,
   DICE_THEME_IDS,
   THEME_IDS,
-  type DiceAppearance,
+  diceAppearance,
+  DEFAULT_DICE_PREFERENCES,
   type DiceThemeId,
   type ThemeId
 } from "@devils-toys/shared";
@@ -14,25 +15,15 @@ const diceThemeNames = Object.fromEntries(DICE_THEME_IDS.map((id) => [id, DICE_T
   string
 >;
 
-export function ThemePalette({ theme }: { theme: ThemeId }) {
-  return (
-    <span className={`theme-palette theme-${theme}`} aria-hidden="true">
-      <span className="theme-palette-main" />
-      <span className="theme-palette-accent" />
-      <span className="theme-palette-hostile" />
-      <span className="theme-palette-text" />
-      <span className="theme-palette-friendly" />
-    </span>
-  );
-}
-
 export function ThemePicker({
   value,
   names,
+  texturesSupported = true,
   onChange
 }: {
   value: ThemeId;
   names: Record<ThemeId, string>;
+  texturesSupported?: boolean;
   onChange: (theme: ThemeId) => void;
 }) {
   return (
@@ -43,7 +34,13 @@ export function ThemePicker({
       onChange={onChange}
       label="Theme"
       menuLabel="Themes"
-      palette={(theme) => <ThemePalette theme={theme} />}
+      palette={(theme) => (
+        <ThemeInfo
+          theme={theme}
+          name={names[theme]}
+          appearance={diceAppearance(DEFAULT_DICE_PREFERENCES, theme, texturesSupported)}
+        />
+      )}
     />
   );
 }
@@ -51,52 +48,36 @@ export function ThemePicker({
 export function DiceThemePicker({
   value,
   roomTheme,
-  standardTextures = true,
+  triggerLabel,
+  saving,
+  texturesSupported = true,
   onChange
 }: {
-  value: DiceThemeId | "room";
+  value: DiceThemeId | "room" | undefined;
+  triggerLabel?: string;
+  saving?: boolean;
   roomTheme: ThemeId;
-  standardTextures?: boolean;
+  texturesSupported?: boolean;
   onChange: (theme: DiceThemeId | "room") => void;
 }) {
   return (
     <PalettePicker
       value={value}
+      triggerLabel={triggerLabel}
+      saving={saving}
       names={{ room: "Match room theme", ...diceThemeNames }}
       options={["room", ...DICE_THEME_IDS]}
       onChange={onChange}
       label="Dice theme"
       menuLabel="Dice themes"
       palette={(theme) => (
-        <DicePalette
-          appearance={DICE_THEMES[theme === "room" ? roomTheme : theme]}
-          caption={theme === "room" ? "Match room theme" : undefined}
-          standardTextures={standardTextures}
+        <ThemeInfo
+          theme={theme === "room" ? roomTheme : theme}
+          name={theme === "room" ? "Match room theme" : diceThemeNames[theme]}
+          appearance={diceAppearance({ ...DEFAULT_DICE_PREFERENCES, theme }, roomTheme, texturesSupported)}
         />
       )}
     />
-  );
-}
-
-function DicePalette({
-  appearance,
-  caption,
-  standardTextures
-}: {
-  appearance: DiceAppearance & { name: string };
-  caption?: string;
-  standardTextures: boolean;
-}) {
-  const textureStyle = standardTextures && diceTexturePreviewStyle(appearance.texture);
-  return (
-    <span className="theme-palette dice-theme-palette" aria-hidden="true">
-      <span style={{ background: appearance.body, color: appearance.ink }}>
-        {textureStyle && <span className="dice-theme-face" style={textureStyle} />}
-        {caption ?? (textureStyle ? appearance.name : undefined)}
-      </span>
-      <span style={{ background: appearance.ink }} />
-      <span style={{ background: appearance.accent }} />
-    </span>
   );
 }
 
@@ -107,9 +88,13 @@ function PalettePicker<T extends string>({
   onChange,
   label,
   menuLabel,
+  triggerLabel,
+  saving,
   palette
 }: {
-  value: T;
+  value: T | undefined;
+  triggerLabel?: string;
+  saving?: boolean;
   names: Record<T, string>;
   options: readonly T[];
   onChange: (value: T) => void;
@@ -132,7 +117,7 @@ function PalettePicker<T extends string>({
   return (
     <details
       ref={picker}
-      className="theme-picker"
+      className={triggerLabel ? "theme-picker dice-settings-picker" : "theme-picker"}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || !picker.current?.open) return;
         event.preventDefault();
@@ -141,14 +126,20 @@ function PalettePicker<T extends string>({
         picker.current.querySelector("summary")?.focus();
       }}
     >
-      <summary aria-label={`${label}: ${names[value]}`} title={names[value]}>
-        {palette(value)}
+      <summary aria-label={triggerLabel ?? (value && `${label}: ${names[value]}`)} title={value && names[value]}>
+        {triggerLabel ?? (value && palette(value))}
       </summary>
-      <div className="theme-picker-menu" role="listbox" aria-label={menuLabel}>
+      <div
+        className="theme-picker-menu"
+        role="listbox"
+        aria-label={menuLabel}
+        style={triggerLabel ? { gridTemplateRows: `repeat(${Math.ceil(options.length / 2)}, auto)` } : undefined}
+      >
         {options.map((theme) => (
           <button
             type="button"
             role="option"
+            disabled={saving}
             aria-label={names[theme]}
             aria-selected={theme === value}
             title={names[theme]}

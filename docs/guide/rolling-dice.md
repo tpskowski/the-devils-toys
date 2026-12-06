@@ -35,7 +35,7 @@ are setting up.
 
 ## 3D dice
 
-The GM can enable **3D dice** in **Room settings**. It starts off for each room.
+New rooms start with **3D dice** enabled. The GM can turn them off in **Room settings**.
 When enabled, **Dice theme** chooses the room’s default set, or follows the room’s
 app theme. Settled dice stay visible for 3.65 seconds, including their fade.
 Once enabled, rolls appear across the main table area; on a phone with Chat or
@@ -71,12 +71,13 @@ column follows the GM’s dice theme. A named set stays selected when the GM
 changes themes. Other viewers see the roller’s set. Your on/off preference only
 affects your screen.
 
-**Chinese Cigarettes** is an app-wide textured set with printed numbers for
-d4, d6, d8, d10, d12, d20, and d00. Other animated dice use its solid palette.
+**Chinese Cigarettes**, **Roanapur, 1995**, **Get in the VTT Shinji**, and **Production Type** have
+textures and matching numbers for every built-in die shape. System-authored
+custom dice use the set’s solid palette.
 Use `/r d00` or `/r d%10` for the percentile tens die.
 
 The **Preview** eye in **Your view** temporarily applies the row’s appearance
-and rolls one of each standard die the system allows in 3D. The d6 close-up
+and rolls one of each built-in die the system allows in 3D. The d6 close-up
 appears when the system allows d6. With no compatible dice, the eye previews
 the room palette alone. The preview stays in your browser and your saved theme
 returns when you close the dialog.

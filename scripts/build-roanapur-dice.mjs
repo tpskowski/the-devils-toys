@@ -7,7 +7,8 @@ import {
   CIGARETTE_NUMERALS as LABELS,
   CIGARETTE_ROWS as ROWS,
   CIGARETTE_TETRAHEDRON_FACES as TETRAHEDRON_FACES,
-  CIGARETTE_TILE as TILE
+  CIGARETTE_TILE as TILE,
+  DICE_DECALS
 } from "../client/src/chinese-cigarettes-layout.ts";
 import { fileURLToPath } from "node:url";
 
@@ -16,7 +17,6 @@ const digits = JSON.parse(
   await readFile(new URL("../artifacts/dice-textures/chinese-cigarettes/numerals.json", import.meta.url), "utf8")
 );
 const primer = "#e5dbc0";
-const deepTeal = "#223936";
 
 function labelArt(label, x, y, maxHeight, maxWidth, angle = 0) {
   let advance = 0;
@@ -85,7 +85,13 @@ const tiles = await Promise.all(
       .toBuffer()
   )
 );
-await sharp({ create: { width: TILE * COLUMNS, height: TILE * ROWS, channels: 3, background: deepTeal } })
+const decals = DICE_DECALS.map((label) =>
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${TILE}" height="${TILE}">${labelArt(label, 64, 64, 59, 78)}</svg>`
+  )
+);
+tiles.push(samples[0], ...decals);
+await sharp({ create: { width: TILE * COLUMNS, height: TILE * ROWS, channels: 4, background: "#00000000" } })
   .composite(
     tiles.map((input, index) => ({
       input,

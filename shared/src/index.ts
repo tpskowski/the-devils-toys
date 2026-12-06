@@ -64,7 +64,9 @@ export const THEME_IDS = [
   "shinji",
   "production-type",
   "roanapur-1995",
-  "chinese-cigarettes"
+  "chinese-cigarettes",
+  "classic-dungeons",
+  "christmas-town"
 ] as const;
 
 export type BuiltinSystemId = (typeof BUILTIN_SYSTEM_IDS)[number];
@@ -133,6 +135,7 @@ export interface RoomSummary {
  */
 export const ROOM_CONFIG_SECTIONS = [
   "books",
+  "module-cleanup",
   "library",
   "wiki",
   "npcs",
@@ -425,6 +428,8 @@ export type CharacterFieldKind = "text" | "number" | "checkbox" | "textarea" | "
 
 /** One item of an `entries` field: a short title and free-form rules text. */
 export interface CharacterEntry {
+  spellSource?: string;
+  lostForDay?: boolean;
   catalogueId?: string;
   title: string;
   text: string;
@@ -583,6 +588,12 @@ export interface CharacterItem {
  */
 export interface CharacterSheetRailsLayout {
   kind: "rails";
+  /** When declared, the sheet opens in play mode. These fields stay editable. */
+  playFields?: readonly string[];
+  /** Section displayed beneath the character name beside the portrait. */
+  headerSection?: string;
+  /** Entry field keys rendered as separate, full-width sections above the sheet footer. */
+  fullWidthEntries?: readonly string[];
   /** Section ids on the narrow left rail. */
   left?: readonly string[];
   /** Section ids in the highlighted column beside the middle. */
@@ -862,7 +873,13 @@ export interface KeptMatchingResult extends MatchingPoolResult {
   notes?: string;
 }
 
+export interface FreeRollRules {
+  allDiceByDefault?: boolean;
+  sides?: Record<string, boolean>;
+}
+
 export interface DiceRules {
+  freeRoll?: FreeRollRules;
   /** Default free-roll die and guidance, without interpreting a game's results. */
   defaultSides?: number;
   rollHint?: string;
@@ -1178,6 +1195,7 @@ export interface TableRollResult {
 }
 
 export interface GameSystem {
+  dccAdvancement?: import("./dcc-advancement.js").DccAdvancement;
   coreHeroCreation?: import("./core-hero-creation.js").CoreHeroCreation;
   /** Room-scoped bases, books and dependencies, resolved without executing system content. */
   composition?: import("./system-composition.js").SystemComposition;
@@ -1276,3 +1294,7 @@ export interface GameSystem {
   characterCreation?: CharacterCreationDefinition;
   dice: DiceRules;
 }
+
+export * from "./dcc-abilities.js";
+export * from "./dcc-advancement.js";
+export * from "./dcc-spell-entries.js";

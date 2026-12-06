@@ -18,7 +18,7 @@ function renderViewer(wikiEnabled: boolean) {
       mapNotationSyncRevision: 0,
       wikiEnabled,
       wikiRevision: 0,
-      rulesPage: createElement("div")
+      rulesPage: createElement("div", null, "Full rulebook content")
     })
   );
 }
@@ -30,6 +30,12 @@ describe("map legend selection", () => {
 });
 
 describe("main table tabs", () => {
+  it("defers rendering the full rulebook on opening the room", () => {
+    const html = renderViewer(true);
+    expect(html).toContain('aria-label="Rules"');
+    expect(html).not.toContain("Full rulebook content");
+  });
+
   it("shows Wiki as a primary tab only when the room enables it", () => {
     const enabled = renderViewer(true);
     expect(enabled).toContain('aria-label="Wiki"');

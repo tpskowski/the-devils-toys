@@ -1,0 +1,9 @@
+.dcc-equipment-item-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dcc-equipment-item-label .character-rule-help,
+.dcc-possession-rules .character-rule-help {
+  display: inline-flex;
+  vertical-align: middle;
+}

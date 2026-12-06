@@ -669,7 +669,7 @@ await runSmoke(
     // Deleting the character removes it from combat by cascade.
     await json(
       `/api/rooms/${roomId}/characters/${characterId}`,
-      { method: "DELETE", headers: { cookie: gmCookie } },
+      { method: "DELETE", headers: gmJson, body: JSON.stringify({ confirmation: "DELETE" }) },
       204
     );
     const afterDelete = await json(`/api/rooms/${roomId}/encounters/${encounterId}`, { headers: { cookie: gmCookie } });

@@ -178,3 +178,42 @@
   --cigarette-cream: #fff0c7;
   color-scheme: light;
 }
+
+.theme-classic-dungeons {
+  --bg: #c4c1b9;
+  --surface: #f3e9d4;
+  --rail: #222321;
+  --text: #24231f;
+  --muted: #59544b;
+  --line: #b4a993;
+  --accent: #3d4140;
+  --accent-soft: #dad5c7;
+  --button-text: #fff7e5;
+  --friendly: #385548;
+  --hostile: #793e32;
+  --dice-match-1: var(--hostile);
+  --dice-match-2: var(--friendly);
+  --dice-match-3: #384f68;
+  --dice-match-4: #634562;
+  color-scheme: light;
+}
+
+.theme-christmas-town {
+  --bg: #e9f1ed;
+  --surface: #ffffff;
+  --rail: #0d392f;
+  --text: #193a30;
+  --muted: #485e56;
+  --line: #afc4bb;
+  --accent: #a31e38;
+  --accent-soft: #dfefe3;
+  --selection-background: var(--accent-soft);
+  --button-text: #ffffff;
+  --friendly: #176047;
+  --hostile: #a31e38;
+  --dice-match-1: var(--hostile);
+  --dice-match-2: var(--friendly);
+  --dice-match-3: #765317;
+  --dice-match-4: #345574;
+  color-scheme: light;
+}

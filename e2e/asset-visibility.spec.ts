@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { prepareTable } from "./setup";
 
-test("GM toolbar confirms visibility and activation; players see only revealed assets", async ({ page, browser }) => {
+test("GM toolbar confirms visibility and activation; players see only revealed assets", async ({
+  page,
+  browser,
+  baseURL
+}) => {
   const system = await prepareTable(page.request);
   const created = await page.request.post("/api/rooms", { data: { name: "Visibility Room", system } });
   const roomId = (await created.json()).room.id;
@@ -32,7 +36,7 @@ test("GM toolbar confirms visibility and activation; players see only revealed a
     data: { username: "VisibilityPlayer" }
   });
   const token = (await invitation.json()).invitation.token;
-  const playerContext = await browser.newContext({ baseURL: "http://127.0.0.1:4321" });
+  const playerContext = await browser.newContext({ baseURL });
   try {
     expect(
       (

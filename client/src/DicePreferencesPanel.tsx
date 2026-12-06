@@ -4,8 +4,8 @@ import {
   diceAppearance,
   DICE_THEMES,
   DICE_THEME_IDS,
-  standardDiceForPresentation,
-  standardDieShape,
+  builtInDiceForPresentation,
+  builtInDieShape,
   type DicePreferences,
   type DicePresentationPolicy,
   type DiceThemeId
@@ -32,9 +32,9 @@ export function DicePreferencesPanel({
     [saving, setSaving] = useState(false),
     [preview, setPreview] = useState(0);
   const host = useRef<HTMLDivElement>(null);
-  const allowedDice = standardDiceForPresentation(presentation);
+  const allowedDice = builtInDiceForPresentation(presentation);
   const demoDie = allowedDice.find((die) => die === "d20") ?? allowedDice[0];
-  const demoShape = demoDie ? standardDieShape(demoDie) : undefined;
+  const demoShape = demoDie ? builtInDieShape(demoDie) : undefined;
   const appearance = diceAppearance(draft, theme, Boolean(demoDie));
   const { texture, ...colors } = appearance;
   useEffect(() => {

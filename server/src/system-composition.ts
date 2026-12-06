@@ -1,3 +1,4 @@
+import { admittedRoomCharacters, discardUnusedPortraits, removeModuleAssets } from "./module-removal.js";
 import express from "express";
 import { z } from "zod";
 import {
@@ -14,7 +15,7 @@ import { roomAccessRole } from "./room-config-permissions.js";
 import { db, one } from "./db.js";
 import { systemOrThrow } from "./systems.js";
 import { systemConfigurationSchema } from "./system-schema.js";
-import { broadcastRoom } from "./realtime.js";
+import { broadcastRoom, refreshRoomPresence } from "./realtime.js";
 
 function storedRoomConfiguration(roomId: number) {
   const row = one<{ configuration_json: string; revision: number }>(
@@ -35,16 +36,27 @@ export function roomHasSupplements(roomId: number, system: GameSystem | undefine
 }
 
 export function roomSystemConfiguration(roomId: number) {
-  const room = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId);
+  const room = one<{ system: string; archived: number }>("SELECT system, archived FROM rooms WHERE id = ?", roomId);
   if (!room) return undefined;
   const definition = systemOrThrow(room.system);
   if (!definition.composition) return undefined;
   const { input, revision } = storedRoomConfiguration(roomId);
   return {
     definition,
+    archived: Boolean(room.archived),
     resolved: resolveSystemConfiguration(definition.composition, input),
     revision
   };
+}
+
+export function freeRollForRoom(roomId: number, definition: GameSystem) {
+  const state = roomSystemConfiguration(roomId);
+  const rules = { ...(state?.resolved.base.dice?.freeRoll ?? definition.dice.freeRoll) };
+  for (const module of definition.composition?.modules ?? []) {
+    if (!module.freeRoll || !state?.resolved.moduleIds.includes(module.id)) continue;
+    Object.assign(rules, module.freeRoll, { sides: { ...rules.sides, ...module.freeRoll.sides } });
+  }
+  return rules;
 }
 
 export function systemForRoom(roomId: number): GameSystem {
@@ -67,7 +79,12 @@ export function systemForRoom(roomId: number): GameSystem {
   };
 }
 
-export function setRoomSystemConfiguration(roomId: number, configuration: SystemConfiguration, revision: number) {
+export function setRoomSystemConfiguration(
+  roomId: number,
+  configuration: SystemConfiguration,
+  revision: number,
+  confirmRemoval = false
+) {
   db.exec("BEGIN IMMEDIATE");
   try {
     const current = roomSystemConfiguration(roomId);
@@ -79,14 +96,45 @@ export function setRoomSystemConfiguration(roomId: number, configuration: System
     const resolved = resolveSystemConfiguration(
       current.definition.composition!,
       configuration,
-      current.resolved.configuration
+      current.resolved.configuration,
+      true
     );
     groupPageForConfiguration(current.definition, resolved);
+    const removing = current.resolved.moduleIds.some((id) => !resolved.moduleIds.includes(id));
+    if (removing && !confirmRemoval)
+      throw new Error("Archive the room and confirm permanent removal of its module assets before saving.");
+    if (removing && !current.archived) {
+      db.exec("ROLLBACK");
+      return { error: "Archive this room before disabling a module.", status: 409 };
+    }
+    const characters = removing ? admittedRoomCharacters(roomId) : [];
+    const oldLists = removing ? systemForRoom(roomId).characterSheet.lists : [];
     db.prepare(
       `INSERT INTO room_system_configuration (room_id, configuration_json, revision) VALUES (?, ?, ?)
       ON CONFLICT(room_id) DO UPDATE SET configuration_json = excluded.configuration_json, revision = excluded.revision`
     ).run(roomId, JSON.stringify(resolved.configuration), revision + 1);
+    const portraits = removing
+      ? removeModuleAssets(roomId, current.definition, current.resolved, resolved, characters)
+      : [];
+    if (removing) {
+      const lists = new Set(systemForRoom(roomId).characterSheet.lists.map((list) => list.key));
+      for (const list of oldLists)
+        if (!lists.has(list.key))
+          db.prepare("DELETE FROM room_items WHERE room_id = ? AND list_key = ?").run(roomId, list.key);
+    }
     db.exec("COMMIT");
+    if (removing) {
+      discardUnusedPortraits(portraits);
+      refreshRoomPresence(roomId);
+      for (const type of [
+        "npcs-updated",
+        "encounters-updated",
+        "group-updated",
+        "items-updated",
+        "tags-updated"
+      ] as const)
+        broadcastRoom(roomId, { type });
+    }
     broadcastRoom(roomId, { type: "room-updated" });
     broadcastRoom(roomId, { type: "characters-updated" });
     return { configuration: resolved.configuration, revision: revision + 1 };
@@ -107,6 +155,7 @@ systemCompositionRouter.get("/rooms/:roomId/system-configuration", requireAuth, 
   return res.json({
     configuration: resolved.configuration,
     revision,
+    archived: state.archived,
     moduleIds: resolved.moduleIds,
     mechanics: resolved.mechanics,
     characterMechanics: resolved.characterMechanics,
@@ -118,12 +167,21 @@ systemCompositionRouter.patch("/rooms/:roomId/system-configuration", requireAuth
   if (roomAccessRole(req.account!, roomId) !== "gm")
     return res.status(403).json({ error: "Only the room GM can configure books." });
   const input = z
-    .object({ configuration: systemConfigurationSchema, revision: z.number().int().min(0) })
+    .object({
+      configuration: systemConfigurationSchema,
+      revision: z.number().int().min(0),
+      confirmRemoval: z.boolean().optional()
+    })
     .strict()
     .safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Invalid book configuration." });
   try {
-    const result = setRoomSystemConfiguration(roomId, input.data.configuration, input.data.revision);
+    const result = setRoomSystemConfiguration(
+      roomId,
+      input.data.configuration,
+      input.data.revision,
+      input.data.confirmRemoval
+    );
     return "error" in result ? res.status(result.status ?? 400).json(result) : res.json(result);
   } catch (error) {
     return res.status(400).json({ error: (error as Error).message });

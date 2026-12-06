@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import type { CharacterFieldDefinition } from "@devils-toys/shared";
 import { playMeterSpin } from "./meter-spin";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -19,11 +20,12 @@ export function SheetMeter({
   id,
   value,
   capacityValue,
+  showReminders = true,
   editing,
   canEdit,
   onChange,
   soundUrl,
-  editControl,
+  cylinderControls,
   onCheck,
   spinProgress,
   highlightChamber
@@ -32,15 +34,17 @@ export function SheetMeter({
   onCheck?: () => Promise<void>;
   spinProgress?: number;
   highlightChamber?: number;
-  editControl?: ReactNode;
+  cylinderControls?: ReactNode;
   field: CharacterFieldDefinition;
   id: string;
   value: unknown;
   capacityValue?: unknown;
+  showReminders?: boolean;
   editing: boolean;
   canEdit: boolean;
   onChange: (value: number | string) => void;
 }) {
+  const bulletEscapeRef = useDialogEscape(() => closeBulletConfirmation());
   const meter = field.meter!;
   const capacity = meterCapacity(meter.max, capacityValue);
   const displayedValue = fieldDisplayValue(field, value);
@@ -48,6 +52,9 @@ export function SheetMeter({
   const [confirming, setConfirming] = useState(false);
   const [bulletTarget, setBulletTarget] = useState<number>();
   const [checking, setChecking] = useState(false);
+  const checkEscapeRef = useDialogEscape(() => {
+    if (!checking) setConfirming(false);
+  });
   const checkPending = useRef(false);
   const captionPathId = useId();
   const numeric = typeof displayedValue === "number" ? displayedValue : Number(displayedValue);
@@ -107,7 +114,7 @@ export function SheetMeter({
     return (
       <div className="sheet-meter-cylinder" aria-busy={spinFrom !== null}>
         {soundUrl && <audio ref={audio} src={soundUrl} preload="auto" />}
-        {editControl && <div className="cylinder-edit-control">{editControl}</div>}
+        {cylinderControls && <div className="cylinder-controls folio-section-tools">{cylinderControls}</div>}
         <svg
           className="sheet-meter-cylinder-art"
           viewBox="0 0 160 164"
@@ -196,17 +203,7 @@ export function SheetMeter({
           </g>
         </svg>
         {bulletTarget !== undefined && (
-          <div
-            className="meter-check-confirm"
-            role="alertdialog"
-            aria-label="Set Lethal Bullets"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                closeBulletConfirmation();
-              }
-            }}
-          >
+          <div ref={bulletEscapeRef} className="meter-check-confirm" role="alertdialog" aria-label="Set Lethal Bullets">
             <p>Set Lethal Bullets to {bulletLabel(bulletTarget)}?</p>
             <button
               type="button"
@@ -224,7 +221,12 @@ export function SheetMeter({
           </div>
         )}
         {confirming && onCheck && (
-          <div className="meter-check-confirm" role="alertdialog" aria-label={`Confirm ${meter.check?.label}`}>
+          <div
+            ref={checkEscapeRef}
+            className="meter-check-confirm"
+            role="alertdialog"
+            aria-label={`Confirm ${meter.check?.label}`}
+          >
             <p>Are you sure you want to roll a {meter.check?.label.toLowerCase()} check?</p>
             <button
               type="button"
@@ -361,7 +363,7 @@ export function SheetMeter({
         </small>
       )}
       {meter.hint && <small className="sheet-meter-hint">{meter.hint}</small>}
-      {meter.markers?.some((marker) => marker.reminder && marker.at <= capacity.available) && (
+      {showReminders && meter.markers?.some((marker) => marker.reminder && marker.at <= capacity.available) && (
         <div className="sheet-meter-reminders">
           {meter.markers
             .filter((marker) => marker.reminder && marker.at <= capacity.available)

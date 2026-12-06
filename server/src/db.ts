@@ -221,6 +221,22 @@ function initializeDatabase() {
   );
   CREATE TABLE IF NOT EXISTS characters (${charactersColumns}
   );
+  CREATE TABLE IF NOT EXISTS dcc_wizard_studies (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    current_level INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    die INTEGER NOT NULL,
+    modifier INTEGER NOT NULL,
+    PRIMARY KEY(character_id, current_level, name, rank)
+  );
+  CREATE TABLE IF NOT EXISTS dcc_hp_rolls (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    current_level INTEGER NOT NULL,
+    sides INTEGER NOT NULL,
+    result INTEGER NOT NULL,
+    PRIMARY KEY(character_id, current_level, sides)
+  );
   CREATE TABLE IF NOT EXISTS character_links (
     id INTEGER PRIMARY KEY,
     real_character_id INTEGER NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
@@ -1008,6 +1024,10 @@ function initializeDatabase() {
   // bestiary beside the entries it was copied from.
   if (!hasColumn("custom_npcs", "spawned"))
     db.exec("ALTER TABLE custom_npcs ADD COLUMN spawned INTEGER NOT NULL DEFAULT 0");
+  if (!hasColumn("custom_npcs", "catalog_key")) db.exec("ALTER TABLE custom_npcs ADD COLUMN catalog_key TEXT");
+  if (!hasColumn("custom_npcs", "source_catalog_key"))
+    db.exec("ALTER TABLE custom_npcs ADD COLUMN source_catalog_key TEXT");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS custom_npcs_catalog_key ON custom_npcs (room_id, catalog_key)");
   if (!hasColumn("media", "category")) db.exec("ALTER TABLE media ADD COLUMN category TEXT");
   if (!hasColumn("media", "display_name")) db.exec("ALTER TABLE media ADD COLUMN display_name TEXT");
   if (!hasColumn("media", "artist")) db.exec("ALTER TABLE media ADD COLUMN artist TEXT");

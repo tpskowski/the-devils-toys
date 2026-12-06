@@ -48,7 +48,7 @@ export function createRoom({ name, system, theme, gmAccountId, configuration }: 
   try {
     const roomId = Number(
       db
-        .prepare("INSERT INTO rooms (name, slug, system, theme, created_by) VALUES (?, ?, ?, ?, ?)")
+        .prepare("INSERT INTO rooms (name, slug, system, theme, created_by, dice_3d_enabled) VALUES (?, ?, ?, ?, ?, 1)")
         .run(name, availableRoomSlug(db, name), system, theme, gmAccountId).lastInsertRowid
     );
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'gm')").run(roomId, gmAccountId);

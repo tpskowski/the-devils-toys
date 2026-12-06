@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import {
   ChevronDown,
@@ -472,6 +473,7 @@ export function AudioModal({
   onClose: () => void;
   livePosition?: () => number;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number }>();
   const shown = playlistTracks(audio.tracks, audio.playlists, audio.playback.playlistId);
   const busy = Boolean(uploadProgress);
@@ -519,6 +521,7 @@ export function AudioModal({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

@@ -2,6 +2,42 @@ import { useState, useRef } from "react";
 import { CORE_DIFFICULTIES, coreDifficultyLabel, type NpcStatblockDefinition } from "@devils-toys/shared";
 import type { EncounterCombatant } from "./EncounterPage";
 
+export interface NpcDraft {
+  name: string;
+  notes: string;
+  statblock: Record<string, string>;
+}
+
+export interface CatalogNpc {
+  id?: string;
+  catalogKey: string;
+  name: string;
+  markdown: string;
+  statblock: Record<string, string | number>;
+}
+
+export function npcDraft(
+  npc: { name: string; notes: string; statblock: Record<string, string | number> },
+  definition: NpcStatblockDefinition
+): NpcDraft {
+  return {
+    name: npc.name,
+    notes: npc.notes,
+    statblock: Object.fromEntries(definition.fields.map((field) => [field.key, String(npc.statblock[field.key] ?? "")]))
+  };
+}
+
+export function npcDraftBody(draft: NpcDraft, definition: NpcStatblockDefinition) {
+  const statblock: Record<string, string | number> = {};
+  for (const field of definition.fields) {
+    const value = draft.statblock[field.key]?.trim();
+    if (!value) continue;
+    if (field.kind === "text") statblock[field.key] = value;
+    else if (Number.isFinite(Number(value))) statblock[field.key] = Number(value);
+  }
+  return { name: draft.name.trim(), notes: draft.notes, statblock };
+}
+
 export function NpcDifficultyPicker({
   label,
   value,

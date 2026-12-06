@@ -16,6 +16,22 @@ import { characterLink, characterSheet } from "./character-links.js";
 import { roomSystemConfiguration, setRoomSystemConfiguration } from "./system-composition.js";
 
 const system: GameSystem = structuredClone(installToybox());
+it("preserves a legacy trade-good stack and upgrades only the occupation dagger", () => {
+  const sheet = characterSheet({
+    id: -1,
+    system: "dcc",
+    sheet_json: JSON.stringify({
+      tradeGood: "Rope",
+      equipment: "Rope × 2",
+      trainedWeapon: "Razor (as dagger, 1d4)",
+      weapons: "Razor (as dagger, 1d4) × 2\nRazor (as dagger, 1d8)"
+    })
+  });
+  expect(sheet.equipment).toBe("Rope × 2");
+  expect(sheet.dccTradeGoodIssued).toBe(true);
+  expect(sheet.trainedWeapon).toBe("Razor (as dagger)");
+  expect(sheet.weapons).toBe("Razor (as dagger, 1d4/1d10) × 2\nRazor (as dagger, 1d8)");
+});
 system.warningRules = [];
 system.characterSheet = {
   sections: [
@@ -198,6 +214,25 @@ async function createPair(unassigned = false) {
   expect(linked.status).toBe(201);
   return { real: linked.data.character as { id: number }, avatar: linked.data.linkedCharacter as { id: number } };
 }
+
+it("removes module-dependent avatars from the room and preserves the player-owned sheets", async () => {
+  const owned = await createPair();
+  const pooled = await createPair(true);
+  db.prepare("UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 832").run(
+    owned.avatar.id,
+    roomId
+  );
+  db.prepare("UPDATE rooms SET archived = 1 WHERE id = ?").run(roomId);
+  setRoomSystemConfiguration(roomId, { base: "first", modules: [], resolutions: {} }, 0, true);
+  expect(one("SELECT active_character_id FROM memberships WHERE room_id = ? AND account_id = 832", roomId)).toEqual({
+    active_character_id: null
+  });
+  expect(row(owned.avatar.id)).toBeDefined();
+  expect(row(owned.real.id)).toBeDefined();
+  expect(row(pooled.avatar.id)).toBeUndefined();
+  expect(characterLink(pooled.real.id)).toBeUndefined();
+  expect(characterSheet(row(pooled.real.id))).toMatchObject({ experiences, strength: 3 });
+});
 
 it("validates shared declarations and permanently records an enabled play-mode choice", () => {
   refuseUninstallableBundle({ system });
@@ -464,7 +499,11 @@ it.each(["real", "avatar"] as const)(
     const pair = await createPair();
     const deleted = pair[side].id,
       survivor = pair[side === "real" ? "avatar" : "real"].id;
-    expect((await request(`/rooms/${roomId}/characters/${deleted}`, "DELETE")).status).toBe(204);
+    const url = `/rooms/${roomId}/characters/${deleted}`;
+    expect((await request(url, "DELETE", { confirmation: "DELETE" })).status).toBe(403);
+    expect((await request(url, "DELETE", {}, 831)).status).toBe(400);
+    expect((await request(url, "DELETE", { confirmation: "delete" }, 831)).status).toBe(400);
+    expect((await request(url, "DELETE", { confirmation: "DELETE" }, 831)).status).toBe(204);
     expect(characterLink(survivor)).toBeUndefined();
     expect(JSON.parse(row(survivor).sheet_json).experiences).toEqual(experiences);
   }

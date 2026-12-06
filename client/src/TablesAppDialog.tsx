@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useState } from "react";
 import { Check, Copy, RefreshCw, X } from "lucide-react";
 
@@ -19,6 +20,7 @@ export function TablesAppDialog({
   onRecheck: () => void;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [copied, setCopied] = useState(false);
 
   async function copy() {
@@ -33,6 +35,7 @@ export function TablesAppDialog({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

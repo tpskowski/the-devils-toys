@@ -3,6 +3,7 @@ import type {
   CharacterSheetSection,
   CharacterListDefinition,
   DiceRules,
+  FreeRollRules,
   GroupPageDefinition
 } from "./index.js";
 
@@ -14,6 +15,7 @@ export interface SystemConfiguration {
 }
 
 export interface SystemCompositionModule {
+  freeRoll?: FreeRollRules;
   id: string;
   label: string;
   kind: "base" | "book" | "flick" | "crossover" | "role" | "mechanic";
@@ -228,7 +230,8 @@ export function roomSupplementModules(definition: SystemComposition, base: strin
 export function resolveSystemConfiguration(
   definition: SystemComposition,
   input?: SystemConfiguration,
-  previous?: SystemConfiguration
+  previous?: SystemConfiguration,
+  allowModuleRemoval = false
 ) {
   const configuration = input ?? { base: definition.defaultBase, modules: [], resolutions: {} };
   const { base, byId, selected, modules } = compositionSelection(definition, configuration);
@@ -286,11 +289,14 @@ export function resolveSystemConfiguration(
     if (previous.base !== configuration.base) throw new Error("The room's base profile is locked.");
     const old = resolveSystemConfiguration(definition, previous);
     for (const id of old.moduleIds)
-      if (!selected.has(id)) throw new Error(`Configuration is addition-only; cannot remove ${id}.`);
+      if (!allowModuleRemoval && !selected.has(id))
+        throw new Error(`Configuration is addition-only; cannot remove ${id}.`);
     for (const [id, value] of Object.entries(previous.resolutions))
-      if (configuration.resolutions[id] !== value) throw new Error(`The existing resolution for ${id} is locked.`);
+      if ((!allowModuleRemoval || variants.get(id)?.has(value)) && configuration.resolutions[id] !== value)
+        throw new Error(`The existing resolution for ${id} is locked.`);
     for (const [id, value] of Object.entries(old.configuration.modes ?? {}))
-      if (modes[id] !== value) throw new Error(`The existing mode for ${id} is locked.`);
+      if ((!allowModuleRemoval || modes[id] !== undefined) && modes[id] !== value)
+        throw new Error(`The existing mode for ${id} is locked.`);
   }
   return {
     configuration: {

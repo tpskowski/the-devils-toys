@@ -103,6 +103,7 @@ export { groupStateSchema } from "./group-rows.js";
 
 const uploadsDir = path.join(config.dataDir, "uploads");
 const groupImageUpload = multer({
+  defParamCharset: "utf8",
   storage: multer.diskStorage({
     destination: uploadsDir,
     filename(_req, file, callback) {

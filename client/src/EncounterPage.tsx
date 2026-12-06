@@ -34,6 +34,7 @@ export interface EncounterCombatant {
   /** Public current and maximum Grit for Outgunned NPCs in the fight. */
   npcGrit?: { current: number; maximum: number };
   npcAttackDifficulty?: CoreDifficulty;
+  npcDefenseDifficulty?: CoreDifficulty;
   /** Manual meters declared by this character's own effective sheet. */
   resources?: EncounterResource[];
   /** What they are wearing, where the system records any. */
@@ -66,7 +67,7 @@ export interface EncounterCombatant {
 interface Candidates {
   characters: { id: number; name: string }[];
   hirelings: { id: string; name: string }[];
-  npcs: { id: number; name: string }[];
+  npcs: { id: number; name: string; catalogKey: string | null }[];
   catalog: { id?: string; name: string }[];
 }
 
@@ -112,6 +113,7 @@ export function EncounterPage({
   readOnly = false,
   viewerId,
   maps,
+  npcRevision = 0,
   onChanged,
   onCreated
 }: {
@@ -123,6 +125,7 @@ export function EncounterPage({
   viewerId: number;
   /** The room's maps, for the GM to choose what this encounter is fought over. */
   maps: { id: number; label: string }[];
+  npcRevision?: number;
   onChanged: () => void;
   onCreated?: (id: number) => void | Promise<void>;
 }) {
@@ -152,9 +155,10 @@ export function EncounterPage({
         characters: []
       })),
       api<{ state: unknown }>(`/api/rooms/${roomId}/group`).catch(() => ({ state: {} })),
-      api<{ catalog: { id?: string; name: string }[]; custom: { id: number; name: string }[] }>(
-        `/api/rooms/${roomId}/npcs`
-      ).catch(() => ({ catalog: [], custom: [] }))
+      api<{ catalog: Candidates["catalog"]; custom: Candidates["npcs"] }>(`/api/rooms/${roomId}/npcs`).catch(() => ({
+        catalog: [],
+        custom: []
+      }))
     ])
       .then(([characterList, group, npcList]) => {
         if (!active) return;
@@ -169,7 +173,7 @@ export function EncounterPage({
     return () => {
       active = false;
     };
-  }, [roomId, isGm, candidateRevision]);
+  }, [roomId, isGm, candidateRevision, npcRevision]);
 
   async function act(run: () => Promise<unknown>) {
     setBusy(true);
@@ -598,22 +602,34 @@ export function EncounterPage({
               {
                 key: "npcs",
                 label: "Your NPCs",
-                items: candidates.npcs.map((npc) => ({
-                  key: `npc-${npc.id}`,
-                  label: npc.name,
-                  taken: false,
-                  body: { kind: "npc", npcId: npc.id }
-                }))
+                items: candidates.npcs
+                  .filter((npc) => !npc.catalogKey)
+                  .map((npc) => ({
+                    key: `npc-${npc.id}`,
+                    label: npc.name,
+                    taken: false,
+                    body: { kind: "npc", npcId: npc.id }
+                  }))
               },
               {
                 key: "catalog",
                 label: "Bestiary",
-                items: candidates.catalog.map((entry) => ({
-                  key: `catalog-${entry.id ?? entry.name}`,
-                  label: entry.name,
-                  taken: false,
-                  body: { kind: "npc", ...(entry.id ? { catalogId: entry.id } : { catalogName: entry.name }) }
-                }))
+                items: [
+                  ...candidates.catalog.map((entry) => ({
+                    key: `catalog-${entry.id ?? entry.name}`,
+                    label: entry.name,
+                    taken: false,
+                    body: { kind: "npc", ...(entry.id ? { catalogId: entry.id } : { catalogName: entry.name }) }
+                  })),
+                  ...candidates.npcs
+                    .filter((npc) => npc.catalogKey)
+                    .map((npc) => ({
+                      key: `npc-${npc.id}`,
+                      label: npc.name,
+                      taken: false,
+                      body: { kind: "npc", npcId: npc.id }
+                    }))
+                ]
               }
             ] as const
           ).map((group) => (

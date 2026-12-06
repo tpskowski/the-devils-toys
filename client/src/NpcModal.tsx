@@ -1,31 +1,36 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, Plus, Save, Search, Trash2, X } from "lucide-react";
-import { tagsMatch } from "@devils-toys/shared";
-import { NpcPortraitPicker } from "./NpcEditForm";
-import { RulesMarkdown } from "./RulesMarkdown";
+import { tagsMatch, type NpcStatblockDefinition } from "@devils-toys/shared";
+import {
+  NpcDifficultyPicker,
+  NpcPortraitPicker,
+  npcDraft,
+  npcDraftBody,
+  type CatalogNpc,
+  type NpcDraft
+} from "./NpcEditForm";
 import { api } from "./api";
 import { useRoomTags } from "./room-tags";
 import { TagChips, TagField } from "./TagField";
 import { npcRevealCopy } from "./npc-visibility";
 
-interface BuiltInNpc {
-  id?: string;
-  name: string;
-  markdown: string;
-}
 interface CustomNpc {
   id: number;
   name: string;
   notes: string;
   revealed: boolean;
   statblock: Record<string, string | number>;
+  catalogKey: string | null;
   updatedAt: string;
 }
 
 export function NpcModal({ roomId, revision, onClose }: { roomId: number; revision: number; onClose: () => void }) {
-  const [catalog, setCatalog] = useState<BuiltInNpc[]>([]);
+  const escapeRef = useDialogEscape(onClose);
+  const [catalog, setCatalog] = useState<CatalogNpc[]>([]);
+  const [definition, setDefinition] = useState<NpcStatblockDefinition>();
   const [portraits, setPortraits] = useState(false);
-  const [portraitDrafts, setPortraitDrafts] = useState<Record<number, string | null>>({});
+  const [draft, setDraft] = useState<{ key: string; value: NpcDraft }>();
   const [saving, setSaving] = useState(false);
   const [custom, setCustom] = useState<CustomNpc[]>([]);
   const [query, setQuery] = useState("");
@@ -36,17 +41,26 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
   const roomTags = useRoomTags(roomId, revision);
 
   async function load(preferred?: string) {
-    const result = await api<{ catalog: BuiltInNpc[]; custom: CustomNpc[]; portraits?: boolean }>(
-      `/api/rooms/${roomId}/npcs`
-    );
+    const result = await api<{
+      catalog: CatalogNpc[];
+      custom: CustomNpc[];
+      definition: NpcStatblockDefinition;
+      portraits: boolean;
+    }>(`/api/rooms/${roomId}/npcs`);
     setCatalog(result.catalog);
     setCustom(result.custom);
-    setPortraits(Boolean(result.portraits));
-    setSelected(
-      preferred ??
-        selected ??
-        (result.catalog[0] ? `builtin:${result.catalog[0].id ?? result.catalog[0].name}` : undefined)
-    );
+    setDefinition(result.definition);
+    setPortraits(result.portraits);
+    setSelected((current) => {
+      if (preferred) return preferred;
+      if (result.custom.some((npc) => `custom:${npc.id}` === current)) return current;
+      if (result.catalog.some((npc) => npc.catalogKey === current)) return current;
+      const customized = result.custom.find((npc) => npc.catalogKey === current);
+      if (customized) return `custom:${customized.id}`;
+      if (result.catalog[0]) return result.catalog[0].catalogKey;
+      return result.custom[0] ? `custom:${result.custom[0].id}` : undefined;
+    });
+    return result.custom;
   }
   useEffect(() => {
     load().catch((cause: Error) => setError(cause.message));
@@ -54,24 +68,28 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
 
   const items = [
     ...catalog.map((npc) => ({
-      key: `builtin:${npc.id ?? npc.name}`,
+      key: npc.catalogKey,
       name: npc.name,
-      kind: "System",
+      kind: "Template",
       tags: [] as string[]
     })),
     ...custom.map((npc) => ({
       key: `custom:${npc.id}`,
       name: npc.name,
-      kind: "Custom",
+      kind: npc.catalogKey ? "Template" : "Custom",
       tags: roomTags.tagsOn("npc", npc.id)
     }))
     // The search box the panel already has finds by tag as well as by name,
     // rather than the cast gaining a second box beside the first.
   ].filter((npc) => npc.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || tagsMatch(npc.tags, query));
-  const builtIn = selected?.startsWith("builtin:")
-    ? catalog.find((npc) => `builtin:${npc.id ?? npc.name}` === selected)
-    : undefined;
+  const template = catalog.find((npc) => npc.catalogKey === selected);
   const customNpc = selected?.startsWith("custom:") ? custom.find((npc) => `custom:${npc.id}` === selected) : undefined;
+  const source = customNpc ?? (template && { ...template, notes: template.markdown });
+  const initial = source && definition ? npcDraft(source, definition) : undefined;
+  const value = draft?.key === selected ? (draft?.value ?? initial) : initial;
+  const edit = (changes: Partial<NpcDraft>) => {
+    if (value && selected) setDraft({ key: selected, value: { ...value, ...changes } });
+  };
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -89,23 +107,22 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
   }
 
   async function save() {
-    if (!customNpc || saving) return;
-    const { id, name, notes } = customNpc;
-    const portrait = portraits ? portraitDrafts[id] : undefined;
+    if (!definition || !value || !source || saving) return;
     setSaving(true);
     setError("");
     try {
-      await api(`/api/rooms/${roomId}/npcs/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name, notes, portrait })
-      });
-      await load(selected);
-      setPortraitDrafts((current) => {
-        if (portrait === undefined || current[id] !== portrait) return current;
-        const next = { ...current };
-        delete next[id];
-        return next;
-      });
+      const body = JSON.stringify(npcDraftBody(value, definition));
+      if (template) {
+        const result = await api<{ npc: { id: number } }>(
+          `/api/rooms/${roomId}/npcs/catalog/${encodeURIComponent(template.catalogKey)}`,
+          { method: "PUT", body }
+        );
+        await load(`custom:${result.npc.id}`);
+      } else {
+        await api(`/api/rooms/${roomId}/npcs/${customNpc!.id}`, { method: "PATCH", body });
+        await load();
+      }
+      setDraft(undefined);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -128,6 +145,7 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
@@ -139,13 +157,12 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
         aria-label="NPC and monster catalog"
       >
         <header>
-          <p className="eyebrow">GM reference</p>
           <h2>NPCs &amp; monsters</h2>
           <button onClick={onClose} aria-label="Close">
             <X />
           </button>
         </header>
-        <form className="npc-create" onSubmit={create}>
+        <form className="npc-create" inert={saving} onSubmit={create}>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
@@ -163,7 +180,7 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
           </button>
         </form>
         {error && <p className="form-error npc-error">{error}</p>}
-        <div className="npc-workspace">
+        <div className="npc-workspace" inert={saving} aria-busy={saving}>
           <aside>
             <label>
               <Search />
@@ -173,7 +190,10 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
               <button
                 key={npc.key}
                 className={selected === npc.key ? "active" : ""}
-                onClick={() => setSelected(npc.key)}
+                onClick={() => {
+                  if (npc.key !== selected) setDraft(undefined);
+                  setSelected(npc.key);
+                }}
               >
                 <strong>{npc.name}</strong>
                 <small>{npc.kind}</small>
@@ -182,44 +202,42 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
             ))}
           </aside>
           <div className="npc-detail">
-            {builtIn && (
-              <div className="markdown">
-                <RulesMarkdown markdown={builtIn.markdown} idPrefix="npc-reference" />
-              </div>
-            )}
-            {customNpc && (
+            {value && definition && (
               <>
                 <input
-                  value={customNpc.name}
-                  onChange={(event) =>
-                    setCustom((current) =>
-                      current.map((npc) => (npc.id === customNpc.id ? { ...npc, name: event.target.value } : npc))
-                    )
-                  }
+                  aria-label="NPC name"
+                  value={value.name}
+                  maxLength={100}
+                  onChange={(event) => edit({ name: event.target.value })}
                 />
-                {portraits && (
-                  <NpcPortraitPicker
-                    key={customNpc.id}
-                    value={
-                      portraitDrafts[customNpc.id] === null
-                        ? ""
-                        : String(portraitDrafts[customNpc.id] ?? customNpc.statblock.portrait ?? "")
-                    }
-                    onChange={(portrait) =>
-                      setPortraitDrafts((current) => ({ ...current, [customNpc.id]: portrait || null }))
-                    }
-                  />
-                )}
+                <div className="rc-statblock" key={selected}>
+                  {definition.fields.map((field) => {
+                    const held = value.statblock[field.key] ?? "";
+                    const change = (next: string) => edit({ statblock: { ...value.statblock, [field.key]: next } });
+                    if (field.key === "portrait" && portraits)
+                      return <NpcPortraitPicker key={field.key} value={held} onChange={change} />;
+                    if (portraits && ["attack", "defense"].includes(field.key))
+                      return <NpcDifficultyPicker key={field.key} label={field.label} value={held} onChange={change} />;
+                    return (
+                      <label key={field.key}>
+                        {field.label}
+                        <input
+                          value={held}
+                          type={field.kind === "number" ? "number" : "text"}
+                          onChange={(event) => change(event.target.value)}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
                 <textarea
-                  value={customNpc.notes}
-                  onChange={(event) =>
-                    setCustom((current) =>
-                      current.map((npc) => (npc.id === customNpc.id ? { ...npc, notes: event.target.value } : npc))
-                    )
-                  }
+                  aria-label="Notes"
+                  value={value.notes}
+                  maxLength={10000}
+                  onChange={(event) => edit({ notes: event.target.value })}
                   placeholder="Stats, motives, abilities, and notes…"
                 />
-                {roomTags.enabled && (
+                {customNpc && roomTags.enabled && (
                   <TagField
                     tags={roomTags.tagsOn("npc", customNpc.id)}
                     vocabulary={roomTags.vocabulary}
@@ -230,40 +248,54 @@ export function NpcModal({ roomId, revision, onClose }: { roomId: number; revisi
                     onChange={(next) => roomTags.save("npc", customNpc.id, next)}
                   />
                 )}
-                {(() => {
-                  const reveal = npcRevealCopy(customNpc.revealed);
-                  return (
-                    <section className={`npc-reveal${customNpc.revealed ? "" : " hidden"}`}>
-                      <div>
-                        <strong>{reveal.state}</strong>
-                        <small>{reveal.detail}</small>
-                      </div>
-                      <button
-                        type="button"
-                        aria-pressed={customNpc.revealed}
-                        onClick={() => void setRevealed(customNpc, !customNpc.revealed)}
-                      >
-                        {customNpc.revealed ? <EyeOff /> : <Eye />}
-                        {reveal.action}
-                      </button>
-                    </section>
-                  );
-                })()}
+                {customNpc &&
+                  (() => {
+                    const reveal = npcRevealCopy(customNpc.revealed);
+                    return (
+                      <section className={`npc-reveal${customNpc.revealed ? "" : " hidden"}`}>
+                        <div>
+                          <strong>{reveal.state}</strong>
+                          <small>{reveal.detail}</small>
+                        </div>
+                        <button
+                          type="button"
+                          aria-pressed={customNpc.revealed}
+                          onClick={() => void setRevealed(customNpc, !customNpc.revealed)}
+                        >
+                          {customNpc.revealed ? <EyeOff /> : <Eye />}
+                          {reveal.action}
+                        </button>
+                      </section>
+                    );
+                  })()}
                 <div className="npc-actions">
-                  <button type="button" onClick={save} disabled={saving}>
-                    <Save /> Save
-                  </button>
                   <button
                     type="button"
-                    className="danger-text"
-                    onClick={async () => {
-                      if (!confirm(`Delete ${customNpc.name}?`)) return;
-                      await api(`/api/rooms/${roomId}/npcs/${customNpc.id}`, { method: "DELETE" });
-                      await load();
-                    }}
+                    onClick={save}
+                    disabled={saving || !value.name.trim() || JSON.stringify(value) === JSON.stringify(initial)}
                   >
-                    <Trash2 /> Delete
+                    <Save /> Save changes
                   </button>
+                  {customNpc && (
+                    <button
+                      type="button"
+                      className="danger-text"
+                      onClick={async () => {
+                        if (
+                          !confirm(
+                            customNpc.catalogKey
+                              ? `Reset ${customNpc.name} to the system defaults?`
+                              : `Delete ${customNpc.name}?`
+                          )
+                        )
+                          return;
+                        await api(`/api/rooms/${roomId}/npcs/${customNpc.id}`, { method: "DELETE" });
+                        await load();
+                      }}
+                    >
+                      <Trash2 /> {customNpc.catalogKey ? "Reset template" : "Delete"}
+                    </button>
+                  )}
                 </div>
               </>
             )}

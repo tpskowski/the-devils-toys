@@ -16,6 +16,7 @@ import { physicalRandom, physicalResult } from "./dice-physics.js";
 export const diceRandom = () => physicalRandom(() => randomInt(0, 2 ** 32) / 2 ** 32);
 
 export interface DiceResult {
+  separateValues?: number[];
   expression: string;
   total: number;
   rolls: number[];
@@ -269,6 +270,23 @@ export function rollCustomDie(systemId: string, die: CustomDie, count = 1, rando
     detail: `[${rolls.join(", ")}]`,
     dice
   };
+}
+
+export function applyFreeRollResult(roll: DiceResult, mode: "separate" | "kh1" | "kl1" | "dh1" | "dl1") {
+  if (mode === "separate") {
+    roll.separateValues = roll.rolls.map((value) => value + roll.modifier);
+    if (roll.modifier) roll.detail += " on each die";
+    return;
+  }
+
+  // Standard dice already accept keep/drop in their expression. Named system dice use the same ranking.
+  if (mode.startsWith("d") && roll.rolls.length < 2) throw new Error("A drop must leave at least one die.");
+  const kept = selectedIndexes(roll.rolls, mode, 1);
+  roll.keptRolls = roll.rolls.filter((_, i) => kept.has(i));
+  roll.droppedRolls = roll.rolls.filter((_, i) => !kept.has(i));
+  for (const die of roll.dice) die.kept = kept.has(die.group);
+  roll.total = roll.keptRolls.reduce((sum, value) => sum + value, roll.modifier);
+  roll.detail = `kept [${roll.keptRolls.join(", ")}] · dropped [${roll.droppedRolls.join(", ")}]`;
 }
 
 export function evaluateSave(roll: number, target: number, position: SavePosition, rules: DiceRules): SaveOutcome {

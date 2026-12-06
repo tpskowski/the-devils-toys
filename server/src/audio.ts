@@ -40,6 +40,7 @@ const audioColumns = `id, room_id, kind, filename, stored_name, mime_type, artis
    metadata_loaded, size, created_at`;
 
 const upload = multer({
+  defParamCharset: "utf8",
   storage: multer.diskStorage({
     destination: uploadsDir,
     filename(_req, _file, callback) {

@@ -51,11 +51,12 @@ await runSmoke(
       "scene",
       new File([png], "foggy-road.png", { type: "image/png" })
     );
+    const referenceFilename = "เรือประมง (Tit Bet).png";
     const referenceUpload = await media(
       roomId,
       gmCookie,
       "reference",
-      new File([png], "strange-map.png", { type: "image/png" })
+      new File([png], referenceFilename, { type: "image/png" })
     );
     const markdownSource = "# Mission Brief\n\n| Signal | Status |\n| --- | --- |\n| Black relay | Active |\n";
     const markdownUpload = await media(
@@ -71,6 +72,7 @@ await runSmoke(
     assert.equal(map.visible, false);
     assert.equal(scene.visible, false);
     assert.equal(reference.visible, false);
+    assert.equal(reference.filename, referenceFilename);
     assert.equal(markdownReference.visible, false);
 
     // Originals and small previews share a stable upload version. A private
@@ -213,6 +215,7 @@ await runSmoke(
       playerMedia.body.references.map((item) => item.id),
       [markdownReference.id, reference.id]
     );
+    assert.equal(playerMedia.body.references.find((item) => item.id === reference.id).filename, referenceFilename);
     gmMedia = await json(`/api/rooms/${roomId}/media`, { headers: { cookie: gmCookie } });
     assert.deepEqual(gmMedia.body.revealedReferenceIds, [markdownReference.id, reference.id]);
     const markdownFile = await fetch(`${base}${markdownReference.url}`, { headers: { cookie: playerCookie } });

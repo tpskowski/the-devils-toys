@@ -1,7 +1,13 @@
-import type { RollTable, RollTableRow, RollTableSource, RollTableSummary, TableTag } from "./index.js";
+import type { FreeRollRules, RollTable, RollTableRow, RollTableSource, RollTableSummary, TableTag } from "./index.js";
 
 /** Sides the dice engine can roll, largest first so inference prefers the widest match. */
 export const SUPPORTED_DIE_SIDES = [100, 66, 44, 30, 24, 20, 16, 14, 12, 10, 8, 7, 6, 5, 4, 3] as const;
+
+const commonDice = new Set<number>([3, 4, 6, 8, 10, 12, 20, 100]);
+
+export function freeRollSides(allDice: boolean, rules?: FreeRollRules): number[] {
+  return [...SUPPORTED_DIE_SIDES].reverse().filter((die) => rules?.sides?.[die] ?? (allDice || commonDice.has(die)));
+}
 
 /**
  * The same list as a regex alternation, so a die is added in one place rather

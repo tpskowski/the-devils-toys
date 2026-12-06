@@ -14,7 +14,9 @@ describe("client system options", () => {
       "shinji",
       "production-type",
       "roanapur-1995",
-      "chinese-cigarettes"
+      "chinese-cigarettes",
+      "classic-dungeons",
+      "christmas-town"
     ]);
   });
 });

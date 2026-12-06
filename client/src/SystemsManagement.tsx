@@ -540,6 +540,15 @@ function InstalledSystems({
       <h3>
         Installed <span className="ledger-count">{systems.length}</span>
       </h3>
+      <p>
+        <strong>Export</strong> downloads the system rules and content as an installable ZIP.
+        <br />
+        <strong>Retire</strong> hides the system from new room choices. Existing rooms keep working. Choose Restore to
+        offer it again.
+        <br />
+        <strong>Delete</strong> permanently removes the installed system and its files. All rooms (including archived
+        rooms) and characters must stop using it first.
+      </p>
       <ul className="systems-installed">
         {systems.map((system) => {
           const answer = updates.get(system.id);

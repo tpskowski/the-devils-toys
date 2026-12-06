@@ -2,6 +2,7 @@ import { meterCheckRouter } from "./meter-checks.js";
 import { coreSpotlightRouter } from "./core-spotlight.js";
 import { coreRouletteRouter } from "./core-roulette.js";
 import { coreAdvancementRouter } from "./core-advancement.js";
+import { dccLevelRouter } from "./dcc-level-route.js";
 import { coreCarriedGear, coreCarriedWeapons, removeCoreGear, spendCoreWeaponAmmo } from "./core-gear.js";
 import {
   applyCoreEncounterAttack,
@@ -55,7 +56,12 @@ import {
 } from "./core-protection.js";
 import { applyCoreProtection } from "@devils-toys/shared";
 import { publicMessage, privateRollMessage } from "./chat-messages.js";
-import { roomHasSupplements, roomSystemConfiguration, systemCompositionRouter } from "./system-composition.js";
+import {
+  freeRollForRoom,
+  roomHasSupplements,
+  roomSystemConfiguration,
+  systemCompositionRouter
+} from "./system-composition.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { resolveSystemConfiguration } from "@devils-toys/shared";
 import { systemSoundRouter } from "./system-sounds.js";
@@ -80,6 +86,7 @@ import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { invitationRouter } from "./invitations.js";
 import {
+  applyFreeRollResult,
   evaluateCheck,
   evaluateMatchingPool,
   evaluateSave,
@@ -204,6 +211,7 @@ app.use("/api", meterCheckRouter);
 app.use("/api", coreSpotlightRouter);
 app.use("/api", coreRouletteRouter);
 app.use("/api", coreAdvancementRouter);
+app.use("/api", dccLevelRouter);
 app.use("/api", systemCompositionRouter);
 app.use("/api", mediaRouter);
 app.use("/api", audioRouter);
@@ -485,7 +493,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
       musicEnabled: false,
       showOtherRoomCharacters: false,
       wikiEnabled: true,
-      dice3dEnabled: false,
+      dice3dEnabled: true,
       dice3dTheme: "room",
       // Nothing is recorded for a room this new, so these are the system's
       // own defaults — which is what the room is actually playing by.
@@ -574,6 +582,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       rules: roomRules(roomId, room.system)
     },
     members,
+    freeRoll: system && freeRollForRoom(roomId, system),
     hasSupplements: role === "gm" && roomHasSupplements(roomId, system),
     ...(playerPreview.getStore() ? { presence: roomMembers(roomId).filter((member) => member.role === "player") } : {}),
     // The declarations rather than the settings: the labels and hints belong to
@@ -1141,7 +1150,8 @@ app.post("/api/rooms/:roomId/rolls/core-cover", requireAuth, (req: AuthedRequest
   res.json({ message, cover: coreCoverOptions(roomId, actor.row.system, accountId, actor.row.id) });
 });
 
-const matchingRollLifetime = 120_000;
+const matchingRollLifetimeSeconds = 180;
+const automaticallyKeptNotice = `Automatically kept after ${matchingRollLifetimeSeconds} seconds`;
 const matchingRolls = new Map<
   string,
   {
@@ -1252,7 +1262,13 @@ function postRollMessage(
   accountId: number,
   role: "gm" | "player",
   label: string,
-  result: { total: number; detail: string; matchingPool?: { label: string }; keptMatchingResult?: KeptMatchingResult },
+  result: {
+    total: number;
+    separateValues?: number[];
+    detail: string;
+    matchingPool?: { label: string };
+    keptMatchingResult?: KeptMatchingResult;
+  },
   options: {
     private: boolean;
     invisible: boolean;
@@ -1277,7 +1293,7 @@ function postRollMessage(
     }
     return message;
   }
-  const text = `${label} → ${result.matchingPool?.label ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
+  const text = `${label} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
   const inserted = db
     .prepare(
       "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json) VALUES (?, ?, 'roll', ?, ?, ?)"
@@ -1728,7 +1744,7 @@ function keepMatchingRoll(
       {
         total: 0,
         detail: [
-          automatic ? "Automatically kept after 120 seconds" : undefined,
+          automatic ? automaticallyKeptNotice : undefined,
           difficulty ? `Difficulty: ${coreDifficultyLabel(difficulty)}` : undefined,
           roll.result.label,
           remaining?.length
@@ -1820,7 +1836,7 @@ function autoKeepMatchingRoll(key: string, token: string) {
       {
         total: 0,
         matchingPool: roll.result,
-        detail: `Automatically kept after 120 seconds · ${notes ?? roll.result.label}`,
+        detail: `${automaticallyKeptNotice} · ${notes ?? roll.result.label}`,
         keptMatchingResult: {
           ...roll.result,
           pool: roll.pool,
@@ -1857,6 +1873,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   const body = parse(
     z.object({
       expression: z.string().min(1).max(24).optional(),
+      resultMode: z.enum(["separate", "kh1", "kl1", "dh1", "dl1"]).optional(),
       customDie: z
         .string()
         .regex(/^[a-z][a-z0-9-]{0,31}$/)
@@ -2527,6 +2544,15 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
                     ),
               previous?.diceContinuation?.fixed
             );
+    if (
+      body.resultMode &&
+      !matching &&
+      !body.save &&
+      !body.check &&
+      !body.attack &&
+      (body.resultMode === "separate" || customDie)
+    )
+      applyFreeRollResult(rolled, body.resultMode);
     if (coverEffect?.automatic) {
       rolled.detail = `Automatic success in Total Cover against ${encounterAttack!.targetName}`;
       rolled.matchingPool = { ...evaluateMatchingPool([]), label: "Automatic success" };
@@ -2552,7 +2578,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         assessment,
         dangerous,
         nextToken: randomUUID(),
-        expiresAt: Date.now() + matchingRollLifetime,
+        expiresAt: Date.now() + matchingRollLifetimeSeconds * 1000,
         gambleHero: selfGamble ? gritHero?.name : undefined,
         dangerHero: dangerous ? gritHero?.name : undefined,
         shootingGamble: shootingGamble && {

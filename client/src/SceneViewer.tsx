@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { ArrowUpRight, BookOpen, Focus, ImagePlus, MapPin, Minus, Plus, X } from "lucide-react";
 import type { MapNotationEvent, MediaAsset } from "@devils-toys/shared";
@@ -33,6 +34,7 @@ function MapLegendPanel({
   onClose: () => void;
   onOpenWikiMention?: (mention: WikiMentionTarget) => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [page, setPage] = useState<{ slug: string; title: string; markdown: string }>();
   const [mentionSummary, setMentionSummary] = useState<string>();
 
@@ -64,6 +66,7 @@ function MapLegendPanel({
 
   return (
     <aside
+      ref={escapeRef}
       id="map-legend-panel"
       className="map-legend-panel"
       role="dialog"
@@ -147,14 +150,6 @@ export function SceneViewer({
   }, [scene?.id]);
   useEffect(() => setLegendOpen(false), [scene?.id, legend?.slug]);
   const closeLegend = useCallback(() => setLegendOpen(false), []);
-  useEffect(() => {
-    if (!legendOpen) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeLegend();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [closeLegend, legendOpen]);
 
   const refreshPlane = useCallback(() => {
     const currentViewer = viewer.current;
@@ -276,7 +271,7 @@ export function SceneViewer({
         </div>
         <div className="scene-copy">
           <p className="eyebrow">Current {label}</p>
-          <h2>The table is waiting.</h2>
+          <h2 className="scene-waiting-title">The table is waiting.</h2>
           <p>{isGm ? `Set a ${label} when the table is ready.` : `The GM has not revealed a ${label} yet.`}</p>
           {isGm && (
             <button className="scene-manage" onClick={onManage}>

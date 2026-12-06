@@ -1,3 +1,4 @@
+import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useRef, useState } from "react";
 import { Dices, X } from "lucide-react";
 import type { RollTable, TableRollResult, TableRollVisibility } from "@devils-toys/shared";
@@ -18,6 +19,7 @@ export function TableRollModal({
   isGm: boolean;
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(onClose);
   const [table, setTable] = useState<RollTable>();
   const [results, setResults] = useState<TableRollResult[]>([]);
   const [error, setError] = useState("");
@@ -34,9 +36,6 @@ export function TableRollModal({
 
   useEffect(() => {
     closeButton.current?.focus();
-    const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    addEventListener("keydown", close);
-    return () => removeEventListener("keydown", close);
   }, [onClose]);
 
   async function roll(visibility: TableRollVisibility) {
@@ -58,6 +57,7 @@ export function TableRollModal({
 
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}

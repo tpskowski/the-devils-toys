@@ -10,7 +10,7 @@
   gap: 5px;
   color: var(--muted);
   font:
-    500 10px "DM Mono",
+    500 10px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -26,7 +26,7 @@
   background: transparent;
   color: var(--text);
   font:
-    500 15px Inter,
+    500 15px var(--book-body, Inter),
     sans-serif;
   letter-spacing: 0;
   text-transform: none;
@@ -55,6 +55,36 @@
 .character-index {
   padding: 14px 0;
   border-right: 1px solid var(--line);
+}
+
+.character-index-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 18px 8px;
+}
+
+.character-index-title h2 {
+  margin: 0;
+  font:
+    var(--book-title-weight, 650) 20px var(--book-title, Unbounded),
+    sans-serif;
+}
+
+.character-modal .character-sheet-close {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.character-sheet-close:hover {
+  color: var(--accent);
 }
 
 .character-index > button {
@@ -93,7 +123,7 @@
   margin-top: 4px;
   color: var(--muted);
   font:
-    400 10px "DM Mono",
+    400 10px var(--book-body, "DM Mono"),
     monospace;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -111,7 +141,7 @@
   padding: 0 18px;
   color: var(--muted);
   font:
-    600 9px "DM Mono",
+    600 9px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -129,7 +159,7 @@
   color: var(--muted);
   cursor: pointer;
   font:
-    500 9px "DM Mono",
+    500 9px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -154,7 +184,7 @@
   color: var(--muted);
   cursor: pointer;
   font:
-    500 10px "DM Mono",
+    500 10px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -253,7 +283,7 @@
   color: #fff;
   cursor: pointer;
   font:
-    500 9px "DM Mono",
+    500 9px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -296,10 +326,81 @@
   gap: 18px;
 }
 
+.character-sheet-edit {
+  grid-column: 1 / -1;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.character-play-value {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.character-play-sheet input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.character-play-sheet input[type="number"]::-webkit-inner-spin-button,
+.character-play-sheet input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .character-sheet-heading > label > input {
   font:
-    600 23px Unbounded,
+    var(--book-title-weight, 600) 23px var(--book-title, Unbounded),
     sans-serif !important;
+}
+
+.character-sheet-heading.character-profile-heading {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  align-content: start;
+  gap: 10px 12px;
+}
+
+.character-profile-heading > :is(label, .dcc-sheet-name, .dcc-name-editor) {
+  grid-area: 1 / 1;
+}
+
+.character-sheet-actions {
+  grid-column: 1 / -1;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dcc-compact-sheet .character-sheet-actions > button {
+  min-height: 32px;
+  padding: 4px 10px;
+  gap: 6px;
+  font: inherit;
+}
+
+.character-profile-heading > .character-sheet-actions {
+  grid-area: 1 / 2;
+}
+
+.character-profile-heading > fieldset,
+.character-profile-heading > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.character-profile-heading .character-sheet-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+}
+
+.character-profile-heading .character-sheet-fields > .character-sheet-field {
+  width: auto;
+  min-width: 0;
 }
 
 .character-sheet-heading p {
@@ -327,15 +428,53 @@
 }
 
 /* Character-level actions close the sheet out, set apart from the fields above. */
-.character-actions-footer {
-  margin-top: 4px;
-  padding-top: 16px;
+.character-workspace > .character-workspace-section {
+  padding: 12px clamp(14px, 2vw, 26px);
   border-top: 1px solid var(--line);
+}
+.character-actions-footer {
+  grid-column: 1 / -1;
+  align-items: center;
+  padding: 12px clamp(14px, 2vw, 26px);
+  border-top: 1px solid var(--line);
+}
+
+.character-ownership {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .character-actions .character-delete {
   margin-left: auto;
   color: #b65050;
+}
+
+.character-delete-dialog {
+  box-sizing: border-box;
+  margin: auto;
+  width: min(26rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+.character-delete-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+.character-delete-dialog form,
+.character-delete-dialog label {
+  display: grid;
+  gap: 0.75rem;
+}
+.character-delete-dialog :is(h2, p) {
+  margin: 0;
+}
+.character-delete-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .character-warnings {
@@ -346,7 +485,7 @@
 
 .character-warnings strong {
   font:
-    600 11px "DM Mono",
+    600 11px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -377,7 +516,7 @@
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font:
-    600 11px "DM Mono",
+    600 11px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -418,6 +557,7 @@
 }
 
 .character-rule-help {
+  position: relative;
   display: flex;
 }
 
@@ -442,17 +582,17 @@
 .character-rule-popover {
   position: absolute;
   z-index: 8;
-  /* Anchored to the legend, so it always clears the rule under the section title. */
-  top: calc(100% + 14px);
-  right: 0;
+  display: flex;
+  flex-direction: column;
   width: min(430px, calc(100vw - 56px));
+  overflow: hidden;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 20px 55px #0005;
   /* The popover lives inside the legend, so undo the legend's label typography. */
   font:
-    400 13px Inter,
+    400 calc(13px + 1pt) var(--book-body, Inter),
     sans-serif;
   letter-spacing: 0;
   text-align: left;
@@ -470,12 +610,12 @@
 @keyframes character-rule-in {
   from {
     opacity: 0;
-    transform: translateY(-4px);
   }
 }
 
 .character-rule-popover > header {
   position: static;
+  flex-shrink: 0;
   padding: 11px 13px;
   display: flex;
   align-items: baseline;
@@ -488,7 +628,7 @@
 .character-rule-popover > header strong,
 .character-rule-jump {
   font:
-    650 11px Unbounded,
+    650 calc(11px + 1pt) var(--book-title, Unbounded),
     sans-serif;
   letter-spacing: -0.02em;
 }
@@ -518,16 +658,17 @@
 .character-rule-popover > header span {
   color: var(--muted);
   font:
-    500 9px "DM Mono",
+    500 calc(9px + 1pt) var(--book-body, "DM Mono"),
     monospace;
   white-space: nowrap;
 }
 
 .character-rule-content {
+  min-height: 0;
   max-height: 310px;
   padding: 13px;
   overflow-y: auto;
-  font-size: 12px;
+  font-size: calc(12px + 1pt);
   line-height: 1.55;
 }
 
@@ -535,7 +676,11 @@
 .character-rule-content h2,
 .character-rule-content h3 {
   margin: 0 0 9px;
-  font-size: 14px;
+  font-size: calc(14px + 1pt);
+}
+
+.character-rule-content.markdown th {
+  font-size: calc(10px + 1pt);
 }
 
 .character-rule-content p {
@@ -702,16 +847,6 @@
   white-space: nowrap;
 }
 
-.character-field-label .character-rule-popover {
-  top: calc(100% + 8px);
-}
-
-/* Fields in the narrow left rail have no room to their left, so open rightward. */
-.character-layout-left .character-field-label .character-rule-popover {
-  right: auto;
-  left: 0;
-}
-
 /* Numbers and toggles never need a text field's width. */
 .character-sheet-fields > .narrow-field {
   flex: 0 1 102px;
@@ -752,7 +887,7 @@
 .character-sheet .character-entry-title {
   border-bottom-color: transparent;
   font:
-    600 14px Inter,
+    600 14px var(--book-body, Inter),
     sans-serif;
 }
 
@@ -828,7 +963,7 @@
   background: var(--surface);
   color: var(--text);
   font:
-    500 14px Inter,
+    500 14px var(--book-body, Inter),
     sans-serif;
 }
 
@@ -908,7 +1043,7 @@
   min-width: 0;
   padding-top: 4px;
   font:
-    600 13px Inter,
+    600 13px var(--book-body, Inter),
     sans-serif;
   overflow-wrap: anywhere;
 }
@@ -942,7 +1077,7 @@
   background: transparent;
   color: var(--muted);
   font:
-    500 10px "DM Mono",
+    500 10px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -982,7 +1117,7 @@
   overflow: hidden;
   color: var(--muted);
   font:
-    500 10px "DM Mono",
+    500 10px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -992,7 +1127,7 @@
 .character-slot-summary strong {
   min-width: 0;
   font:
-    500 14px Inter,
+    500 14px var(--book-body, Inter),
     sans-serif;
   overflow-wrap: anywhere;
 }
@@ -1064,7 +1199,7 @@
   margin-bottom: 4px;
   color: var(--muted);
   font:
-    500 9px "DM Mono",
+    500 9px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.1em;
   text-align: center;
@@ -1116,7 +1251,7 @@
   padding-right: 6px;
   color: var(--muted);
   font:
-    500 10px "DM Mono",
+    500 10px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1287,7 +1422,7 @@
   margin: 0;
   color: var(--muted);
   font:
-    600 10px "DM Mono",
+    600 10px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1300,7 +1435,7 @@
   gap: 6px;
   color: var(--muted);
   font:
-    600 10px "DM Mono",
+    600 10px var(--book-body, "DM Mono"),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1317,7 +1452,7 @@
   background: var(--surface);
   color: var(--text);
   font:
-    500 14px Inter,
+    500 14px var(--book-body, Inter),
     sans-serif;
   letter-spacing: 0;
   text-transform: none;
@@ -1367,7 +1502,7 @@
 .character-empty h3 {
   margin: 0 0 14px;
   font:
-    600 28px/1.05 Unbounded,
+    600 28px/1.05 var(--book-title, Unbounded),
     sans-serif;
   letter-spacing: -0.04em;
 }
@@ -1496,6 +1631,10 @@
     padding: 0;
   }
 
+  .character-index-title {
+    padding: 6px 12px;
+  }
+
   .character-index > button {
     flex: 0 0 150px;
     border-left: 0;
@@ -1554,13 +1693,6 @@
     gap: 4px;
   }
 
-  /* Narrow field captions sit at the left edge of a phone sheet. Anchoring a
-     full-width reading to their right edge would put most of it off-screen. */
-  .character-field-label .character-rule-popover {
-    left: 0;
-    right: auto;
-  }
-
   .character-section-band {
     gap: 16px;
   }
@@ -1596,10 +1728,6 @@
 
   .character-slot-modal footer {
     padding: 12px 18px 16px;
-  }
-
-  .character-actions .character-delete {
-    margin-left: 0;
   }
 
   .character-save {
@@ -1662,4 +1790,204 @@
 }
 .core-hero-builder {
   gap: 12px;
+}
+
+/* Keep the DCC sheet's three columns independent of each other's height. */
+.dcc-compact-sheet {
+  container: dcc-sheet / inline-size;
+  align-content: start;
+  gap: 10px;
+}
+.dcc-compact-sheet .character-profile {
+  gap: 12px;
+}
+.dcc-compact-sheet .character-portrait-frame {
+  width: 96px;
+}
+.dcc-compact-sheet .character-layout {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-areas: "left main right" "talents talents right";
+  gap: 16px;
+}
+.dcc-compact-sheet .character-layout-talents:empty {
+  display: none;
+}
+.dcc-compact-sheet .character-layout-rail,
+.dcc-compact-sheet .character-layout-main {
+  gap: 12px;
+}
+.dcc-compact-sheet .character-layout-left {
+  padding-right: 14px;
+}
+.dcc-compact-sheet .character-layout-right {
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+.dcc-compact-sheet .character-layout .character-sheet-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+.dcc-compact-sheet .character-layout .character-sheet-field {
+  grid-column: auto;
+  grid-row: auto;
+  grid-template-rows: auto;
+  align-content: start;
+  gap: 2px;
+  max-width: none;
+}
+.dcc-compact-sheet .character-sheet-field:has(> .dcc-treasure-shop) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+}
+.dcc-compact-sheet .dcc-treasure-shop {
+  grid-area: 1 / 2 / span 2;
+  align-self: center;
+  min-height: 0;
+  height: auto;
+  padding: 0.2em 0.65em;
+  line-height: 1.2;
+}
+.dcc-compact-sheet .character-layout .wide-field,
+.dcc-compact-sheet [data-section="abilities"] .character-sheet-field:not(.narrow-field) {
+  grid-column: 1 / -1;
+}
+.dcc-compact-sheet .character-layout .character-field-label > label {
+  white-space: normal;
+  overflow: visible;
+}
+.dcc-compact-sheet [data-section="abilities"] .narrow-field {
+  grid-template-columns: minmax(0, 1fr) 2.3em;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.dcc-compact-sheet [data-section="abilities"] .narrow-field :is(input, output) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dcc-compact-sheet .character-layout .wide-field textarea {
+  min-height: 3.1em;
+}
+@container dcc-sheet (min-width: 48rem) {
+  .dcc-compact-sheet
+    :is([data-section="identity"], [data-section="combat"], [data-section="vitals"])
+    .character-sheet-fields {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container dcc-sheet (max-width: 47.99rem) {
+  .dcc-compact-sheet .character-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "left main" "talents talents" "right right";
+  }
+  .dcc-compact-sheet .character-layout-right {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 0;
+    border: 0;
+  }
+}
+@container dcc-sheet (max-width: 40rem) {
+  .dcc-compact-sheet .character-profile-heading > .character-sheet-actions {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: start;
+  }
+  .dcc-compact-sheet .character-profile-heading > :is(label, .dcc-sheet-name, .dcc-name-editor) {
+    grid-column: 1 / -1;
+  }
+}
+@container dcc-sheet (max-width: 31rem) {
+  .dcc-compact-sheet .character-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main" "left" "talents" "right";
+  }
+  .dcc-compact-sheet .character-layout-left {
+    padding: 0;
+    border: 0;
+  }
+  .dcc-compact-sheet .character-layout-right {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dcc-compact-sheet .character-portrait-frame {
+    width: 64px;
+  }
+  .dcc-compact-sheet .character-profile-heading .character-sheet-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dcc-sheet-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font:
+    var(--book-title-weight, 600) 23px var(--book-title, Unbounded),
+    sans-serif;
+}
+.dcc-name-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.dcc-name-editor label {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.dcc-name-editor label:nth-child(2) {
+  flex: 0 1 7rem;
+}
+.dcc-name-editor > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.dcc-compact-sheet .character-profile-heading .character-sheet-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+}
+.dcc-profile-stat,
+.dcc-profile-value {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+}
+.dcc-profile-stat {
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+.dcc-profile-value {
+  overflow-wrap: anywhere;
+}
+.dcc-profile-value input {
+  min-width: 0;
+  max-width: 100%;
+}
+.dcc-profile-value input[type="number"] {
+  box-sizing: content-box;
+  padding-inline: 0;
+  appearance: textfield;
+}
+.dcc-profile-value input[type="number"]::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.character-workspace-section {
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+.character-workspace-section :is(.character-entries, .party-sheet-entries) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.character-workspace-section :is(.character-entry-picker, .character-entries-empty) {
+  grid-column: 1 / -1;
+}
+@media (max-width: 640px) {
+  .character-workspace-section :is(.character-entries, .party-sheet-entries) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

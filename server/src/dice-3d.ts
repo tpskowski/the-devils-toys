@@ -134,10 +134,11 @@ export function keepDiceOnTray(
 export function presentDice(
   roomId: number,
   accountId: number,
-  roll: Pick<DiceResult, "dice" | "total" | "modifier" | "expression" | "physics">,
+  roll: Pick<DiceResult, "dice" | "total" | "separateValues" | "modifier" | "expression" | "physics">,
   audience: DiceAudience,
   label = roll.expression,
-  continuation?: DiceContinuation
+  continuation?: DiceContinuation,
+  overlapGroup?: string
 ): DicePresentation[] {
   const room = one<{ dice_3d_enabled: number; theme: ThemeId; dice_3d_theme: DiceThemeId | "room"; system: string }>(
     "SELECT dice_3d_enabled, theme, dice_3d_theme, system FROM rooms WHERE id = ?",
@@ -180,12 +181,14 @@ export function presentDice(
     seed: randomInt(2 ** 32),
     label,
     total: roll.total,
+    separateValues: roll.separateValues,
     modifier: roll.modifier,
     appearance: diceAppearance(
       readDicePreferences(accountId),
       room.dice_3d_theme === "room" ? room.theme : room.dice_3d_theme
     ),
     dice,
+    ...(overlapGroup && { overlapGroup }),
     ...(physics ? { physics, continues: continuation?.id } : {})
   };
   const event = { type: "dice-roll", animation };

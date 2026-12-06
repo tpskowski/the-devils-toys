@@ -1,4 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { DccManualBuild } from "./DccManualBuild";
+import { DccClassAbility, isClassAbility } from "./DccClassAbility";
+import { DccDisapprovalTracker } from "./DccDisapprovalTracker";
+import { DccLuckySign } from "./DccLuckySign";
+import { trainedWeapons } from "./dcc-weapon-training";
+import { DccInstafunnel } from "./DccInstafunnel";
+import { sheetEntryLayout } from "./sheet-entry-layout";
+import { SheetRuleContext } from "./DccRuleBook";
+import { dccNameParts, dccSheetName } from "./dcc-sheet-name";
+import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
+import { DccCriticalTableBook } from "./DccCriticalTableBook";
+import { CharacterDeleteDialog } from "./CharacterDeleteDialog";
+import { useDialogEscape } from "./useDialogEscape";
+import { dccInteger, dccLuckyWeaponTypes } from "@devils-toys/shared";
+import { clericPowers } from "./DccClericReview";
+import { DccAbilityTable } from "./DccAbilityTable";
+import { DccLevelButton, DccLevelUp, DccXpTarget } from "./DccLevelUp";
+import { DccPossessionRules } from "./DccEquipmentRules";
+import { DccOccupationHelp } from "./DccOccupationHelp";
+import { DccFunnelAlignment } from "./DccFunnelAlignment";
+import { Modal } from "./Modal";
+import { DccStartingLevel, DccOutfitter } from "./DccBuildCharacter";
+import type { DccAdvancement } from "@devils-toys/shared";
+import { dccAbilityModifier, isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
@@ -104,6 +128,7 @@ interface Character {
 }
 
 interface CharacterResponse {
+  dccAdvancement?: DccAdvancement;
   coreHeroCreation?: CoreHeroCreation;
   coreAdvancements?: CoreAdvancementGrant[];
   entryCatalogues?: Record<string, CharacterEntryOption[]>;
@@ -118,6 +143,7 @@ interface CharacterResponse {
   itemCatalogue: Record<string, CharacterItem[]>;
   viceCatalogue: CharacterVice[];
   /** Null where the system declares no creation, which leaves New character the only door. */
+  dccFunnel?: boolean;
   creationDefinition: ResolvedCreationDefinition | null;
 }
 
@@ -232,6 +258,11 @@ export function CharacterModal({
   traits: readonly ItemTrait[];
   onClose: () => void;
 }) {
+  const escapeRef = useDialogEscape(() => {
+    if (activeRule) setActiveRule(undefined);
+    else void keepAndClose();
+  });
+  const slotEscapeRef = useDialogEscape(() => setSlotDialogKey(undefined));
   const [characters, setCharacters] = useState<Character[]>([]);
   const [roomDefinition, setRoomDefinition] = useState<CharacterSheetDefinition>();
   const [contextChoices, setContextChoices] = useState<CharacterContextChoices>();
@@ -254,6 +285,7 @@ export function CharacterModal({
   const [roulettePending, setRoulettePending] = useState<CoreRoulettePending[]>([]);
   const [rouletteStatus, setRouletteStatus] = useState<string>();
   const spotlightRequest = useRef<{ key: string; id: string } | undefined>(undefined);
+  const [deleteTarget, setDeleteTarget] = useState<number | "drafts">();
   const [draftCharacterIds, setDraftCharacterIds] = useState<number[]>([]);
   const [pendingNameFocusId, setPendingNameFocusId] = useState<number>();
   /** Entry rows currently expanded for editing, as `${fieldKey}:${index}`. */
@@ -261,6 +293,15 @@ export function CharacterModal({
   const [slotDialogKey, setSlotDialogKey] = useState<string>();
   const [itemCatalogue, setItemCatalogue] = useState<Record<string, CharacterItem[]>>({});
   const [viceCatalogue, setViceCatalogue] = useState<CharacterVice[]>([]);
+  const [dccFunnel, setDccFunnel] = useState(false);
+  const [dccAdvancement, setDccAdvancement] = useState<DccAdvancement>();
+  const [instafunnelLevel, setInstafunnelLevel] = useState<1 | 2>();
+  const savedSurvivor = useRef<number | undefined>(undefined);
+  const [dccLevelOpen, setDccLevelOpen] = useState(false);
+  const [dccSheetView, setDccSheetView] = useState(false);
+  const [dccCreateMenu, setDccCreateMenu] = useState<"new" | "blank">();
+  const [dccStartingOpen, setDccStartingOpen] = useState<"mode" | "manual" | "random" | "instafunnel">();
+  const [manualLevel, setManualLevel] = useState<0 | 1 | 2>();
   const [creationDefinition, setCreationDefinition] = useState<ResolvedCreationDefinition | null>(null);
   const [coreHeroCreation, setCoreHeroCreation] = useState(initialCoreHeroCreation);
   const [coreBuildOpen, setCoreBuildOpen] = useState<"entry" | "roster" | undefined>(
@@ -286,6 +327,7 @@ export function CharacterModal({
   // The sheet covers the room's log, so a roll made from it reports back here.
   const [rolled, setRolled] = useState("");
   const [rulesMarkdown, setRulesMarkdown] = useState("");
+  const [requestedRulesRoom, setRequestedRulesRoom] = useState<number>();
   const [rulesLoading, setRulesLoading] = useState(true);
   const [rulesError, setRulesError] = useState("");
   const [activeRule, setActiveRule] = useState<ActiveRule>();
@@ -293,9 +335,19 @@ export function CharacterModal({
   useEffect(() => setFolioEdits(new Set()), [selectedId]);
   const [editingMaximumSectionId, setEditingMaximumSectionId] = useState<string>();
   const activeRuleRef = useRef<HTMLDivElement>(null);
+  const rulePopoverRef = useRef<HTMLDivElement>(null);
   const firstMaximumInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const autosaveTimerRef = useRef<number | undefined>(undefined);
+  const pendingDraftRef = useRef<
+    | {
+        character: Character;
+        name: string;
+        sheet: Record<string, unknown>;
+        promise: Promise<boolean>;
+      }
+    | undefined
+  >(undefined);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const pendingSaveCountRef = useRef(0);
   const unsavedChangesRef = useRef(false);
@@ -310,10 +362,19 @@ export function CharacterModal({
   const selected = characters.find((character) => character.id === selectedId);
   const pendingRoulette = roulettePending.find(({ characterId }) => characterId === selectedId);
   const definition = selected?.sheetDefinition ?? roomDefinition;
+  const playFields = definition?.layout?.kind === "rails" ? definition.layout.playFields : undefined;
+  const [shoppingId, setShoppingId] = useState<number>();
+  const [editingSheet, setEditingSheet] = useState(false);
   const building = characters.find((character) => character.id === buildingId);
-  const canEdit = Boolean(
+  const canWrite = Boolean(
     selected && selected.id === draftCharacterId && !readOnly && canEditCharacter({ accountId, role }, selected)
   );
+  const canEdit = canWrite && (!playFields || editingSheet);
+  const pendingAlignment = canWrite && dccAdvancement && Boolean(selected?.sheet.dccPendingAlignment);
+  const buildLevel = canWrite && dccAdvancement ? selected?.sheet.dccBuildLevel : undefined;
+  const buildingDcc = buildLevel === 0 || buildLevel === 1 || buildLevel === 2;
+  const buildClass =
+    (buildLevel === 1 || buildLevel === 2) && Number(selected?.sheet.level) < buildLevel && !pendingAlignment;
   // Off in every room whose system does not offer tags, which is most of them.
   const roomTags = useRoomTags(roomId, revision);
   // Rolling is narrower than editing: a character's attacks are their player's,
@@ -324,6 +385,9 @@ export function CharacterModal({
   const coreRules = system === "outgunned" && (!selected?.ruleContext || selected.ruleContext.profile === "core");
   const coreRoulette = coreRouletteSection(system, selected?.ruleContext?.profile, definition);
   const leftForDead = coreRoulette && sheet["left-for-dead"] === true;
+  const sheetClasses = roomDefinition?.sections
+    .flatMap((section) => section.fields)
+    .find((field) => field.key === "class")?.options;
   const showAlternateCreation = !readOnly && Boolean(roomDefinition) && !coreHeroCreation;
   const coreResources = coreRules && definition ? coreResourceCounts(definition, sheet) : undefined;
   const coreAdvancement = coreRules && coreHeroCreation && coreResources?.adrenaline !== undefined;
@@ -334,9 +398,10 @@ export function CharacterModal({
     !readOnly && selected && selected.ownerAccountId === accountId && selected.id !== activeId
   );
   const canClaim = Boolean(!readOnly && selected && selected.ownerAccountId === null && role === "player");
+  const canDelete = !readOnly && role === "gm";
   const canMoveToPool = Boolean(!readOnly && selected && role === "gm" && selected.ownerAccountId !== null);
   const hasChanges = Boolean(
-    selected && canEdit && (name !== selected.name || JSON.stringify(sheet) !== JSON.stringify(selected.sheet))
+    selected && canWrite && (name !== selected.name || JSON.stringify(sheet) !== JSON.stringify(selected.sheet))
   );
   unsavedChangesRef.current = hasChanges;
   selectedIdRef.current = selectedId;
@@ -382,6 +447,8 @@ export function CharacterModal({
       setPartyLabel(result.partyLabel);
       setItemCatalogue(result.itemCatalogue);
       setViceCatalogue(result.viceCatalogue);
+      setDccFunnel(Boolean(result.dccFunnel));
+      setDccAdvancement(result.dccAdvancement);
       setCreationDefinition(result.creationDefinition);
       setCoreHeroCreation(result.coreHeroCreation);
       setCoreAdvancements(result.coreAdvancements ?? []);
@@ -408,9 +475,23 @@ export function CharacterModal({
     load(undefined, true).catch((cause: Error) => setError(cause.message));
   }, [revision]);
 
+  const needsRules = Boolean(
+    (activeRule && !activeRule.id.startsWith("inline-")) ||
+    building ||
+    coreBuildOpen ||
+    pendingAlignment ||
+    dccLevelOpen ||
+    buildClass
+  );
   useEffect(() => {
-    let current = true;
+    if (needsRules) setRequestedRulesRoom(roomId);
+  }, [needsRules, roomId]);
+
+  useEffect(() => {
+    setRulesMarkdown("");
     setRulesLoading(true);
+    if (requestedRulesRoom !== roomId) return;
+    let current = true;
     setRulesError("");
     api<string>(`/api/rooms/${roomId}/rules`)
       .then((markdown) => current && setRulesMarkdown(markdown))
@@ -419,7 +500,7 @@ export function CharacterModal({
     return () => {
       current = false;
     };
-  }, [roomId]);
+  }, [requestedRulesRoom, roomId]);
 
   useEffect(() => {
     const previous = draftSourceRef.current;
@@ -445,6 +526,7 @@ export function CharacterModal({
 
   useEffect(() => {
     setEditingMaximumSectionId(undefined);
+    setEditingSheet(false);
     setAvatarName("");
     setAvatarProfile("");
     setOpenEntries(new Set());
@@ -454,6 +536,8 @@ export function CharacterModal({
     setSpotlightStatus(undefined);
     setRouletteStatus(undefined);
     setAdvancementOpen(false);
+    setDccLevelOpen(false);
+    setDccSheetView(false);
     setMilestoneLabel("");
   }, [roomId, selectedId]);
 
@@ -471,7 +555,7 @@ export function CharacterModal({
 
   useEffect(() => {
     window.clearTimeout(autosaveTimerRef.current);
-    if (!selected || !canEdit || !hasChanges || !name.trim()) return;
+    if (!selected || !canWrite || !hasChanges || !name.trim()) return;
     autosaveTimerRef.current = window.setTimeout(() => {
       void persistSnapshot(selected, name, sheet);
     }, 500);
@@ -490,18 +574,18 @@ export function CharacterModal({
     const dismiss = (event: PointerEvent) => {
       if (activeRuleRef.current && !activeRuleRef.current.contains(event.target as Node)) setActiveRule(undefined);
     };
-    const dismissWithKeyboard = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setActiveRule(undefined);
-    };
     document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("keydown", dismissWithKeyboard);
     return () => {
       document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("keydown", dismissWithKeyboard);
     };
   }, [activeRule?.id, activeRule?.pinned]);
 
-  async function createCharacter() {
+  async function createCharacter(
+    rollFunnel = false,
+    startingLevel?: 0 | 1 | 2,
+    blankClass?: string,
+    dccManual?: Record<string, string | number>
+  ) {
     if (busy || !(await persistCurrent())) return;
     setBusy(true);
     setError("");
@@ -510,6 +594,10 @@ export function CharacterModal({
         method: "POST",
         body: JSON.stringify({
           name: newCharacterName,
+          dccFunnel: rollFunnel || undefined,
+          dccBuildLevel: startingLevel,
+          dccManual,
+          sheet: blankClass ? { class: blankClass, level: blankClass === "zero" ? 0 : 1 } : undefined,
           ruleContext:
             newContext && newProfile
               ? {
@@ -523,10 +611,14 @@ export function CharacterModal({
               : undefined
         })
       });
-      setDraftCharacterIds((current) => [...current, result.character.id]);
+      if (!rollFunnel && startingLevel === undefined)
+        setDraftCharacterIds((current) => [...current, result.character.id]);
+      setDccStartingOpen(undefined);
+      setManualLevel(undefined);
+      setDccCreateMenu(undefined);
       await load(result.character.id);
       // The name is a placeholder, so hand the caret straight to it.
-      setPendingNameFocusId(result.character.id);
+      if (!rollFunnel && startingLevel === undefined) setPendingNameFocusId(result.character.id);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -791,9 +883,18 @@ export function CharacterModal({
   }
 
   function setField(key: string, value: unknown) {
-    editVersionRef.current += 1;
-    setError("");
-    setSheet((current) => ({ ...current, [key]: value }));
+    const updates: Record<string, unknown> = { [key]: value };
+    if (dccAdvancement && isDccAbility(key))
+      updates[key + "Modifier"] = dccAbilityModifier(value, dccAdvancement.modifiers) ?? "";
+    if (
+      dccAdvancement &&
+      key === "luck" &&
+      dccInteger(selected?.sheet.startingLuck) === undefined &&
+      (dccInteger(sheet.startingLuck) === undefined || sheet.startingLuck === sheet.luck)
+    ) {
+      updates.startingLuck = dccInteger(selected?.sheet.luck) ?? value;
+    }
+    setFields(updates);
   }
 
   function setFields(updates: Record<string, unknown>) {
@@ -847,7 +948,7 @@ export function CharacterModal({
   }
 
   function addEntry(field: CharacterSheetDefinition["sections"][number]["fields"][number]) {
-    const entries = readEntries(sheet[field.key]);
+    const entries = readEntries(sheet[field.key], Boolean(dccAdvancement) && field.key === "spells");
     setField(field.key, appendEntry(entries));
     openEntry(field.key, entries.length);
   }
@@ -1014,6 +1115,9 @@ export function CharacterModal({
   }
 
   function persistSnapshot(character: Character, nextName: string, nextSheet: Record<string, unknown>) {
+    const pending = pendingDraftRef.current;
+    if (pending?.character === character && pending.name === nextName && pending.sheet === nextSheet)
+      return pending.promise;
     pendingSaveCountRef.current += 1;
     const operation = saveChainRef.current.then(async () => {
       try {
@@ -1065,15 +1169,17 @@ export function CharacterModal({
         return false;
       } finally {
         pendingSaveCountRef.current -= 1;
+        if (pendingDraftRef.current?.promise === operation) pendingDraftRef.current = undefined;
       }
     });
+    pendingDraftRef.current = { character, name: nextName, sheet: nextSheet, promise: operation };
     saveChainRef.current = operation.then(() => undefined);
     return operation;
   }
 
   async function persistCurrent() {
     window.clearTimeout(autosaveTimerRef.current);
-    if (!selected || !canEdit) {
+    if (!selected || !canWrite) {
       await saveChainRef.current;
       return true;
     }
@@ -1155,21 +1261,11 @@ export function CharacterModal({
 
   async function requestClose() {
     if (busy) return;
-    if (draftCharacterIds.length === 0) {
-      await keepAndClose();
-      return;
-    }
+    if (canDelete && draftCharacterIds.length) setDeleteTarget("drafts");
+    else await keepAndClose();
+  }
 
-    const draftName =
-      draftCharacterIds.length === 1
-        ? characters.find((character) => character.id === draftCharacterIds[0])?.name
-        : undefined;
-    const message =
-      draftCharacterIds.length === 1
-        ? `Discard ${draftName ?? "this new character"}? The character will be deleted.`
-        : `Discard ${draftCharacterIds.length} new characters? They will be deleted.`;
-    if (!window.confirm(message)) return;
-
+  async function discardDrafts(confirmation: string) {
     window.clearTimeout(autosaveTimerRef.current);
     await saveChainRef.current;
     setBusy(true);
@@ -1178,7 +1274,10 @@ export function CharacterModal({
     let discardError = "";
     for (const characterId of draftCharacterIds) {
       try {
-        await api(`/api/rooms/${roomId}/characters/${characterId}`, { method: "DELETE" });
+        await api(`/api/rooms/${roomId}/characters/${characterId}`, {
+          method: "DELETE",
+          body: JSON.stringify({ confirmation })
+        });
       } catch (cause) {
         remainingDraftIds.push(characterId);
         discardError ||= (cause as Error).message;
@@ -1201,9 +1300,61 @@ export function CharacterModal({
   const visibleElsewhere = showAllCharacters
     ? roster.elsewhere
     : roster.elsewhere.filter((character) => character.id === selectedId);
-  const activeRuleExcerpt = activeRule ? findRuleExcerpt(rulesMarkdown, activeRule.query) : "";
-  const activeRuleAnchorId = activeRule ? findRuleAnchorId(rulesMarkdown, activeRule.query) : "";
-  const sections = definition?.sections ?? [];
+  const ruleQuery = activeRule?.id.startsWith("inline-") ? undefined : activeRule?.query;
+  const activePower = dccAdvancement && clericPowers.find((power) => activeRule?.id === `field-${power.key}`);
+  const referenceHeading = activePower?.heading ?? ruleQuery;
+  const activeRuleExcerpt = useMemo(
+    () =>
+      activePower?.entry.exec(rulesMarkdown)?.[1].trim() ??
+      (referenceHeading ? findRuleExcerpt(rulesMarkdown, referenceHeading) : ""),
+    [activePower, rulesMarkdown, referenceHeading]
+  );
+  const activeRuleAnchorId = useMemo(
+    () => (referenceHeading ? findRuleAnchorId(rulesMarkdown, referenceHeading) : ""),
+    [rulesMarkdown, referenceHeading]
+  );
+
+  useLayoutEffect(() => {
+    const anchor = activeRuleRef.current;
+    const popover = rulePopoverRef.current;
+    const modal = anchor?.closest<HTMLElement>(".character-modal");
+    if (!anchor || !popover || !modal) return;
+    const header = modal.querySelector(":scope > header");
+
+    const positionPopover = () => {
+      const anchorBounds = anchor.getBoundingClientRect();
+      const modalBounds = modal.getBoundingClientRect();
+      const inset = 8;
+      const gap = 6;
+      const left = modalBounds.left + modal.clientLeft + inset;
+      const right = left + modal.clientWidth - 2 * inset;
+      const top = (header?.getBoundingClientRect().bottom ?? modalBounds.top) + inset;
+      const bottom = modalBounds.top + modal.clientTop + modal.clientHeight - inset;
+
+      popover.style.maxWidth = `${right - left}px`;
+      const width = popover.offsetWidth;
+      popover.style.left = `${Math.max(left, Math.min(anchorBounds.right - width, right - width)) - anchorBounds.left}px`;
+      popover.style.visibility = anchorBounds.bottom <= top || anchorBounds.top >= bottom ? "hidden" : "visible";
+
+      const below = Math.max(0, bottom - anchorBounds.bottom - gap);
+      const above = Math.max(0, anchorBounds.top - top - gap);
+      popover.style.maxHeight = "";
+      const openAbove = popover.offsetHeight > below && above > below;
+      popover.style.maxHeight = `${openAbove ? above : below}px`;
+      popover.style.top = `${openAbove ? -gap - popover.offsetHeight : anchorBounds.height + gap}px`;
+    };
+
+    positionPopover();
+    modal.addEventListener("scroll", positionPopover, { passive: true });
+    const observer = new ResizeObserver(positionPopover);
+    observer.observe(modal);
+    return () => {
+      modal.removeEventListener("scroll", positionPopover);
+      observer.disconnect();
+    };
+  }, [activeRule?.id, activeRule?.query, activeRule?.pinned, activeRuleExcerpt, rulesLoading, rulesError]);
+  const compactDcc = dccAdvancement && definition?.layout?.kind === "rails";
+  const { sections, fullWidthEntries } = sheetEntryLayout(definition, Boolean(compactDcc), sheet);
   /**
    * The rail arrangement a sheet asked for, resolved to the lookups the render
    * needs. `placed` is everything spoken for elsewhere, so the middle column is
@@ -1215,12 +1366,14 @@ export function CharacterModal({
     const left = new Set(layout.left ?? []);
     const feature = new Set(layout.feature ?? []);
     const right = new Set(layout.right?.sections ?? []);
+    const header = sections.find((section) => section.id === layout.headerSection);
     return {
+      header,
       left,
       feature,
       right,
       lists: new Set(layout.right?.lists ?? []),
-      placed: new Set([...left, ...feature, ...right])
+      placed: new Set([...left, ...feature, ...right, ...(header ? [header.id] : [])])
     };
   })();
   const folio = definition?.layout?.kind === "folio" ? definition.layout : undefined;
@@ -1251,7 +1404,7 @@ export function CharacterModal({
     field: CharacterSheetDefinition["sections"][number]["fields"][number],
     editable = canEdit
   ) {
-    const entries = readEntries(sheet[field.key]);
+    const entries = readEntries(sheet[field.key], Boolean(dccAdvancement) && field.key === "spells");
     const singular = singularLabel(field.label);
     const setEntries = (next: CharacterEntry[]) => setField(field.key, next);
 
@@ -1283,10 +1436,30 @@ export function CharacterModal({
         {entries.map((entry, index) => {
           const name = entryName(entry, index, singular);
           const editing = editable && openEntries.has(entryHandle(field.key, index));
+          const sheetSpell = dccAdvancement && field.key === "spells";
           if (!editing) {
             return (
               <article className="character-entry character-entry-locked" key={index}>
-                <strong>{name}</strong>
+                {sheetSpell ? (
+                  <DccSheetSpell
+                    index={index}
+                    key={name}
+                    name={name}
+                    note={entry.text}
+                    characterClass={sheet.class}
+                    lostForDay={entry.lostForDay}
+                    onLostChange={
+                      canWrite && !busy
+                        ? (lostForDay) => setEntries(updateEntry(entries, index, { lostForDay }))
+                        : undefined
+                    }
+                    markdown={rulesMarkdown}
+                    loading={rulesLoading}
+                    requestRules={() => setRequestedRulesRoom(roomId)}
+                  />
+                ) : (
+                  <strong>{name}</strong>
+                )}
                 {editable && (
                   <button
                     type="button"
@@ -1298,7 +1471,7 @@ export function CharacterModal({
                     <Pencil aria-hidden="true" />
                   </button>
                 )}
-                {entry.text.trim() && <p>{entry.text}</p>}
+                {!sheetSpell && entry.text.trim() && <p>{entry.text}</p>}
               </article>
             );
           }
@@ -1353,7 +1526,7 @@ export function CharacterModal({
   }
 
   /** The book icon and its popover, shared by rule-backed sections and slot lists. */
-  function renderRuleHelp(id: string, query: string) {
+  function renderRuleHelp(id: string, query: string, body?: import("react").ReactNode) {
     const tooltipId = `character-rule-${id}`;
     const isActive = activeRule?.id === id;
     return (
@@ -1381,13 +1554,14 @@ export function CharacterModal({
         {isActive && (
           <div
             className={`character-rule-popover${activeRule.pinned ? " pinned" : ""}`}
+            ref={rulePopoverRef}
             id={tooltipId}
             role={activeRule.pinned ? "dialog" : "tooltip"}
             aria-label={activeRule.pinned ? `${query} rules` : undefined}
             aria-live="polite"
           >
             <header>
-              {activeRule.pinned && activeRuleAnchorId ? (
+              {!body && activeRule.pinned && activeRuleAnchorId ? (
                 <a
                   className="character-rule-jump"
                   href={rulesAnchorPath(system, roomId, activeRuleAnchorId)}
@@ -1404,15 +1578,16 @@ export function CharacterModal({
               <span>{activeRule.pinned ? "Pinned · click outside to close" : "Click to keep open"}</span>
             </header>
             <div className="character-rule-content markdown">
-              {rulesLoading ? (
-                <p>Loading rules…</p>
-              ) : rulesError ? (
-                <p className="form-error">Rules unavailable: {rulesError}</p>
-              ) : activeRuleExcerpt ? (
-                <RulesMarkdown markdown={activeRuleExcerpt} idPrefix={tooltipId} />
-              ) : (
-                <p>No matching rule section.</p>
-              )}
+              {body ??
+                (rulesLoading ? (
+                  <p>Loading rules…</p>
+                ) : rulesError ? (
+                  <p className="form-error">Rules unavailable: {rulesError}</p>
+                ) : activeRuleExcerpt ? (
+                  <RulesMarkdown markdown={activeRuleExcerpt} idPrefix={tooltipId} />
+                ) : (
+                  <p>No matching rule section.</p>
+                ))}
             </div>
           </div>
         )}
@@ -1420,8 +1595,8 @@ export function CharacterModal({
     );
   }
 
-  function renderEditToggle(key: string, label: string) {
-    if (!folio || !canEdit) return null;
+  function renderEditToggle(key: string, label: string, allowed = Boolean(folio && canEdit)) {
+    if (!allowed) return null;
     const editing = folioEdits.has(key);
     return (
       <button
@@ -1462,54 +1637,146 @@ export function CharacterModal({
     if (section === coreRoulette && leftForDead) {
       return <LeftForDead key={section.id} busy={busy} onReturn={canEdit ? bringHeroBack : undefined} />;
     }
-    const fields = visibleRouletteFields(section, coreRoulette);
+    const dccScores = dccAdvancement && section.id === "abilities";
+    const fields = visibleRouletteFields(section, coreRoulette).filter((field) => {
+      if (dccAdvancement && (field.key === "title" || field.key === "birthAugurModifier")) return false;
+      return (
+        !dccScores || (field.key !== "startingLuck" && !isDccAbility(field.key) && !isDccAbilityModifier(field.key))
+      );
+    });
+    const notesSection = Boolean(
+      dccAdvancement && section.id === "notes" && fields.some((field) => field.key === "characterNotes")
+    );
     const hideResourceTitle =
       outgunnedFolio &&
       section.id === "resources" &&
       fields.some(({ key }) => key === "spotlight") &&
       fields.some(({ key }) => key === "adrenaline");
-    const hideHeader = section.hideHeader || hideResourceTitle;
+    const hideHeader = section === rails?.header || section.hideHeader || hideResourceTitle;
+    const sharedStatsEdit = outgunnedFolio && folio.stats.includes(section.id);
+    const headingAttribute =
+      sharedStatsEdit &&
+      !hideHeader &&
+      fields.find((field) => field.key === section.id && field.kind === "number" && field.meter?.shape === "diamond");
+    const cylinderRulesField =
+      section.hideHeader &&
+      fields.length === 1 &&
+      fields[0].kind === "number" &&
+      fields[0].meter?.presentation === "cylinder"
+        ? fields[0]
+        : undefined;
     const identitySection = folio?.identity === section.id;
-    const sectionEditing = !folio || folioEdits.has(`section:${section.id}`);
+    const sectionEditing = !folio || folioEdits.has(sharedStatsEdit ? "stats" : `section:${section.id}`);
     const sectionCanEdit = canEdit && sectionEditing;
     const editingMaxima = editingMaximumSectionId === section.id;
     const entriesField = section.fields.find((field) => field.kind === "entries" || field.kind === "vices");
+
+    function renderMeter(field: CharacterFieldDefinition, editing: boolean, query = rulesQueryForField(field)) {
+      const meter = field.meter!;
+      return (
+        <SheetMeter
+          key={`${selectedId}:${field.key}`}
+          soundUrl={
+            meter.spinSound ? `/api/rooms/${roomId}/system-sounds/${encodeURIComponent(meter.spinSound)}` : undefined
+          }
+          cylinderControls={
+            meter.presentation === "cylinder" && (
+              <>
+                {field === cylinderRulesField && renderRuleHelp(section.id, query ?? rulesQueryForSection(section))}
+                {renderEditToggle(`section:${section.id}`, section.label)}
+              </>
+            )
+          }
+          field={field}
+          id={`character-field-${section.id}-${field.key}`}
+          value={sheet[field.key]}
+          capacityValue={meterCapacityValue(field, definition, sheet)}
+          editing={editing}
+          canEdit={canEdit && !busy}
+          onCheck={
+            !readOnly &&
+            meter.check &&
+            !(coreRules && field.key === "lethalBullets" && (pendingRoulette || sheet["left-for-dead"] === true))
+              ? () => rollMeterCheck(field)
+              : undefined
+          }
+          onChange={(value) => setField(field.key, value)}
+        />
+      );
+    }
+
     return (
       <fieldset
         className={`character-rule-fieldset${section.layout === "meters" ? " character-meter-section" : ""}`}
-        aria-label={hideHeader ? section.label : undefined}
+        aria-label={hideHeader || headingAttribute ? section.label : undefined}
         data-section={section.id}
         key={section.id}
       >
-        {!hideHeader && (
-          <legend>
-            <span className="character-legend-title">
-              <span>{section.label}</span>
-              {entriesField && sectionCanEdit && (
-                <button
-                  type="button"
-                  className="character-legend-add"
-                  onClick={() =>
-                    entriesField.kind === "vices"
-                      ? setField(entriesField.key, [
-                          ...readVices(sheet[entriesField.key]),
-                          { name: "", triggers: "", satisfying: "" }
-                        ])
-                      : addEntry(entriesField)
-                  }
-                  aria-label={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
-                  title={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
-                >
-                  <Plus aria-hidden="true" />
-                </button>
+        {headingAttribute ? (
+          <div className="folio-attribute-heading">
+            <span>{section.label}</span>
+            <div className="folio-section-tools">
+              {renderRuleHelp(
+                `field-${headingAttribute.key}`,
+                rulesQueryForField(headingAttribute) ?? rulesQueryForSection(section)
               )}
-            </span>
-            <span className="folio-section-tools">
-              {!hasFieldRules(section) && renderRuleHelp(section.id, rulesQueryForSection(section))}
-              {!section.fields.every((field) => field.meter?.clickable) &&
-                renderEditToggle(`section:${section.id}`, section.label)}
-            </span>
-          </legend>
+              {renderMeter(headingAttribute, sectionCanEdit)}
+            </div>
+          </div>
+        ) : (
+          !hideHeader && (
+            <legend>
+              <span className="character-legend-title">
+                <span>{section.label}</span>
+                {entriesField && sectionCanEdit && (
+                  <button
+                    type="button"
+                    className="character-legend-add"
+                    onClick={() =>
+                      entriesField.kind === "vices"
+                        ? setField(entriesField.key, [
+                            ...readVices(sheet[entriesField.key]),
+                            { name: "", triggers: "", satisfying: "" }
+                          ])
+                        : addEntry(entriesField)
+                    }
+                    aria-label={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
+                    title={`Add ${singularLabel(entriesField.label).toLocaleLowerCase()}`}
+                  >
+                    <Plus aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+              <span className="folio-section-tools">
+                {notesSection
+                  ? renderEditToggle("field:characterNotes", "notes", canWrite && !editingSheet)
+                  : !hasFieldRules(section) && renderRuleHelp(section.id, rulesQueryForSection(section))}
+                {!notesSection &&
+                  !sharedStatsEdit &&
+                  !section.fields.every((field) => field.meter?.clickable) &&
+                  renderEditToggle(`section:${section.id}`, section.label)}
+              </span>
+            </legend>
+          )
+        )}
+        {dccScores && (
+          <DccAbilityTable
+            roomId={roomId}
+            order={dccAdvancement?.creation.abilityOrder}
+            modifiers={dccAdvancement?.modifiers}
+            sheet={sheet}
+            onChange={sectionCanEdit ? setField : undefined}
+            onAdjustLuck={
+              canWrite && !busy
+                ? (luck, startingLuck) =>
+                    setFields({
+                      luck,
+                      startingLuck,
+                      luckModifier: dccAbilityModifier(luck, dccAdvancement.modifiers) ?? ""
+                    })
+                : undefined
+            }
+          />
         )}
         {section.layout === "paired-current-max" ? (
           <div className="character-stat-table">
@@ -1591,17 +1858,89 @@ export function CharacterModal({
         ) : (
           <div className="character-sheet-fields">
             {fields.map((field) => {
+              if (field === headingAttribute) return null;
               if (field.kind === "entries") return renderEntriesField(field, sectionCanEdit);
               if (field.kind === "vices") return renderVicesField(field);
               const fieldCanEdit =
-                canEdit && (sectionEditing || (!identitySection && folioEdits.has(`field:${field.key}`)));
+                (notesSection &&
+                  field.key === "characterNotes" &&
+                  canWrite &&
+                  folioEdits.has("field:characterNotes")) ||
+                (canWrite && playFields?.includes(field.key)) ||
+                (canEdit && (sectionEditing || (!identitySection && folioEdits.has(`field:${field.key}`))));
+              if (dccAdvancement && field.key === "luckyRoll")
+                return <DccLuckySign key={field.key} sheet={sheet} onChange={fieldCanEdit ? setField : undefined} />;
+              if (dccAdvancement && !fieldCanEdit && isClassAbility(section.id, field.key)) {
+                return (
+                  <DccClassAbility
+                    key={field.key}
+                    section={section.id}
+                    fieldKey={field.key}
+                    label={field.label}
+                    value={sheet[field.key]}
+                    markdown={rulesMarkdown}
+                    loading={rulesLoading}
+                    requestRules={() => setRequestedRulesRoom(roomId)}
+                  />
+                );
+              }
               const fieldId = `character-field-${section.id}-${field.key}`;
               const selectedOption = field.options?.find((option) => option.value === sheet[field.key]);
-              const fieldQuery = selectedOption?.rulesQuery ?? selectedOption?.label ?? rulesQueryForField(field);
+              const clericPower = dccAdvancement && clericPowers.find((power) => power.key === field.key);
+              const fieldQuery =
+                selectedOption?.rulesQuery ?? selectedOption?.label ?? clericPower?.name ?? rulesQueryForField(field);
+              if (dccAdvancement && section === rails?.header && ["occupation", "level", "xp"].includes(field.key)) {
+                const numeric = field.kind === "number";
+                const isXp = field.key === "xp";
+                const value = String(sheet[field.key] ?? (isXp ? 0 : ""));
+                return (
+                  <div className="dcc-profile-stat" key={field.key}>
+                    <label htmlFor={fieldId}>{field.label}</label>
+                    <span
+                      className={
+                        field.key === "occupation" ? "dcc-profile-value dcc-occupation-with-book" : "dcc-profile-value"
+                      }
+                    >
+                      {fieldCanEdit ? (
+                        <input
+                          id={fieldId}
+                          type={field.kind}
+                          value={value}
+                          style={numeric ? { width: `${Math.max(value.length, 1) + 0.5}ch` } : undefined}
+                          onChange={(event) =>
+                            setField(
+                              field.key,
+                              numeric && event.target.value !== "" ? Number(event.target.value) : event.target.value
+                            )
+                          }
+                        />
+                      ) : (
+                        <output id={fieldId}>{value || "—"}</output>
+                      )}
+                      {isXp && !pendingAlignment && !buildingDcc && (
+                        <DccXpTarget sheet={sheet} thresholds={dccAdvancement.xp} />
+                      )}
+                      {field.key === "occupation" && (
+                        <DccOccupationHelp
+                          occupation={value}
+                          descriptions={dccAdvancement.creation.occupationDescriptions}
+                        />
+                      )}
+                    </span>
+                    {fieldQuery && renderRuleHelp(`field-${field.key}`, fieldQuery)}
+                  </div>
+                );
+              }
               return (
                 <div className={`character-sheet-field ${fieldWidthClass(field.kind)}`} key={field.key}>
                   <span className="character-field-label">
                     {!field.meter?.hideLabel && <label htmlFor={fieldId}>{field.label}</label>}
+                    {field.key === "occupation" && (
+                      <DccOccupationHelp
+                        occupation={sheet.occupation}
+                        descriptions={dccAdvancement?.creation.occupationDescriptions}
+                      />
+                    )}
                     {!readOnly && field.roll && (
                       <button
                         type="button"
@@ -1617,47 +1956,94 @@ export function CharacterModal({
                         <Dices aria-hidden="true" />
                       </button>
                     )}
-                    {fieldQuery && section.layout !== "meters" && (
+                    {fieldQuery && field !== cylinderRulesField && section.layout !== "meters" && (
                       <span className="folio-section-tools">
                         {renderRuleHelp(`field-${field.key}`, fieldQuery)}
                         {!identitySection &&
+                          !sharedStatsEdit &&
                           !field.meter?.clickable &&
                           renderEditToggle(`field:${field.key}`, field.label)}
                       </span>
                     )}
                   </span>
-                  {field.kind === "number" && field.meter ? (
-                    <SheetMeter
-                      key={`${selectedId}:${field.key}`}
-                      soundUrl={
-                        field.meter.spinSound
-                          ? `/api/rooms/${roomId}/system-sounds/${encodeURIComponent(field.meter.spinSound)}`
-                          : undefined
-                      }
-                      editControl={
-                        field.meter.presentation === "cylinder"
-                          ? renderEditToggle(`section:${section.id}`, section.label)
-                          : undefined
-                      }
-                      field={field}
+                  {field.key === "treasure" &&
+                    dccAdvancement &&
+                    canWrite &&
+                    selected &&
+                    !buildingDcc &&
+                    !pendingAlignment && (
+                      <button
+                        type="button"
+                        className="secondary-button dcc-treasure-shop"
+                        aria-haspopup="dialog"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (await persistCurrent()) setShoppingId(selected.id);
+                        }}
+                      >
+                        Shop
+                      </button>
+                    )}
+                  {dccAdvancement && field.key === "disapprovalRange" && !editingSheet ? (
+                    <DccDisapprovalTracker
                       id={fieldId}
                       value={sheet[field.key]}
-                      capacityValue={meterCapacityValue(field, definition, sheet)}
-                      editing={fieldCanEdit}
-                      canEdit={canEdit && !busy}
-                      onCheck={
-                        !readOnly &&
-                        field.meter.check &&
-                        !(
-                          coreRules &&
-                          field.key === "lethalBullets" &&
-                          (pendingRoulette || sheet["left-for-dead"] === true)
-                        )
-                          ? () => rollMeterCheck(field)
-                          : undefined
-                      }
-                      onChange={(value) => setField(field.key, value)}
+                      onChange={canWrite && !busy ? (value) => setField(field.key, value) : undefined}
                     />
+                  ) : dccAdvancement && field.key === "trainedWeapon" ? (
+                    <>
+                      <output id={fieldCanEdit ? undefined : fieldId} className="character-play-value">
+                        {trainedWeapons(sheet) || "�"}
+                      </output>
+                      {fieldCanEdit && (
+                        <label>
+                          Occupation weapon
+                          <input
+                            id={fieldId}
+                            value={String(sheet.trainedWeapon ?? "")}
+                            onChange={(event) => setField("trainedWeapon", event.target.value)}
+                          />
+                        </label>
+                      )}
+                      {fieldCanEdit && sheet.class === "cleric" && (
+                        <label>
+                          Deity weapons
+                          <input
+                            value={String(sheet.weaponTraining ?? "")}
+                            onChange={(event) => setField("weaponTraining", event.target.value)}
+                          />
+                        </label>
+                      )}
+                    </>
+                  ) : dccAdvancement && field.key === "criticalTable" ? (
+                    <span className="dcc-critical-value">
+                      {playFields && !fieldCanEdit ? (
+                        <output id={fieldId} className="character-play-value">
+                          {String(sheet[field.key] || "—")}
+                        </output>
+                      ) : (
+                        <input
+                          id={fieldId}
+                          value={String(sheet[field.key] ?? "")}
+                          disabled={!fieldCanEdit}
+                          onChange={(event) => setField(field.key, event.target.value)}
+                        />
+                      )}
+                      <DccCriticalTableBook value={sheet[field.key]} roomId={roomId} markdown={rulesMarkdown} />
+                    </span>
+                  ) : dccAdvancement &&
+                    section.id === "gear" &&
+                    ["equipment", "weapons"].includes(field.key) &&
+                    !fieldCanEdit ? (
+                    <div id={fieldId} className="character-play-value dcc-possession-rules">
+                      <DccPossessionRules value={String(sheet[field.key] || "—")} />
+                    </div>
+                  ) : playFields && !fieldCanEdit && !field.meter ? (
+                    <output id={fieldId} className="character-play-value">
+                      {selectedOption?.label || String(fieldDisplayValue(field, sheet[field.key]) ?? "") || "—"}
+                    </output>
+                  ) : field.kind === "number" && field.meter ? (
+                    renderMeter(field, fieldCanEdit, fieldQuery)
                   ) : field.kind === "checkbox" ? (
                     <input
                       id={fieldId}
@@ -1687,6 +2073,7 @@ export function CharacterModal({
                     </select>
                   ) : field.kind === "textarea" ? (
                     <textarea
+                      autoFocus={notesSection && field.key === "characterNotes" && !editingSheet}
                       id={fieldId}
                       value={String(sheet[field.key] ?? "")}
                       onChange={(event) => setField(field.key, event.target.value)}
@@ -1714,7 +2101,7 @@ export function CharacterModal({
             })}
           </div>
         )}
-        {section.layout === "meters" && (
+        {!cylinderRulesField && section.layout === "meters" && (
           <div className="character-meter-rules">
             {fields.map((field) => {
               const query = rulesQueryForField(field);
@@ -1722,7 +2109,7 @@ export function CharacterModal({
             })}
           </div>
         )}
-        {section.hideHeader && section.layout !== "meters" && (
+        {!cylinderRulesField && section.hideHeader && section.layout !== "meters" && (
           <div className="character-meter-rules">
             {renderRuleHelp(section.id, rulesQueryForSection(section))}
             {!section.fields.some((field) => field.meter?.presentation === "cylinder") &&
@@ -2053,6 +2440,7 @@ export function CharacterModal({
     const splitGear = system === "outgunned" && list.key === "inventory" && slots.length === 16;
     return (
       <div
+        ref={slotEscapeRef}
         className="modal-scrim character-slot-scrim"
         role="presentation"
         onMouseDown={(event) => {
@@ -2090,8 +2478,21 @@ export function CharacterModal({
     );
   }
 
+  const closeSheetButton = (
+    <button
+      type="button"
+      className="character-sheet-close"
+      aria-label="Close"
+      disabled={busy}
+      onClick={() => void keepAndClose()}
+    >
+      <X size={18} aria-hidden="true" />
+    </button>
+  );
+
   function renderProfile() {
     if (!selected) return null;
+    const titleParts = dccAdvancement && dccNameParts(sheet);
     return (
       <div className="character-profile">
         <div className={`character-portrait-frame${selected.portraitUrl ? " has-portrait" : ""}`}>
@@ -2130,21 +2531,84 @@ export function CharacterModal({
             </div>
           )}
         </div>
-        <div className="character-sheet-heading">
-          <label>
-            Character name
-            <input
-              ref={nameInputRef}
-              value={name}
-              onChange={(event) => changeName(event.target.value)}
-              disabled={!canEdit}
-            />
-          </label>
-          <p>
-            {selected.ownerUsername ? `Owned by ${selected.ownerUsername}` : "Unassigned room character"}
-            {selected.activeBy.length > 0 &&
-              ` · Active: ${selected.activeBy.map((item) => item.displayName).join(", ")}`}
-          </p>
+        <div className={`character-sheet-heading${rails?.header ? " character-profile-heading" : ""}`}>
+          <div className="character-sheet-actions">
+            {canWrite && dccAdvancement && !pendingAlignment && !buildingDcc && (
+              <DccLevelButton
+                sheet={sheet}
+                rules={dccAdvancement}
+                gm={role === "gm"}
+                editable={canWrite}
+                busy={busy}
+                onOpen={async () => {
+                  if (await persistCurrent()) setDccLevelOpen(true);
+                }}
+              />
+            )}
+            {canWrite && playFields && (
+              <button
+                type="button"
+                className={dccAdvancement ? "secondary-button" : "character-sheet-edit"}
+                aria-label={editingSheet ? "Done editing character sheet" : "Edit character sheet"}
+                aria-pressed={editingSheet}
+                onClick={async () => {
+                  if (editingSheet && !(await persistCurrent())) return;
+                  setEditingSheet(!editingSheet);
+                }}
+              >
+                {editingSheet ? <Check size={16} /> : <Pencil size={16} />}
+                {editingSheet ? "Done" : "Edit sheet"}
+              </button>
+            )}
+            {closeSheetButton}
+          </div>
+          {titleParts?.title ? (
+            canEdit ? (
+              <div className="dcc-name-editor">
+                <label>
+                  Character name
+                  <input ref={nameInputRef} value={name} onChange={(event) => changeName(event.target.value)} />
+                </label>
+                <label>
+                  Connecting text
+                  <input
+                    value={titleParts.connector}
+                    onChange={(event) => setField("titleConnector", event.target.value)}
+                  />
+                </label>
+                <div>
+                  <small>Class title (read-only)</small>
+                  <strong>{titleParts.title}</strong>
+                </div>
+              </div>
+            ) : (
+              <h2 className="dcc-sheet-name">{dccSheetName(name, sheet)}</h2>
+            )
+          ) : (
+            <label>
+              {!rails?.header && "Character name"}
+              <input
+                aria-label="Character name"
+                ref={nameInputRef}
+                value={name}
+                onChange={(event) => changeName(event.target.value)}
+                disabled={!canEdit}
+              />
+            </label>
+          )}
+          {rails?.header && renderSection(rails.header)}
+          {(pendingAlignment || buildingDcc) && dccSheetView && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (!(await persistCurrent())) return;
+                setEditingSheet(false);
+                setDccSheetView(false);
+              }}
+            >
+              {buildingDcc ? "Continue character builder" : "Choose alignment"}
+            </button>
+          )}
           {roomTags.enabled && (
             <TagField
               tags={roomTags.tagsOn("character", selected.id)}
@@ -2174,6 +2638,7 @@ export function CharacterModal({
 
   return createPortal(
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => {
@@ -2181,17 +2646,14 @@ export function CharacterModal({
       }}
     >
       <section className="modal modal-wide character-modal" role="dialog" aria-modal="true" aria-label="Characters">
-        <header>
-          <p className="eyebrow">Persistent company</p>
-          <h2>Characters</h2>
-          <button onClick={() => void keepAndClose()} aria-label="Close" disabled={busy}>
-            <X />
-          </button>
-        </header>
         {error && <p className="form-error character-error">{error}</p>}
         {rolled && <p className="character-rolled">{rolled}</p>}
         <div className="character-workspace">
           <aside className="character-index" aria-label="Available characters">
+            <div className="character-index-title">
+              <h2>Characters</h2>
+              {(!selected || !definition) && closeSheetButton}
+            </div>
             {characters.length === 0 && (
               <p>No compatible characters yet.{showAlternateCreation && " Create one below to begin."}</p>
             )}
@@ -2228,7 +2690,7 @@ export function CharacterModal({
                 ))}
               </details>
             )}
-            {showAlternateCreation && contextChoices && (
+            {showAlternateCreation && contextChoices && contextChoices.profiles.length > 1 && (
               <label>
                 New Hero rules
                 <select value={newProfile} disabled={busy} onChange={(event) => setNewProfile(event.target.value)}>
@@ -2244,7 +2706,12 @@ export function CharacterModal({
               <button
                 type="button"
                 className="character-index-create"
-                onClick={() => void createCharacter()}
+                onClick={() => {
+                  if (dccFunnel) {
+                    setError("");
+                    setDccCreateMenu("new");
+                  } else void createCharacter();
+                }}
                 disabled={busy}
               >
                 <Plus size={15} aria-hidden="true" />
@@ -2275,223 +2742,272 @@ export function CharacterModal({
             )}
           </aside>
           {selected && definition ? (
-            <form
-              className={`character-sheet${folio ? " folio-sheet" : ""}`}
-              onSubmit={(event) => event.preventDefault()}
-            >
-              {!coreHeroCreation && canEdit && selected.ruleContext && contextChoices && (
-                <CharacterRuleContextEditor
-                  context={selected.ruleContext}
-                  choices={contextChoices}
-                  lockedResolutions={selected.lockedResolutions}
-                  busy={busy}
-                  onSave={changeRuleContext}
-                />
-              )}
-              {selected.link && (
-                <div className="character-rule-context">
-                  <p>
-                    {selected.link.side === "avatar" ? selected.link.label : "Original character"} · Shares{" "}
-                    {selected.link.sharedFields
-                      .map(
-                        (key) =>
-                          definition.sections.flatMap((section) => section.fields).find((field) => field.key === key)
-                            ?.label ?? key
-                      )
-                      .join(", ")}{" "}
-                    with its linked sheet.
-                  </p>
-                  {(canEdit || readOnly) &&
-                    characters.some((character) => character.id === selected.link!.counterpartId) && (
-                      <button
-                        type="button"
+            <SheetRuleContext.Provider value={renderRuleHelp}>
+              <form
+                className={`character-sheet${compactDcc ? " dcc-compact-sheet" : ""}${folio ? " folio-sheet" : ""}${playFields ? " character-play-sheet" : ""}`}
+                onSubmit={(event) => event.preventDefault()}
+              >
+                {!coreHeroCreation && canEdit && selected.ruleContext && contextChoices && (
+                  <CharacterRuleContextEditor
+                    context={selected.ruleContext}
+                    choices={contextChoices}
+                    lockedResolutions={selected.lockedResolutions}
+                    busy={busy}
+                    onSave={changeRuleContext}
+                  />
+                )}
+                {selected.link && (
+                  <div className="character-rule-context">
+                    <p>
+                      {selected.link.side === "avatar" ? selected.link.label : "Original character"} · Shares{" "}
+                      {selected.link.sharedFields
+                        .map(
+                          (key) =>
+                            definition.sections.flatMap((section) => section.fields).find((field) => field.key === key)
+                              ?.label ?? key
+                        )
+                        .join(", ")}{" "}
+                      with its linked sheet.
+                    </p>
+                    {(canEdit || readOnly) &&
+                      characters.some((character) => character.id === selected.link!.counterpartId) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void selectCharacter(selected.link!.counterpartId)}
+                        >
+                          Open {selected.link.side === "real" ? selected.link.label : "original character"}
+                        </button>
+                      )}
+                  </div>
+                )}
+                {canEdit && !selected.link && linkChoices.length > 0 && (
+                  <details className="character-rule-context">
+                    <summary>Add linked sheet</summary>
+                    <p>
+                      Shared fields are edited once for both sheets. Other fields remain separate. Ownership changes
+                      apply to both sheets.
+                    </p>
+                    <label>
+                      Name
+                      <input
+                        value={avatarName}
+                        maxLength={80}
                         disabled={busy}
-                        onClick={() => void selectCharacter(selected.link!.counterpartId)}
+                        onChange={(event) => setAvatarName(event.target.value)}
+                      />
+                    </label>
+                    {contextChoices && (
+                      <label>
+                        Rules profile
+                        <select
+                          value={avatarProfile || newContext?.profile || ""}
+                          disabled={busy}
+                          onChange={(event) => setAvatarProfile(event.target.value)}
+                        >
+                          {contextChoices.profiles.map((profile) => (
+                            <option key={profile.id} value={profile.id}>
+                              {profile.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {linkChoices.map((choice) => (
+                      <button
+                        key={choice.modeId}
+                        type="button"
+                        disabled={busy || !avatarName.trim()}
+                        onClick={() => void createLinkedCharacter(choice.modeId)}
                       >
-                        Open {selected.link.side === "real" ? selected.link.label : "original character"}
+                        Create {choice.label}
+                      </button>
+                    ))}
+                  </details>
+                )}
+                {!folio && renderProfile()}
+                {(canMakeActive || canClaim || (canEdit && selected.creation && creationDefinition)) && (
+                  <div className="character-actions">
+                    {canEdit && selected.creation && creationDefinition && (
+                      <button type="button" onClick={() => void resumeBuild(selected.id)} disabled={busy}>
+                        <Dices size={16} /> Carry on with {creationDefinition.label.toLocaleLowerCase()}
                       </button>
                     )}
-                </div>
-              )}
-              {canEdit && !selected.link && linkChoices.length > 0 && (
-                <details className="character-rule-context">
-                  <summary>Add linked sheet</summary>
-                  <p>
-                    Shared fields are edited once for both sheets. Other fields remain separate. Ownership changes apply
-                    to both sheets.
-                  </p>
-                  <label>
-                    Name
-                    <input
-                      value={avatarName}
-                      maxLength={80}
-                      disabled={busy}
-                      onChange={(event) => setAvatarName(event.target.value)}
-                    />
-                  </label>
-                  {contextChoices && (
-                    <label>
-                      Rules profile
-                      <select
-                        value={avatarProfile || newContext?.profile || ""}
-                        disabled={busy}
-                        onChange={(event) => setAvatarProfile(event.target.value)}
-                      >
-                        {contextChoices.profiles.map((profile) => (
-                          <option key={profile.id} value={profile.id}>
-                            {profile.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {linkChoices.map((choice) => (
-                    <button
-                      key={choice.modeId}
-                      type="button"
-                      disabled={busy || !avatarName.trim()}
-                      onClick={() => void createLinkedCharacter(choice.modeId)}
-                    >
-                      Create {choice.label}
-                    </button>
-                  ))}
-                </details>
-              )}
-              {!folio && renderProfile()}
-              {(canMakeActive || canClaim || (canEdit && selected.creation && creationDefinition)) && (
-                <div className="character-actions">
-                  {canEdit && selected.creation && creationDefinition && (
-                    <button type="button" onClick={() => void resumeBuild(selected.id)} disabled={busy}>
-                      <Dices size={16} /> Carry on with {creationDefinition.label.toLocaleLowerCase()}
-                    </button>
-                  )}
-                  {canMakeActive && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        perform(`/api/rooms/${roomId}/active-character`, "PATCH", { characterId: selected.id })
-                      }
-                    >
-                      <Check size={16} /> Make active
-                    </button>
-                  )}
-                  {canClaim && (
-                    <button
-                      type="button"
-                      onClick={() => perform(`/api/rooms/${roomId}/characters/${selected.id}/claim`, "POST")}
-                    >
-                      <Check size={16} /> Claim & activate
-                    </button>
-                  )}
-                </div>
-              )}
-              {selected.warnings.length > 0 && (
-                <section className="character-warnings" aria-label="Rules warnings">
-                  <strong>Check the sheet</strong>
-                  {selected.warnings.map((warning) => (
-                    <p key={warning}>{warning}</p>
-                  ))}
-                </section>
-              )}
-              {folio ? (
-                <div className="folio-spread">
-                  <div className="folio-page folio-page-left">
-                    <div className="folio-wordmark">
-                      {folio.title}
-                      <span>HERO SHEET</span>
-                    </div>
-                    {renderProfile()}
-                    <div className="folio-left-columns">
-                      <div className="folio-stats">
-                        {folio.stats.flatMap((id) => sections.filter((s) => s.id === id)).map(renderSection)}
-                      </div>
-                      <div className="folio-main">
-                        {folio.main.flatMap((id) => sections.filter((s) => s.id === id)).map(renderSection)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="folio-page folio-page-right">
-                    <div className={`folio-aside${outgunnedFolio ? " outgunned-folio-aside" : ""}`}>
-                      {folioAside.map((id) => {
-                        const section = sections.find((s) => s.id === id);
-                        if (id === "resources" && section && folioCash) {
-                          return (
-                            <div className="outgunned-folio-resources" key={id}>
-                              {renderSection(section)}
-                              {renderSection(folioCash)}
-                            </div>
-                          );
+                    {canMakeActive && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          perform(`/api/rooms/${roomId}/active-character`, "PATCH", { characterId: selected.id })
                         }
-                        const list = definition.lists.find((list) => list.key === id);
-                        return section ? renderSection(section) : list ? renderList(list) : null;
-                      })}
-                    </div>
-                    {definition.lists.filter((list) => !folio.aside.includes(list.key)).map(renderList)}
+                      >
+                        <Check size={16} /> Make active
+                      </button>
+                    )}
+                    {canClaim && (
+                      <button
+                        type="button"
+                        onClick={() => perform(`/api/rooms/${roomId}/characters/${selected.id}/claim`, "POST")}
+                      >
+                        <Check size={16} /> Claim & activate
+                      </button>
+                    )}
                   </div>
-                  <div className={`folio-overflow${outgunnedFolio ? " outgunned-folio-overflow" : ""}`}>
-                    {folioOverflow.map(renderSection)}
+                )}
+                {selected.warnings.length > 0 && (
+                  <section className="character-warnings" aria-label="Rules warnings">
+                    <strong>Check the sheet</strong>
+                    {selected.warnings.map((warning) => (
+                      <p key={warning}>{warning}</p>
+                    ))}
+                  </section>
+                )}
+                {folio ? (
+                  <div className="folio-spread">
+                    <div className="folio-page folio-page-left">
+                      <div className="folio-wordmark">
+                        {folio.title}
+                        <span>HERO SHEET</span>
+                      </div>
+                      {renderProfile()}
+                      <div className="folio-left-columns">
+                        <div className="folio-stats">
+                          {outgunnedFolio && canEdit && folio.stats.length > 0 && (
+                            <div className="folio-stat-controls">
+                              {renderEditToggle("stats", "Attributes and Skills")}
+                            </div>
+                          )}
+                          {folio.stats.flatMap((id) => sections.filter((s) => s.id === id)).map(renderSection)}
+                        </div>
+                        <div className="folio-main">
+                          {folio.main.flatMap((id) => sections.filter((s) => s.id === id)).map(renderSection)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="folio-page folio-page-right">
+                      <div className={`folio-aside${outgunnedFolio ? " outgunned-folio-aside" : ""}`}>
+                        {folioAside.map((id) => {
+                          const section = sections.find((s) => s.id === id);
+                          if (id === "resources" && section && folioCash) {
+                            return (
+                              <div className="outgunned-folio-resources" key={id}>
+                                {renderSection(section)}
+                                {renderSection(folioCash)}
+                              </div>
+                            );
+                          }
+                          const list = definition.lists.find((list) => list.key === id);
+                          return section ? renderSection(section) : list ? renderList(list) : null;
+                        })}
+                      </div>
+                      {definition.lists.filter((list) => !folio.aside.includes(list.key)).map(renderList)}
+                    </div>
+                    <div className={`folio-overflow${outgunnedFolio ? " outgunned-folio-overflow" : ""}`}>
+                      {folioOverflow.map(renderSection)}
+                    </div>
                   </div>
-                </div>
-              ) : rails ? (
-                <>
-                  <div className="character-layout character-layout-monolith">
-                    <div className="character-layout-rail character-layout-left">
-                      {sections.filter((section) => rails.left.has(section.id)).map(renderSection)}
+                ) : rails ? (
+                  <>
+                    <div className="character-layout character-layout-monolith">
+                      <div className="character-layout-rail character-layout-left">
+                        {sections.filter((section) => rails.left.has(section.id)).map(renderSection)}
+                      </div>
+                      <div className="character-layout-main">
+                        {sections.filter((section) => !rails.placed.has(section.id)).map(renderSection)}
+                      </div>
+                      <div className="character-layout-talents">
+                        {sections.filter((section) => rails.feature.has(section.id)).map(renderSection)}
+                      </div>
+                      <div className="character-layout-rail character-layout-right">
+                        {definition.lists.filter((list) => rails.lists.has(list.key)).map(renderList)}
+                        {[...rails.right]
+                          .map((id) => sections.find((section) => section.id === id))
+                          .filter((section) => section !== undefined)
+                          .map(renderSection)}
+                      </div>
                     </div>
-                    <div className="character-layout-main">
-                      {sections.filter((section) => !rails.placed.has(section.id)).map(renderSection)}
-                    </div>
-                    <div className="character-layout-talents">
-                      {sections.filter((section) => rails.feature.has(section.id)).map(renderSection)}
-                    </div>
-                    <div className="character-layout-rail character-layout-right">
-                      {definition.lists.filter((list) => rails.lists.has(list.key)).map(renderList)}
-                      {sections.filter((section) => rails.right.has(section.id)).map(renderSection)}
-                    </div>
-                  </div>
-                  {definition.lists.filter((list) => !rails.lists.has(list.key)).map(renderList)}
-                </>
-              ) : (
-                <>
-                  {(statSections.length > 0 || compactSections.length > 0) && (
-                    <div className="character-section-band">
-                      {statSections.length > 0 && (
-                        <div className="character-band-stats">{statSections.map(renderSection)}</div>
-                      )}
-                      {compactSections.length > 0 && (
-                        <div className="character-band-compact">{compactSections.map(renderSection)}</div>
-                      )}
-                    </div>
-                  )}
-                  {wideSections.map(renderSection)}
-                  {definition.lists.map(renderList)}
-                </>
-              )}
-              {(canMoveToPool || canEdit) && (
-                <div className="character-actions character-actions-footer">
-                  {canMoveToPool && (
-                    <button
-                      type="button"
-                      onClick={() => perform(`/api/rooms/${roomId}/characters/${selected.id}/unassign`, "POST")}
-                    >
-                      <UserMinus size={16} /> Move to pool
-                    </button>
-                  )}
-                  {canEdit && (
-                    <button
-                      type="button"
-                      className="character-delete"
-                      onClick={() => {
-                        if (window.confirm(`Delete ${selected.name}? This cannot be undone.`))
-                          perform(`/api/rooms/${roomId}/characters/${selected.id}`, "DELETE");
-                      }}
-                    >
-                      <Trash2 size={16} /> Delete character
-                    </button>
-                  )}
-                </div>
-              )}
-            </form>
+                    {definition.lists.filter((list) => !rails.lists.has(list.key)).map(renderList)}
+                  </>
+                ) : (
+                  <>
+                    {(statSections.length > 0 || compactSections.length > 0) && (
+                      <div className="character-section-band">
+                        {statSections.length > 0 && (
+                          <div className="character-band-stats">{statSections.map(renderSection)}</div>
+                        )}
+                        {compactSections.length > 0 && (
+                          <div className="character-band-compact">{compactSections.map(renderSection)}</div>
+                        )}
+                      </div>
+                    )}
+                    {wideSections.map(renderSection)}
+                    {definition.lists.map(renderList)}
+                  </>
+                )}
+              </form>
+              {fullWidthEntries.map((field) => {
+                const section = (
+                  <section
+                    key={field.key}
+                    className="character-sheet character-workspace-section"
+                    aria-label={field.label}
+                  >
+                    <fieldset className="character-rule-fieldset">
+                      <legend>
+                        <span>{field.label}</span>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="character-legend-add"
+                            aria-label={`Add ${singularLabel(field.label).toLowerCase()}`}
+                            onClick={() => addEntry(field)}
+                          >
+                            <Plus aria-hidden="true" />
+                          </button>
+                        )}
+                        {field.key === "spells" && <SpellbookToggle />}
+                      </legend>
+                      {renderEntriesField(field)}
+                    </fieldset>
+                  </section>
+                );
+                return dccAdvancement && field.key === "spells" ? (
+                  <DccSpellbook
+                    key={selected.id}
+                    count={readEntries(sheet.spells).length}
+                    requestRules={() => setRequestedRulesRoom(roomId)}
+                  >
+                    {section}
+                  </DccSpellbook>
+                ) : (
+                  section
+                );
+              })}
+              <footer className="character-actions character-actions-footer">
+                {canMoveToPool && (
+                  <button
+                    type="button"
+                    onClick={() => perform(`/api/rooms/${roomId}/characters/${selected.id}/unassign`, "POST")}
+                  >
+                    <UserMinus size={16} /> Move to pool
+                  </button>
+                )}
+                <small className="character-ownership">
+                  {selected.ownerUsername ? `Owned by ${selected.ownerUsername}` : "Unassigned room character"}
+                  {selected.activeBy.length > 0 &&
+                    ` · Active: ${selected.activeBy.map((item) => item.displayName).join(", ")}`}
+                </small>
+                {canDelete && (
+                  <button
+                    type="button"
+                    className="character-delete"
+                    disabled={busy}
+                    onClick={() => setDeleteTarget(selected.id)}
+                  >
+                    <Trash2 size={16} /> Delete character
+                  </button>
+                )}
+              </footer>
+            </SheetRuleContext.Provider>
           ) : (
             <div className="character-empty">
               <p className="eyebrow">First join</p>
@@ -2509,8 +3025,282 @@ export function CharacterModal({
           )}
         </div>
       </section>
+      {canDelete && deleteTarget !== undefined && (deleteTarget === "drafts" || deleteTarget === selected?.id) && (
+        <CharacterDeleteDialog
+          key={deleteTarget}
+          target={
+            deleteTarget === "drafts"
+              ? characters
+                  .filter((character) => draftCharacterIds.includes(character.id))
+                  .map((character) => character.name)
+                  .join(", ")
+              : selected!.name
+          }
+          onCancel={() => setDeleteTarget(undefined)}
+          onConfirm={(confirmation) => {
+            setDeleteTarget(undefined);
+            if (deleteTarget === "drafts") void discardDrafts(confirmation);
+            else void perform(`/api/rooms/${roomId}/characters/${deleteTarget}`, "DELETE", { confirmation });
+          }}
+        />
+      )}
       {renderSlotDialog()}
       {coreBuilder}
+      {instafunnelLevel && dccAdvancement?.creation.instafunnel && (
+        <DccInstafunnel
+          level={instafunnelLevel}
+          roomId={roomId}
+          messages={dccAdvancement.creation.instafunnel}
+          onClose={() => setInstafunnelLevel(undefined)}
+          onPromote={async (survivor) => {
+            if (!(await persistCurrent())) throw new Error("Save the current sheet before promoting the survivor.");
+            if (savedSurvivor.current === undefined) {
+              const result = await api<{ character: Character }>(`/api/rooms/${roomId}/characters`, {
+                method: "POST",
+                body: JSON.stringify({
+                  name: String(survivor.occupation),
+                  sheet: survivor
+                })
+              });
+              savedSurvivor.current = result.character.id;
+            }
+            await load(savedSurvivor.current);
+            setInstafunnelLevel(undefined);
+          }}
+        />
+      )}
+      {dccCreateMenu && (
+        <Modal
+          title={dccCreateMenu === "new" ? "New character" : "Choose a blank sheet"}
+          showEyebrow={false}
+          onClose={() => {
+            if (!busy) setDccCreateMenu(undefined);
+          }}
+        >
+          <div className="dcc-create-menu">
+            {dccCreateMenu === "new" ? (
+              <>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => void createCharacter(true)}
+                >
+                  Roll level 0 character
+                </button>
+                {dccFunnel && dccAdvancement?.creation.instafunnel && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() => {
+                      setDccCreateMenu(undefined);
+                      savedSurvivor.current = undefined;
+                      setDccStartingOpen("instafunnel");
+                    }}
+                  >
+                    Instafunnel™
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setDccCreateMenu(undefined);
+                    setDccStartingOpen("mode");
+                  }}
+                >
+                  Build a character wizard (or thief)
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => setDccCreateMenu("blank")}
+                >
+                  Create a blank character sheet
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => void createCharacter(false, undefined, "zero")}
+                >
+                  Level 0
+                </button>
+                {Object.keys(dccAdvancement?.classes ?? {})
+                  .filter((key) => !sheetClasses || sheetClasses.some((option) => option.value === key))
+                  .map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className="secondary-button"
+                      disabled={busy}
+                      onClick={() => void createCharacter(false, undefined, key)}
+                    >
+                      {sheetClasses?.find((option) => option.value === key)?.label ??
+                        key[0].toUpperCase() + key.slice(1)}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setError("");
+                    setDccCreateMenu("new");
+                  }}
+                >
+                  Back
+                </button>
+              </>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </div>
+        </Modal>
+      )}
+      {dccStartingOpen === "mode" && (
+        <Modal title="Build a character" showEyebrow={false} onClose={() => setDccStartingOpen(undefined)}>
+          <div className="dcc-create-menu">
+            <button type="button" className="secondary-button" onClick={() => setDccStartingOpen("manual")}>
+              Manual
+            </button>
+            <button type="button" className="secondary-button" onClick={() => setDccStartingOpen("random")}>
+              Random
+            </button>
+          </div>
+        </Modal>
+      )}
+      {dccStartingOpen === "manual" && manualLevel !== undefined && (
+        <DccManualBuild
+          roomId={roomId}
+          level={manualLevel}
+          busy={busy}
+          error={error}
+          onClose={() => setManualLevel(undefined)}
+          onCreate={(answers) => void createCharacter(false, manualLevel, undefined, answers)}
+        />
+      )}
+      {dccStartingOpen && dccStartingOpen !== "mode" && manualLevel === undefined && (
+        <DccStartingLevel
+          levelZero={dccStartingOpen !== "instafunnel"}
+          busy={busy}
+          error={error}
+          levelOne={Boolean(dccAdvancement && Object.values(dccAdvancement.classes).every((cls) => cls.startingGold))}
+          levelTwo={Boolean(
+            dccAdvancement &&
+            Object.values(dccAdvancement.classes).every((cls) => cls.startingGold?.levelTwoBonus !== undefined)
+          )}
+          onStart={(level) => {
+            if (dccStartingOpen === "instafunnel") {
+              setDccStartingOpen(undefined);
+              if (level !== 0) setInstafunnelLevel(level);
+            } else if (dccStartingOpen === "manual") setManualLevel(level);
+            else void createCharacter(false, level);
+          }}
+          onClose={() => {
+            if (!busy) setDccStartingOpen(dccStartingOpen === "instafunnel" ? undefined : "mode");
+          }}
+        />
+      )}
+      {selected && dccAdvancement && pendingAlignment && (
+        <DccFunnelAlignment
+          key={selected.id}
+          name={name === newCharacterName ? "" : name}
+          onNameChange={(value) => changeName(value || newCharacterName)}
+          sheet={selected.sheet}
+          abilityOrder={dccAdvancement.creation.abilityOrder}
+          occupationDescriptions={dccAdvancement.creation.occupationDescriptions}
+          descriptions={dccAdvancement.creation.alignmentDescriptions}
+          visible={!dccSheetView && !dccStartingOpen}
+          onDismiss={() => {
+            setEditingSheet(false);
+            setDccSheetView(true);
+          }}
+          onChoose={async (startingAlignment) => {
+            if (!(await persistCurrent())) throw new Error("Save the current sheet before choosing alignment.");
+            await api(`/api/rooms/${roomId}/characters/${selected.id}`, {
+              method: "PATCH",
+              body: JSON.stringify({ startingAlignment })
+            });
+            await load(selected.id);
+          }}
+        />
+      )}
+      {(dccLevelOpen || (buildClass && !dccSheetView && !dccStartingOpen)) &&
+        dccAdvancement &&
+        selected &&
+        canWrite && (
+          <DccLevelUp
+            roomId={roomId}
+            rulesMarkdown={rulesMarkdown}
+            key={`${selected.id}-${selected.sheet.level}`}
+            sheet={buildClass ? selected.sheet : sheet}
+            rules={dccAdvancement}
+            weaponTypes={dccLuckyWeaponTypes(itemCatalogue)}
+            gm={role === "gm"}
+            enabledClasses={definition?.sections
+              .flatMap((s) => s.fields)
+              .find((f) => f.key === "class")
+              ?.options?.map((o) => o.value)}
+            endpoint={`/api/rooms/${roomId}/characters/${selected.id}/level-up`}
+            onClose={() => {
+              setDccLevelOpen(false);
+              if (buildClass) setDccSheetView(true);
+            }}
+            onApplied={async () => {
+              await load(selected.id);
+              setDccLevelOpen(false);
+            }}
+          />
+        )}
+      {selected && shoppingId === selected.id && canWrite && dccAdvancement && (
+        <DccOutfitter
+          shopping
+          rules={dccAdvancement.creation}
+          initialName={selected.name}
+          sheet={sheet}
+          catalogue={itemCatalogue}
+          onClose={() => setShoppingId(undefined)}
+          onFinish={async (_, purchases) => {
+            await api(`/api/rooms/${roomId}/characters/${selected.id}/shop`, {
+              method: "POST",
+              body: JSON.stringify({ purchases })
+            });
+            setShoppingId(undefined);
+            await load(selected.id);
+          }}
+        />
+      )}
+      {selected &&
+        dccAdvancement &&
+        buildingDcc &&
+        !pendingAlignment &&
+        !buildClass &&
+        !dccSheetView &&
+        !dccStartingOpen && (
+          <DccOutfitter
+            rules={dccAdvancement.creation}
+            key={selected.id}
+            initialName={selected.name}
+            sheet={selected.sheet}
+            catalogue={itemCatalogue}
+            onClose={() => setDccSheetView(true)}
+            onFinish={async (name, purchases) => {
+              if (!(await persistCurrent()))
+                throw new Error("Save the current sheet before finishing character creation.");
+              await api(`/api/rooms/${roomId}/characters/${selected.id}/finish-build`, {
+                method: "POST",
+                body: JSON.stringify({ name, purchases })
+              });
+              await load(selected.id);
+            }}
+          />
+        )}
       {advancementOpen && coreHeroCreation && advancementGrant && (
         <CoreAdvancementForm
           definition={coreHeroCreation}

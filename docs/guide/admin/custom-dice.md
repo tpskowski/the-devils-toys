@@ -26,7 +26,7 @@ switch off, each entry is equally likely. With it on, the server simulates the
 actual shape and reads the face where it settles; geometry affects outcome
 frequencies, especially for authored asymmetric shapes. Repeated values assign
 more faces to that result. The animation replays the same physical throw.
-The odd barrels repeat the value sequence on their additional physical facets.
+The d3 barrel repeats its value sequence on its extra facets. The d5 repeats its five values on the ten faces of a d10. The d7 is a slanted pentagonal prism and reads the upper ridge or end.
 
 Ids are lowercase, begin with a letter, and contain at most 32 letters, digits,
 or hyphens. Ids must be unique within a system. At runtime they are qualified as

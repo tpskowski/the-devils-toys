@@ -72,7 +72,7 @@ test("a player shares a private wiki page only when the GM reveals it", async ({
     await expect(alice.page.getByLabel("Page Markdown")).toHaveValue(/Only Alice and the GM know this passage\./);
     // The References shell delegates its close control back to the embedded
     // Wiki, so a live draft cannot be lost through the parent modal.
-    await alice.page.getByLabel("Close").click();
+    await alice.page.getByRole("button", { name: "Close", exact: true }).click();
     await expect(alice.page.getByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeVisible();
     await alice.page.getByRole("button", { name: "Keep editing" }).click();
     await alice.page.getByRole("tab", { name: "References" }).click();

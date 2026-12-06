@@ -1,4 +1,7 @@
+import { useDialogEscape } from "./useDialogEscape";
+import { ChristmasLights } from "./ChristmasLights";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -96,7 +99,6 @@ import { hasRuleFeature, movedRules, PARTY_VIEW, type GroupViewOption } from "@d
 
 import { AppearanceModal } from "./AppearanceModal";
 import { effectiveTheme, readPersonalThemeForRole, writePersonalTheme } from "./personal-theme";
-import { readRailCollapsed, writeRailCollapsed } from "./rail-collapsed";
 import { NpcModal } from "./NpcModal";
 import { SpawnedNpcModal } from "./SpawnedNpcModal";
 import { TablesModal } from "./TablesModal";
@@ -114,7 +116,7 @@ import { mediaLabel, sortMediaByLabel } from "./media-label";
 import { describeTraits } from "@devils-toys/shared";
 import { rollBodyParts } from "./weapon-roll";
 import { ThemePicker, DiceThemePicker } from "./ThemePicker";
-import { DEFAULT_DICE_PREFERENCES, supportsStandardDiceTextures, type DicePreferences } from "@devils-toys/shared";
+import { DEFAULT_DICE_PREFERENCES, supportsDiceTextures, type DicePreferences } from "@devils-toys/shared";
 import { DiceOverlay } from "./DiceOverlay";
 import { receiveDice } from "./dice-events";
 import { KeptMatchingRollCard, SharedMatchingRollCard } from "./MatchingRollCard";
@@ -144,6 +146,7 @@ interface Status {
 }
 
 interface RoomDetail {
+  freeRoll?: DiceRules["freeRoll"];
   hasSupplements: boolean;
   presence?: PresenceMember[];
   room: RoomSummary & { calendar: RoomCalendar };
@@ -172,7 +175,9 @@ const themeNames: Record<ThemeId, string> = {
   shinji: "Get in the VTT Shinji",
   "production-type": "Production Type",
   "roanapur-1995": "Roanapur, 1995",
-  "chinese-cigarettes": "Chinese Cigarettes"
+  "chinese-cigarettes": "Chinese Cigarettes",
+  "classic-dungeons": "Classic Dungeons",
+  "christmas-town": "Christmas Town"
 };
 
 function emptyRoomAudio(): RoomAudioState {
@@ -405,6 +410,8 @@ function Workspace({
   const [document, setDocument] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [autoClosingRail, setAutoClosingRail] = useState(false);
+  const railTimer = useRef<number | undefined>(undefined);
   const [tablesApp, setTablesApp] = useState<TablesApp>();
   const [tablesPrompt, setTablesPrompt] = useState(false);
   const [checkingTables, setCheckingTables] = useState(false);
@@ -465,20 +472,32 @@ function Workspace({
     [active?.id, active?.role, themeChoiceRevision]
   );
   const displayedTheme = roomThemePreview ?? effectiveTheme(active?.theme, personalTheme);
-  // A player opens a room to play at it rather than to move between rooms, so
-  // their rail starts out of the way and the scene gets the width. The chevron
-  // brings it back and each room remembers where they last left it; whoever
-  // runs the server or the table keeps the rail wherever they put it.
+  const activeRoomId = active?.id;
   useEffect(() => {
-    if (account.role !== "player") return;
-    setRailCollapsed(active ? (readRailCollapsed(browserStorage, active.id) ?? true) : false);
-  }, [account.role, active?.id]);
+    setAutoClosingRail(false);
+    setRailCollapsed(false);
+    setMenuOpen(activeRoomId !== undefined);
+    if (activeRoomId === undefined) return;
+    railTimer.current = window.setTimeout(() => {
+      railTimer.current = undefined;
+      setAutoClosingRail(true);
+      setRailCollapsed(true);
+      setMenuOpen(false);
+    }, 5000);
+    return () => window.clearTimeout(railTimer.current);
+  }, [activeRoomId]);
+
   function moveRail(collapsed: boolean) {
+    window.clearTimeout(railTimer.current);
+    setAutoClosingRail(false);
     setRailCollapsed(collapsed);
-    if (account.role === "player" && active) writeRailCollapsed(browserStorage, active.id, collapsed);
+    setMenuOpen(!collapsed);
   }
   return (
-    <main className={`workspace theme-${displayedTheme}${railCollapsed ? " rail-collapsed" : ""}`}>
+    <main
+      className={`workspace theme-${displayedTheme}${railCollapsed ? " rail-collapsed" : ""}${autoClosingRail ? " rail-auto-closing" : ""}`}
+    >
+      {displayedTheme === "christmas-town" && <ChristmasLights />}
       <aside className={`rail ${menuOpen ? "rail-open" : ""}`}>
         <a className="brand" href="/" aria-label="The Devil's Toys home">
           <span className="brand-mark">DT</span>
@@ -496,7 +515,7 @@ function Workspace({
               <a
                 key={room.id}
                 href={preview ? playerPreviewUrl(room, preview.player) : roomPath(room)}
-                className={active?.id === room.id ? "room-active" : ""}
+                className={`room-link theme-${room.theme}${active?.id === room.id ? " room-active" : ""}`}
                 aria-current={active?.id === room.id ? "page" : undefined}
                 aria-label={`${room.name}, ${room.role === "gm" ? "Game master" : room.system}`}
                 title={room.name}
@@ -508,6 +527,7 @@ function Workspace({
                   {room.name}
                   <small>{room.role === "gm" ? "Game master" : room.system}</small>
                 </span>
+                {room.theme === "christmas-town" && <ChristmasLights compact />}
               </a>
             ))}
           {account.role !== "player" && (
@@ -579,7 +599,7 @@ function Workspace({
                     title="The Devil's Tables is not running"
                     onClick={() => {
                       setTablesPrompt(true);
-                      setMenuOpen(false);
+                      if (window.matchMedia("(max-width: 760px)").matches) moveRail(true);
                     }}
                   >
                     <Library size={18} />
@@ -649,7 +669,7 @@ function Workspace({
           <ChevronRight />
         </button>
       )}
-      <button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle rooms">
+      <button className="mobile-menu" onClick={() => moveRail(menuOpen)} aria-label="Toggle rooms">
         <Menu />
       </button>
       {roomsError && !(managementOpen && canManage) && (
@@ -693,7 +713,7 @@ function Workspace({
           onCreate={() => setShowCreate(true)}
         />
       )}
-      {menuOpen && <button className="rail-scrim" onClick={() => setMenuOpen(false)} aria-label="Close menu" />}
+      {menuOpen && <button className="rail-scrim" onClick={() => moveRail(true)} aria-label="Close menu" />}
       {showCreate && account.role !== "player" && (
         <CreateRoom
           status={status}
@@ -754,7 +774,7 @@ function Lobby({
             <div className="lobby-room-list">
               {joined.map((room) => (
                 <a
-                  className="lobby-room"
+                  className={`lobby-room room-link theme-${room.theme}`}
                   key={room.id}
                   href={roomPath(room)}
                   aria-label={`Open ${room.name}, ${room.role === "gm" ? "Game master" : "Player"}`}
@@ -769,6 +789,7 @@ function Lobby({
                     </small>
                   </span>
                   <DoorOpen size={17} />
+                  {room.theme === "christmas-town" && <ChristmasLights compact />}
                 </a>
               ))}
             </div>
@@ -1530,6 +1551,7 @@ function TableRoom({
                 roomId={room.id}
                 encounter={selectedEncounter}
                 isGm={detail.room.role === "gm"}
+                npcRevision={npcRevision}
                 readOnly={Boolean(preview)}
                 viewerId={accountId}
                 maps={sortMediaByLabel(media.library ?? [])
@@ -1848,7 +1870,7 @@ function TableRoom({
           onClose={() => setInspecting(undefined)}
         />
       )}
-      {npcOpen && <NpcModal roomId={room.id} revision={npcRevision} onClose={() => setNpcOpen(false)} />}
+      {npcOpen && <NpcModal key={room.id} roomId={room.id} revision={npcRevision} onClose={() => setNpcOpen(false)} />}
       {combatReferenceOpen && (
         <CombatQuickReference key={room.id} roomId={room.id} onClose={() => setCombatReferenceOpen(false)} />
       )}
@@ -1880,16 +1902,17 @@ function TableRoom({
       {diceOpen && (
         <SystemDiceModal
           roomId={room.id}
+          alwaysShowAllDice={room.system === "dcc"}
+          room3dEnabled={detail.room.dice3dEnabled}
           preferences={dicePreferences ?? DEFAULT_DICE_PREFERENCES}
           onPreferences={setDicePreferences}
           theme={roomDiceTheme}
-          room3dEnabled={Boolean(detail.room.dice3dEnabled)}
           presentation={detail.room.dice3dPresentation}
           groupRevision={groupRevision}
           encounterRevision={encounterRevision}
           characterRevision={charactersRevision}
           readOnly={Boolean(preview)}
-          diceRules={systemDefinition.dice}
+          diceRules={{ ...systemDefinition.dice, freeRoll: detail?.freeRoll ?? systemDefinition.dice.freeRoll }}
           combatRollsEnabled={combatRollsEnabled}
           isGm={detail.room.role === "gm"}
           characterFeats={
@@ -2144,7 +2167,7 @@ function Chat({
   );
 }
 
-function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isGm: boolean }) {
+const Rules = memo(function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isGm: boolean }) {
   const [markdown, setMarkdown] = useState("");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -2226,7 +2249,7 @@ function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isG
       </div>
     </div>
   );
-}
+});
 
 function DiceModal({
   roomId,
@@ -2579,6 +2602,7 @@ export function RoomSettings({
           <ThemePicker
             value={theme}
             names={themeNames}
+            texturesSupported={supportsDiceTextures(room.dice3dPresentation)}
             onChange={(nextTheme) => {
               setTheme(nextTheme);
               onThemePreview(nextTheme);
@@ -2592,7 +2616,7 @@ export function RoomSettings({
               value={dice3dTheme}
               roomTheme={theme}
               onChange={setDice3dTheme}
-              standardTextures={supportsStandardDiceTextures(room.dice3dPresentation)}
+              texturesSupported={supportsDiceTextures(room.dice3dPresentation)}
             />
           </div>
         )}
@@ -2766,13 +2790,10 @@ function Modal({
   wide?: boolean;
   className?: string;
 }) {
-  useEffect(() => {
-    const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    addEventListener("keydown", close);
-    return () => removeEventListener("keydown", close);
-  }, [onClose]);
+  const escapeRef = useDialogEscape(onClose);
   return (
     <div
+      ref={escapeRef}
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => {

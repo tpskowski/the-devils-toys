@@ -671,6 +671,35 @@ it("permits a compatible actor in encounters and rejects the same actor in a roo
   }
 });
 
+it("places a new NPC on the map when the opposing side has a system-specific id", async () => {
+  registerSystem({
+    ...fixture,
+    initiative: {
+      ...fixture.initiative,
+      sides: [
+        { id: "party", label: "Party" },
+        { id: "opponents", label: "Opponents" }
+      ]
+    }
+  });
+  try {
+    const root = `/rooms/${coreRoom}/encounters`;
+    const created = await request(root, "POST", { name: "Map placement" }, 821);
+    const encounter = `${root}/${created.data.encounter.id}`;
+    const added = await request(encounter + "/combatants", "POST", { kind: "npc", newNpc: { name: "Guard" } }, 821);
+    expect(added.status).toBe(201);
+    const [npc] = added.data.encounter.combatants;
+    expect(npc.side).toBe("opponents");
+    const mapPosition = { x: 0.4, y: 0.6 };
+    const placed = await request(encounter + "/combatants/" + npc.id, "PATCH", { mapPosition }, 821);
+    expect(placed.status).toBe(200);
+    const saved = await request(encounter, "GET", undefined, 821);
+    expect(saved.data.encounter.combatants[0].mapPosition).toEqual(mapPosition);
+  } finally {
+    registerSystem(fixture);
+  }
+});
+
 it("uses current character admission when queued initiative evaluates", async () => {
   const id = legacy({ role: "role/agent", dexModifier: 20 });
   const root = `/rooms/${coreRoom}/encounters`;

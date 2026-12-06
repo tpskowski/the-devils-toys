@@ -8,6 +8,7 @@ import { stageCampaignArchive } from "./campaign-staging.js";
 import { config } from "./config.js";
 import { all, db, one } from "./db.js";
 import { installToybox } from "./test-fixture.js";
+import { deleteRoomNpc } from "./npcs.js";
 
 const toybox = installToybox();
 const hpKey = toybox.npcStatblock.hitPointsKey;
@@ -206,6 +207,82 @@ function projection(roomId: number) {
 }
 
 describe("a room exported and imported again", () => {
+  it.each([false, true])("preserves imported combatants when a template is reset (legacy link: %s)", (legacy) => {
+    const room = makeRoom("Imported fight");
+    const files = source();
+    importInto(room, {
+      ...files,
+      "npcs/lady-vane.json": { ...files["npcs/lady-vane.json"], catalogKey: "name:Tin Rat" }
+    });
+    const template = one<{ id: number }>(
+      "SELECT id FROM custom_npcs WHERE room_id = ? AND catalog_key = ?",
+      room,
+      "name:Tin Rat"
+    )!;
+    const combatant = one<{ id: number; npc_id: number }>(
+      "SELECT id, npc_id FROM encounter_combatants WHERE name = 'Lady Vane'"
+    )!;
+    expect(combatant.npc_id).not.toBe(template.id);
+    if (legacy) db.prepare("UPDATE encounter_combatants SET npc_id = ? WHERE id = ?").run(template.id, combatant.id);
+    db.prepare("UPDATE encounter_combatants SET hp_current = 3 WHERE id = ?").run(combatant.id);
+    expect(deleteRoomNpc(room, template.id, ACCOUNT)).toBe(1);
+    expect(
+      one(
+        `SELECT c.hp_current, c.hp_max, n.spawned, n.source_catalog_key
+       FROM encounter_combatants c JOIN custom_npcs n ON n.id = c.npc_id WHERE c.id = ?`,
+        combatant.id
+      )
+    ).toEqual({ hp_current: 3, hp_max: 8, spawned: 1, source_catalog_key: "name:Tin Rat" });
+  });
+
+  it("preserves the catalogue identity of a customized NPC template", () => {
+    const first = makeRoom("Template source");
+    db.prepare("INSERT INTO custom_npcs (room_id, created_by, name, notes, catalog_key) VALUES (?, ?, ?, ?, ?)").run(
+      first,
+      ACCOUNT,
+      "Clockwork Rat",
+      "An altered Tin Rat.",
+      "name:Tin Rat"
+    );
+    db.prepare("INSERT INTO custom_npcs (room_id, created_by, name, source_catalog_key) VALUES (?, ?, ?, ?)").run(
+      first,
+      ACCOUNT,
+      "Renamed copy",
+      "name:Tin Rat"
+    );
+    const files = unzipSync(exportRoomCampaign(first).archive);
+    const second = makeRoom("Template destination");
+    importInto(second, files);
+    importInto(second, files);
+    expect(
+      all("SELECT name, catalog_key, source_catalog_key FROM custom_npcs WHERE room_id = ? ORDER BY name", second)
+    ).toEqual([
+      { name: "Clockwork Rat", catalog_key: "name:Tin Rat", source_catalog_key: null },
+      { name: "Renamed copy", catalog_key: null, source_catalog_key: "name:Tin Rat" }
+    ]);
+  });
+
+  it("keeps same-named spawned and roster copies separate across export and repeated import", () => {
+    const first = makeRoom("Source");
+    const bundle = source();
+    importInto(first, {
+      ...bundle,
+      "npcs/lady-vane.json": { ...bundle["npcs/lady-vane.json"], spawned: true, sourceCatalogKey: "name:Tin Rat" },
+      "npcs/roster.json": { ...bundle["npcs/lady-vane.json"], sourceCatalogKey: "name:Tin Rat" }
+    });
+    const second = makeRoom("Destination");
+    const files = unzipSync(exportRoomCampaign(first).archive);
+    importInto(second, files);
+    importInto(second, files);
+    const rows = all<{ id: number; spawned: number }>(
+      "SELECT id, spawned FROM custom_npcs WHERE room_id = ? AND source_catalog_key = 'name:Tin Rat' ORDER BY spawned",
+      second
+    );
+    expect(rows.map((npc) => npc.spawned)).toEqual([0, 1]);
+    deleteRoomNpc(second, rows[0].id, ACCOUNT);
+    expect(one("SELECT hp_current FROM encounter_combatants WHERE npc_id = ?", rows[1].id)).toEqual({ hp_current: 8 });
+  });
+
   it.each([
     { enabled: true, theme: "digital" },
     { enabled: true, theme: "chinese-cigarettes" },
