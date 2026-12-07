@@ -40,12 +40,12 @@ const aliases: Record<string, string> = {
 export function DccEquipmentBook({ label, itemId }: { label: string; itemId?: string }) {
   const name = label
     .trim()
-    .replace(/\s+[Ã—x]\s*\d+$/i, "")
+    .replace(/\s+[×x]\s*\d+$/i, "")
     .replace(/\s*\(as club\)$/i, "")
     .trim();
   const slug = name
     .toLowerCase()
-    .replace(/['â€™]/g, "")
+    .replace(/['’]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/-$/, "");
   const key = itemId?.replace(/^dcc\//, "") ?? aliases[slug] ?? slug;
