@@ -3,10 +3,9 @@ import { z } from "zod";
 import {
   canMarkDccMiss,
   dccWeaponLabel,
-  attackDice,
+  DIE_SIDES_PATTERN,
   attackOutcome,
   combatTableEntry,
-  closeRangeStrength,
   combatAugur,
   dccSheetModifier,
   weaponType,
@@ -23,17 +22,14 @@ import { withRoomDice, presentDice } from "./dice-3d.js";
 import { rollDccAttackDice } from "./dcc-attack-dice.js";
 import { rollDice } from "./dice.js";
 import { broadcastRoom } from "./realtime.js";
-import { rulesMarkdown, systemOrThrow } from "./systems.js";
+import { systemOrThrow } from "./systems.js";
 
 export const dccAttackRouter = Router();
-const die = z.string().regex(/^(?:[1-9]|1[0-9]|20)?d(?:3|4|5|6|7|8|10|12|14|16|20|24|30)(?:[+-]\d{1,2})?$/i);
+const die = z.string().regex(new RegExp(`^(?:[1-9]|1[0-9]|20)?d(?:${DIE_SIDES_PATTERN})(?:[+-]\\d{1,2})?$`, "i"));
 const damageValue = z.union([die, z.string().regex(/^\d{1,3}$/)]);
 const request = z.object({
   weapon: z.string().trim().min(1).max(500),
-  sides: z
-    .number()
-    .int()
-    .refine((n) => attackDice.includes(n)),
+  sides: z.number().int(),
   mode: z.enum(["melee", "missile"]),
   adjustment: z.number().int().min(-100).max(100),
   damage: damageValue,
@@ -64,7 +60,8 @@ dccAttackRouter.post(
     const rules = systemOrThrow(access.row.system).dccAdvancement;
     const sheet = characterSheet(access.row);
     const input = request.safeParse(req.body);
-    if (!rules || !input.success)
+    const combat = rules?.combat;
+    if (!combat || !rules || !input.success || !combat.dice.includes(input.data.sides))
       return res.status(400).json({ error: "Check the attack die, damage dice and modifiers." });
     const { weapon, sides, mode, adjustment, damage, ac, backstab } = input.data;
     if (
@@ -73,7 +70,8 @@ dccAttackRouter.post(
         .some((line) => line.trim() === weapon)
     )
       return res.status(409).json({ error: "Save this weapon on the character sheet before attacking." });
-    if (backstab && sheet.class !== "thief") return res.status(400).json({ error: "Only thieves can backstab." });
+    const canBackstab = combat.backstabClasses.includes(String(sheet.class));
+    if (backstab && !canBackstab) return res.status(400).json({ error: "This character cannot backstab." });
     const stat = (key: string) => Number.parseInt(String(sheet[key]), 10) || 0;
     const deed = String(sheet.deedDie || "").replace(/^\+/, "");
     if (deed && !die.safeParse(deed).success)
@@ -83,19 +81,19 @@ dccAttackRouter.post(
     const attack = await withRoomDice(room, account, () => rollDccAttackDice(sides, deed));
     const natural = attack.rolls[0];
     const deedTotal = attack.total - natural;
-    const augur = combatAugur(sheet, weapon, rules.modifiers);
+    const augur = combatAugur(sheet, weapon, rules.modifiers, combat);
     const bonus = stat(mode + "Attack") + lucky + augur.weapon + (backstab ? stat("backstab") : 0);
     const total = natural + deedTotal + bonus + adjustment;
-    const outcome = attackOutcome(natural, sides, total, ac, sheet.criticalThreatRange, backstab);
-    const label = access.row.name + " · " + dccWeaponLabel(weapon, sheet.class === "thief");
+    const outcome = attackOutcome(natural, sides, total, ac, sheet.criticalThreatRange, combat, backstab);
+    const label = access.row.name + " · " + dccWeaponLabel(weapon, canBackstab ? combat.backstabWeapons : undefined);
     const strengthDamage =
-      mode === "missile" && input.data.closeRange && closeRangeStrength(weapon)
+      mode === "missile" && input.data.closeRange && combat.closeStrengthWeapons.includes(weaponType(weapon))
         ? (dccSheetModifier(sheet, "strength", rules.modifiers) ?? 0)
         : 0;
     const actions: DccAttackRecord["actions"] = {};
     if (outcome !== "Fumble" && outcome !== "Miss") {
       const alternate = backstab
-        ? weaponProfile(weapon, sheet, characterItemsFor(access.row.system, room).equipment ?? [], "").backstab
+        ? weaponProfile(weapon, sheet, characterItemsFor(access.row.system, room).equipment ?? [], "", combat).backstab
         : undefined;
       actions.damage = {
         expression: alternate ?? damage,
@@ -104,15 +102,15 @@ dccAttackRouter.post(
     }
     if (outcome.startsWith("Critical"))
       actions.critical = {
-        expression: String(sheet.criticalDie || "1d4"),
+        expression: String(sheet.criticalDie || rules.creation.baseCombat.criticalDie),
         modifier: luck + augur.critical,
-        table: String(sheet.criticalTable || "I")
+        table: String(sheet.criticalTable || rules.creation.baseCombat.criticalTable)
       };
     if (outcome === "Fumble")
       actions.fumble = {
-        expression: String(sheet.fumbleDie || "1d4"),
+        expression: String(sheet.fumbleDie || rules.creation.fumbleDice[0]),
         modifier: -luck + augur.fumble,
-        table: "Fumbles"
+        table: combat.fumbleTable
       };
     const detail = [
       "1d" + sides + " [" + natural + "]",
@@ -191,9 +189,14 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
   const subtotal = (roll?.total ?? Number(choice.expression)) + choice.modifier;
   const total = isDamage ? Math.max(1, subtotal) : subtotal;
   const table = choice.table;
-  const entry = table && combatTableEntry(rulesMarkdown(row.system, "player"), table, total);
+  const combat = systemOrThrow(row.system).dccAdvancement?.combat;
+  const entry = table && combat ? combatTableEntry(combat, table, total) : undefined;
+  if (table && !entry)
+    return res
+      .status(409)
+      .json({ error: "Install a system package with the matching combat result table before resolving this roll." });
   const pendingDamage = action.data === "critical" ? attack.actions.damage : undefined;
-  const criticalMiss = !!entry && /^Miss!/i.test(entry);
+  const criticalMiss = entry?.miss === true;
   const damageRoll =
     pendingDamage && !criticalMiss && !/^\d+$/.test(pendingDamage.expression)
       ? await withRoomDice(room, account, () => rollDice(pendingDamage.expression))
@@ -201,8 +204,8 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
   const detail = [
     roll?.detail ?? choice.expression + " fixed damage",
     "modifier " + signed(choice.modifier),
-    table && (table === "Fumbles" ? table : "Crit Table " + table),
-    table && (entry || "Table entry unavailable.")
+    table && (action.data === "fumble" ? table : "Crit Table " + table),
+    entry?.text
   ]
     .filter(Boolean)
     .join(" · ");

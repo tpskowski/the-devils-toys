@@ -2018,7 +2018,10 @@ export function CharacterModal({
                   ) : dccAdvancement && field.key === "trainedWeapon" ? (
                     <>
                       <output id={fieldCanEdit ? undefined : fieldId} className="character-play-value">
-                        {trainedWeapons(sheet) || "�"}
+                        {trainedWeapons(
+                          sheet,
+                          dccAdvancement?.combat && (dccAdvancement.combat.classWeapons[String(sheet.class)] ?? [])
+                        ) || "�"}
                       </output>
                       {fieldCanEdit && (
                         <label>
@@ -2064,11 +2067,16 @@ export function CharacterModal({
                       <DccPossessionRules
                         value={String(sheet[field.key] || "—")}
                         weapons={field.key === "weapons"}
-                        thief={sheet.class === "thief"}
+                        backstabWeapons={
+                          dccAdvancement.combat?.backstabClasses.includes(String(sheet.class))
+                            ? dccAdvancement.combat.backstabWeapons
+                            : undefined
+                        }
                         attack={
-                          field.key === "weapons" && canRoll && selected
+                          field.key === "weapons" && canRoll && selected && dccAdvancement.combat
                             ? (line) => (
                                 <DccWeaponAttack
+                                  combat={dccAdvancement.combat!}
                                   modifiers={dccAdvancement.modifiers}
                                   line={line}
                                   sheet={sheet}

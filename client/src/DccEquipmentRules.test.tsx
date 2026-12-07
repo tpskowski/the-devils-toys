@@ -37,5 +37,7 @@ it("handles occupation variants and keeps silver-tipped arrows and other gear as
 it("shows ordinary damage on a funnel sheet and identifies the thief alternative", () => {
   const value = "Knife (as dagger, 1d4/1d10) × 2";
   expect(renderToStaticMarkup(<DccPossessionRules weapons value={value} />)).toContain("Knife (as dagger, 1d4) × 2");
-  expect(renderToStaticMarkup(<DccPossessionRules weapons thief value={value} />)).toContain("1d4, backstab 1d10");
+  expect(
+    renderToStaticMarkup(<DccPossessionRules weapons backstabWeapons={{ dagger: "1d10" }} value={value} />)
+  ).toContain("1d4, backstab 1d10");
 });

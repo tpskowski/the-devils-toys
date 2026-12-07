@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dccAbilities } from "@devils-toys/shared";
+import { dccAbilities, SUPPORTED_DIE_SIDES } from "@devils-toys/shared";
 
 function keyed<K extends string, V extends z.ZodTypeAny>(keys: readonly K[], value: V) {
   return z.object(Object.fromEntries(keys.map((key) => [key, value])) as Record<K, V>).strict();
@@ -28,6 +28,47 @@ const row = z
   .strict();
 export const dccAdvancementSchema = z
   .object({
+    combat: z
+      .object({
+        dice: z
+          .array(positive.refine((n) => SUPPORTED_DIE_SIDES.some((s) => s === n)))
+          .nonempty()
+          .refine((dice) => dice.every((value, i) => !i || value > dice[i - 1]), "Dice must be in ascending order."),
+        baseDie: positive,
+        fumbleFace: positive,
+        untrainedFromLevel: integer.nonnegative(),
+        weaponFamilies: z.record(label, z.array(label)),
+        backstabWeapons: z.record(label, die),
+        backstabClasses: z.array(label),
+        backstabCritical: z.boolean(),
+        missileWeapons: z.array(label),
+        closeStrengthWeapons: z.array(label),
+        ammunition: z.array(label),
+        classWeapons: z.record(label, z.array(label)),
+        augurEffects: z.record(label, z.enum(["startingWeapon", "critical", "fumble"])),
+        fumbleTable: label,
+        tables: z.record(
+          label,
+          z
+            .array(
+              z
+                .object({
+                  min: integer.optional(),
+                  max: integer.optional(),
+                  text: z.string().min(1).max(4000),
+                  miss: z.boolean().optional()
+                })
+                .strict()
+            )
+            .nonempty()
+        )
+      })
+      .strict()
+      .refine(
+        (c) => c.dice.includes(c.baseDie) && Object.hasOwn(c.tables, c.fumbleTable),
+        "Combat needs its base die and fumble table."
+      )
+      .optional(),
     modifiers: z.array(integer).length(16),
     creation: z
       .object({

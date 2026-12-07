@@ -2,7 +2,24 @@ import type { CharacterItem } from "./index.js";
 import { dccAbilityModifier } from "./dcc-abilities.js";
 import { dccInteger, dccTrainingWeaponName } from "./dcc-advancement.js";
 
-export const attackDice = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30];
+export interface DccCombatRules {
+  dice: number[];
+  baseDie: number;
+  fumbleFace: number;
+  untrainedFromLevel: number;
+  weaponFamilies: Record<string, string[]>;
+  backstabWeapons: Record<string, string>;
+  backstabClasses: string[];
+  backstabCritical: boolean;
+  missileWeapons: string[];
+  closeStrengthWeapons: string[];
+  ammunition: string[];
+  classWeapons: Record<string, string[]>;
+  augurEffects: Record<string, "startingWeapon" | "critical" | "fumble">;
+  fumbleTable: string;
+  tables: Record<string, { min?: number; max?: number; text: string; miss?: boolean }[]>;
+}
+
 export type DccAttackAction = "damage" | "backstab" | "critical" | "fumble";
 export interface DccAttackRecord {
   targetAc?: number | null;
@@ -25,72 +42,61 @@ export function canMarkDccMiss(attack: DccAttackRecord | undefined, detail: stri
   return attack.targetAc === null;
 }
 
-export function dccWeaponLabel(line: string, thief: boolean) {
-  return line.replace(/(\d+(?:d\d+)?)\/(\d+d\d+)/i, thief ? "$1, backstab $2" : "$1");
+export function dccWeaponLabel(line: string, alternatives?: Record<string, string>) {
+  const alternate = alternatives?.[weaponType(line)];
+  return line.replace(/(\d+(?:d\d+)?)\/(\d+d\d+)/i, alternate ? "$1, backstab " + alternate : "$1");
 }
 
 export function weaponType(line: string) {
   const bare = dccTrainingWeaponName(line.replace(/\s*[×x]\s*\d+$/i, "")).trim();
   return (/\(as ([^)]+)\)/i.exec(bare)?.[1] ?? bare.split(" (")[0]).toLowerCase();
 }
-export function combatAugur(sheet: Record<string, unknown>, weapon: string, modifiers: readonly number[]) {
-  const sign = String(sheet.luckyRoll ?? "")
-    .split(":")[0]
-    .trim()
-    .toLowerCase()
-    .replace(/\u2019/g, "'");
+export function combatAugur(
+  sheet: Record<string, unknown>,
+  weapon: string,
+  modifiers: readonly number[],
+  rules: DccCombatRules
+) {
+  const normalize = (name: string) => name.trim().toLowerCase().replace(/’/g, "'");
+  const sign = normalize(String(sheet.luckyRoll ?? "").split(":")[0]);
+  const effect = Object.entries(rules.augurEffects).find(([name]) => normalize(name) === sign)?.[1];
   const birth = dccInteger(sheet.birthAugurModifier) ?? dccAbilityModifier(sheet.startingLuck, modifiers) ?? 0;
   const startingWeapon = dccTrainingWeaponName(String(sheet.trainedWeapon ?? "")).toLowerCase();
   const equipped = dccTrainingWeaponName(weapon.replace(/\s*[\u00d7x]\s*\d+$/i, "")).toLowerCase();
   return {
-    weapon: sign === "pack hunter" && startingWeapon && equipped === startingWeapon ? birth : 0,
-    critical: sign === "warrior's arm" ? birth : 0,
-    fumble: sign === "the broken star" ? -birth : 0
+    weapon: effect === "startingWeapon" && startingWeapon && equipped === startingWeapon ? birth : 0,
+    critical: effect === "critical" ? birth : 0,
+    fumble: effect === "fumble" ? -birth : 0
   };
 }
-const missileWeapons = new Set(["blowgun", "crossbow", "dart", "javelin", "longbow", "shortbow", "sling"]);
-const meleeWeapons = new Set([
-  "battleaxe",
-  "blackjack",
-  "club",
-  "dagger",
-  "flail",
-  "garrote",
-  "handaxe",
-  "lance",
-  "longsword",
-  "mace",
-  "polearm",
-  "short sword",
-  "spear",
-  "staff",
-  "two-handed sword",
-  "warhammer"
-]);
-
-export function closeRangeStrength(weapon: string) {
-  return ["dagger", "dart", "handaxe", "javelin", "sling"].includes(weaponType(weapon));
-}
-export function weaponProfile(line: string, sheet: Record<string, unknown>, items: CharacterItem[], training: string) {
+export function weaponProfile(
+  line: string,
+  sheet: Record<string, unknown>,
+  items: CharacterItem[],
+  training: string,
+  rules: DccCombatRules
+) {
   const type = weaponType(line);
   const stock = items.find((item) => item.weapon && item.name.toLowerCase() === type);
-  const backstab = line.match(/(?:\d+d\d+|\d+)\/(\d+d\d+)/i)?.[1] ?? stock?.damage?.split("/")[1];
+  const backstab = rules.backstabWeapons[type];
   const damage = line.match(/\b(\d+(?=\/\d*d)|\d*d\d+(?:[+-]\d+)?)/i)?.[1] || stock?.damage?.split("/")[0];
   const trained =
-    Number(sheet.level || 0) === 0 ||
+    Number(sheet.level || 0) < rules.untrainedFromLevel ||
     training.split(/,(?![^()]*\))/).some((name) => {
       const proficiency = name.trim().toLowerCase();
-      const family = /^(axe|bow|sword) \(any\)$/.exec(proficiency)?.[1];
-      return family ? type.endsWith(family) && type !== "crossbow" : weaponType(proficiency) === type;
+      const family = rules.weaponFamilies[proficiency];
+      return family ? Array.isArray(family) && family.includes(type) : weaponType(proficiency) === type;
     });
-  const primary = Number(/d(\d+)/i.exec(String(sheet.actionDice))?.[1] ?? 20);
+  const primary = Number(/d(\d+)/i.exec(String(sheet.actionDice))?.[1] ?? rules.baseDie);
+  const attackDice = rules.dice;
   const index = attackDice.indexOf(primary);
-  const sides = attackDice[Math.max(0, (index < 0 ? attackDice.indexOf(20) : index) - Number(!trained))];
+  const sides = attackDice[Math.max(0, (index < 0 ? attackDice.indexOf(rules.baseDie) : index) - Number(!trained))];
   return {
     sides,
     damage,
     backstab,
-    missile: missileWeapons.has(type) || (!meleeWeapons.has(type) && !!stock?.range),
+    closeStrength: rules.closeStrengthWeapons.includes(type),
+    missile: rules.missileWeapons.includes(type),
     trained
   };
 }
@@ -100,30 +106,25 @@ export function attackOutcome(
   total: number,
   ac: number | undefined,
   threat: unknown,
+  rules: Pick<DccCombatRules, "fumbleFace" | "baseDie" | "backstabCritical">,
   backstab = false
 ) {
-  if (natural === 1) return "Fumble";
-  if (sides >= 20 && natural === sides) return "Critical hit";
+  if (natural === rules.fumbleFace) return "Fumble";
+  if (sides >= rules.baseDie && natural === sides) return "Critical hit";
   if (ac !== undefined && total < ac) return "Miss";
-  if (backstab) return ac === undefined ? "Critical threat" : "Critical hit";
-  const range = /^([2-9]|1\d|20)\s*[-–]\s*20$/.exec(String(threat ?? "").trim());
-  const low = range ? Number(range[1]) : 20;
-  if (natural >= Math.max(2, low) + Math.max(0, sides - 20) && low <= 20)
+  if (backstab && rules.backstabCritical) return ac === undefined ? "Critical threat" : "Critical hit";
+  const range = /^(\d+)\s*[-–]\s*(\d+)$/.exec(String(threat ?? "").trim());
+  const low =
+    range && Number(range[1]) >= 2 && Number(range[1]) <= rules.baseDie && Number(range[2]) === rules.baseDie
+      ? Number(range[1])
+      : rules.baseDie;
+  if (natural >= Math.max(2, low) + Math.max(0, sides - rules.baseDie) && low <= rules.baseDie)
     return ac === undefined ? "Critical threat" : "Critical hit";
   return ac === undefined ? "" : "Hit";
 }
-export function combatTableEntry(markdown: string, table: string, total: number) {
-  let rows: string;
-  if (table === "Fumbles") rows = markdown.split(/^#### Table 4-2: Fumbles\s*$/im)[1]?.split(/^#/m)[0] ?? "";
-  else {
-    if (!/^(I|II|III|IV|V)$/.test(table)) return;
-    const caption = new RegExp("^(?:#### )?Crit Table " + table + ":", "im").exec(markdown);
-    if (!caption) return;
-    const before = markdown.slice(0, caption.index);
-    rows = before.slice(before.lastIndexOf("**Roll** Result"));
-  }
-  for (const match of rows.matchAll(/^\*\*(\d+)( or less|\+)?\*\* (.+)$/gm)) {
-    const n = Number(match[1]);
-    if (match[2] === "+" ? total >= n : match[2] ? total <= n : total === n) return match[3].trim();
-  }
+export function combatTableEntry(rules: DccCombatRules, table: string, total: number) {
+  if (!Object.hasOwn(rules.tables, table)) return;
+  return rules.tables[table].find(
+    (row) => (row.min === undefined || total >= row.min) && (row.max === undefined || total <= row.max)
+  );
 }

@@ -61,19 +61,19 @@ export function DccPossessionRules({
   value,
   markdown = false,
   weapons = false,
-  thief = false,
+  backstabWeapons,
   attack
 }: {
   value: string;
   markdown?: boolean;
   weapons?: boolean;
-  thief?: boolean;
+  backstabWeapons?: Record<string, string>;
   attack?: (line: string) => React.ReactNode;
 }) {
   return (
     <>
       {value.split(/\r?\n/).map((line, index) => {
-        const label = weapons ? dccWeaponLabel(line, thief) : line;
+        const label = weapons ? dccWeaponLabel(line, backstabWeapons) : line;
         return (
           <Fragment key={index}>
             {index > 0 && <br />}

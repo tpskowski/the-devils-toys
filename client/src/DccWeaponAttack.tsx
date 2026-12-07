@@ -3,10 +3,9 @@ import { useRef, useState } from "react";
 import {
   canMarkDccMiss,
   dccWeaponLabel,
-  attackDice,
+  type DccCombatRules,
   weaponProfile,
   weaponType,
-  closeRangeStrength,
   combatAugur,
   dccSheetModifier,
   type CharacterItem,
@@ -24,6 +23,7 @@ export function DccWeaponAttack({
   room,
   character,
   modifiers,
+  combat,
   saveSheet,
   onThrow
 }: {
@@ -33,6 +33,7 @@ export function DccWeaponAttack({
   room: number;
   character: number;
   modifiers: number[];
+  combat: DccCombatRules;
   saveSheet: () => Promise<boolean>;
   onThrow: (message: ChatMessage) => void;
 }) {
@@ -43,22 +44,31 @@ export function DccWeaponAttack({
   const [closeRange, setCloseRange] = useState(false);
   const [targetAc, setTargetAc] = useState("");
   const [damage, setDamage] = useState("");
-  const [sides, setSides] = useState(20);
+  const [sides, setSides] = useState(combat.baseDie);
   const [adjustment, setAdjustment] = useState("0");
-  if (
-    !line.trim() ||
-    line === "—" ||
-    /^(?:\d+\s+)?(?:sling stones?|arrows?|(?:crossbow )?bolts?|quarrels?)\b/i.test(line.trim())
-  )
-    return null;
-  const profile = weaponProfile(line, sheet, items, trainedWeapons(sheet));
+  const name = line
+    .trim()
+    .toLowerCase()
+    .replace(/^\d+\s+/, "")
+    .split(/[,(×]/)[0]
+    .trim();
+  if (!name || name === "—" || combat.ammunition.includes(name)) return null;
+  const attackDice = combat.dice;
+  const canBackstab = combat.backstabClasses.includes(String(sheet.class));
+  const profile = weaponProfile(
+    line,
+    sheet,
+    items,
+    trainedWeapons(sheet, combat.classWeapons[String(sheet.class)] ?? []),
+    combat
+  );
   const damageParts = /^(\d*)d(\d+)([+-]\d+)?$/i.exec(damage.trim());
   const damageIndex = damageParts ? attackDice.indexOf(Number(damageParts[2])) : -1;
-  const eligible = mode === "missile" && closeRangeStrength(line);
+  const eligible = mode === "missile" && profile.closeStrength;
   const strengthDamage = eligible && closeRange ? (dccSheetModifier(sheet, "strength", modifiers) ?? 0) : 0;
   const luckyBonus =
     sheet.luckyWeapon && weaponType(line) === weaponType(String(sheet.luckyWeapon)) ? Number(sheet.fixedLuck) || 0 : 0;
-  const augur = combatAugur(sheet, line, modifiers);
+  const augur = combatAugur(sheet, line, modifiers, combat);
   const bonus = (Number(sheet[mode + "Attack"]) || 0) + luckyBonus + augur.weapon;
   const signed = (n: number) => (n < 0 ? String(n) : "+" + n);
   const deed = sheet.deedDie ? " +" + String(sheet.deedDie).replace(/^\+/, "") : "";
@@ -129,7 +139,7 @@ export function DccWeaponAttack({
         <dialog
           ref={dialog}
           className="dcc-attack-dialog"
-          aria-label={"Attack with " + dccWeaponLabel(line, sheet.class === "thief")}
+          aria-label={"Attack with " + dccWeaponLabel(line, canBackstab ? combat.backstabWeapons : undefined)}
         >
           <form onSubmit={submit}>
             <header>
@@ -252,7 +262,7 @@ export function DccWeaponAttack({
               <button type="submit" disabled={busy}>
                 {busy ? "Rolling…" : "Roll " + rollLabel()}
               </button>
-              {sheet.class === "thief" && (
+              {canBackstab && (
                 <button type="submit" value="backstab" className="dcc-backstab-roll" disabled={busy}>
                   Backstab {rollLabel(Number(sheet.backstab) || 0)}
                 </button>
