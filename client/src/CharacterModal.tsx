@@ -16,6 +16,7 @@ import { dccInteger, dccLuckyWeaponTypes } from "@devils-toys/shared";
 import { clericPowers } from "./DccClericReview";
 import { DccAbilityTable } from "./DccAbilityTable";
 import { DccLevelButton, DccLevelUp, DccXpTarget } from "./DccLevelUp";
+import { DccWeaponAttack } from "./DccWeaponAttack";
 import { DccPossessionRules } from "./DccEquipmentRules";
 import { DccOccupationHelp } from "./DccOccupationHelp";
 import { DccFunnelAlignment } from "./DccFunnelAlignment";
@@ -2060,7 +2061,30 @@ export function CharacterModal({
                     ["equipment", "weapons"].includes(field.key) &&
                     !fieldCanEdit ? (
                     <div id={fieldId} className="character-play-value dcc-possession-rules">
-                      <DccPossessionRules value={String(sheet[field.key] || "—")} />
+                      <DccPossessionRules
+                        value={String(sheet[field.key] || "—")}
+                        weapons={field.key === "weapons"}
+                        thief={sheet.class === "thief"}
+                        attack={
+                          field.key === "weapons" && canRoll && selected
+                            ? (line) => (
+                                <DccWeaponAttack
+                                  modifiers={dccAdvancement.modifiers}
+                                  line={line}
+                                  sheet={sheet}
+                                  items={itemCatalogue.equipment ?? []}
+                                  room={roomId}
+                                  character={selected.id}
+                                  saveSheet={persistCurrent}
+                                  onThrow={(message) => {
+                                    onRolled(message);
+                                    onClose();
+                                  }}
+                                />
+                              )
+                            : undefined
+                        }
+                      />
                     </div>
                   ) : playFields && !fieldCanEdit && !field.meter ? (
                     <output id={fieldId} className="character-play-value">

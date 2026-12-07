@@ -1,3 +1,4 @@
+import { dccWeaponLabel } from "@devils-toys/shared";
 import { Fragment } from "react";
 import { DccRuleBook } from "./DccRuleBook";
 import { InlineMarkdown } from "./InlineMarkdown";
@@ -39,12 +40,12 @@ const aliases: Record<string, string> = {
 export function DccEquipmentBook({ label, itemId }: { label: string; itemId?: string }) {
   const name = label
     .trim()
-    .replace(/\s+[×x]\s*\d+$/i, "")
+    .replace(/\s+[Ã—x]\s*\d+$/i, "")
     .replace(/\s*\(as club\)$/i, "")
     .trim();
   const slug = name
     .toLowerCase()
-    .replace(/['’]/g, "")
+    .replace(/['â€™]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/-$/, "");
   const key = itemId?.replace(/^dcc\//, "") ?? aliases[slug] ?? slug;
@@ -56,16 +57,32 @@ export function DccEquipmentBook({ label, itemId }: { label: string; itemId?: st
   ) : null;
 }
 
-export function DccPossessionRules({ value, markdown = false }: { value: string; markdown?: boolean }) {
+export function DccPossessionRules({
+  value,
+  markdown = false,
+  weapons = false,
+  thief = false,
+  attack
+}: {
+  value: string;
+  markdown?: boolean;
+  weapons?: boolean;
+  thief?: boolean;
+  attack?: (line: string) => React.ReactNode;
+}) {
   return (
     <>
-      {value.split(/\r?\n/).map((line, index) => (
-        <Fragment key={index}>
-          {index > 0 && <br />}
-          {markdown ? <InlineMarkdown>{line}</InlineMarkdown> : line}
-          <DccEquipmentBook label={line} />
-        </Fragment>
-      ))}
+      {value.split(/\r?\n/).map((line, index) => {
+        const label = weapons ? dccWeaponLabel(line, thief) : line;
+        return (
+          <Fragment key={index}>
+            {index > 0 && <br />}
+            {markdown ? <InlineMarkdown>{label}</InlineMarkdown> : label}
+            <DccEquipmentBook label={line} />
+            {attack?.(line)}
+          </Fragment>
+        );
+      })}
     </>
   );
 }

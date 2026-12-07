@@ -233,7 +233,12 @@ export function ReadOnlyCharacterSheet({
                       </span>
                     ) : isDcc && section.id === "gear" && ["equipment", "weapons"].includes(field.key) ? (
                       <div className="dcc-possession-rules">
-                        <DccPossessionRules value={fixedValue(character.sheet[field.key])} markdown />
+                        <DccPossessionRules
+                          value={fixedValue(character.sheet[field.key])}
+                          weapons={field.key === "weapons"}
+                          thief={character.sheet.class === "thief"}
+                          markdown
+                        />
                       </div>
                     ) : field.kind === "text" || field.kind === "textarea" ? (
                       <InlineMarkdown>
