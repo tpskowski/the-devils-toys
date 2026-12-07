@@ -109,6 +109,7 @@ export interface FunnelRules {
 }
 
 export interface DccAdvancement {
+  combat?: import("./dcc-attack.js").DccCombatRules;
   creation: FunnelRules;
   modifiers: number[];
   xp: number[];

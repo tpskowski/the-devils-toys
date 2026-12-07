@@ -832,6 +832,7 @@ function initializeDatabase() {
     }
   }
 
+  if (!hasColumn("messages", "dcc_attack_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_attack_json TEXT");
   if (!hasColumn("messages", "dcc_cast_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_cast_json TEXT");
   if (!hasColumn("messages", "mercurial_option")) {
     db.exec("BEGIN IMMEDIATE");

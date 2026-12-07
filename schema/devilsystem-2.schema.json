@@ -247,6 +247,248 @@
     "dccAdvancement": {
       "type": "object",
       "properties": {
+        "combat": {
+          "type": "object",
+          "properties": {
+            "dice": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "minItems": 1
+            },
+            "baseDie": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "fumbleFace": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "untrainedFromLevel": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "weaponFamilies": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "backstabWeapons": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "twoHandedWeapons": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "pairedAttacks": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "agilityCutoff": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "criticalFace": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "primarySteps": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "highAgilityPrimarySteps": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "offhandSteps": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "agilityCutoff",
+                  "criticalFace",
+                  "primarySteps",
+                  "highAgilityPrimarySteps",
+                  "offhandSteps"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "reuseDeedClasses": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "backstabClasses": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "backstabCritical": {
+              "type": "boolean"
+            },
+            "missileWeapons": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "closeStrengthWeapons": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "ammunition": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "classWeapons": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "augurEffects": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "startingWeapon",
+                  "critical",
+                  "fumble"
+                ]
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "fumbleTable": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "tables": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "min": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
+                    "max": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "miss": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            }
+          },
+          "required": [
+            "dice",
+            "baseDie",
+            "fumbleFace",
+            "untrainedFromLevel",
+            "weaponFamilies",
+            "backstabWeapons",
+            "backstabClasses",
+            "backstabCritical",
+            "missileWeapons",
+            "closeStrengthWeapons",
+            "ammunition",
+            "classWeapons",
+            "augurEffects",
+            "fumbleTable",
+            "tables"
+          ],
+          "additionalProperties": false
+        },
         "modifiers": {
           "type": "array",
           "items": {

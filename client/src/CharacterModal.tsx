@@ -16,6 +16,7 @@ import { dccInteger, dccLuckyWeaponTypes } from "@devils-toys/shared";
 import { clericPowers } from "./DccClericReview";
 import { DccAbilityTable } from "./DccAbilityTable";
 import { DccLevelButton, DccLevelUp, DccXpTarget } from "./DccLevelUp";
+import { DccWeaponAttack } from "./DccWeaponAttack";
 import { DccPossessionRules } from "./DccEquipmentRules";
 import { DccOccupationHelp } from "./DccOccupationHelp";
 import { DccFunnelAlignment } from "./DccFunnelAlignment";
@@ -2017,7 +2018,10 @@ export function CharacterModal({
                   ) : dccAdvancement && field.key === "trainedWeapon" ? (
                     <>
                       <output id={fieldCanEdit ? undefined : fieldId} className="character-play-value">
-                        {trainedWeapons(sheet) || "�"}
+                        {trainedWeapons(
+                          sheet,
+                          dccAdvancement?.combat && (dccAdvancement.combat.classWeapons[String(sheet.class)] ?? [])
+                        ) || "�"}
                       </output>
                       {fieldCanEdit && (
                         <label>
@@ -2060,7 +2064,35 @@ export function CharacterModal({
                     ["equipment", "weapons"].includes(field.key) &&
                     !fieldCanEdit ? (
                     <div id={fieldId} className="character-play-value dcc-possession-rules">
-                      <DccPossessionRules value={String(sheet[field.key] || "—")} />
+                      <DccPossessionRules
+                        value={String(sheet[field.key] || "—")}
+                        weapons={field.key === "weapons"}
+                        backstabWeapons={
+                          dccAdvancement.combat?.backstabClasses.includes(String(sheet.class))
+                            ? dccAdvancement.combat.backstabWeapons
+                            : undefined
+                        }
+                        attack={
+                          field.key === "weapons" && canRoll && selected && dccAdvancement.combat
+                            ? (line) => (
+                                <DccWeaponAttack
+                                  combat={dccAdvancement.combat!}
+                                  modifiers={dccAdvancement.modifiers}
+                                  line={line}
+                                  sheet={sheet}
+                                  items={itemCatalogue.equipment ?? []}
+                                  room={roomId}
+                                  character={selected.id}
+                                  saveSheet={persistCurrent}
+                                  onThrow={(messages) => {
+                                    messages.forEach((message) => onRolled(message));
+                                    onClose();
+                                  }}
+                                />
+                              )
+                            : undefined
+                        }
+                      />
                     </div>
                   ) : playFields && !fieldCanEdit && !field.meter ? (
                     <output id={fieldId} className="character-play-value">

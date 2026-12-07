@@ -1,3 +1,4 @@
+import { DccAttackActions } from "./DccWeaponAttack";
 import { useDialogEscape } from "./useDialogEscape";
 import { ChristmasLights } from "./ChristmasLights";
 import {
@@ -1008,14 +1009,29 @@ function TableRoom({
   function noteMessage(message: ChatMessage) {
     if (message.roomId !== room.id) return;
     if (message.meterCheck) liveMeterChecks.current.add(message.id);
-    setMessages((current) =>
-      current.some(
-        (currentMessage) =>
-          currentMessage.id === message.id && Boolean(currentMessage.private) === Boolean(message.private)
-      )
-        ? [...current]
-        : [...current, message]
-    );
+    setMessages((current) => {
+      if (current.some((entry) => entry.id === message.id && Boolean(entry.private) === Boolean(message.private)))
+        return [...current];
+      const followUp = message.dccAttack?.followUp;
+      const updated = followUp
+        ? current.map((entry) => {
+            if (entry.private || entry.id !== followUp.attackId || !entry.dccAttack) return entry;
+            if (followUp.action === "miss") return { ...entry, dccAttack: { ...entry.dccAttack, actions: {} } };
+            const actions = { ...entry.dccAttack.actions };
+            delete actions[followUp.action];
+            if (
+              message.dccAttack?.damageFor === followUp.attackId ||
+              followUp.action === "damage" ||
+              followUp.action === "backstab"
+            ) {
+              delete actions.damage;
+              delete actions.backstab;
+            }
+            return { ...entry, dccAttack: { ...entry.dccAttack, actions } };
+          })
+        : current;
+      return [...updated, message];
+    });
   }
 
   function openDice(initialSave?: SaveRollSetup, supporting?: CoreSupportingRollSource, target?: CoreAttackTarget) {
@@ -1646,6 +1662,7 @@ function TableRoom({
           )}
           {combatPicker.menu}
           <Chat
+            onRolled={noteMessage}
             roomId={room.id}
             messages={messages}
             casters={dccChat && chatRoster?.room === room.id ? chatRoster.casters : undefined}
@@ -1998,6 +2015,7 @@ function RollTraits({ traits, written }: { traits: readonly ItemTrait[]; written
 }
 
 function Chat({
+  onRolled,
   casters,
   accountId,
   roomId,
@@ -2017,6 +2035,7 @@ function Chat({
 }: {
   roomId: number;
   messages: ChatMessage[];
+  onRolled: (message: ChatMessage) => void;
   casters?: ChatCaster[];
   accountId: number;
   liveMeterChecks: Set<number>;
@@ -2153,6 +2172,9 @@ function Chat({
               <small>
                 <RollDetail detail={message.detail} />
               </small>
+            )}
+            {!readOnly && message.dccAttack && message.accountId === accountId && (
+              <DccAttackActions message={message} onRolled={onRolled} />
             )}
             {!readOnly && casters && message.accountId === accountId && (
               <DccChatMercurial message={message} casters={casters} completed={rolledEffects.get(message.id)} />

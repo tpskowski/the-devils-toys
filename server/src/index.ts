@@ -1,4 +1,5 @@
 import { meterCheckRouter } from "./meter-checks.js";
+import { dccAttackRouter } from "./dcc-attack-route.js";
 import { coreSpotlightRouter } from "./core-spotlight.js";
 import { coreRouletteRouter } from "./core-roulette.js";
 import { coreAdvancementRouter } from "./core-advancement.js";
@@ -228,6 +229,7 @@ app.use("/api", characterLinkRouter);
 app.use("/api", meterCheckRouter);
 app.use("/api", coreSpotlightRouter);
 app.use("/api", coreRouletteRouter);
+app.use("/api", dccAttackRouter);
 app.use("/api", coreAdvancementRouter);
 app.use("/api", dccLevelRouter);
 app.use("/api", systemCompositionRouter);
@@ -877,7 +879,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   if (!role) return res.status(404).json({ error: "Room not found." });
   const publicMessages = all<any>(
     `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, m.matching_result_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+            m.kind, m.body, m.detail, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id
      LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
      LEFT JOIN characters c ON c.id = rm.active_character_id
@@ -1336,7 +1338,7 @@ function postRollMessage(
       options.rollResult ? JSON.stringify(options.rollResult) : null
     );
   const row = one<Parameters<typeof publicMessage>[0]>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.matching_result_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = ?`,
     Number(inserted.lastInsertRowid)
   )!;

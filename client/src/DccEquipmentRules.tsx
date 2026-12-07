@@ -1,3 +1,4 @@
+import { dccWeaponLabel } from "@devils-toys/shared";
 import { Fragment } from "react";
 import { DccRuleBook } from "./DccRuleBook";
 import { InlineMarkdown } from "./InlineMarkdown";
@@ -56,16 +57,32 @@ export function DccEquipmentBook({ label, itemId }: { label: string; itemId?: st
   ) : null;
 }
 
-export function DccPossessionRules({ value, markdown = false }: { value: string; markdown?: boolean }) {
+export function DccPossessionRules({
+  value,
+  markdown = false,
+  weapons = false,
+  backstabWeapons,
+  attack
+}: {
+  value: string;
+  markdown?: boolean;
+  weapons?: boolean;
+  backstabWeapons?: Record<string, string>;
+  attack?: (line: string) => React.ReactNode;
+}) {
   return (
     <>
-      {value.split(/\r?\n/).map((line, index) => (
-        <Fragment key={index}>
-          {index > 0 && <br />}
-          {markdown ? <InlineMarkdown>{line}</InlineMarkdown> : line}
-          <DccEquipmentBook label={line} />
-        </Fragment>
-      ))}
+      {value.split(/\r?\n/).map((line, index) => {
+        const label = weapons ? dccWeaponLabel(line, backstabWeapons) : line;
+        return (
+          <Fragment key={index}>
+            {index > 0 && <br />}
+            {markdown ? <InlineMarkdown>{label}</InlineMarkdown> : label}
+            <DccEquipmentBook label={line} />
+            {attack?.(line)}
+          </Fragment>
+        );
+      })}
     </>
   );
 }

@@ -34,6 +34,8 @@ export interface ReadOnlyCharacter {
   ownerUsername: string | null;
   name: string;
   sheet: Record<string, unknown>;
+  combatTraining?: string[];
+  backstabWeapons?: Record<string, string>;
   abilityTable?: { order: FunnelRules["abilityOrder"]; modifiers: number[] };
   sheetDefinition?: CharacterSheetDefinition;
   ruleContext?: CharacterRuleContext;
@@ -233,13 +235,18 @@ export function ReadOnlyCharacterSheet({
                       </span>
                     ) : isDcc && section.id === "gear" && ["equipment", "weapons"].includes(field.key) ? (
                       <div className="dcc-possession-rules">
-                        <DccPossessionRules value={fixedValue(character.sheet[field.key])} markdown />
+                        <DccPossessionRules
+                          value={fixedValue(character.sheet[field.key])}
+                          weapons={field.key === "weapons"}
+                          backstabWeapons={character.backstabWeapons}
+                          markdown
+                        />
                       </div>
                     ) : field.kind === "text" || field.kind === "textarea" ? (
                       <InlineMarkdown>
                         {fixedValue(
                           isDcc && field.key === "trainedWeapon"
-                            ? trainedWeapons(character.sheet)
+                            ? trainedWeapons(character.sheet, character.combatTraining)
                             : character.sheet[field.key]
                         )}
                       </InlineMarkdown>

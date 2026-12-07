@@ -217,6 +217,12 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     ...(advancement && {
       abilityTable: { order: advancement.creation.abilityOrder, modifiers: advancement.modifiers }
     }),
+    ...(advancement?.combat && {
+      combatTraining: advancement.combat.classWeapons[String(sheet.class)] ?? [],
+      backstabWeapons: advancement.combat.backstabClasses.includes(String(sheet.class))
+        ? advancement.combat.backstabWeapons
+        : undefined
+    }),
     link: publicCharacterLink(row.id),
     lockedResolutions: rules.lockedResolutions,
     ...(rules.context

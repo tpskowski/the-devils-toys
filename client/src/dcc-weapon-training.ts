@@ -11,8 +11,12 @@ const classWeapons: Record<string, string> = {
   elf: "Dagger, javelin, lance, longbow, longsword, shortbow, short sword, staff, spear, two-handed sword",
   halfling: "Club, crossbow, dagger, handaxe, javelin, shortbow, short sword, sling, staff"
 };
-export function trainedWeapons(sheet: Record<string, unknown>) {
-  const weapons = [sheet.trainedWeapon, sheet.weaponTraining, classWeapons[String(sheet.class)]];
+export function trainedWeapons(sheet: Record<string, unknown>, declared?: string[]) {
+  const weapons = [
+    sheet.trainedWeapon,
+    sheet.weaponTraining,
+    declared?.join(", ") ?? classWeapons[String(sheet.class)]
+  ];
   const seen = new Set<string>();
   return weapons
     .flatMap((value) => (typeof value === "string" ? value.split(/\n|,(?![^()]*\))/) : []))
