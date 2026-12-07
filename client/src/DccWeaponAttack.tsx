@@ -118,7 +118,11 @@ export function DccWeaponAttack({
         <DieIcon sides={profile.sides} /> d{profile.sides}
       </button>
       {createPortal(
-        <dialog ref={dialog} className="dcc-attack-dialog" aria-label={"Attack with " + dccWeaponLabel(line, sheet.class === "thief")}>
+        <dialog
+          ref={dialog}
+          className="dcc-attack-dialog"
+          aria-label={"Attack with " + dccWeaponLabel(line, sheet.class === "thief")}
+        >
           <form onSubmit={submit}>
             <header>
               <h2>{line.trim().split(" (")[0]}</h2>
@@ -206,16 +210,6 @@ export function DccWeaponAttack({
             </div>
             <div className="dcc-damage-field">
               <strong>Damage dice</strong>
-              {sheet.class === "thief" && profile.backstab && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={damage === profile.backstab}
-                    onChange={(event) => setDamage((event.target.checked ? profile.backstab : profile.damage) ?? "")}
-                  />
-                  Use backstab damage ({profile.backstab})
-                </label>
-              )}
               <div className="dcc-step-row">
                 <input
                   aria-label="Damage dice"
@@ -291,13 +285,17 @@ export function DccAttackActions({
   }
   return (
     <div className="dcc-attack-actions">
-      {(["damage", "critical", "fumble"] as const)
-        .filter((key) => message.dccAttack?.actions[key] && busy !== key)
+      {(["damage", "backstab", "critical", "fumble"] as const)
+        .filter((key) => message.dccAttack?.actions[key])
         .map((key) => (
           <button type="button" className="secondary-button" key={key} disabled={!!busy} onClick={() => void roll(key)}>
             {key === "critical" && message.body.endsWith("Critical threat")
               ? "Confirm hit & roll critical"
-              : "Roll " + key}
+              : key === "backstab"
+                ? `Backstab damage (${message.dccAttack?.actions.backstab?.expression})`
+                : key === "damage" && message.dccAttack?.actions.backstab
+                  ? `Roll damage (${message.dccAttack.actions.damage?.expression})`
+                  : "Roll " + key}
           </button>
         ))}
       {error && <span role="alert">{error}</span>}

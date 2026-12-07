@@ -12,6 +12,7 @@ import {
   type DccAttackRecord
 } from "@devils-toys/shared";
 import { requireAuth, roomRole, type AuthedRequest } from "./auth.js";
+import { characterItemsFor } from "./character-items.js";
 import { characterSheet } from "./character-links.js";
 import { findAccessibleCharacter } from "./characters.js";
 import { publicMessage } from "./chat-messages.js";
@@ -93,6 +94,15 @@ dccAttackRouter.post(
         expression: damage,
         modifier: stat(mode + "Damage") + strengthDamage + deedTotal + augur.weapon
       };
+    if (actions.damage && sheet.class === "thief") {
+      const type = weaponType(weapon);
+      const stock = characterItemsFor(access.row.system, room).equipment?.find(
+        (item) => item.weapon && item.name.toLowerCase() === type
+      );
+      const alternate = stock?.damage?.split("/")[1];
+      if (alternate && damageValue.safeParse(alternate).success)
+        actions.backstab = { expression: alternate, modifier: actions.damage.modifier };
+    }
     if (outcome.startsWith("Critical"))
       actions.critical = {
         expression: String(sheet.criticalDie || "1d4"),
@@ -142,19 +152,16 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
   );
   if (!roomRole(account, room) || !row?.dcc_attack_json) return res.status(404).json({ error: "Attack unavailable." });
   const attack: DccAttackRecord = JSON.parse(row.dcc_attack_json);
-  const action = z.enum(["damage", "critical", "fumble"]).safeParse(req.params.action);
+  const action = z.enum(["damage", "backstab", "critical", "fumble"]).safeParse(req.params.action);
+  const isDamage = action.success && (action.data === "damage" || action.data === "backstab");
   const choice = action.success && attack.actions[action.data];
-  if (
-    !choice ||
-    !action.success ||
-    !(action.data === "damage" ? damageValue : die).safeParse(choice.expression).success
-  )
+  if (!choice || !action.success || !(isDamage ? damageValue : die).safeParse(choice.expression).success)
     return res.status(400).json({ error: "This roll is unavailable. Check the dice on the character sheet." });
   const roll = /^\d+$/.test(choice.expression)
     ? undefined
     : await withRoomDice(room, account, () => rollDice(choice.expression));
   const subtotal = (roll?.total ?? Number(choice.expression)) + choice.modifier;
-  const total = action.data === "damage" ? Math.max(1, subtotal) : subtotal;
+  const total = isDamage ? Math.max(1, subtotal) : subtotal;
   const table = choice.table;
   const entry = table && combatTableEntry(rulesMarkdown(row.system, "player"), table, total);
   const detail = [
@@ -172,20 +179,33 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
   try {
     const claimed = db
       .prepare(
-        `UPDATE messages SET dcc_attack_json=json_remove(dcc_attack_json, ?)
+        `UPDATE messages SET dcc_attack_json=json_remove(dcc_attack_json, ?, ?)
       WHERE id=? AND room_id=? AND account_id=? AND json_type(dcc_attack_json, ?)='object'`
       )
-      .run(actionPath, sourceId, room, account, actionPath);
+      .run(
+        actionPath,
+        isDamage ? (action.data === "damage" ? "$.actions.backstab" : "$.actions.damage") : actionPath,
+        sourceId,
+        room,
+        account,
+        actionPath
+      );
     if (!claimed.changes) {
       db.exec("ROLLBACK");
       return res.status(409).json({ error: "This result has already been rolled." });
     }
-    message = saveMessage(room, account, attack.label + " \u00b7 " + action.data + " \u2192 " + total, detail, {
-      label: attack.label,
-      actions: {},
-      followUp: { attackId: sourceId, action: action.data },
-      ...(action.data === "damage" && { damageFor: sourceId })
-    });
+    message = saveMessage(
+      room,
+      account,
+      attack.label + " \u00b7 " + (action.data === "backstab" ? "backstab damage" : action.data) + " \u2192 " + total,
+      detail,
+      {
+        label: attack.label,
+        actions: {},
+        followUp: { attackId: sourceId, action: action.data },
+        ...(isDamage && { damageFor: sourceId })
+      }
+    );
     db.exec("COMMIT");
   } catch (cause) {
     db.exec("ROLLBACK");

@@ -3,7 +3,7 @@ import { dccAbilityModifier } from "./dcc-abilities.js";
 import { dccInteger, dccTrainingWeaponName } from "./dcc-advancement.js";
 
 export const attackDice = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30];
-export type DccAttackAction = "damage" | "critical" | "fumble";
+export type DccAttackAction = "damage" | "backstab" | "critical" | "fumble";
 export interface DccAttackRecord {
   damageFor?: number;
   followUp?: { attackId: number; action: DccAttackAction };
