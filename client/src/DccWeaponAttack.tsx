@@ -41,9 +41,8 @@ export function DccWeaponAttack({
   const [mode, setMode] = useState<"melee" | "missile">("melee");
   const [closeRange, setCloseRange] = useState(false);
   const [targetAc, setTargetAc] = useState("");
+  const [backstab, setBackstab] = useState(false);
   const [damage, setDamage] = useState("");
-  const damageParts = /^(\d*)d(\d+)([+-]\d+)?$/i.exec(damage.trim());
-  const damageIndex = damageParts ? attackDice.indexOf(Number(damageParts[2])) : -1;
   const [sides, setSides] = useState(20);
   const [adjustment, setAdjustment] = useState("0");
   if (
@@ -53,12 +52,17 @@ export function DccWeaponAttack({
   )
     return null;
   const profile = weaponProfile(line, sheet, items, trainedWeapons(sheet));
+  const alternateDamage = backstab ? profile.backstab : undefined;
+  const displayedDamage = alternateDamage ?? damage;
+  const damageParts = /^(\d*)d(\d+)([+-]\d+)?$/i.exec(displayedDamage.trim());
+  const damageIndex = damageParts ? attackDice.indexOf(Number(damageParts[2])) : -1;
   const eligible = mode === "missile" && closeRangeStrength(line);
   const strengthDamage = eligible && closeRange ? (dccSheetModifier(sheet, "strength", modifiers) ?? 0) : 0;
   const luckyBonus =
     sheet.luckyWeapon && weaponType(line) === weaponType(String(sheet.luckyWeapon)) ? Number(sheet.fixedLuck) || 0 : 0;
   const augur = combatAugur(sheet, line, modifiers);
-  const bonus = (Number(sheet[mode + "Attack"]) || 0) + luckyBonus + augur.weapon;
+  const bonus =
+    (Number(sheet[mode + "Attack"]) || 0) + luckyBonus + augur.weapon + (backstab ? Number(sheet.backstab) || 0 : 0);
   const signed = (n: number) => (n < 0 ? String(n) : "+" + n);
   const deed = sheet.deedDie ? " +" + String(sheet.deedDie).replace(/^\+/, "") : "";
   const dieIndex = attackDice.indexOf(sides);
@@ -79,6 +83,7 @@ export function DccWeaponAttack({
           method: "POST",
           body: JSON.stringify({
             weapon: line.trim(),
+            backstab,
             sides,
             mode,
             closeRange: eligible && closeRange,
@@ -110,6 +115,7 @@ export function DccWeaponAttack({
           setSides(profile.sides);
           setAdjustment("0");
           setCloseRange(false);
+          setBackstab(false);
           setTargetAc("");
           setDamage(profile.damage ?? "");
           dialog.current?.showModal();
@@ -140,6 +146,12 @@ export function DccWeaponAttack({
                 </label>
               ))}
             </fieldset>
+            {sheet.class === "thief" && (
+              <label>
+                <input type="checkbox" checked={backstab} onChange={(event) => setBackstab(event.target.checked)} />
+                Backstab ({signed(Number(sheet.backstab) || 0)} to hit)
+              </label>
+            )}
             {eligible && (
               <label>
                 <input type="checkbox" checked={closeRange} onChange={(e) => setCloseRange(e.target.checked)} /> Close
@@ -215,7 +227,8 @@ export function DccWeaponAttack({
                   aria-label="Damage dice"
                   name="damage"
                   required
-                  value={damage}
+                  value={displayedDamage}
+                  readOnly={Boolean(alternateDamage)}
                   onChange={(e) => setDamage(e.target.value)}
                   placeholder="1d6"
                 />
@@ -223,7 +236,7 @@ export function DccWeaponAttack({
                   value={damageIndex}
                   min={0}
                   max={attackDice.length - 1}
-                  disabled={!!damage.trim() && damageIndex < 0}
+                  disabled={Boolean(alternateDamage) || (!!damage.trim() && damageIndex < 0)}
                   onChange={(i) =>
                     setDamage((damageParts?.[1] ?? "1") + "d" + attackDice[i] + (damageParts?.[3] ?? ""))
                   }
@@ -285,17 +298,13 @@ export function DccAttackActions({
   }
   return (
     <div className="dcc-attack-actions">
-      {(["damage", "backstab", "critical", "fumble"] as const)
+      {(["damage", "critical", "fumble"] as const)
         .filter((key) => message.dccAttack?.actions[key])
         .map((key) => (
           <button type="button" className="secondary-button" key={key} disabled={!!busy} onClick={() => void roll(key)}>
             {key === "critical" && message.body.endsWith("Critical threat")
               ? "Confirm hit & roll critical"
-              : key === "backstab"
-                ? `Backstab damage (${message.dccAttack?.actions.backstab?.expression})`
-                : key === "damage" && message.dccAttack?.actions.backstab
-                  ? `Roll damage (${message.dccAttack.actions.damage?.expression})`
-                  : "Roll " + key}
+              : "Roll " + key}
           </button>
         ))}
       {error && <span role="alert">{error}</span>}

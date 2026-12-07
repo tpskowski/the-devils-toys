@@ -9,6 +9,7 @@ import {
   combatAugur,
   dccSheetModifier,
   weaponType,
+  weaponProfile,
   type DccAttackRecord
 } from "@devils-toys/shared";
 import { requireAuth, roomRole, type AuthedRequest } from "./auth.js";
@@ -35,6 +36,7 @@ const request = z.object({
   mode: z.enum(["melee", "missile"]),
   adjustment: z.number().int().min(-100).max(100),
   damage: damageValue,
+  backstab: z.boolean().default(false),
   closeRange: z.boolean().default(false),
   ac: z.number().int().min(-100).max(100).optional()
 });
@@ -63,13 +65,14 @@ dccAttackRouter.post(
     const input = request.safeParse(req.body);
     if (!rules || !input.success)
       return res.status(400).json({ error: "Check the attack die, damage dice and modifiers." });
-    const { weapon, sides, mode, adjustment, damage, ac } = input.data;
+    const { weapon, sides, mode, adjustment, damage, ac, backstab } = input.data;
     if (
       !String(sheet.weapons ?? "")
         .split(/\r?\n/)
         .some((line) => line.trim() === weapon)
     )
       return res.status(409).json({ error: "Save this weapon on the character sheet before attacking." });
+    if (backstab && sheet.class !== "thief") return res.status(400).json({ error: "Only thieves can backstab." });
     const stat = (key: string) => Number.parseInt(String(sheet[key]), 10) || 0;
     const deed = String(sheet.deedDie || "").replace(/^\+/, "");
     if (deed && !die.safeParse(deed).success)
@@ -80,28 +83,23 @@ dccAttackRouter.post(
     const natural = attack.rolls[0];
     const deedTotal = attack.total - natural;
     const augur = combatAugur(sheet, weapon, rules.modifiers);
-    const bonus = stat(mode + "Attack") + lucky + augur.weapon;
+    const bonus = stat(mode + "Attack") + lucky + augur.weapon + (backstab ? stat("backstab") : 0);
     const total = natural + deedTotal + bonus + adjustment;
-    const outcome = attackOutcome(natural, sides, total, ac, sheet.criticalThreatRange);
+    const outcome = attackOutcome(natural, sides, total, ac, sheet.criticalThreatRange, backstab);
     const label = access.row.name + " · " + dccWeaponLabel(weapon, sheet.class === "thief");
     const strengthDamage =
       mode === "missile" && input.data.closeRange && closeRangeStrength(weapon)
         ? (dccSheetModifier(sheet, "strength", rules.modifiers) ?? 0)
         : 0;
     const actions: DccAttackRecord["actions"] = {};
-    if (outcome !== "Fumble" && outcome !== "Miss")
+    if (outcome !== "Fumble" && outcome !== "Miss") {
+      const alternate = backstab
+        ? weaponProfile(weapon, sheet, characterItemsFor(access.row.system, room).equipment ?? [], "").backstab
+        : undefined;
       actions.damage = {
-        expression: damage,
+        expression: alternate ?? damage,
         modifier: stat(mode + "Damage") + strengthDamage + deedTotal + augur.weapon
       };
-    if (actions.damage && sheet.class === "thief") {
-      const type = weaponType(weapon);
-      const stock = characterItemsFor(access.row.system, room).equipment?.find(
-        (item) => item.weapon && item.name.toLowerCase() === type
-      );
-      const alternate = stock?.damage?.split("/")[1];
-      if (alternate && damageValue.safeParse(alternate).success)
-        actions.backstab = { expression: alternate, modifier: actions.damage.modifier };
     }
     if (outcome.startsWith("Critical"))
       actions.critical = {
@@ -127,7 +125,7 @@ dccAttackRouter.post(
     const message = saveMessage(
       room,
       account,
-      label + " attack → " + total + (outcome ? " · " + outcome : ""),
+      label + (backstab ? " backstab → " : " attack → ") + total + (outcome ? " · " + outcome : ""),
       detail,
       {
         label,

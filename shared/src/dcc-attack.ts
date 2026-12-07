@@ -79,10 +79,18 @@ export function weaponProfile(line: string, sheet: Record<string, unknown>, item
     trained
   };
 }
-export function attackOutcome(natural: number, sides: number, total: number, ac: number | undefined, threat: unknown) {
+export function attackOutcome(
+  natural: number,
+  sides: number,
+  total: number,
+  ac: number | undefined,
+  threat: unknown,
+  backstab = false
+) {
   if (natural === 1) return "Fumble";
   if (sides >= 20 && natural === sides) return "Critical hit";
   if (ac !== undefined && total < ac) return "Miss";
+  if (backstab) return ac === undefined ? "Critical threat" : "Critical hit";
   const range = /^([2-9]|1\d|20)\s*[-–]\s*20$/.exec(String(threat ?? "").trim());
   const low = range ? Number(range[1]) : 20;
   if (natural >= Math.max(2, low) + Math.max(0, sides - 20) && low <= 20)

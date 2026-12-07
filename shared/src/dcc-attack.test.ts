@@ -10,6 +10,13 @@ describe("DCC attacks", () => {
   ])("separates normal and backstab damage for %s", (line, damage, backstab) => {
     expect(weaponProfile(line, {}, [], "")).toMatchObject({ damage, backstab });
   });
+  it("resolves backstab criticals after checking fumbles and AC", () => {
+    expect(attackOutcome(1, 20, 17, 12, undefined, true)).toBe("Fumble");
+    expect(attackOutcome(8, 20, 11, 12, undefined, true)).toBe("Miss");
+    expect(attackOutcome(8, 20, 12, 12, undefined, true)).toBe("Critical hit");
+    expect(attackOutcome(8, 20, 12, undefined, undefined, true)).toBe("Critical threat");
+    expect(attackOutcome(8, 20, 12, 12, undefined, false)).toBe("Hit");
+  });
   it("uses occupation aliases, level-zero training and the DCC die chain", () => {
     const weapon = "Razor (as dagger, 1d4/1d10) × 2";
     expect(weaponProfile(weapon, { level: 1, actionDice: "1d20+1d14" }, [], "Dagger")).toMatchObject({
