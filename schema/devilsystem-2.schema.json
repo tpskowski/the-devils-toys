@@ -300,6 +300,67 @@
                 "maxLength": 160
               }
             },
+            "twoHandedWeapons": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "pairedAttacks": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "agilityCutoff": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "criticalFace": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "primarySteps": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "highAgilityPrimarySteps": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "offhandSteps": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "agilityCutoff",
+                  "criticalFace",
+                  "primarySteps",
+                  "highAgilityPrimarySteps",
+                  "offhandSteps"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "reuseDeedClasses": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
             "backstabClasses": {
               "type": "array",
               "items": {

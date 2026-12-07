@@ -6,6 +6,8 @@ import {
   DIE_SIDES_PATTERN,
   attackOutcome,
   combatTableEntry,
+  pairedOutcome,
+  offhandWeapons,
   combatAugur,
   dccSheetModifier,
   weaponType,
@@ -34,6 +36,10 @@ const request = z.object({
   adjustment: z.number().int().min(-100).max(100),
   damage: damageValue,
   backstab: z.boolean().default(false),
+  sameRound: z.boolean().default(false),
+  offhand: z
+    .object({ weapon: z.string().trim().min(1).max(500), sides: z.number().int(), damage: damageValue })
+    .optional(),
   closeRange: z.boolean().default(false),
   ac: z.number().int().min(-100).max(100).optional()
 });
@@ -64,12 +70,17 @@ dccAttackRouter.post(
     if (!combat || !rules || !input.success || !combat.dice.includes(input.data.sides))
       return res.status(400).json({ error: "Check the attack die, damage dice and modifiers." });
     const { weapon, sides, mode, adjustment, damage, ac, backstab } = input.data;
-    if (
-      !String(sheet.weapons ?? "")
-        .split(/\r?\n/)
-        .some((line) => line.trim() === weapon)
-    )
+    const { offhand, sameRound } = input.data;
+    const pairedRule = combat.pairedAttacks?.[String(sheet.class)];
+    if (offhand && (!pairedRule || mode !== "melee" || backstab || !combat.dice.includes(offhand.sides)))
+      return res.status(400).json({ error: "Choose a valid paired melee attack." });
+    const inventory = String(sheet.weapons ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    if (![weapon, ...(offhand ? [offhand.weapon] : [])].every((line) => inventory.includes(line)))
       return res.status(409).json({ error: "Save this weapon on the character sheet before attacking." });
+    if (offhand && !offhandWeapons(inventory, weapon, combat).includes(offhand.weapon))
+      return res.status(400).json({ error: "Choose two available one-handed weapons." });
     const canBackstab = combat.backstabClasses.includes(String(sheet.class));
     if (backstab && !canBackstab) return res.status(400).json({ error: "This character cannot backstab." });
     const stat = (key: string) => Number.parseInt(String(sheet[key]), 10) || 0;
@@ -77,66 +88,109 @@ dccAttackRouter.post(
     if (deed && !die.safeParse(deed).success)
       return res.status(400).json({ error: "Check the deed die on the sheet." });
     const luck = dccSheetModifier(sheet, "luck", rules.modifiers) ?? 0;
-    const lucky = weaponType(weapon) === weaponType(String(sheet.luckyWeapon || "")) ? stat("fixedLuck") : 0;
-    const attack = await withRoomDice(room, account, () => rollDccAttackDice(sides, deed));
-    const natural = attack.rolls[0];
-    const deedTotal = attack.total - natural;
-    const augur = combatAugur(sheet, weapon, rules.modifiers, combat);
-    const bonus = stat(mode + "Attack") + lucky + augur.weapon + (backstab ? stat("backstab") : 0);
-    const total = natural + deedTotal + bonus + adjustment;
-    const outcome = attackOutcome(natural, sides, total, ac, sheet.criticalThreatRange, combat, backstab);
-    const label = access.row.name + " · " + dccWeaponLabel(weapon, canBackstab ? combat.backstabWeapons : undefined);
-    const strengthDamage =
-      mode === "missile" && input.data.closeRange && combat.closeStrengthWeapons.includes(weaponType(weapon))
-        ? (dccSheetModifier(sheet, "strength", rules.modifiers) ?? 0)
-        : 0;
-    const actions: DccAttackRecord["actions"] = {};
-    if (outcome !== "Fumble" && outcome !== "Miss") {
-      const alternate = backstab
-        ? weaponProfile(weapon, sheet, characterItemsFor(access.row.system, room).equipment ?? [], "", combat).backstab
-        : undefined;
-      actions.damage = {
-        expression: alternate ?? damage,
-        modifier: stat(mode + "Damage") + strengthDamage + deedTotal + augur.weapon
-      };
+    const reuseDeed = !!deed && combat.reuseDeedClasses?.includes(String(sheet.class));
+    let previous: { total: number } | undefined;
+    if (sameRound) {
+      if (!reuseDeed) return res.status(400).json({ error: "This attack has no round deed die." });
+      previous = one<{ total: number }>(
+        `SELECT json_extract(dcc_attack_json,'$.deed.total') AS total FROM messages
+        WHERE room_id=? AND account_id=? AND json_extract(dcc_attack_json,'$.deed.character')=? AND json_extract(dcc_attack_json,'$.deed.reused') IS NOT 1 ORDER BY id DESC LIMIT 1`,
+        room,
+        account,
+        access.row.id
+      );
+      if (!previous)
+        return res.status(409).json({ error: "Roll the first attack of the round before reusing its deed." });
     }
-    if (outcome.startsWith("Critical"))
-      actions.critical = {
-        expression: String(sheet.criticalDie || rules.creation.baseCombat.criticalDie),
-        modifier: luck + augur.critical,
-        table: String(sheet.criticalTable || rules.creation.baseCombat.criticalTable)
-      };
-    if (outcome === "Fumble")
-      actions.fumble = {
-        expression: String(sheet.fumbleDie || rules.creation.fumbleDice[0]),
-        modifier: -luck + augur.fumble,
-        table: combat.fumbleTable
-      };
-    const detail = [
-      "1d" + sides + " [" + natural + "]",
-      mode + " " + signed(bonus),
-      deed && "deed " + deed + " → " + deedTotal,
-      adjustment && "modifier " + signed(adjustment),
-      ac !== undefined && "AC " + ac
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const message = saveMessage(
-      room,
-      account,
-      label + (backstab ? " backstab → " : " attack → ") + total + (outcome ? " · " + outcome : ""),
-      detail,
-      {
-        label,
-        targetAc: ac ?? null,
-        outcome,
-        actions
+    const hands = [{ weapon, sides, damage }, ...(offhand ? [offhand] : [])];
+    const rolls: ReturnType<typeof rollDccAttackDice>[] = [];
+    for (const hand of hands)
+      rolls.push(await withRoomDice(room, account, () => rollDccAttackDice(hand.sides, previous ? "" : deed)));
+    const records = hands.map(({ weapon, sides, damage }, i) => {
+      const natural = rolls[i].rolls[0];
+      const deedTotal = previous?.total ?? rolls[i].total - natural;
+      const lucky = weaponType(weapon) === weaponType(String(sheet.luckyWeapon || "")) ? stat("fixedLuck") : 0;
+      const augur = combatAugur(sheet, weapon, rules.modifiers, combat);
+      const bonus = stat(mode + "Attack") + lucky + augur.weapon + (backstab ? stat("backstab") : 0);
+      const total = natural + deedTotal + bonus + adjustment;
+      const outcome =
+        offhand && pairedRule
+          ? pairedOutcome(
+              natural,
+              rolls[1 - i].rolls[0],
+              i === 0,
+              sides,
+              total,
+              ac,
+              stat("agility"),
+              pairedRule,
+              combat
+            )
+          : attackOutcome(natural, sides, total, ac, sheet.criticalThreatRange, combat, backstab);
+      const label = access.row.name + " · " + dccWeaponLabel(weapon, canBackstab ? combat.backstabWeapons : undefined);
+      const strengthDamage =
+        mode === "missile" && input.data.closeRange && combat.closeStrengthWeapons.includes(weaponType(weapon))
+          ? (dccSheetModifier(sheet, "strength", rules.modifiers) ?? 0)
+          : 0;
+      const actions: DccAttackRecord["actions"] = {};
+      if (outcome !== "Fumble" && outcome !== "Miss") {
+        const alternate = backstab
+          ? weaponProfile(weapon, sheet, characterItemsFor(access.row.system, room).equipment ?? [], "", combat)
+              .backstab
+          : undefined;
+        actions.damage = {
+          expression: alternate ?? damage,
+          modifier: stat(mode + "Damage") + strengthDamage + deedTotal + augur.weapon
+        };
       }
-    );
-    broadcastRoom(room, { type: "message", message });
+      if (outcome.startsWith("Critical"))
+        actions.critical = {
+          expression: String(sheet.criticalDie || rules.creation.baseCombat.criticalDie),
+          modifier: luck + augur.critical,
+          table: String(sheet.criticalTable || rules.creation.baseCombat.criticalTable)
+        };
+      if (outcome === "Fumble")
+        actions.fumble = {
+          expression: String(sheet.fumbleDie || rules.creation.fumbleDice[0]),
+          modifier: -luck + augur.fumble,
+          table: combat.fumbleTable
+        };
+      const detail = [
+        "1d" + sides + " [" + natural + "]",
+        offhand && (i === 0 ? "Primary hand" : "Off hand"),
+        mode + " " + signed(bonus),
+        deed && (previous ? "same-round deed " : "deed ") + deed + " → " + deedTotal,
+        adjustment && "modifier " + signed(adjustment),
+        ac !== undefined && "AC " + ac
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return {
+        body: label + (backstab ? " backstab → " : " attack → ") + total + (outcome ? " · " + outcome : ""),
+        detail,
+        record: {
+          label,
+          targetAc: ac ?? null,
+          outcome,
+          actions,
+          ...(reuseDeed && { deed: { character: access.row.id, total: deedTotal, reused: sameRound } })
+        } satisfies DccAttackRecord
+      };
+    });
+    db.exec("BEGIN IMMEDIATE");
+    let messages;
+    try {
+      messages = records.map(({ body, detail, record }) => saveMessage(room, account, body, detail, record));
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    for (const message of messages) broadcastRoom(room, { type: "message", message });
     res.json({
-      message,
-      diceAnimations: presentDice(room, account, attack, "room")
+      message: messages[0],
+      messages,
+      diceAnimations: rolls.flatMap((roll) => presentDice(room, account, roll, "room"))
     });
   }
 );

@@ -2084,8 +2084,8 @@ export function CharacterModal({
                                   room={roomId}
                                   character={selected.id}
                                   saveSheet={persistCurrent}
-                                  onThrow={(message) => {
-                                    onRolled(message);
+                                  onThrow={(messages) => {
+                                    messages.forEach((message) => onRolled(message));
                                     onClose();
                                   }}
                                 />

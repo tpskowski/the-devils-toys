@@ -5,6 +5,8 @@ import {
   dccWeaponLabel,
   type DccCombatRules,
   weaponProfile,
+  shiftAttackDie,
+  offhandWeapons,
   weaponType,
   combatAugur,
   dccSheetModifier,
@@ -35,33 +37,65 @@ export function DccWeaponAttack({
   modifiers: number[];
   combat: DccCombatRules;
   saveSheet: () => Promise<boolean>;
-  onThrow: (message: ChatMessage) => void;
+  onThrow: (messages: ChatMessage[]) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [mode, setMode] = useState<"melee" | "missile">("melee");
+  const [offhand, setOffhand] = useState("");
+  const [offDamage, setOffDamage] = useState("");
+  const [sameRound, setSameRound] = useState(false);
   const [closeRange, setCloseRange] = useState(false);
   const [targetAc, setTargetAc] = useState("");
   const [damage, setDamage] = useState("");
   const [sides, setSides] = useState(combat.baseDie);
   const [adjustment, setAdjustment] = useState("0");
-  const name = line
-    .trim()
-    .toLowerCase()
-    .replace(/^\d+\s+/, "")
-    .split(/[,(×]/)[0]
-    .trim();
-  if (!name || name === "—" || combat.ammunition.includes(name)) return null;
+  function isWeapon(value: string) {
+    const name = value
+      .trim()
+      .toLowerCase()
+      .replace(/^\d+\s+/, "")
+      .split(/[,(×]/)[0]
+      .trim();
+    return !!name && name !== "—" && !combat.ammunition.includes(name);
+  }
+  if (!isWeapon(line)) return null;
   const attackDice = combat.dice;
   const canBackstab = combat.backstabClasses.includes(String(sheet.class));
-  const profile = weaponProfile(
-    line,
-    sheet,
-    items,
-    trainedWeapons(sheet, combat.classWeapons[String(sheet.class)] ?? []),
-    combat
-  );
+  const training = trainedWeapons(sheet, combat.classWeapons[String(sheet.class)] ?? []);
+  const profileFor = (weapon: string) => weaponProfile(weapon, sheet, items, training, combat);
+  const profile = profileFor(line);
+  const pairRule = combat.pairedAttacks?.[String(sheet.class)];
+  const offhandOptions = pairRule
+    ? offhandWeapons(
+        String(sheet.weapons ?? "")
+          .split(/\r?\n/)
+          .map((s) => s.trim()),
+        line.trim(),
+        combat
+      )
+    : [];
+  const paired = !!offhand && mode === "melee" && !!pairRule;
+  const primarySteps = pairRule
+    ? Number(sheet.agility) >= pairRule.agilityCutoff
+      ? pairRule.highAgilityPrimarySteps
+      : pairRule.primarySteps
+    : 0;
+  const offSides = paired
+    ? shiftAttackDie(
+        attackDice,
+        profileFor(offhand).sides,
+        pairRule.offhandSteps +
+          attackDice.indexOf(sides) -
+          attackDice.indexOf(shiftAttackDie(attackDice, profile.sides, primarySteps))
+      )
+    : sides;
+  function chooseOffhand(value: string) {
+    setOffhand(value);
+    setOffDamage(value ? (profileFor(value).damage ?? "") : "");
+    setSides(shiftAttackDie(attackDice, profile.sides, value ? primarySteps : 0));
+  }
   const damageParts = /^(\d*)d(\d+)([+-]\d+)?$/i.exec(damage.trim());
   const damageIndex = damageParts ? attackDice.indexOf(Number(damageParts[2])) : -1;
   const eligible = mode === "missile" && profile.closeStrength;
@@ -74,7 +108,7 @@ export function DccWeaponAttack({
   const deed = sheet.deedDie ? " +" + String(sheet.deedDie).replace(/^\+/, "") : "";
   function rollLabel(extra = 0) {
     const modifier = bonus + Number(adjustment) + extra;
-    return `d${sides}${deed}${modifier ? signed(modifier) : ""}`;
+    return `d${sides}${sameRound ? " + deed" : deed}${modifier ? signed(modifier) : ""}`;
   }
   const dieIndex = attackDice.indexOf(sides);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -90,13 +124,15 @@ export function DccWeaponAttack({
         setError("Save the character sheet before rolling.");
         return;
       }
-      const { message } = await api<{ message: ChatMessage }>(
+      const { messages } = await api<{ messages: ChatMessage[] }>(
         `/api/rooms/${room}/characters/${character}/weapon-attack`,
         {
           method: "POST",
           body: JSON.stringify({
             weapon: line.trim(),
             backstab,
+            sameRound,
+            offhand: paired ? { weapon: offhand, sides: offSides, damage: offDamage.trim() } : undefined,
             sides,
             mode,
             closeRange: eligible && closeRange,
@@ -107,7 +143,7 @@ export function DccWeaponAttack({
         }
       );
       dialog.current?.close();
-      onThrow(message);
+      onThrow(messages);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -128,6 +164,8 @@ export function DccWeaponAttack({
           setSides(profile.sides);
           setAdjustment("0");
           setCloseRange(false);
+          setOffhand("");
+          setSameRound(false);
           setTargetAc("");
           setDamage(profile.damage ?? "");
           dialog.current?.showModal();
@@ -153,11 +191,48 @@ export function DccWeaponAttack({
               <legend>Attack type</legend>
               {(["melee", "missile"] as const).map((type) => (
                 <label key={type}>
-                  <input type="radio" name="mode" value={type} checked={mode === type} onChange={() => setMode(type)} />
+                  <input
+                    type="radio"
+                    name="mode"
+                    value={type}
+                    checked={mode === type}
+                    onChange={() => {
+                      setMode(type);
+                      if (offhand) chooseOffhand("");
+                    }}
+                  />
                   <span>{type === "melee" ? "Melee" : "Missile"}</span>
                 </label>
               ))}
             </fieldset>
+            {mode === "melee" && !!offhandOptions.length && (
+              <label>
+                Off-hand weapon
+                <select value={offhand} onChange={(e) => chooseOffhand(e.target.value)}>
+                  <option value="">Single attack</option>
+                  {offhandOptions.map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {paired && (
+              <label>
+                Off-hand damage (attack d{offSides})
+                <input required value={offDamage} onChange={(e) => setOffDamage(e.target.value)} />
+              </label>
+            )}
+            {deed && combat.reuseDeedClasses?.includes(String(sheet.class)) && (
+              <label>
+                Combat round
+                <select value={sameRound ? "same" : "new"} onChange={(e) => setSameRound(e.target.value === "same")}>
+                  <option value="new">First attack — roll deed die</option>
+                  <option value="same">Additional attack — reuse last deed</option>
+                </select>
+              </label>
+            )}
             {eligible && (
               <label>
                 <input type="checkbox" checked={closeRange} onChange={(e) => setCloseRange(e.target.checked)} /> Close
@@ -260,9 +335,9 @@ export function DccWeaponAttack({
                 Cancel
               </button>
               <button type="submit" disabled={busy}>
-                {busy ? "Rolling…" : "Roll " + rollLabel()}
+                {busy ? "Rolling…" : paired ? "Roll both attacks" : "Roll " + rollLabel()}
               </button>
-              {canBackstab && (
+              {canBackstab && !paired && (
                 <button type="submit" value="backstab" className="dcc-backstab-roll" disabled={busy}>
                   Backstab {rollLabel(Number(sheet.backstab) || 0)}
                 </button>

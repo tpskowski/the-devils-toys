@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { type DccCombatRules, attackOutcome, combatAugur, combatTableEntry, weaponProfile } from "./dcc-attack.js";
+import {
+  type DccCombatRules,
+  pairedOutcome,
+  shiftAttackDie,
+  attackOutcome,
+  combatAugur,
+  combatTableEntry,
+  weaponProfile
+} from "./dcc-attack.js";
 
 import { canMarkDccMiss } from "./dcc-attack.js";
 const rules: DccCombatRules = {
@@ -59,6 +67,32 @@ describe("DCC attacks", () => {
     ["Garrote (1/3d4)", "1", "3d4"]
   ])("separates normal and backstab damage for %s", (line, damage, backstab) => {
     expect(weaponProfile(line, {}, [], "", rules)).toMatchObject({ damage, backstab });
+  });
+  it("resolves each hand against the other hand and the package's critical rule", () => {
+    const pair = {
+      agilityCutoff: 18,
+      criticalFace: 16,
+      primarySteps: -1,
+      highAgilityPrimarySteps: 0,
+      offhandSteps: -1
+    };
+    const result = (face: number, other: number, primary = true, agility = 16) =>
+      pairedOutcome(face, other, primary, primary && agility >= 18 ? 20 : 16, face, 30, agility, pair, rules);
+    expect(shiftAttackDie(rules.dice, 20, pair.primarySteps)).toBe(16);
+    expect(result(16, 1)).toBe("Critical hit");
+    expect(result(16, 1, false)).toBe("Critical hit");
+    expect(result(1, 16)).toBe("Miss");
+    expect(result(1, 1)).toBe("Fumble");
+    expect(result(1, 1, false)).toBe("Miss");
+    expect(result(16, 1, false, 18)).toBe("Miss");
+    expect(result(20, 2, true, 18)).toBe("Critical hit");
+  });
+  it("applies a declared family to an acquired occupation weapon", () => {
+    const configured = { ...rules, weaponFamilies: { "axe (any)": ["axe", "handaxe"] } };
+    expect(weaponProfile("Cleaver (as axe, 1d6)", { level: 1 }, [], "Axe (any)", configured)).toMatchObject({
+      sides: 20,
+      trained: true
+    });
   });
   it("resolves backstab criticals after checking fumbles and AC", () => {
     expect(attackOutcome(1, 20, 17, 12, undefined, rules, true)).toBe("Fumble");

@@ -6,6 +6,9 @@ export interface DccCombatRules {
   dice: number[];
   baseDie: number;
   fumbleFace: number;
+  twoHandedWeapons?: string[];
+  pairedAttacks?: Record<string, DccPairedAttack>;
+  reuseDeedClasses?: string[];
   untrainedFromLevel: number;
   weaponFamilies: Record<string, string[]>;
   backstabWeapons: Record<string, string>;
@@ -20,8 +23,56 @@ export interface DccCombatRules {
   tables: Record<string, { min?: number; max?: number; text: string; miss?: boolean }[]>;
 }
 
+export interface DccPairedAttack {
+  agilityCutoff: number;
+  criticalFace: number;
+  primarySteps: number;
+  highAgilityPrimarySteps: number;
+  offhandSteps: number;
+}
+
+export function offhandWeapons(inventory: string[], primary: string, rules: DccCombatRules) {
+  const oneHanded = (line: string) => !rules.twoHandedWeapons?.includes(weaponType(line));
+  if (!oneHanded(primary)) return [];
+  const options = inventory.filter((line) => {
+    const name = line
+      .toLowerCase()
+      .replace(/^\d+\s+/, "")
+      .split(/[,(×]/)[0]
+      .trim();
+    return !!name && name !== "—" && !rules.ammunition.includes(name) && oneHanded(line);
+  });
+  const first = options.indexOf(primary);
+  if (first < 0) return [];
+  if (Number(/[×x]\s*(\d+)$/i.exec(primary)?.[1] ?? 1) < 2) options.splice(first, 1);
+  return [...new Set(options)];
+}
+
+export function shiftAttackDie(dice: number[], sides: number, steps: number) {
+  return dice[Math.max(0, Math.min(dice.length - 1, dice.indexOf(sides) + steps))];
+}
+
+// A double fumble produces one table roll for the pair. Each hand otherwise resolves independently.
+export function pairedOutcome(
+  face: number,
+  otherFace: number,
+  primary: boolean,
+  sides: number,
+  total: number,
+  ac: number | undefined,
+  agility: number,
+  rule: DccPairedAttack,
+  combat: DccCombatRules
+): ReturnType<typeof attackOutcome> {
+  if (face === combat.fumbleFace) return primary && otherFace === combat.fumbleFace ? "Fumble" : "Miss";
+  if (agility < rule.agilityCutoff && face === rule.criticalFace) return "Critical hit";
+  if (agility >= rule.agilityCutoff && primary) return attackOutcome(face, sides, total, ac, undefined, combat);
+  return ac === undefined ? "" : total >= ac ? "Hit" : "Miss";
+}
+
 export type DccAttackAction = "damage" | "backstab" | "critical" | "fumble";
 export interface DccAttackRecord {
+  deed?: { character: number; total: number; reused?: boolean };
   targetAc?: number | null;
   outcome?: ReturnType<typeof attackOutcome>;
   damageFor?: number;

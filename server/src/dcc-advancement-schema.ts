@@ -39,6 +39,22 @@ export const dccAdvancementSchema = z
         untrainedFromLevel: integer.nonnegative(),
         weaponFamilies: z.record(label, z.array(label)),
         backstabWeapons: z.record(label, die),
+        twoHandedWeapons: z.array(label).optional(),
+        pairedAttacks: z
+          .record(
+            label,
+            z
+              .object({
+                agilityCutoff: positive,
+                criticalFace: positive,
+                primarySteps: integer,
+                highAgilityPrimarySteps: integer,
+                offhandSteps: integer
+              })
+              .strict()
+          )
+          .optional(),
+        reuseDeedClasses: z.array(label).optional(),
         backstabClasses: z.array(label),
         backstabCritical: z.boolean(),
         missileWeapons: z.array(label),
@@ -227,6 +243,37 @@ export const dccAdvancementSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
+    if (data.combat) {
+      const tables = data.combat.tables;
+      const references = [
+        data.creation.baseCombat.criticalTable,
+        ...Object.values(data.classes).flatMap((cls) => cls.rows.map((row) => row.criticalTable))
+      ];
+      for (const key of new Set(references)) {
+        if (!Object.hasOwn(tables, key))
+          ctx.addIssue({
+            code: "custom",
+            path: ["combat", "tables", key],
+            message: "Missing referenced critical table."
+          });
+      }
+      for (const [key, rows] of Object.entries(tables)) {
+        const invalid = rows.some(
+          (row, i) =>
+            (i === 0
+              ? row.min !== undefined
+              : row.min === undefined || row.min !== (rows[i - 1].max ?? Infinity) + 1) ||
+            (i === rows.length - 1 ? row.max !== undefined : row.max === undefined) ||
+            (row.min !== undefined && row.max !== undefined && row.min > row.max)
+        );
+        if (invalid)
+          ctx.addIssue({
+            code: "custom",
+            path: ["combat", "tables", key],
+            message: "Rows must cover every integer exactly once in ascending order, with open outer bounds."
+          });
+      }
+    }
     const { ancestries, languageTables, alignmentDescriptions, tongues } = data.creation;
     const alignments = Object.keys(alignmentDescriptions);
     if (
