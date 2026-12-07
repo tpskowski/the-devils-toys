@@ -41,7 +41,6 @@ export function DccWeaponAttack({
   const [mode, setMode] = useState<"melee" | "missile">("melee");
   const [closeRange, setCloseRange] = useState(false);
   const [targetAc, setTargetAc] = useState("");
-  const [backstab, setBackstab] = useState(false);
   const [damage, setDamage] = useState("");
   const [sides, setSides] = useState(20);
   const [adjustment, setAdjustment] = useState("0");
@@ -52,23 +51,26 @@ export function DccWeaponAttack({
   )
     return null;
   const profile = weaponProfile(line, sheet, items, trainedWeapons(sheet));
-  const alternateDamage = backstab ? profile.backstab : undefined;
-  const displayedDamage = alternateDamage ?? damage;
-  const damageParts = /^(\d*)d(\d+)([+-]\d+)?$/i.exec(displayedDamage.trim());
+  const damageParts = /^(\d*)d(\d+)([+-]\d+)?$/i.exec(damage.trim());
   const damageIndex = damageParts ? attackDice.indexOf(Number(damageParts[2])) : -1;
   const eligible = mode === "missile" && closeRangeStrength(line);
   const strengthDamage = eligible && closeRange ? (dccSheetModifier(sheet, "strength", modifiers) ?? 0) : 0;
   const luckyBonus =
     sheet.luckyWeapon && weaponType(line) === weaponType(String(sheet.luckyWeapon)) ? Number(sheet.fixedLuck) || 0 : 0;
   const augur = combatAugur(sheet, line, modifiers);
-  const bonus =
-    (Number(sheet[mode + "Attack"]) || 0) + luckyBonus + augur.weapon + (backstab ? Number(sheet.backstab) || 0 : 0);
+  const bonus = (Number(sheet[mode + "Attack"]) || 0) + luckyBonus + augur.weapon;
   const signed = (n: number) => (n < 0 ? String(n) : "+" + n);
   const deed = sheet.deedDie ? " +" + String(sheet.deedDie).replace(/^\+/, "") : "";
+  function rollLabel(extra = 0) {
+    const modifier = bonus + Number(adjustment) + extra;
+    return `d${sides}${deed}${modifier ? signed(modifier) : ""}`;
+  }
   const dieIndex = attackDice.indexOf(sides);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const backstab = submitter instanceof HTMLButtonElement && submitter.value === "backstab";
     const data = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
@@ -87,7 +89,7 @@ export function DccWeaponAttack({
             sides,
             mode,
             closeRange: eligible && closeRange,
-            damage: String(data.get("damage")).trim(),
+            damage: (backstab && profile.backstab) || String(data.get("damage")).trim(),
             adjustment: Number(adjustment),
             ac: data.get("ac") ? Number(data.get("ac")) : undefined
           })
@@ -115,7 +117,6 @@ export function DccWeaponAttack({
           setSides(profile.sides);
           setAdjustment("0");
           setCloseRange(false);
-          setBackstab(false);
           setTargetAc("");
           setDamage(profile.damage ?? "");
           dialog.current?.showModal();
@@ -146,12 +147,6 @@ export function DccWeaponAttack({
                 </label>
               ))}
             </fieldset>
-            {sheet.class === "thief" && (
-              <label>
-                <input type="checkbox" checked={backstab} onChange={(event) => setBackstab(event.target.checked)} />
-                Backstab ({signed(Number(sheet.backstab) || 0)} to hit)
-              </label>
-            )}
             {eligible && (
               <label>
                 <input type="checkbox" checked={closeRange} onChange={(e) => setCloseRange(e.target.checked)} /> Close
@@ -227,8 +222,7 @@ export function DccWeaponAttack({
                   aria-label="Damage dice"
                   name="damage"
                   required
-                  value={displayedDamage}
-                  readOnly={Boolean(alternateDamage)}
+                  value={damage}
                   onChange={(e) => setDamage(e.target.value)}
                   placeholder="1d6"
                 />
@@ -236,7 +230,7 @@ export function DccWeaponAttack({
                   value={damageIndex}
                   min={0}
                   max={attackDice.length - 1}
-                  disabled={Boolean(alternateDamage) || (!!damage.trim() && damageIndex < 0)}
+                  disabled={!!damage.trim() && damageIndex < 0}
                   onChange={(i) =>
                     setDamage((damageParts?.[1] ?? "1") + "d" + attackDice[i] + (damageParts?.[3] ?? ""))
                   }
@@ -255,13 +249,13 @@ export function DccWeaponAttack({
                 Cancel
               </button>
               <button type="submit" disabled={busy}>
-                {busy
-                  ? "Rolling…"
-                  : "Roll d" +
-                    sides +
-                    deed +
-                    (bonus + Number(adjustment) ? " " + signed(bonus + Number(adjustment)) : "")}
+                {busy ? "Rolling…" : "Roll " + rollLabel()}
               </button>
+              {sheet.class === "thief" && (
+                <button type="submit" value="backstab" className="dcc-backstab-roll" disabled={busy}>
+                  Backstab {rollLabel(Number(sheet.backstab) || 0)}
+                </button>
+              )}
             </footer>
           </form>
         </dialog>,

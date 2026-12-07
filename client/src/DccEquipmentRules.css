@@ -124,9 +124,13 @@
   padding: 0.35rem 0.12rem;
 }
 .dcc-attack-dialog footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto;
   gap: 0.5rem;
   justify-content: flex-end;
+}
+.dcc-attack-dialog footer .dcc-backstab-roll {
+  grid-column: 1 / -1;
 }
 .dcc-attack-dialog footer button {
   padding: 0.65rem 0.85rem;
