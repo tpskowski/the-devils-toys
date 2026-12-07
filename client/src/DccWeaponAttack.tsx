@@ -307,7 +307,7 @@ export function DccAttackActions({
                 : "Roll " + key}
           </button>
         ))}
-      {canMarkDccMiss(message.dccAttack, message.detail) && (
+      {canMarkDccMiss(message.dccAttack, message.detail, message.body) && (
         <button type="button" className="secondary-button" disabled={!!busy} onClick={() => void roll("miss")}>
           Miss
         </button>

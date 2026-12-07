@@ -6,13 +6,20 @@ export const attackDice = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30];
 export type DccAttackAction = "damage" | "backstab" | "critical" | "fumble";
 export interface DccAttackRecord {
   targetAc?: number | null;
+  outcome?: ReturnType<typeof attackOutcome>;
   damageFor?: number;
   followUp?: { attackId: number; action: DccAttackAction | "miss" };
   label: string;
   actions: Partial<Record<DccAttackAction, { expression: string; modifier: number; table?: string }>>;
 }
-export function canMarkDccMiss(attack: DccAttackRecord | undefined, detail?: string | null) {
+export function canMarkDccMiss(attack: DccAttackRecord | undefined, detail: string | null | undefined, body: string) {
   if (!attack?.actions.damage || attack.followUp) return false;
+  // Before structured outcomes, resolved attacks ended with their outcome in chat.
+  const undecided =
+    attack.outcome === undefined
+      ? !/ · (?:Critical hit|Hit|Fumble|Miss)$/.test(body)
+      : attack.outcome === "" || attack.outcome === "Critical threat";
+  if (!undecided) return false;
   // Older attack messages recorded the optional AC only in their roll detail.
   if (attack.targetAc === undefined) return !!detail && !detail.split(" · ").some((part) => /^AC -?\d+$/.test(part));
   return attack.targetAc === null;

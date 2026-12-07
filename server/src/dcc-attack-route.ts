@@ -131,6 +131,7 @@ dccAttackRouter.post(
       {
         label,
         targetAc: ac ?? null,
+        outcome,
         actions
       }
     );
@@ -144,8 +145,8 @@ dccAttackRouter.post(
 dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAuth, async (req: AuthedRequest, res) => {
   const room = Number(req.params.roomId),
     account = req.account!.id;
-  const row = one<{ dcc_attack_json: string; system: string; detail: string | null }>(
-    "SELECT m.dcc_attack_json,m.detail,r.system FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.id=? AND m.room_id=? AND m.account_id=?",
+  const row = one<{ dcc_attack_json: string; system: string; detail: string | null; body: string }>(
+    "SELECT m.dcc_attack_json,m.detail,m.body,r.system FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.id=? AND m.room_id=? AND m.account_id=?",
     Number(req.params.messageId),
     room,
     account
@@ -153,7 +154,7 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
   if (!roomRole(account, room) || !row?.dcc_attack_json) return res.status(404).json({ error: "Attack unavailable." });
   const attack: DccAttackRecord = JSON.parse(row.dcc_attack_json);
   if (req.params.action === "miss") {
-    if (!canMarkDccMiss(attack, row.detail))
+    if (!canMarkDccMiss(attack, row.detail, row.body))
       return res.status(409).json({ error: "This attack cannot be marked as a miss." });
     const sourceId = Number(req.params.messageId);
     db.exec("BEGIN IMMEDIATE");

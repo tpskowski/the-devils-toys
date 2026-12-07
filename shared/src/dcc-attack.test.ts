@@ -4,11 +4,24 @@ import { attackOutcome, closeRangeStrength, combatAugur, combatTableEntry, weapo
 import { canMarkDccMiss } from "./dcc-attack.js";
 it("allows manual misses only for pending damage without AC, including older chat entries", () => {
   const pending = { label: "Knife", actions: { damage: { expression: "1d4", modifier: 0 } } };
-  expect(canMarkDccMiss({ ...pending, targetAc: null })).toBe(true);
-  expect(canMarkDccMiss({ ...pending, targetAc: 0 })).toBe(false);
-  expect(canMarkDccMiss(pending, "1d20 [8] · melee +1")).toBe(true);
-  expect(canMarkDccMiss(pending, "1d20 [8] · melee +1 · AC -1")).toBe(false);
-  expect(canMarkDccMiss({ label: "Knife", actions: {}, targetAc: null })).toBe(false);
+  const detail = "1d20 [8] · melee +1";
+  const body = "Knife attack → 9";
+  expect(canMarkDccMiss({ ...pending, targetAc: null, outcome: "" }, detail, body)).toBe(true);
+  expect(canMarkDccMiss({ ...pending, targetAc: 0 }, detail, body)).toBe(false);
+  expect(canMarkDccMiss(pending, detail, body)).toBe(true);
+  expect(canMarkDccMiss(pending, detail + " · AC -1", body)).toBe(false);
+  expect(canMarkDccMiss({ label: "Knife", actions: {}, targetAc: null }, detail, body)).toBe(false);
+  for (const sides of [20, 24, 30]) {
+    const outcome = attackOutcome(sides, sides, sides + 1, undefined, undefined);
+    const autoBody = "Knife attack → " + (sides + 1) + " · " + outcome;
+    const autoDetail = "1d" + sides + " [" + sides + "] · melee +1";
+    expect(canMarkDccMiss({ ...pending, targetAc: null, outcome }, autoDetail, autoBody)).toBe(false);
+    expect(canMarkDccMiss({ ...pending, targetAc: null }, autoDetail, autoBody)).toBe(false);
+    expect(canMarkDccMiss(pending, autoDetail, autoBody)).toBe(false);
+  }
+  const threat = body + " · Critical threat";
+  expect(canMarkDccMiss({ ...pending, targetAc: null, outcome: "Critical threat" }, detail, threat)).toBe(true);
+  expect(canMarkDccMiss(pending, detail, threat)).toBe(true);
 });
 
 describe("DCC attacks", () => {
