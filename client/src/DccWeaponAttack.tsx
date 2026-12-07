@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { useRef, useState } from "react";
 import {
+  canMarkDccMiss,
   dccWeaponLabel,
   attackDice,
   weaponProfile,
@@ -272,10 +273,10 @@ export function DccAttackActions({
   message: ChatMessage;
   onRolled: (message: ChatMessage) => void;
 }) {
-  const [busy, setBusy] = useState<DccAttackAction | null>(null),
+  const [busy, setBusy] = useState<DccAttackAction | "miss" | null>(null),
     [error, setError] = useState("");
   const combined = Boolean(message.dccAttack?.actions.critical && message.dccAttack.actions.damage);
-  async function roll(action: DccAttackAction) {
+  async function roll(action: DccAttackAction | "miss") {
     if (busy) return;
     setBusy(action);
     setError("");
@@ -306,6 +307,11 @@ export function DccAttackActions({
                 : "Roll " + key}
           </button>
         ))}
+      {canMarkDccMiss(message.dccAttack, message.detail) && (
+        <button type="button" className="secondary-button" disabled={!!busy} onClick={() => void roll("miss")}>
+          Miss
+        </button>
+      )}
       {error && <span role="alert">{error}</span>}
     </div>
   );

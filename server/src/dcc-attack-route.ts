@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import {
+  canMarkDccMiss,
   dccWeaponLabel,
   attackDice,
   attackOutcome,
@@ -129,6 +130,7 @@ dccAttackRouter.post(
       detail,
       {
         label,
+        targetAc: ac ?? null,
         actions
       }
     );
@@ -142,14 +144,41 @@ dccAttackRouter.post(
 dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAuth, async (req: AuthedRequest, res) => {
   const room = Number(req.params.roomId),
     account = req.account!.id;
-  const row = one<{ dcc_attack_json: string; system: string }>(
-    "SELECT m.dcc_attack_json,r.system FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.id=? AND m.room_id=? AND m.account_id=?",
+  const row = one<{ dcc_attack_json: string; system: string; detail: string | null }>(
+    "SELECT m.dcc_attack_json,m.detail,r.system FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.id=? AND m.room_id=? AND m.account_id=?",
     Number(req.params.messageId),
     room,
     account
   );
   if (!roomRole(account, room) || !row?.dcc_attack_json) return res.status(404).json({ error: "Attack unavailable." });
   const attack: DccAttackRecord = JSON.parse(row.dcc_attack_json);
+  if (req.params.action === "miss") {
+    if (!canMarkDccMiss(attack, row.detail))
+      return res.status(409).json({ error: "This attack cannot be marked as a miss." });
+    const sourceId = Number(req.params.messageId);
+    db.exec("BEGIN IMMEDIATE");
+    let message;
+    try {
+      const updated = db
+        .prepare("UPDATE messages SET dcc_attack_json=? WHERE id=? AND dcc_attack_json=?")
+        .run(JSON.stringify({ ...attack, actions: {} }), sourceId, row.dcc_attack_json);
+      if (!updated.changes) {
+        db.exec("ROLLBACK");
+        return res.status(409).json({ error: "This attack has already been resolved." });
+      }
+      message = saveMessage(room, account, attack.label + " · Miss", "", {
+        label: attack.label,
+        actions: {},
+        followUp: { attackId: sourceId, action: "miss" }
+      });
+      db.exec("COMMIT");
+    } catch (cause) {
+      db.exec("ROLLBACK");
+      throw cause;
+    }
+    broadcastRoom(room, { type: "message", message });
+    return res.json({ message, diceAnimations: [] });
+  }
   const action = z.enum(["damage", "backstab", "critical", "fumble"]).safeParse(req.params.action);
   const isDamage = action.success && (action.data === "damage" || action.data === "backstab");
   const choice = action.success && attack.actions[action.data];

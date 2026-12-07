@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { attackOutcome, closeRangeStrength, combatAugur, combatTableEntry, weaponProfile } from "./dcc-attack.js";
 
+import { canMarkDccMiss } from "./dcc-attack.js";
+it("allows manual misses only for pending damage without AC, including older chat entries", () => {
+  const pending = { label: "Knife", actions: { damage: { expression: "1d4", modifier: 0 } } };
+  expect(canMarkDccMiss({ ...pending, targetAc: null })).toBe(true);
+  expect(canMarkDccMiss({ ...pending, targetAc: 0 })).toBe(false);
+  expect(canMarkDccMiss(pending, "1d20 [8] · melee +1")).toBe(true);
+  expect(canMarkDccMiss(pending, "1d20 [8] · melee +1 · AC -1")).toBe(false);
+  expect(canMarkDccMiss({ label: "Knife", actions: {}, targetAc: null })).toBe(false);
+});
+
 describe("DCC attacks", () => {
   it.each([
     ["Knife (as dagger, 1d4/1d10)", "1d4", "1d10"],

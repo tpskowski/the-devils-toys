@@ -1016,6 +1016,7 @@ function TableRoom({
       const updated = followUp
         ? current.map((entry) => {
             if (entry.private || entry.id !== followUp.attackId || !entry.dccAttack) return entry;
+            if (followUp.action === "miss") return { ...entry, dccAttack: { ...entry.dccAttack, actions: {} } };
             const actions = { ...entry.dccAttack.actions };
             delete actions[followUp.action];
             if (
