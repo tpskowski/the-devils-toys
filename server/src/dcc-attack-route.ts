@@ -162,6 +162,12 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
   const total = isDamage ? Math.max(1, subtotal) : subtotal;
   const table = choice.table;
   const entry = table && combatTableEntry(rulesMarkdown(row.system, "player"), table, total);
+  const pendingDamage = action.data === "critical" ? attack.actions.damage : undefined;
+  const criticalMiss = !!entry && /^Miss!/i.test(entry);
+  const damageRoll =
+    pendingDamage && !criticalMiss && !/^\d+$/.test(pendingDamage.expression)
+      ? await withRoomDice(room, account, () => rollDice(pendingDamage.expression))
+      : undefined;
   const detail = [
     roll?.detail ?? choice.expression + " fixed damage",
     "modifier " + signed(choice.modifier),
@@ -171,44 +177,61 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
     .filter(Boolean)
     .join(" · ");
   const sourceId = Number(req.params.messageId);
-  const actionPath = "$.actions." + action.data;
   let message;
+  let includeDamage = false;
   db.exec("BEGIN IMMEDIATE");
   try {
-    const claimed = db
-      .prepare(
-        `UPDATE messages SET dcc_attack_json=json_remove(dcc_attack_json, ?, ?)
-      WHERE id=? AND room_id=? AND account_id=? AND json_type(dcc_attack_json, ?)='object'`
-      )
-      .run(
-        actionPath,
-        isDamage ? (action.data === "damage" ? "$.actions.backstab" : "$.actions.damage") : actionPath,
-        sourceId,
-        room,
-        account,
-        actionPath
-      );
-    if (!claimed.changes) {
+    // A second request may have resolved damage while the physical dice were rolling.
+    const current = one<{ dcc_attack_json: string }>(
+      "SELECT dcc_attack_json FROM messages WHERE id=? AND room_id=? AND account_id=?",
+      sourceId,
+      room,
+      account
+    );
+    const remaining: DccAttackRecord | undefined = current && JSON.parse(current.dcc_attack_json);
+    if (!remaining?.actions[action.data]) {
       db.exec("ROLLBACK");
       return res.status(409).json({ error: "This result has already been rolled." });
     }
-    message = saveMessage(
-      room,
-      account,
-      attack.label + " \u00b7 " + (action.data === "backstab" ? "backstab damage" : action.data) + " \u2192 " + total,
-      detail,
-      {
-        label: attack.label,
-        actions: {},
-        followUp: { attackId: sourceId, action: action.data },
-        ...(isDamage && { damageFor: sourceId })
-      }
-    );
+    includeDamage = Boolean(pendingDamage && remaining.actions.damage);
+    delete remaining.actions[action.data];
+    if (isDamage || includeDamage) {
+      delete remaining.actions.damage;
+      delete remaining.actions.backstab;
+    }
+    db.prepare("UPDATE messages SET dcc_attack_json=? WHERE id=?").run(JSON.stringify(remaining), sourceId);
+    let result = (action.data === "backstab" ? "backstab damage" : action.data) + " → " + total;
+    let description = detail;
+    if (includeDamage && pendingDamage) {
+      const damage = criticalMiss
+        ? 0
+        : Math.max(1, (damageRoll?.total ?? Number(pendingDamage.expression)) + pendingDamage.modifier);
+      result += " · weapon damage → " + damage;
+      if (!criticalMiss)
+        description +=
+          "\nWeapon damage: " +
+          pendingDamage.expression +
+          " " +
+          signed(pendingDamage.modifier) +
+          (damageRoll ? " " + damageRoll.detail : " fixed damage");
+    }
+    message = saveMessage(room, account, attack.label + " · " + result, description, {
+      label: attack.label,
+      actions: {},
+      followUp: { attackId: sourceId, action: action.data },
+      ...((isDamage || includeDamage) && { damageFor: sourceId })
+    });
     db.exec("COMMIT");
   } catch (cause) {
     db.exec("ROLLBACK");
     throw cause;
   }
   broadcastRoom(room, { type: "message", message });
-  res.json({ message, diceAnimations: roll ? presentDice(room, account, roll, "room") : [] });
+  res.json({
+    message,
+    diceAnimations: [
+      ...(roll ? presentDice(room, account, roll, "room") : []),
+      ...(includeDamage && damageRoll ? presentDice(room, account, damageRoll, "room") : [])
+    ]
+  });
 });

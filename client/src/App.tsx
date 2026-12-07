@@ -1017,10 +1017,15 @@ function TableRoom({
         ? current.map((entry) => {
             if (entry.private || entry.id !== followUp.attackId || !entry.dccAttack) return entry;
             const actions = { ...entry.dccAttack.actions };
-            if (followUp.action === "damage" || followUp.action === "backstab") {
+            delete actions[followUp.action];
+            if (
+              message.dccAttack?.damageFor === followUp.attackId ||
+              followUp.action === "damage" ||
+              followUp.action === "backstab"
+            ) {
               delete actions.damage;
               delete actions.backstab;
-            } else delete actions[followUp.action];
+            }
             return { ...entry, dccAttack: { ...entry.dccAttack, actions } };
           })
         : current;

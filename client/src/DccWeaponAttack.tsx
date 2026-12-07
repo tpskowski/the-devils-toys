@@ -274,6 +274,7 @@ export function DccAttackActions({
 }) {
   const [busy, setBusy] = useState<DccAttackAction | null>(null),
     [error, setError] = useState("");
+  const combined = Boolean(message.dccAttack?.actions.critical && message.dccAttack.actions.damage);
   async function roll(action: DccAttackAction) {
     if (busy) return;
     setBusy(action);
@@ -293,12 +294,16 @@ export function DccAttackActions({
   return (
     <div className="dcc-attack-actions">
       {(["damage", "critical", "fumble"] as const)
-        .filter((key) => message.dccAttack?.actions[key])
+        .filter((key) => message.dccAttack?.actions[key] && !(combined && key === "damage"))
         .map((key) => (
           <button type="button" className="secondary-button" key={key} disabled={!!busy} onClick={() => void roll(key)}>
             {key === "critical" && message.body.endsWith("Critical threat")
-              ? "Confirm hit & roll critical"
-              : "Roll " + key}
+              ? combined
+                ? "Confirm hit & roll critical and damage"
+                : "Confirm hit & roll critical"
+              : key === "critical" && combined
+                ? "Roll critical and damage"
+                : "Roll " + key}
           </button>
         ))}
       {error && <span role="alert">{error}</span>}
