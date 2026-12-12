@@ -44,11 +44,19 @@ const legacySystemColumns = {
  */
 function seedLegacyDatabase(
   directory: string,
-  themes: readonly string[] = legacyThemes,
+  themes: readonly string[] | "registry" = legacyThemes,
   systemColumn: string = legacySystemColumns.checked
 ) {
   const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
   legacy.exec(`
+    ${
+      themes === "registry"
+        ? `CREATE TABLE themes (id TEXT PRIMARY KEY);
+    CREATE TABLE dice_themes (id TEXT PRIMARY KEY);
+    INSERT INTO themes VALUES ('used');
+    INSERT INTO dice_themes VALUES ('room');`
+        : ""
+    }
     CREATE TABLE accounts (
       id INTEGER PRIMARY KEY,
       username TEXT NOT NULL COLLATE NOCASE UNIQUE,
@@ -60,7 +68,7 @@ function seedLegacyDatabase(
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
       ${systemColumn},
-      theme TEXT NOT NULL CHECK(theme IN (${themes.map((theme) => `'${theme}'`).join(",")})),
+      ${themes === "registry" ? "theme TEXT NOT NULL REFERENCES themes(id), dice_3d_theme TEXT NOT NULL DEFAULT 'room' REFERENCES dice_themes(id)" : `theme TEXT NOT NULL CHECK(theme IN (${themes.map((theme) => "'" + theme + "'").join(",")}))`},
       archived INTEGER NOT NULL DEFAULT 0,
       created_by INTEGER NOT NULL REFERENCES accounts(id),
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -691,12 +699,13 @@ describe("database migrations", () => {
     expect(restarted.all<{ dice_3d_theme: string }>("SELECT dice_3d_theme FROM rooms")[0].dice_3d_theme).toBe("shinji");
     expect(() => restarted.db.exec("UPDATE rooms SET dice_3d_theme='unknown'")).toThrow();
   });
-  it("retires old room and dice choices even when both checks already include every current theme", async () => {
+  it("retires old room and dice choices when replacing both fixed lists", async () => {
     const directory = dataDir();
     const old = await openDatabase(directory);
     const schema = roomsSchema(old)
       .replace(/^CREATE TABLE\s+"?rooms"?\s*\(/i, "CREATE TABLE old_rooms (")
-      .replace(/CHECK\((theme|dice_3d_theme) IN \(/g, "CHECK($1 IN ('heroic','digital',");
+      .replace("REFERENCES themes(id)", "CHECK(theme IN ('heroic','digital','shinji'))")
+      .replace("REFERENCES dice_themes(id)", "CHECK(dice_3d_theme IN ('heroic','digital','first-edition','room'))");
     old.db.exec(`PRAGMA foreign_keys = OFF;
       ${schema};
       DROP TABLE rooms;
@@ -729,7 +738,7 @@ describe("database migrations", () => {
     const old = await openDatabase(directory);
     const schema = roomsSchema(old)
       .replace(/^CREATE TABLE\s+"?rooms"?\s*\(/i, "CREATE TABLE old_rooms (")
-      .replace("dice_3d_theme IN (", "dice_3d_theme IN ('midnight-gold','sea-glass',");
+      .replace("REFERENCES dice_themes(id)", "CHECK(dice_3d_theme IN ('midnight-gold','sea-glass','room'))");
     old.db.exec(`PRAGMA foreign_keys = OFF;
       ${schema};
       DROP TABLE rooms;
@@ -768,10 +777,10 @@ describe("database migrations", () => {
       const quoted = (ids: readonly string[]) => ids.map((theme) => `'${theme}'`).join(",");
       const oldSchema = roomsSchema(old)
         .replace(/^CREATE TABLE\s+"?rooms"?\s*\(/i, "CREATE TABLE old_rooms (")
-        .replace(/CHECK\s*\(\s*theme\s+IN\s*\([^)]*\)/i, `CHECK(theme IN (${quoted(oldThemeIds)})`)
+        .replace("REFERENCES themes(id)", `CHECK(theme IN (${quoted(oldThemeIds)}))`)
         .replace(
-          /CHECK\s*\(\s*dice_3d_theme\s+IN\s*\([^)]*\)/i,
-          `CHECK(dice_3d_theme IN ('room', ${quoted(hadTexturedDice ? THEME_IDS : oldThemeIds)})`
+          "REFERENCES dice_themes(id)",
+          `CHECK(dice_3d_theme IN ('room', ${quoted(hadTexturedDice ? THEME_IDS : oldThemeIds)}))`
         );
       old.db.exec(`PRAGMA foreign_keys = OFF;
       ${oldSchema};
@@ -805,7 +814,7 @@ describe("database migrations", () => {
   // system half is removed — which the theme migration would otherwise mask.
   it("drops the system constraint from a database whose themes are already current", async () => {
     const directory = dataDir();
-    seedLegacyDatabase(directory, THEME_IDS);
+    seedLegacyDatabase(directory, "registry");
     const loaded = await openDatabase(directory);
 
     expect(roomsSchema(loaded)).not.toMatch(/CHECK\s*\(\s*system\s+IN/i);
@@ -813,7 +822,7 @@ describe("database migrations", () => {
 
   it("accepts a system id this build has never heard of, once it is registered", async () => {
     const directory = dataDir();
-    seedLegacyDatabase(directory, THEME_IDS);
+    seedLegacyDatabase(directory, "registry");
     const loaded = await openDatabase(directory);
 
     // What an installed system is, from the database's point of view: an id no
@@ -836,7 +845,7 @@ describe("database migrations", () => {
   // are testing — and they fail when that condition is removed.
   it("points an unconstrained system column at the registry", async () => {
     const directory = dataDir();
-    seedLegacyDatabase(directory, THEME_IDS, legacySystemColumns.unconstrained);
+    seedLegacyDatabase(directory, "registry", legacySystemColumns.unconstrained);
     const loaded = await openDatabase(directory);
 
     expect(roomsSchema(loaded)).toMatch(/system\s+TEXT[^,]*REFERENCES\s+systems/i);
@@ -844,7 +853,7 @@ describe("database migrations", () => {
 
   it("refuses a room on a system nothing has registered", async () => {
     const directory = dataDir();
-    seedLegacyDatabase(directory, THEME_IDS, legacySystemColumns.unconstrained);
+    seedLegacyDatabase(directory, "registry", legacySystemColumns.unconstrained);
     const loaded = await openDatabase(directory);
 
     // The reference is what the dropped CHECK could not do: it makes deleting a
@@ -930,7 +939,8 @@ describe("database migrations", () => {
     seedLegacyDatabase(directory);
     const loaded = await openDatabase(directory);
 
-    for (const theme of THEME_IDS) expect(roomsSchema(loaded)).toContain(`'${theme}'`);
+    expect(roomsSchema(loaded)).toMatch(/REFERENCES themes/i);
+    expect(loaded.all("SELECT id FROM themes")).toEqual(expect.arrayContaining(THEME_IDS.map((id) => ({ id }))));
     for (const [index, theme] of THEME_IDS.entries()) {
       loaded.db
         .prepare("INSERT INTO rooms (name, system, theme, created_by) VALUES (?, 'cairn', ?, 1)")
@@ -946,7 +956,7 @@ describe("database migrations", () => {
     seedLegacyDatabase(directory);
     const loaded = await openDatabase(directory);
 
-    expect(roomsSchema(loaded)).toContain(`'${THEME_IDS[THEME_IDS.length - 1]}'`);
+    expect(roomsSchema(loaded)).toContain("REFERENCES themes(id)");
     expect(loaded.all("SELECT id, name, system, theme, archived, created_by FROM rooms")).toEqual([
       { id: 1, name: "Old Table", system: "cairn", theme: "used", archived: 1, created_by: 1 }
     ]);
@@ -1264,13 +1274,14 @@ describe("database migrations", () => {
       loaded.db
         .prepare("INSERT INTO rooms (name, system, theme, created_by) VALUES ('Bad', 'cairn', ?, 1)")
         .run("evangelion")
-    ).toThrow(/CHECK constraint failed/);
+    ).toThrow(/FOREIGN KEY constraint failed/);
   });
 
   it("creates a new database with the full theme list", async () => {
     const loaded = await openDatabase(dataDir());
 
-    for (const theme of THEME_IDS) expect(roomsSchema(loaded)).toContain(`'${theme}'`);
+    expect(roomsSchema(loaded)).toMatch(/REFERENCES themes/i);
+    expect(loaded.all("SELECT id FROM themes")).toEqual(expect.arrayContaining(THEME_IDS.map((id) => ({ id }))));
     expect(tableNames(loaded)).toEqual(expect.arrayContaining(["accounts", "rooms", "memberships", "messages"]));
   });
 });

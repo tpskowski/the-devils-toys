@@ -1,3 +1,5 @@
+import { ThemeCatalog } from "./theme-catalog";
+import { parseTheme } from "@devils-toys/shared";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -94,6 +96,27 @@ describe("dice themes", () => {
       onPreviewTheme() {},
       onClose() {}
     };
+    const sample = parseTheme(
+      JSON.parse(readFileSync(new URL("../../fixtures/harbor.theme.json", import.meta.url), "utf8"))
+    );
+    const mixed = renderToStaticMarkup(
+      <ThemeCatalog.Provider
+        value={[
+          sample,
+          { ...sample, id: "installed-room", name: "Room palette", dice: undefined },
+          { ...sample, id: "installed-dice", name: "Dice palette", room: undefined }
+        ]}
+      >
+        <AppearanceModal {...props} roomTheme={sample.id} dice={{ roomTheme: sample.id, onChanged() {} }} />
+      </ThemeCatalog.Provider>
+    );
+    expect(mixed).toContain("Room palette room theme");
+    expect(mixed).not.toContain("Room palette dice");
+    expect(mixed).toContain("Dice palette dice");
+    expect(mixed).not.toContain("Dice palette room theme");
+    expect(mixed).toContain("Harbor at Dusk dice");
+    expect(mixed).toContain("Harbor at Dusk room theme");
+    expect(mixed).toContain("--die-body:#f5b66b");
     const roomOnly = renderToStaticMarkup(createElement(AppearanceModal, props));
     expect(roomOnly).toContain('aria-label="Match the room appearance"');
     expect(roomOnly).not.toContain('name="appearance-dice-theme"');

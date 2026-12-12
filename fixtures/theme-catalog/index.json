@@ -1,0 +1,66 @@
+[
+  {
+    "id": "installed-harbor",
+    "name": "Harbor at Dusk",
+    "room": {
+      "scheme": "dark",
+      "colors": {
+        "bg": "#10202b",
+        "surface": "#192f3d",
+        "rail": "#09151f",
+        "text": "#edf5ef",
+        "muted": "#b3c6ca",
+        "line": "#466171",
+        "accent": "#f5b66b",
+        "accent-soft": "#5a4232",
+        "button-text": "#15212d",
+        "friendly": "#83dfc2",
+        "hostile": "#ffa799",
+        "dice-match-1": "#ffa799",
+        "dice-match-2": "#83dfc2",
+        "dice-match-3": "#f5cf92",
+        "dice-match-4": "#cabefa"
+      }
+    },
+    "dice": {
+      "body": "#f5b66b",
+      "ink": "#10202b",
+      "accent": "#2b5562",
+      "finish": "satin"
+    }
+  },
+  {
+    "id": "installed-stationery",
+    "name": "Stationery",
+    "room": {
+      "scheme": "light",
+      "colors": {
+        "bg": "#f0e9db",
+        "surface": "#fffbef",
+        "rail": "#233549",
+        "text": "#1f3044",
+        "muted": "#515c69",
+        "line": "#b7af9d",
+        "accent": "#305879",
+        "accent-soft": "#cad8dc",
+        "button-text": "#ffffff",
+        "friendly": "#246344",
+        "hostile": "#9a3328",
+        "dice-match-1": "#982b35",
+        "dice-match-2": "#296045",
+        "dice-match-3": "#224e7c",
+        "dice-match-4": "#734879"
+      }
+    }
+  },
+  {
+    "id": "installed-amethyst",
+    "name": "Amethyst",
+    "dice": {
+      "body": "#502661",
+      "ink": "#ffedc8",
+      "accent": "#dd9aff",
+      "finish": "gloss"
+    }
+  }
+]

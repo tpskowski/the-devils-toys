@@ -1,10 +1,12 @@
+import { roomThemeSchema } from "./themes.js";
+import { themeRouter } from "./theme-routes.js";
 import { accountRoleSchema, usernameSchema } from "./account-schema.js";
 import { createPasswordReset } from "./password-resets.js";
 import { seatableAccounts } from "./invitation-utils.js";
 import express from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { THEME_IDS, type AccountRole, type SystemId, type ThemeId } from "@devils-toys/shared";
+import { type AccountRole, type SystemId, type ThemeId } from "@devils-toys/shared";
 import type { AuthedRequest, AuthAccount } from "./auth.js";
 import { requireAuth, roomRole } from "./auth.js";
 import { all, db, one } from "./db.js";
@@ -27,6 +29,8 @@ import { characterRuleContextSchema } from "./system-schema.js";
 import { linkedCharacterIds, detachCharacterForDeletion } from "./character-links.js";
 
 export const managementRouter = express.Router();
+
+managementRouter.use("/management/themes", themeRouter);
 
 interface ManagedRoom {
   id: number;
@@ -335,7 +339,7 @@ managementRouter.post("/management/rooms", requireAuth, (req: AuthedRequest, res
     .object({
       name: z.string().trim().min(2).max(80),
       system: systemIdSchema,
-      theme: z.enum(THEME_IDS).optional(),
+      theme: roomThemeSchema.optional(),
       gmAccountId: z.number().int().positive().optional()
     })
     .safeParse(req.body);

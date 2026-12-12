@@ -2,7 +2,13 @@ import * as THREE from "three";
 import { sampleDiceMotion } from "./dice-motion";
 import { cigaretteFaceUvs, diceFaceTileUvs } from "./chinese-cigarettes-atlas";
 import { DICE_BODY_TILE, DICE_DECAL_OFFSET, diceTileUv } from "./chinese-cigarettes-layout";
-import { diceAtlasUrls, DICE_SWATCH_TILE, firstEditionColors, usesProjectedTexture } from "./dice-texture-assets";
+import {
+  packagedTexture,
+  diceAtlasUrls,
+  DICE_SWATCH_TILE,
+  firstEditionColors,
+  usesProjectedTexture
+} from "./dice-texture-assets";
 import { physicalGeometry, simulateDice } from "@devils-toys/shared/dice-physics";
 import {
   diceFaceBasis,
@@ -156,14 +162,15 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
   const plastic =
     die.shape === 10 && die.role === "tens" ? firstEditionColors.d00 : firstEditionColors[`d${die.shape}`];
   const projected = !die.custom && usesProjectedTexture(appearance.texture);
-  const faceUvs = texture && !rounded ? cigaretteFaceUvs(die, geometry) : undefined;
+  const packaged = packagedTexture(appearance.texture);
+  const faceUvs = texture && !packaged && !rounded ? cigaretteFaceUvs(die, geometry) : undefined;
   let solid: THREE.BufferGeometry;
   if (rounded) {
     // Keep the numbered flats on the same planes used by the convex collider.
     const extent = pentagonalPrism ? 0.94 : radius;
     const planeLimits = planes.map((plane, index) => plane.clone().divideScalar(depths[index]));
     solid = roundedDieSurface(planeLimits, extent);
-    if (texture) mapDiceTile(solid, DICE_BODY_TILE, 8);
+    if (texture && !packaged) mapDiceTile(solid, DICE_BODY_TILE, 8);
   } else {
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -215,6 +222,18 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
     if (vintage) solid.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
     else solid.computeVertexNormals();
   }
+  if (packaged && texture) {
+    // Planar projections per triangle keep numerals independent of theme art.
+    const coords = solid.getAttribute("position");
+    const uvs = [];
+    for (let i = 0; i < coords.count; i++) {
+      const x = coords.getX(i),
+        y = coords.getY(i),
+        z = coords.getZ(i);
+      uvs.push(0.5 + (x + z * 0.35) * 0.35, 0.5 + (y + z * 0.5) * 0.35);
+    }
+    solid.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  }
   const material = new THREE.MeshStandardMaterial({
     color: vintage ? plastic : texture ? 0xffffff : appearance.body,
     map: texture ?? null,
@@ -233,7 +252,7 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
   const values = die.labels ?? Array.from({ length: die.shape }, (_, i) => i + 1);
   const labels = new Map<number, THREE.Texture>();
   const labelMesh = (plane: THREE.BufferGeometry, value: number) => {
-    let ink = texture;
+    let ink = packaged ? undefined : texture;
     if (ink) {
       mapDiceTile(plane, DICE_DECAL_OFFSET + value - 1, 3);
     } else {
@@ -428,7 +447,7 @@ export class DiceRenderer {
       return;
     }
     const texture = presentation.appearance.texture;
-    const atlasUrl = texture && diceAtlasUrls[texture];
+    const atlasUrl = packagedTexture(texture) ?? (texture && diceAtlasUrls[texture]);
     const atlas = atlasUrl && dice.some((die) => !die.custom) ? await this.loadAtlas(atlasUrl) : undefined;
     if (this.disposed || this.playId !== playId) return;
     const objects: DieObject[] = dice.map((die) => {

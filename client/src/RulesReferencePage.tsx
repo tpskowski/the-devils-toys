@@ -1,3 +1,4 @@
+import { ThemeStyles } from "./ThemeDesign";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen } from "lucide-react";
 import type { RoomSummary, SystemId } from "@devils-toys/shared";
@@ -87,6 +88,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
 
   return (
     <main className={`standalone-rules theme-${theme}`}>
+      <ThemeStyles active={theme} />
       <header className="standalone-rules-header">
         <a href={returnPath} className="standalone-rules-back">
           <ArrowLeft size={16} />

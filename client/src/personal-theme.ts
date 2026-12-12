@@ -10,10 +10,14 @@ export function personalThemeKey(roomId: number) {
 }
 
 /** Anything unreadable or unrecognised means "no preference", not an error. */
-export function readPersonalTheme(storage: Pick<Storage, "getItem"> | undefined, roomId: number): ThemeId | undefined {
+export function readPersonalTheme(
+  storage: Pick<Storage, "getItem"> | undefined,
+  roomId: number,
+  ids: readonly string[] = THEME_IDS
+): ThemeId | undefined {
   try {
     const stored = storage?.getItem(personalThemeKey(roomId));
-    return THEME_IDS.find((theme) => theme === stored);
+    return ids.find((theme) => theme === stored);
   } catch {
     return undefined;
   }
@@ -23,9 +27,10 @@ export function readPersonalTheme(storage: Pick<Storage, "getItem"> | undefined,
 export function readPersonalThemeForRole(
   role: RoomRole | undefined,
   storage: Pick<Storage, "getItem"> | undefined,
-  roomId: number | undefined
+  roomId: number | undefined,
+  ids?: readonly string[]
 ): ThemeId | undefined {
-  return role === "player" && roomId !== undefined ? readPersonalTheme(storage, roomId) : undefined;
+  return role === "player" && roomId !== undefined ? readPersonalTheme(storage, roomId, ids) : undefined;
 }
 
 export function writePersonalTheme(

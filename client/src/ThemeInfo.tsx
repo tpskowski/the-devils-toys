@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { DiceAppearance, ThemeId } from "@devils-toys/shared";
-import { diceTexturePreviewStyle } from "./dice-texture-assets";
+import { packagedTexture, diceTexturePreviewStyle } from "./dice-texture-assets";
 
 export function ThemeInfo({
   theme,
@@ -28,7 +28,11 @@ export function ThemeInfo({
 function DiePreview({ appearance }: { appearance: DiceAppearance }) {
   const textureStyle = diceTexturePreviewStyle(appearance.texture);
   if (textureStyle)
-    return <span className="appearance-die appearance-die-textured" aria-hidden="true" style={textureStyle} />;
+    return (
+      <span className="appearance-die appearance-die-textured" aria-hidden="true" style={textureStyle}>
+        {packagedTexture(appearance.texture) && <span style={{ color: appearance.ink }}>20</span>}
+      </span>
+    );
   return (
     <span
       className="appearance-die"

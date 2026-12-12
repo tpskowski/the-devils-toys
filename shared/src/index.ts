@@ -87,7 +87,11 @@ export function isSystemId(value: string): boolean {
   return SYSTEM_ID_PATTERN.test(value);
 }
 
-export type ThemeId = (typeof THEME_IDS)[number];
+export type BuiltinThemeId = (typeof THEME_IDS)[number];
+export type ThemeId = string;
+export * from "./themes.js";
+export * from "./theme-sample.js";
+export * from "./theme-loader.js";
 export type RoomRole = "gm" | "player";
 export type AccountRole = "admin" | "gm" | "player";
 

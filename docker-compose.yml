@@ -6,6 +6,8 @@ services:
     environment:
       DEVILS_TOYS_DATA_DIR: /data
       DEVILS_TOYS_UPLOAD_LIMIT_MB: 1024
+      DEVILS_TOYS_THEME_CATALOG_URL: ${DEVILS_TOYS_THEME_CATALOG_URL-https://raw.githubusercontent.com/tpskowski/the-devils-themes/main/index.json}
+      DEVILS_TOYS_THEME_HOSTS: ${DEVILS_TOYS_THEME_HOSTS-raw.githubusercontent.com}
     volumes:
       - devils-toys-data:/data
     restart: unless-stopped

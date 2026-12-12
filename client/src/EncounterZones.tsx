@@ -150,6 +150,8 @@ export function EncounterZones({
       <span className="encounter-npc-token" key={combatant.id}>
         <button
           type="button"
+          data-relation={combatant.side === "party" ? "friendly" : "hostile"}
+          data-state={holding ? "selected" : undefined}
           className={`encounter-token combat-side-${combatant.side === "party" ? "friendly" : "hostile"}${
             holding ? " encounter-token-carried" : ""
           }`}

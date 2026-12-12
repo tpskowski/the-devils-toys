@@ -1,3 +1,4 @@
+import { roomThemeSchema, roomDiceSchema } from "./themes.js";
 import { meterCheckRouter } from "./meter-checks.js";
 import { dccAttackRouter } from "./dcc-attack-route.js";
 import { coreSpotlightRouter } from "./core-spotlight.js";
@@ -186,8 +187,6 @@ import {
   hasCoreHeroFeat,
   meterCapacityValue,
   damageExpression,
-  DICE_THEME_IDS,
-  THEME_IDS,
   type AccountRole,
   type CalendarEvent,
   type ChatMessage,
@@ -480,7 +479,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
       name: z.string().trim().min(2).max(80),
       system: systemIdSchema,
       configuration: systemConfigurationSchema.optional(),
-      theme: z.enum(THEME_IDS).optional()
+      theme: roomThemeSchema.optional()
     }),
     req.body,
     res
@@ -627,7 +626,7 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
   const body = parse(
     z
       .object({
-        theme: z.enum(THEME_IDS).optional(),
+        theme: roomThemeSchema.optional(),
         archived: z.boolean().optional(),
         calendarEnabled: z.boolean().optional(),
         mapNotationEnabled: z.boolean().optional(),
@@ -636,7 +635,7 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
         showOtherRoomCharacters: z.boolean().optional(),
         wikiEnabled: z.boolean().optional(),
         dice3dEnabled: z.boolean().optional(),
-        dice3dTheme: z.enum(["room", ...DICE_THEME_IDS]).optional(),
+        dice3dTheme: roomDiceSchema.optional(),
         /** Only the rules being moved, by the ids the system declared them under. */
         rules: z.record(z.string(), z.boolean()).optional()
       })

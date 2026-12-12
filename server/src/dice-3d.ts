@@ -1,3 +1,4 @@
+import { diceForRoll, hasDiceTheme } from "./themes.js";
 import express from "express";
 import { retiredDiceThemes } from "./retired-themes.js";
 import { randomInt, randomUUID } from "node:crypto";
@@ -5,7 +6,6 @@ import { z } from "zod";
 import {
   DEFAULT_DICE_PREFERENCES,
   diceAppearance,
-  DICE_THEME_IDS,
   standardDie,
   type DicePreferences,
   type DicePose,
@@ -44,7 +44,7 @@ export async function withRoomDice<T>(
 }
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
-const diceTheme = z.enum(["room", "custom", ...DICE_THEME_IDS]);
+const diceTheme = z.string().refine((id) => id === "custom" || hasDiceTheme(id));
 export const dicePreferencesSchema = z
   .object({
     enabled: z.boolean(),
@@ -60,7 +60,8 @@ export function readDicePreferences(accountId: number): DicePreferences {
   if (!row) return DEFAULT_DICE_PREFERENCES;
   try {
     const saved = JSON.parse(row.settings_json);
-    if (retiredDiceThemes.has(saved?.theme)) saved.theme = "room";
+    if (retiredDiceThemes.has(saved?.theme) || (saved?.theme?.startsWith("installed-") && !hasDiceTheme(saved.theme)))
+      saved.theme = "room";
     return dicePreferencesSchema.parse(saved);
   } catch {
     return DEFAULT_DICE_PREFERENCES;
@@ -175,6 +176,8 @@ export function presentDice(
         };
     }
   }
+  const preferences = readDicePreferences(accountId);
+  const roomDice = room.dice_3d_theme === "room" ? room.theme : room.dice_3d_theme;
   const animation: DicePresentation = {
     version: 1,
     id: randomUUID(),
@@ -187,8 +190,10 @@ export function presentDice(
     separateValues: roll.separateValues,
     modifier: roll.modifier,
     appearance: diceAppearance(
-      readDicePreferences(accountId),
-      room.dice_3d_theme === "room" ? room.theme : room.dice_3d_theme
+      preferences,
+      roomDice,
+      true,
+      diceForRoll(preferences.theme === "room" ? roomDice : preferences.theme)
     ),
     dice,
     ...(overlapGroup && { overlapGroup }),

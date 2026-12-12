@@ -1,3 +1,6 @@
+import { ThemeStyles } from "./ThemeDesign";
+import { canonicalRoomHref } from "./theme-location";
+import { handleThemeEvent } from "@devils-toys/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -131,7 +134,7 @@ export function RoomConfigPage() {
     setError("");
     setConfirmedRoom(undefined);
     setRoomId(id);
-    window.history.replaceState(null, "", roomConfigPath(id));
+    window.history.replaceState(null, "", canonicalRoomHref(roomConfigPath(id)));
   }, []);
 
   // Which section a room was left on, so returning to it does not start over.
@@ -204,7 +207,7 @@ export function RoomConfigPage() {
 
   if (signedOut)
     return (
-      <main className={`room-config theme-${theme}`}>
+      <main className="room-config theme-used" data-theme-protected="">
         <div className="room-config-empty">
           <h1>Room Config</h1>
           <p>Sign in to The Devil’s Toys first, then open this page again.</p>
@@ -217,7 +220,7 @@ export function RoomConfigPage() {
 
   if (selected && activeRoomId === undefined)
     return (
-      <main className={`room-config theme-${theme}`}>
+      <main className="room-config theme-used" data-theme-protected="">
         <div className="room-config-empty">
           <p className="room-config-eyebrow">Admin access</p>
           <h1>{selected.name}</h1>
@@ -238,7 +241,7 @@ export function RoomConfigPage() {
 
   if (roomId === undefined || !config)
     return (
-      <main className={`room-config theme-${theme}`}>
+      <main className="room-config theme-used" data-theme-protected="">
         <div className="room-config-selector">
           <header>
             <p className="room-config-eyebrow">The Devil’s Toys</p>
@@ -279,6 +282,7 @@ export function RoomConfigPage() {
 
   return (
     <main className={`room-config room-config-open theme-${theme}`}>
+      <ThemeStyles active={theme} />
       <aside className="room-config-rail">
         <button type="button" className="room-config-switcher" onClick={() => openRoom(undefined)}>
           <Settings2 size={16} />
@@ -462,6 +466,7 @@ function useRoomWatch(roomId: number | undefined, onChange: () => void) {
           // A frame this page cannot read is not a change it has to act on.
           return;
         }
+        if (handleThemeEvent(data.type)) return;
         if (typeof data.type === "string" && data.type.endsWith("-updated")) changed.current();
         if (data.type === "room-access-removed") changed.current();
       };

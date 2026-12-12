@@ -1,3 +1,4 @@
+import { hasDiceTheme, hasTheme } from "./themes.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -135,7 +136,11 @@ export function expandCampaignArchive(archive: string, archiveName: string): Exp
   fs.mkdirSync(directory, { recursive: true });
   try {
     const bytes = extractZipEntries(archive, entries, directory, { maxBytes: limits.maxBytes, source: "campaign" });
-    const campaign = readCampaign(directory, { fallbackName: campaignNameFromFile(archiveName) });
+    const campaign = readCampaign(directory, {
+      hasDiceTheme,
+      hasTheme,
+      fallbackName: campaignNameFromFile(archiveName)
+    });
     return { directory, campaign, bytes, discard: () => fs.rmSync(stageRoot(token), { recursive: true, force: true }) };
   } catch (cause) {
     fs.rmSync(stageRoot(token), { recursive: true, force: true });
@@ -168,7 +173,11 @@ export function stageCampaignArchive(archive: string, details: StageDetails): St
   fs.mkdirSync(directory, { recursive: true });
   try {
     const bytes = extractZipEntries(archive, entries, directory, { maxBytes: limits.maxBytes, source: "campaign" });
-    const campaign = readCampaign(directory, { fallbackName: campaignNameFromFile(details.archiveName) });
+    const campaign = readCampaign(directory, {
+      hasDiceTheme,
+      hasTheme,
+      fallbackName: campaignNameFromFile(details.archiveName)
+    });
     const record: StageRecord = { token, ...details, bytes, createdAt: new Date().toISOString() };
     fs.writeFileSync(recordFile(token), `${JSON.stringify(record, null, 2)}\n`);
     return { record, campaign, directory };
@@ -199,7 +208,11 @@ export function stagedCampaign(token: string, roomId: number): StagedCampaign | 
   if (!fs.existsSync(directory)) return undefined;
   return {
     record,
-    campaign: readCampaign(directory, { fallbackName: campaignNameFromFile(record.archiveName) }),
+    campaign: readCampaign(directory, {
+      hasDiceTheme,
+      hasTheme,
+      fallbackName: campaignNameFromFile(record.archiveName)
+    }),
     directory
   };
 }

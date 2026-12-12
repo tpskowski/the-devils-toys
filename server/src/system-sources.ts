@@ -46,17 +46,26 @@ function refuseUnallowed(url: URL) {
  * hands off to an object store — and it is also how an allowlist is escaped if
  * the check happens once at the start.
  */
-async function fetchAllowed(target: string, accept: string): Promise<Response> {
+async function fetchAllowed(target: string, accept: string, theme = false): Promise<Response> {
   let url = new URL(target);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    refuseUnallowed(url);
+    if (theme) {
+      if (
+        url.protocol !== "https:" ||
+        url.username ||
+        url.password ||
+        url.port ||
+        !config.themeSourceHosts.includes(url.hostname)
+      )
+        throw new Error("Use an HTTPS theme URL on an allowed host: " + config.themeSourceHosts.join(", "));
+    } else refuseUnallowed(url);
     const response = await fetch(url, {
       redirect: "manual",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         accept,
         "user-agent": "devils-toys",
-        ...(config.githubToken && url.hostname === "api.github.com"
+        ...(!theme && config.githubToken && url.hostname === "api.github.com"
           ? { authorization: `Bearer ${config.githubToken}` }
           : {})
       }
@@ -67,7 +76,8 @@ async function fetchAllowed(target: string, accept: string): Promise<Response> {
       url = new URL(location, url);
       continue;
     }
-    if (!response.ok) throw new Error(`${url.hostname} answered ${response.status} for that system.`);
+    if (!response.ok)
+      throw new Error(`${url.hostname} answered ${response.status} for that ${theme ? "theme" : "system"}.`);
     return response;
   }
   throw new Error("That download redirected too many times.");
@@ -78,9 +88,9 @@ async function fetchAllowed(target: string, accept: string): Promise<Response> {
  * abandoned partway rather than held in memory in full and measured afterwards.
  * `content-length` is checked first where it is offered, and never trusted alone.
  */
-async function readCapped(response: Response): Promise<Uint8Array> {
+async function readCapped(response: Response, limit = MAX_BYTES): Promise<Uint8Array> {
   const declared = Number(response.headers.get("content-length") ?? 0);
-  if (declared > MAX_BYTES) throw new Error("That download is larger than this server accepts.");
+  if (declared > limit) throw new Error("That download is larger than this server accepts.");
   if (!response.body) throw new Error("That download arrived empty.");
 
   const chunks: Uint8Array[] = [];
@@ -90,7 +100,7 @@ async function readCapped(response: Response): Promise<Uint8Array> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BYTES) {
+    if (total > limit) {
       await reader.cancel();
       throw new Error("That download is larger than this server accepts.");
     }
@@ -104,6 +114,12 @@ async function readCapped(response: Response): Promise<Uint8Array> {
     offset += chunk.byteLength;
   }
   return bytes;
+}
+
+export async function fetchThemeBytes(url: string, limit: number) {
+  return Buffer.from(
+    await readCapped(await fetchAllowed(url, "application/json, application/zip, image/*", true), limit)
+  );
 }
 
 /** `owner/repo`, which is all of a GitHub repository this server needs to name one. */

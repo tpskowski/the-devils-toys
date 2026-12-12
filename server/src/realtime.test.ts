@@ -4,7 +4,14 @@ import { WebSocket } from "ws";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "./db.js";
 import { logger } from "./logger.js";
-import { attachRealtime, broadcastRoom, disconnectSession, refreshRoomAccess, roomMembers } from "./realtime.js";
+import {
+  broadcastThemesChanged,
+  attachRealtime,
+  broadcastRoom,
+  disconnectSession,
+  refreshRoomAccess,
+  roomMembers
+} from "./realtime.js";
 import { installToybox } from "./test-fixture.js";
 
 installToybox();
@@ -93,6 +100,16 @@ async function connect(accountId: number, options: { autoPong?: boolean; watch?:
   }
   return { socket, events };
 }
+
+it("notifies players in different rooms and room configuration watchers of theme changes", async () => {
+  const player = await connect(3);
+  const other = await connect(2, { roomId: 2 });
+  const watcher = await connect(1, { watch: true });
+  broadcastThemesChanged();
+  await vi.waitFor(() => {
+    for (const viewer of [player, other, watcher]) expect(viewer.events).toContainEqual({ type: "themes-updated" });
+  });
+});
 
 it("reports a move from GM to player to the open table, including for an admin", async () => {
   db.exec("UPDATE accounts SET is_admin = 1, account_role = 'admin' WHERE id = 1");

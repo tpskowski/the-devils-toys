@@ -1,3 +1,4 @@
+import { meterStyle } from "./theme-state";
 import { useState } from "react";
 import { Dices, Eraser, Shield, Swords, X } from "lucide-react";
 import {
@@ -221,7 +222,12 @@ export function CombatTracker({
         ? combatant.npcGrit
         : undefined;
     return (
-      <div className={`combat-tracker-row${failed ? " combat-tracker-row-late" : ""}`} key={combatant.id}>
+      <div
+        data-relation={combatant.side === "party" ? "friendly" : "hostile"}
+        data-state={failed ? "failure" : undefined}
+        className={`combat-tracker-row${failed ? " combat-tracker-row-late" : ""}`}
+        key={combatant.id}
+      >
         {individual && <span className="combat-tracker-position">{combatant.initiative ?? "—"}</span>}
         <CombatantAvatar combatant={combatant} />
         <button
@@ -281,7 +287,10 @@ export function CombatTracker({
             : []
         )}
         {!gritTrack && (combatant.hpCurrent !== undefined || combatant.npcGrit) && (
-          <span className="combat-tracker-hp">
+          <span
+            {...meterStyle(draft ?? combatant.npcGrit?.current ?? combatant.hpCurrent, hpMax, true)}
+            className="combat-tracker-hp"
+          >
             {draft ?? combatant.npcGrit?.current ?? combatant.hpCurrent ?? "—"}/{hpMax ?? "—"}
           </span>
         )}
@@ -315,6 +324,7 @@ export function CombatTracker({
         )}
         {gritTrack && (
           <div
+            {...meterStyle(gritTrack.current, gritTrack.maximum, true)}
             className="combat-tracker-resource combat-tracker-grit"
             role="group"
             aria-label={`${combatant.name}: Grit`}
@@ -376,7 +386,7 @@ export function CombatTracker({
 
   return (
     // The rail's own header names the encounter, so this starts at the controls.
-    <div className="combat-tracker">
+    <div data-combat={encounter.active ? "active" : "inactive"} className="combat-tracker">
       {!encounter.active && <p className="combat-tracker-note">This encounter is not active.</p>}
 
       {isGm && (rules.sideOrder === "roll" || rules.entrySave) && (

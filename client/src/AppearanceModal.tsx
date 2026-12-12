@@ -1,10 +1,9 @@
+import { ThemeOptions } from "./ThemeDesign";
+import { useThemeCatalog } from "./theme-catalog";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Eye } from "lucide-react";
 import {
   DEFAULT_DICE_PREFERENCES,
-  THEME_IDS,
-  DICE_THEMES,
-  DICE_THEME_IDS,
   diceAppearance,
   builtInDiceForPresentation,
   type DicePresentationPolicy,
@@ -25,8 +24,6 @@ function subscribeDesktop(update: () => void) {
 }
 
 type Collection = DicePreferences["theme"];
-const themes = ["room", ...THEME_IDS] as const;
-const collections: Collection[] = [...new Set<Collection>([...themes, ...DICE_THEME_IDS])];
 
 function previewButton(label: string, active: boolean, onClick: () => void) {
   return (
@@ -71,6 +68,10 @@ export function AppearanceModal({
   };
   onClose: () => void;
 }) {
+  const { rooms, dice: palettes } = useThemeCatalog();
+  themeNames = { ...themeNames, ...rooms };
+  const themes = ["room", ...Object.keys(themeNames)];
+  const collections = [...new Set([...themes, ...Object.keys(palettes)])];
   const [savingDice, setSavingDice] = useState(false);
   const [diceError, setDiceError] = useState("");
   const desktop = useSyncExternalStore(
@@ -88,10 +89,11 @@ export function AppearanceModal({
     if (!canRoll || (!desktop && !dicePreview)) return;
     const theme = dicePreview?.id ?? dicePreferences.theme;
     return {
-      name: theme === "custom" ? "Custom colors" : DICE_THEMES[theme === "room" ? diceDefault : theme].name,
-      appearance: diceAppearance({ ...dicePreferences, theme }, diceDefault)
+      name:
+        theme === "custom" ? "Custom colors" : (palettes[theme === "room" ? diceDefault : theme] ?? palettes.grim).name,
+      appearance: diceAppearance({ ...dicePreferences, theme }, diceDefault, true, palettes)
     };
-  }, [canRoll, desktop, dicePreview, dicePreferences, diceDefault]);
+  }, [canRoll, desktop, dicePreview, dicePreferences, diceDefault, palettes]);
   const rows = !dice ? themes : dicePreferences.theme === "custom" ? [...collections, "custom" as const] : collections;
 
   async function chooseDiceTheme(theme: Collection) {
@@ -126,6 +128,7 @@ export function AppearanceModal({
       wide={Boolean(dice)}
     >
       <div className="appearance-settings">
+        <ThemeOptions id={themePreview && themePreview !== "room" ? themePreview : (personalTheme ?? roomTheme)} />
         <div className={`appearance-chooser${previewRoll ? " has-preview" : ""}`}>
           {previewRoll && <AppearanceDicePreview preview={previewRoll} definitions={previewDice} />}
           <table className="appearance-themes">
@@ -146,7 +149,7 @@ export function AppearanceModal({
             </thead>
             <tbody>
               {rows.map((id) => {
-                const theme = id === "room" ? roomTheme : THEME_IDS.find((theme) => theme === id);
+                const theme = id === "room" ? roomTheme : themeNames[id] ? id : undefined;
                 const name =
                   id === "room"
                     ? "Match the room"
@@ -154,15 +157,20 @@ export function AppearanceModal({
                       ? themeNames[theme]
                       : id === "custom"
                         ? "Custom colors"
-                        : DICE_THEMES[id].name;
-                const diceLabel = id === "room" ? "Match theme" : id === "custom" ? name : DICE_THEMES[id].name;
+                        : palettes[id]?.name;
+                const hasDice = id === "room" || id === "custom" || Boolean(palettes[id]);
+                const diceLabel = id === "room" ? "Match theme" : id === "custom" ? name : palettes[id]?.name;
                 return (
                   <tr key={id}>
                     <th scope="row">
                       <ThemeInfo
                         theme={theme}
                         name={name}
-                        appearance={dice && diceAppearance({ ...dicePreferences, theme: id }, diceDefault, canRoll)}
+                        appearance={
+                          dice && hasDice
+                            ? diceAppearance({ ...dicePreferences, theme: id }, diceDefault, canRoll, palettes)
+                            : undefined
+                        }
                         detail={
                           id === "room"
                             ? `${themeNames[roomTheme]}, chosen by the GM`
@@ -199,23 +207,26 @@ export function AppearanceModal({
                     </td>
                     {dice && (
                       <td>
-                        <label className="appearance-theme-choice">
-                          <input
-                            type="radio"
-                            name="appearance-dice-theme"
-                            aria-label={id === "room" ? diceLabel : `${diceLabel} dice`}
-                            checked={dicePreferences.theme === id}
-                            disabled={savingDice}
-                            onChange={() => void chooseDiceTheme(id)}
-                          />
-                        </label>
+                        {hasDice && (
+                          <label className="appearance-theme-choice">
+                            <input
+                              type="radio"
+                              name="appearance-dice-theme"
+                              aria-label={id === "room" ? diceLabel : `${diceLabel} dice`}
+                              checked={dicePreferences.theme === id}
+                              disabled={savingDice}
+                              onChange={() => void chooseDiceTheme(id)}
+                            />
+                          </label>
+                        )}
                       </td>
                     )}
                     {canRoll && (
                       <td>
-                        {previewButton(`Preview ${diceLabel} dice`, dicePreview?.id === id, () =>
-                          setDicePreview({ id })
-                        )}
+                        {hasDice &&
+                          previewButton(`Preview ${diceLabel} dice`, dicePreview?.id === id, () =>
+                            setDicePreview({ id })
+                          )}
                       </td>
                     )}
                   </tr>

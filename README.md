@@ -68,7 +68,7 @@ An admin installs one under **Management → Systems**, three ways: from the cat
 
 A system is data. It carries a declarative definition, catalogues, Markdown, and table JSON, and it cannot carry executable extensions, custom CSS, or client code: the installer will not run code and there is nowhere in the format to put any.
 
-The catalogue is [devils-toys-systems](https://github.com/tpskowski/devils-toys-systems), and a server comes pointed at it. Set `DEVILS_TOYS_SYSTEM_CATALOG_URL` to offer a different menu, or to an empty string for none — installing by repository or from a file works either way. Fetching a system is the only outbound connection this server makes, and `DEVILS_TOYS_SYSTEM_HOSTS` is the allowlist it may make it to.
+The catalogue is [devils-toys-systems](https://github.com/tpskowski/devils-toys-systems), and a server comes pointed at it. Set `DEVILS_TOYS_SYSTEM_CATALOG_URL` to offer a different menu, or to an empty string for none — installing by repository or from a file works either way. `DEVILS_TOYS_SYSTEM_HOSTS` lists the hosts allowed for system downloads.
 
 Installed content is kept under `systems/` inside `DEVILS_TOYS_DATA_DIR` and registered in the database. Retiring a system only removes it from new-room choices; rooms and characters already using it keep working. Because the files and the registry row belong together, back up and restore the whole data directory rather than copying one system out of it.
 
@@ -116,6 +116,22 @@ unlike `systems:export`, it does not require the system to be installed first.
 Format-2 markers may also set `breaking: true` with plain-text `releaseNotes`.
 Replacing an installed release then requires an administrator to review and
 explicitly acknowledge those notes before any system content is changed.
+
+## Installing themes
+
+Open **Management → Themes** as an administrator. Browse the catalogue, paste an HTTPS URL, or upload a JSON file or `.devilstheme.zip` package. Preview a theme and select **Install**. Choose **Replace** to update a theme across the instance. If another administrator changes it first, review the current version before trying again. Connected rooms refresh automatically. Other windows check on focus and once a minute while visible. A room using a palette blocks removal of that palette, including during replacement.
+
+Use [Harbor at Dusk](fixtures/harbor.theme.json) as a working example. Keep both sections for matching room and dice palettes, or omit either `room` or `dice`. Use an id beginning with `installed-` followed by 1–48 lowercase letters, digits or hyphens, starting with a letter. Names are limited to 64 characters. Room palettes need a light or dark scheme and all 15 six-digit hex colors in the example. Dice use body, ink and accent colors with a matte, satin or gloss finish. Legacy JSON carries palette data only.
+
+For custom styles, packaged fonts, graphics, dice textures and variants see the [theme author guide](docs/themes.md), [manifest schema](schema/theme.schema.json) and [working fixture](fixtures/visual-theme). Append `?safeTheme=1` to the room URL to bypass installed styles.
+
+GMs choose the shared palette and dice in Room settings. Players can choose a personal palette and dice in Appearance. Match theme uses Grim Adventure dice for a room-only palette. The Devil’s Tables also offers installed room palettes. Campaign exports reference ids, so install matching themes before importing on another server.
+
+### Hosting a catalogue
+
+The [starter catalogue](fixtures/theme-catalog/index.json) includes all three theme types. Publish a JSON array of inline palettes and/or [download listings](schema/theme-listing.schema.json) as `index.json` on the main branch of [the-devils-themes](https://github.com/tpskowski/the-devils-themes). The default URL is `https://raw.githubusercontent.com/tpskowski/the-devils-themes/main/index.json`. A single palette or listing works over HTTPS too. JSON is capped at 512 KiB, ZIPs at 8 MiB. The server fetches a catalogue only when requested and stores installed themes in SQLite.
+
+Override `DEVILS_TOYS_THEME_CATALOG_URL` for a different index. Set `DEVILS_TOYS_THEME_HOSTS` to a comma-separated list of trusted hostnames including any redirect destinations. The default is `raw.githubusercontent.com`. URLs require HTTPS on the default port. Theme downloads never send the system importer’s GitHub token.
 
 ## Run with WSLC on Windows
 
