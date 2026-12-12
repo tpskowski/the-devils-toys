@@ -187,6 +187,47 @@ async function request(path: string, method = "GET", body?: unknown, account = 8
 const path = (combatant?: number, roomId = room, encounterId = encounter) =>
   `/rooms/${roomId}/encounters/${encounterId}${combatant ? `/combatants/${combatant}` : ""}`;
 
+it("ignores a departed visitor when waiting, marking and dealing initiative cards", async () => {
+  registerSystem({
+    ...bundle.system,
+    initiative: {
+      ...bundle.system.initiative,
+      model: "cards",
+      cards: { size: 3, slotsFrom: "turns", firstRoundPicks: true, waiting: true }
+    }
+  });
+  try {
+    const visitor = character();
+    const first = character();
+    const second = character();
+    db.prepare("UPDATE rooms SET show_other_room_characters = 1 WHERE id = ?").run(room);
+    db.prepare("UPDATE characters SET origin_room_id = ? WHERE id = ?").run(limitedRoom, visitor.id);
+    const activate = db.prepare(
+      "UPDATE memberships SET active_character_id = ? WHERE room_id = ? AND account_id = 842"
+    );
+    activate.run(visitor.id, room);
+    const cards = (body: unknown) => request(path() + "/cards", "POST", body, 841);
+    const picks = [visitor, first, second].map(({ combatant }, index) => ({ combatantId: combatant, rank: index + 1 }));
+    const deal = await cards({ action: "deal", revision: 0, picks });
+    expect(deal.status).toBe(200);
+    expect(deal.data.encounter.cardRound.slots).toHaveLength(3);
+    activate.run(first.id, room);
+    expect((await cards({ action: "mark", revision: 1, rank: 1, used: "turn" })).status).toBe(409);
+    const waited = await cards({ action: "wait", revision: 1, rank: 2, target: 3 });
+    expect(waited.status).toBe(200);
+    expect(waited.data.encounter.cardRound.slots).toMatchObject([
+      { rank: 2, combatantId: second.combatant },
+      { rank: 3, combatantId: first.combatant, waited: true }
+    ]);
+    character();
+    const next = await cards({ action: "deal", revision: 2 });
+    expect(next.status).toBe(200);
+    expect(next.data.encounter.cardRound.slots).toHaveLength(3);
+  } finally {
+    registerSystem(bundle.system);
+  }
+});
+
 it("lets the GM retire one team member's Feats without changing shared Grit or the other statblock fields", async () => {
   const hp = bundle.system.npcStatblock.hitPointsKey;
   const added = await request(

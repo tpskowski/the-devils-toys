@@ -488,6 +488,26 @@ afterEach(() => {
 });
 
 describe("database migrations", () => {
+  it.each([false, true])(
+    "preserves dealt cards across the slot migration (Waiting column: %s)",
+    async (withWaiting) => {
+      const directory = dataDir();
+      seedEncounterPlacementDatabase(directory);
+      const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+      legacy.exec(`CREATE TABLE encounter_cards(encounter_id INTEGER,rank INTEGER,combatant_id INTEGER,used TEXT
+      ${withWaiting ? ",waited INTEGER" : ""}, PRIMARY KEY(encounter_id,rank));
+      INSERT INTO encounter_cards VALUES(1,4,1,'reaction'${withWaiting ? ",1" : ""})`);
+      legacy.close();
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const loaded = await openDatabase(directory);
+        expect(
+          loaded.all(`SELECT s.encounter_id,s.rank,s.used,s.waited,m.combatant_id FROM initiative_slots s
+        JOIN initiative_slot_members m ON m.slot_id=s.id`)
+        ).toEqual([{ encounter_id: 1, rank: 4, used: "reaction", waited: Number(withWaiting), combatant_id: 1 }]);
+        expect(loaded.all("PRAGMA foreign_key_check")).toEqual([]);
+      }
+    }
+  );
   it("keeps ambiguous legacy sheets in their existing rooms without adding future rooms on restart", async () => {
     const directory = dataDir();
     seedLegacyDatabase(directory);
@@ -659,7 +679,7 @@ describe("database migrations", () => {
       migrated.all<{ name: string }>("PRAGMA table_info(rooms)").some((column) => column.name === "dice_3d_enabled")
     ).toBe(true);
     migrated.db.exec(
-      "INSERT INTO accounts (id,username,password_hash) VALUES (1,'dice-migration','unused'); INSERT INTO systems (id,name,origin) VALUES ('migration','Migration','installed'); INSERT INTO rooms (id,name,system,theme,created_by) VALUES (1,'Dice','migration','heroic',1)"
+      "INSERT INTO accounts (id,username,password_hash) VALUES (1,'dice-migration','unused'); INSERT INTO systems (id,name,origin) VALUES ('migration','Migration','installed'); INSERT INTO rooms (id,name,system,theme,created_by) VALUES (1,'Dice','migration','used',1)"
     );
     expect(migrated.all<{ dice_3d_enabled: number }>("SELECT dice_3d_enabled FROM rooms")[0].dice_3d_enabled).toBe(0);
     expect(migrated.all<{ dice_3d_theme: string }>("SELECT dice_3d_theme FROM rooms")[0].dice_3d_theme).toBe("room");
@@ -671,6 +691,65 @@ describe("database migrations", () => {
     expect(restarted.all<{ dice_3d_theme: string }>("SELECT dice_3d_theme FROM rooms")[0].dice_3d_theme).toBe("shinji");
     expect(() => restarted.db.exec("UPDATE rooms SET dice_3d_theme='unknown'")).toThrow();
   });
+  it("retires old room and dice choices even when both checks already include every current theme", async () => {
+    const directory = dataDir();
+    const old = await openDatabase(directory);
+    const schema = roomsSchema(old)
+      .replace(/^CREATE TABLE\s+"?rooms"?\s*\(/i, "CREATE TABLE old_rooms (")
+      .replace(/CHECK\((theme|dice_3d_theme) IN \(/g, "CHECK($1 IN ('heroic','digital',");
+    old.db.exec(`PRAGMA foreign_keys = OFF;
+      ${schema};
+      DROP TABLE rooms;
+      ALTER TABLE old_rooms RENAME TO rooms;
+      PRAGMA foreign_keys = ON;
+      INSERT INTO accounts (id, username, password_hash) VALUES (1, 'retired-test', 'unused');
+      INSERT INTO systems (id, name, origin) VALUES ('retired-test', 'Test', 'installed');
+      INSERT INTO rooms (id, name, system, theme, dice_3d_theme, created_by) VALUES
+        (1, 'Light', 'retired-test', 'heroic', 'digital', 1),
+        (2, 'Dark', 'retired-test', 'digital', 'first-edition', 1),
+        (3, 'Other', 'retired-test', 'shinji', 'heroic', 1);
+      INSERT INTO memberships (room_id, account_id, role) VALUES (1, 1, 'gm');`);
+    old.db.close();
+    opened.splice(opened.indexOf(old), 1);
+    const migrated = await openDatabase(directory);
+    expect(migrated.all("SELECT theme, dice_3d_theme FROM rooms ORDER BY id")).toEqual([
+      { theme: "used", dice_3d_theme: "room" },
+      { theme: "grim", dice_3d_theme: "first-edition" },
+      { theme: "shinji", dice_3d_theme: "room" }
+    ]);
+    expect(roomsSchema(migrated)).not.toMatch(/'heroic'|'digital'/);
+    expect(migrated.all("SELECT room_id FROM memberships")).toEqual([{ room_id: 1 }]);
+    expect(migrated.all("PRAGMA foreign_key_check")).toEqual([]);
+    const version = migrated.all("PRAGMA schema_version");
+    expect((await openDatabase(directory)).all("PRAGMA schema_version")).toEqual(version);
+  });
+
+  it("retires dice-only choices without changing the room theme", async () => {
+    const directory = dataDir();
+    const old = await openDatabase(directory);
+    const schema = roomsSchema(old)
+      .replace(/^CREATE TABLE\s+"?rooms"?\s*\(/i, "CREATE TABLE old_rooms (")
+      .replace("dice_3d_theme IN (", "dice_3d_theme IN ('midnight-gold','sea-glass',");
+    old.db.exec(`PRAGMA foreign_keys = OFF;
+      ${schema};
+      DROP TABLE rooms;
+      ALTER TABLE old_rooms RENAME TO rooms;
+      PRAGMA foreign_keys = ON;
+      INSERT INTO accounts (id, username, password_hash) VALUES (1, 'dice-test', 'unused');
+      INSERT INTO systems (id, name, origin) VALUES ('dice-test', 'Test', 'installed');
+      INSERT INTO rooms (name, system, theme, dice_3d_theme, created_by) VALUES
+        ('Gold', 'dice-test', 'grim', 'midnight-gold', 1),
+        ('Glass', 'dice-test', 'used', 'sea-glass', 1);`);
+    old.db.close();
+    opened.splice(opened.indexOf(old), 1);
+    const migrated = await openDatabase(directory);
+    expect(migrated.all("SELECT theme, dice_3d_theme FROM rooms ORDER BY id")).toEqual([
+      { theme: "grim", dice_3d_theme: "room" },
+      { theme: "used", dice_3d_theme: "room" }
+    ]);
+    expect(roomsSchema(migrated)).not.toMatch(/midnight-gold|sea-glass/);
+  });
+
   it("waits for the other application when both open the shared database", async () => {
     const directory = dataDir();
     const lock = await holdDatabaseLock(directory);

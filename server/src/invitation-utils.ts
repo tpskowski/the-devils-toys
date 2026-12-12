@@ -1,5 +1,13 @@
 import crypto from "node:crypto";
 
+// The invitation redemption transaction creates its own player membership.
+export const seatableAccounts = `SELECT a.id, a.username, a.account_role FROM accounts a
+  WHERE NOT EXISTS (
+    SELECT 1 FROM invitations i WHERE i.account_id = a.id
+      AND i.redeemed_at IS NULL AND i.revoked_at IS NULL
+      AND julianday(i.expires_at) > julianday('now')
+  )`;
+
 export interface InvitationTimestamps {
   expires_at: string;
   redeemed_at: string | null;

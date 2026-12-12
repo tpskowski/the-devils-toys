@@ -1,11 +1,30 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeConfigRoomId,
   isRoomConfigPath,
   roomConfigPath,
   roomIdFromConfigSearch,
   sectionFromHash,
   sectionStorageKey
 } from "./room-config";
+
+describe("room config privacy", () => {
+  it("waits for the room list even on a direct link", () => {
+    expect(activeConfigRoomId(undefined, 7)).toBeUndefined();
+  });
+
+  it("only unlocks the room the admin confirmed", () => {
+    const room = { id: 7, requiresPrivacyScreen: true };
+    expect(activeConfigRoomId(room, undefined)).toBeUndefined();
+    expect(activeConfigRoomId(room, 8)).toBeUndefined();
+    expect(activeConfigRoomId(room, 7)).toBe(7);
+  });
+
+  it("opens rooms the viewer runs immediately", () => {
+    expect(activeConfigRoomId({ id: 7 }, undefined)).toBe(7);
+    expect(activeConfigRoomId({ id: 8, requiresPrivacyScreen: false }, undefined)).toBe(8);
+  });
+});
 
 describe("room config addresses", () => {
   it("links to the selector when there is no room", () => {

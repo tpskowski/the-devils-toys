@@ -175,6 +175,8 @@ await runSmoke("Character ownership smoke test", async ({ base, request, setup, 
       204
     );
   await setSharing(true);
+  const beforeVisit = await request(`${secondRoomPath}/characters`, { headers: gmHeaders });
+  assert.ok(!beforeVisit.characters.some((item) => item.id === personal.character.id));
   const compatible = await request(`/api/rooms/${secondRoom.room.id}/characters`, { headers: playerHeaders });
   assert.deepEqual(compatible.characters.map((character) => character.name).sort(), ["Ash", "Bracken"]);
   const compatibleAsh = compatible.characters.find((character) => character.name === "Ash");

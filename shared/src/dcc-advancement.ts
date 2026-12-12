@@ -3,17 +3,55 @@ import { dccAbilityModifier, type dccAbilities } from "./dcc-abilities.js";
 export type DccClass = string;
 export type DccAlignment = string;
 export type DccAncestry = string;
+
+// Keep commas between digits inside the amount. Invalid grouping stays in
+// the notes as a whole so the shop never spends just the last few digits.
+export function dccTreasureParts(value: string) {
+  return value.split(/(\+|(?<!\d),|,(?!\d))/);
+}
+
+export function dccCoin(part: string) {
+  const match = /^(\d+|\d{1,3}(?:,\d{3})+)\s*([a-z]+)$/i.exec(part.trim());
+  if (!match) return;
+  return { digits: match[1], count: Number(match[1].replaceAll(",", "")), unit: match[2].toLowerCase() };
+}
+
 export function dccCopper(value: string, rules: Pick<FunnelRules, "coinValues">): number | undefined {
   if (!value.trim()) return 0;
   let copper = 0;
-  for (const part of value.split(/[+,]/)) {
-    const coin = /^(\d+)\s*([a-z]+)$/i.exec(part.trim());
-    if (!coin) return undefined;
-    const unit = coin[2].toLowerCase();
-    if (!Object.hasOwn(rules.coinValues, unit)) return undefined;
-    copper += Number(coin[1]) * rules.coinValues[unit];
+  const parts = dccTreasureParts(value);
+  for (let i = 0; i < parts.length; i += 2) {
+    const coin = dccCoin(parts[i]);
+    if (!coin || !Object.hasOwn(rules.coinValues, coin.unit)) return undefined;
+    copper += coin.count * rules.coinValues[coin.unit];
   }
   return Number.isSafeInteger(copper) ? copper : undefined;
+}
+
+export function splitDccTreasure(value: string, units: string[]) {
+  const counts = new Map<string, number>();
+  const parts = dccTreasureParts(value);
+  const notes: string[] = [];
+  let pending = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    const coin = dccCoin(parts[i]);
+    const count = coin && (counts.get(coin.unit) ?? 0) + coin.count;
+    if (coin && units.includes(coin.unit) && count !== undefined && Number.isSafeInteger(count)) {
+      counts.set(coin.unit, count);
+      if (pending.trim()) notes.push(pending.trim());
+      pending = "";
+    } else {
+      pending += (pending && i ? parts[i - 1] : "") + parts[i];
+    }
+  }
+  if (pending.trim()) notes.push(pending.trim());
+  return { counts, other: notes.join(" + ") };
+}
+
+export function dccWallet(value: string, rules: Pick<FunnelRules, "coinValues">) {
+  const { counts, other } = splitDccTreasure(value, Object.keys(rules.coinValues));
+  const total = [...counts].reduce((sum, [unit, count]) => sum + count * rules.coinValues[unit], 0);
+  return { copper: Number.isSafeInteger(total) ? total : undefined, other };
 }
 
 export function dccLuckyWeaponTypes(catalogue: Record<string, import("./index.js").CharacterItem[]>) {

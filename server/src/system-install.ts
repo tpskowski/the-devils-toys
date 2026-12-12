@@ -159,6 +159,85 @@ export function refuseUninstallableBundle(
       ...(variant.characterSheet?.sections?.flatMap((section) => section.fields) ?? [])
     ]) ?? [])
   ];
+  const checkboxKeys = new Set(catalogueFields.filter((field) => field.kind === "checkbox").map((field) => field.key));
+  const push = system.dice.save?.push;
+  if (
+    push &&
+    (!system.composition?.modules.some((module) => module.id === push.module) ||
+      push.conditions.some((key) => !checkboxKeys.has(key)) ||
+      new Set(push.conditions).size !== push.conditions.length ||
+      Object.keys(push.excludedUses).some(
+        (key) => !catalogueFields.some((f) => f.key === key && f.roll?.kind === "save")
+      ))
+  )
+    throw new Error("Pushed checks require a declared room module, condition checkboxes and sheet roll fields.");
+  const numberKeys = new Set(catalogueFields.filter((field) => field.kind === "number").map((field) => field.key));
+  if (
+    system.initiative.model === "cards" &&
+    (!system.initiative.cards ||
+      !system.npcStatblock.fields.some(
+        (field) => field.kind === "number" && field.key === system.initiative.cards?.slotsFrom
+      ))
+  )
+    throw new Error("Card initiative requires a deck and a numeric NPC turn-count field.");
+  for (const section of profileSheets.flatMap((sheet) => sheet.sections)) {
+    const advancement = section.advancement;
+    if (advancement) {
+      if (
+        new Set(advancement.ratings).size !== advancement.ratings.length ||
+        !numberKeys.has(advancement.rewardField) ||
+        !catalogueFields.some((field) => field.key === advancement.reportField && field.kind === "textarea")
+      )
+        throw new Error(`Invalid advancement declaration in section "${section.id}".`);
+      for (const rating of advancement.ratings)
+        if (!numberKeys.has(rating) || !checkboxKeys.has(rating + advancement.markSuffix))
+          throw new Error(`Unknown advancement rating or mark for "${rating}".`);
+    }
+    if (!section.recovery) continue;
+    for (const { current, maximum } of section.recovery.pools)
+      if (current === maximum || !numberKeys.has(current) || !numberKeys.has(maximum))
+        throw new Error(`Invalid recovery pool in section "${section.id}".`);
+    for (const key of section.recovery.clear)
+      if (!checkboxKeys.has(key)) throw new Error(`Unknown recovery checkbox "${key}".`);
+    const partial = section.recovery.partial;
+    if (partial) {
+      const used = new Set<string>();
+      if (!catalogueFields.some((field) => field.key === partial.reportField && field.kind === "textarea"))
+        throw new Error("Partial recovery needs a report field.");
+      for (const option of partial.options) {
+        if (
+          !checkboxKeys.has(option.usedField) ||
+          used.has(option.usedField) ||
+          section.recovery.clear.includes(option.usedField)
+        )
+          throw new Error("Each recovery option needs its own usage checkbox.");
+        used.add(option.usedField);
+        const pools = new Set<string>();
+        for (const roll of option.rolls) {
+          if (
+            !section.recovery.pools.some((pool) => pool.current === roll.current) ||
+            pools.has(roll.current) ||
+            new Set(roll.bonusDice).size !== (roll.bonusDice?.length ?? 0)
+          )
+            throw new Error("Recovery rolls need distinct declared pools and bonus choices.");
+          pools.add(roll.current);
+        }
+      }
+    }
+  }
+  for (const field of catalogueFields) {
+    if (
+      field.spendOptions &&
+      (field.kind !== "number" ||
+        new Set(field.spendOptions.map((option) => option.label)).size !== field.spendOptions.length)
+    )
+      throw new Error(`Spending options require a number field and distinct labels for "${field.key}".`);
+    if (field.entryMarking && (field.kind !== "entries" || !numberKeys.has(field.entryMarking.field)))
+      throw new Error(`Entry marking needs an entries field and a numeric capacity field for "${field.key}".`);
+    const condition = field.roll?.unfavorableWhen;
+    if (condition && (!system.dice.save?.poolLabels || !checkboxKeys.has(condition)))
+      throw new Error(`Sheet check "${field.key}" requires a declared save pool and checkbox "${condition}".`);
+  }
   for (const source of system.sourceDocuments) {
     if (source.tablesRequires?.length && !source.tablesFile)
       throw new Error(`Source table dependencies need a tablesFile: ${source.id}.`);
@@ -334,6 +413,17 @@ export function refuseUninstallableBundle(
     ...listKeys
   ]);
   for (const rule of system.warningRules) {
+    if (rule.kind === "inventory-load") {
+      if (!listKeys.includes(rule.listKey)) throw new Error(`Unknown inventory load list: ${rule.listKey}.`);
+      const numericFields = new Set(
+        system.characterSheet.sections.flatMap((section) =>
+          section.fields.filter((field) => field.kind === "number").map((field) => field.key)
+        )
+      );
+      for (const key of [rule.capacityField, ...rule.groups.flatMap((group) => group.fields)])
+        if (!numericFields.has(key)) throw new Error(`Inventory load requires a numeric field: ${key}.`);
+      continue;
+    }
     const referenced =
       rule.kind === "list-occupancy" ? [rule.listKey] : [rule.key, ...("against" in rule ? [rule.against] : [])];
     for (const key of referenced)
@@ -413,6 +503,8 @@ function creationFieldWrites(step: CreationStep) {
       break;
     case "grant":
       for (const roll of step.roll ?? []) add(roll.field, "number");
+      for (const group of Object.values(step.loadouts?.groups ?? {}))
+        for (const roll of group.roll) add(roll.field, "number");
       if (step.describeInto) add(step.describeInto.field, joinShape(step.describeInto));
       break;
     case "derive":
@@ -481,6 +573,59 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
 
   const listKeys = new Set(system.characterSheet.lists.map((list) => list.key));
   for (const step of steps) {
+    if (step.kind === "grant" && step.entryChoices) {
+      const rule = step.entryChoices;
+      const earlier = steps.slice(0, steps.indexOf(step)).find((entry) => entry.id === rule.ratingStep);
+      if (
+        !step.entryInto ||
+        step.loadouts ||
+        step.items ||
+        step.roll ||
+        step.reviewFrom ||
+        earlier?.kind !== "derive" ||
+        !earlier.selection ||
+        Object.keys(rule.byRating).some((key) => !earlier.derive.some((entry) => entry.key === key))
+      )
+        throw new Error(
+          `Entry choices in "${step.id}" need an entries field and ratings selectable in an earlier step.`
+        );
+    }
+    if (step.kind === "derive" && step.selection) {
+      const outputs = new Set(step.derive.map((entry) => entry.key));
+      for (const group of Object.values(step.selection.groups)) {
+        const fields = [
+          ...group.fields,
+          ...Object.keys(group.specialties ?? {}),
+          ...Object.values(group.specialties ?? {}).flat()
+        ];
+        if (fields.some((key) => !outputs.has(key)))
+          throw new Error(`Selection in "${step.id}" names a rating the step does not calculate.`);
+      }
+    }
+    if (step.kind === "grant" && step.loadouts) {
+      const sides = Number(/^1?d(\d+)$/i.exec(step.loadouts.dice)?.[1]);
+      for (const group of Object.values(step.loadouts.groups)) {
+        const choices = group.sets.flatMap((set) =>
+          Object.values(set.lists)
+            .flat()
+            .filter((item) => typeof item !== "string")
+        );
+        if (
+          !sides ||
+          sides % group.sets.length ||
+          choices.some((items) => sides % items.length) ||
+          new Set(group.sets.map((set) => set.name)).size !== group.sets.length
+        )
+          throw new Error(`Equipment sets in "${step.id}" need distinct names and equal die ranges.`);
+      }
+    }
+    if (step.kind === "roll-scores" && step.sequential) {
+      const destinations = step.scores.flatMap((score) =>
+        score.maximumKey ? [score.currentKey, score.maximumKey] : [score.currentKey]
+      );
+      if (new Set(destinations).size !== destinations.length || step.array)
+        throw new Error(`Sequential creation step "${step.id}" requires distinct score fields and rolled inputs.`);
+    }
     if (step.kind === "roll-table" && step.editable && !step.joinInto)
       throw new Error(`Creation step "${step.id}" is editable but has no joined field for the custom value.`);
     // The character's own name is a column on the row rather than a field on
@@ -566,14 +711,14 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
   // The bundle's own tables, read with the parser the install verifies them
   // with, so a declaration cannot name a table the book does not have.
   const columnsByTable = new Map<string, readonly string[]>();
-  const allTables: { name: string; section: string; columns: readonly string[] }[] = [];
+  const allTables: ReturnType<typeof parseSetJson>["tables"] = [];
   for (const source of system.sourceDocuments) {
     if (!source.tablesFile) continue;
     const json = bundle.tables[source.tablesFile];
     if (json === undefined) throw new Error(`The bundle names tables/${source.tablesFile} but does not contain it.`);
     for (const table of parseSetJson(json, source.tablesFile).tables) {
       columnsByTable.set(folded(table.name), table.columns ?? []);
-      allTables.push({ name: table.name, section: table.section, columns: table.columns ?? [] });
+      allTables.push(table);
     }
   }
   for (const step of steps)
@@ -600,12 +745,14 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
           `Creation step "${step.id}" reads a table from "${reference.fromPacket}", which is not a packet before it.`
         );
       const sections = Object.values(bundle.rules).flatMap((markdown) =>
-        creationPacketSections(markdown, packet.under)
+        [packet.under, ...(packet.additionalSections ?? [])].flatMap((under) =>
+          creationPacketSections(markdown, under).map((section) => ({ ...section, under }))
+        )
       );
       for (const section of sections) {
         const owned = allTables.filter((table) => {
           const path = table.section.split(/\s*·\s*/).map((part) => part.trim());
-          const under = path.findIndex((part) => folded(part) === folded(packet.under));
+          const under = path.findIndex((part) => folded(part) === folded(section.under));
           return under >= 0 && folded(path[under + 1] ?? "") === folded(section.name);
         });
         const table = owned[reference.position - 1];
@@ -627,6 +774,28 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
   );
   for (const step of steps) {
     if (step.kind !== "packet") continue;
+    for (const section of step.additionalSections ?? [])
+      if (!headings.has(folded(section))) throw new Error(`Unknown creation packet section: ${section}.`);
+    if (step.drawTables) {
+      const sections = [step.under, ...(step.additionalSections ?? [])];
+      const choices = new Set(
+        Object.values(bundle.rules).flatMap((markdown) =>
+          sections.flatMap((section) => creationPacketSections(markdown, section).map((option) => folded(option.name)))
+        )
+      );
+      for (const name of step.drawTables) {
+        const matches = allTables.filter((table) => folded(table.name) === folded(name));
+        const table = matches[0];
+        if (matches.length !== 1 || table.classification !== "player" || !/^d[1-9]\d*$/i.test(table.dice))
+          throw new Error(`Creation packet "${step.id}" needs one player-visible single-die table named "${name}".`);
+        const sides = Number(table.dice.slice(1));
+        for (let face = 1; face <= sides; face++) {
+          const rows = table.rows.filter((row) => row.min <= face && face <= row.max);
+          if (rows.length !== 1 || !choices.has(folded(rows[0].cells[0] ?? "")))
+            throw new Error(`Creation packet "${step.id}" cannot resolve face ${face} of "${name}".`);
+        }
+      }
+    }
     if (!headings.has(folded(step.under)))
       throw new Error(
         `Creation step "${step.id}" names the heading "${step.under}", which the bundle's rules do not have.`
@@ -689,9 +858,16 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
   // contents depend on a step the player has not reached yet.
   for (const [index, step] of steps.entries()) {
     if (step.kind !== "grant") continue;
+    if (
+      step.requiredEntriesFrom &&
+      (!step.entryInto || Object.keys(step.requiredEntriesFrom).some((id) => !step.reviewFrom?.includes(id)))
+    )
+      throw new Error(
+        `Required entries in "${step.id}" must come from its reviewed steps and have an entries destination.`
+      );
     if (step.describeInto && !step.reviewFrom?.length)
       throw new Error(`Creation step "${step.id}" describes reviewed gear but reviews no earlier step.`);
-    if (step.entryInto && !step.reviewFrom?.length)
+    if (step.entryInto && !step.entryChoices && !step.reviewFrom?.length)
       throw new Error(`Creation step "${step.id}" files reviewed gear as entries but reviews no earlier step.`);
     for (const source of step.reviewFrom ?? []) {
       const from = steps.findIndex((candidate) => candidate.id === source);

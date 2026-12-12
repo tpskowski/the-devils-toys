@@ -103,10 +103,9 @@ Things worth knowing:
 - **The link is a key.** Whoever opens it first becomes that player at your
   table. Send it the way you would send a password.
 
-If a player already has an account on the server — because they play at another
-table — you do not invite them again. Ask an admin to add them, or add them
-yourself from **Players & characters** if they are a player-level account you
-manage.
+For an existing account, open **Players & characters → Rooms** and choose
+**Add** under **Players at this table**. A GM or admin account joins with the
+same player permissions as anyone else. You cannot reset that GM or admin's password.
 
 ## Characters
 

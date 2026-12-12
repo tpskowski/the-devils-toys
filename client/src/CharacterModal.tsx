@@ -1,3 +1,4 @@
+import { DccTreasureFields, displayDccTreasure } from "./DccTreasureFields";
 import { DccManualBuild } from "./DccManualBuild";
 import { DccClassAbility, isClassAbility } from "./DccClassAbility";
 import { DccDisapprovalTracker } from "./DccDisapprovalTracker";
@@ -12,7 +13,8 @@ import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
 import { DccCriticalTableBook } from "./DccCriticalTableBook";
 import { CharacterDeleteDialog } from "./CharacterDeleteDialog";
 import { useDialogEscape } from "./useDialogEscape";
-import { dccInteger, dccLuckyWeaponTypes } from "@devils-toys/shared";
+import { dccInteger, dccLuckyWeaponTypes, fullRecoveryChanges, entryMarkLimit } from "@devils-toys/shared";
+import { EntryMarkPicker } from "./EntryMarkPicker";
 import { clericPowers } from "./DccClericReview";
 import { DccAbilityTable } from "./DccAbilityTable";
 import { DccLevelButton, DccLevelUp, DccXpTarget } from "./DccLevelUp";
@@ -169,6 +171,54 @@ function entryHandlePosition(handle: string, fieldKey: string) {
   return Number.isInteger(position) ? position : undefined;
 }
 
+type PartialRecovery = NonNullable<NonNullable<CharacterSheetDefinition["sections"][number]["recovery"]>["partial"]>;
+
+function RecoveryOption({
+  choice,
+  conditions,
+  disabled,
+  onApply
+}: {
+  choice: PartialRecovery["options"][number];
+  conditions: { key: string; label: string }[];
+  disabled: boolean;
+  onApply: (bonuses: string[], condition?: string) => void;
+}) {
+  const [bonuses, setBonuses] = useState<string[]>([]);
+  const [condition, setCondition] = useState("");
+  const selected = conditions.find((c) => c.key === condition)?.key ?? conditions[0]?.key;
+  return (
+    <fieldset disabled={disabled}>
+      <legend>{choice.label}</legend>
+      {[...new Set(choice.rolls.flatMap((r) => r.bonusDice ?? []))].map((label) => (
+        <label key={label}>
+          <input
+            type="checkbox"
+            checked={bonuses.includes(label)}
+            onChange={(e) => setBonuses(e.target.checked ? [...bonuses, label] : bonuses.filter((b) => b !== label))}
+          />
+          {label}
+        </label>
+      ))}
+      {conditions.length > 0 && (
+        <label>
+          Condition to clear
+          <select value={selected} onChange={(e) => setCondition(e.target.value)}>
+            {conditions.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <button type="button" onClick={() => onApply(bonuses, selected)}>
+        Apply recovery
+      </button>
+    </fieldset>
+  );
+}
+
 function rulesQueryForSection(section: CharacterSheetDefinition["sections"][number]) {
   if (section.rulesQuery !== undefined) return section.rulesQuery;
   const keys = new Set(section.fields.map((field) => field.key));
@@ -287,6 +337,7 @@ export function CharacterModal({
   const [roulettePending, setRoulettePending] = useState<CoreRoulettePending[]>([]);
   const [rouletteStatus, setRouletteStatus] = useState<string>();
   const spotlightRequest = useRef<{ key: string; id: string } | undefined>(undefined);
+  const resourceRequest = useRef<{ key: string; id: string } | undefined>(undefined);
   const [deleteTarget, setDeleteTarget] = useState<number | "drafts">();
   const [draftCharacterIds, setDraftCharacterIds] = useState<number[]>([]);
   const [pendingNameFocusId, setPendingNameFocusId] = useState<number>();
@@ -365,7 +416,7 @@ export function CharacterModal({
   const pendingRoulette = roulettePending.find(({ characterId }) => characterId === selectedId);
   const definition = selected?.sheetDefinition ?? roomDefinition;
   const playFields = definition?.layout?.kind === "rails" ? definition.layout.playFields : undefined;
-  const [shoppingId, setShoppingId] = useState<number>();
+  const [outfitter, setOutfitter] = useState<{ character: number; mode: "buy" | "add" }>();
   const [editingSheet, setEditingSheet] = useState(false);
   const building = characters.find((character) => character.id === buildingId);
   const canWrite = Boolean(
@@ -774,6 +825,29 @@ export function CharacterModal({
       await load(method === "DELETE" ? undefined : selected.id);
     } catch (cause) {
       setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function spendResource(field: string, option: string) {
+    if (!selected || busy || !canEdit) return;
+    const expected = Number(sheet[field]);
+    const key = JSON.stringify([roomId, selected.id, field, option, expected]);
+    setBusy(true);
+    setError("");
+    try {
+      if (!(await persistCurrent())) return;
+      if (resourceRequest.current?.key !== key) resourceRequest.current = { key, id: crypto.randomUUID() };
+      await api(`/api/rooms/${roomId}/characters/${selected.id}/spend`, {
+        method: "POST",
+        body: JSON.stringify({ field, option, expected, requestId: resourceRequest.current.id })
+      });
+      await load(selected.id);
+      resourceRequest.current = undefined;
+    } catch (cause) {
+      setError((cause as Error).message);
+      if (cause instanceof ApiError && cause.status === 409) await load(selected.id);
     } finally {
       setBusy(false);
     }
@@ -1207,9 +1281,19 @@ export function CharacterModal({
     onClose();
   }
 
-  async function openSaveRoll(setup: SaveRollSetup) {
+  async function openSaveRoll(setup: SaveRollSetup, field: CharacterFieldDefinition) {
     if (busy || !(await persistCurrent())) return;
-    onRollSave(setup);
+    const conditionKey = field.roll?.unfavorableWhen;
+    if (selected && conditionKey) {
+      const condition = definition?.sections
+        .flatMap((section) => section.fields)
+        .find((entry) => entry.key === conditionKey);
+      onRollSave({
+        ...setup,
+        source: { characterId: selected.id, field: field.key },
+        activeCondition: sheet[conditionKey] === true ? (condition?.label ?? conditionKey) : undefined
+      });
+    } else onRollSave(setup);
   }
 
   async function uploadPortrait(file?: File) {
@@ -1413,6 +1497,22 @@ export function CharacterModal({
 
     return (
       <div className="character-entries wide-field" role="group" aria-label={field.label} key={field.key}>
+        {editable && selected && field.entryMarking && Array.isArray(sheet[field.key]) && (
+          <EntryMarkPicker
+            key={JSON.stringify([selected.id, sheet[field.key]])}
+            rule={field.entryMarking}
+            entries={sheet[field.key] as unknown[]}
+            limit={entryMarkLimit(field.entryMarking, sheet)}
+            busy={busy}
+            apply={(marked) =>
+              void perform(`/api/rooms/${roomId}/characters/${selected.id}/entry-marks`, "POST", {
+                field: field.key,
+                expected: sheet[field.key],
+                marked
+              })
+            }
+          />
+        )}
         {editable && Boolean(entryCatalogues[field.key]?.length) && (
           <label className="character-entry-picker">
             Add {singular.toLocaleLowerCase()} from rules
@@ -1691,8 +1791,12 @@ export function CharacterModal({
         ? fields[0]
         : undefined;
     const identitySection = folio?.identity === section.id;
+    const possessions = Boolean(dccAdvancement && section.id === "gear");
     const sectionEditing = !folio || folioEdits.has(sharedStatsEdit ? "stats" : `section:${section.id}`);
     const sectionCanEdit = canEdit && sectionEditing;
+    const recovery = section.recovery && fullRecoveryChanges(section.recovery, sheet);
+    const advancement = section.advancement;
+    const markedRatings = advancement?.ratings.filter((key) => sheet[key + advancement.markSuffix] === true) ?? [];
     const editingMaxima = editingMaximumSectionId === section.id;
     const entriesField = section.fields.find((field) => field.kind === "entries" || field.kind === "vices");
 
@@ -1776,7 +1880,23 @@ export function CharacterModal({
                 {notesSection
                   ? renderEditToggle("field:characterNotes", "notes", canWrite && !editingSheet)
                   : !hasFieldRules(section) && renderRuleHelp(section.id, rulesQueryForSection(section))}
-                {!notesSection &&
+                {possessions && selected && canWrite && !buildingDcc && !pendingAlignment && (
+                  <button
+                    type="button"
+                    className="character-legend-add"
+                    aria-label="Add possessions"
+                    title="Add possessions"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (await persistCurrent()) setOutfitter({ character: selected.id, mode: "add" });
+                    }}
+                  >
+                    <Plus aria-hidden="true" />
+                  </button>
+                )}
+                {possessions && renderEditToggle("section:gear", section.label, canWrite && !editingSheet)}
+                {!possessions &&
+                  !notesSection &&
                   !sharedStatsEdit &&
                   !section.fields.every((field) => field.meter?.clickable) &&
                   renderEditToggle(`section:${section.id}`, section.label)}
@@ -1847,7 +1967,7 @@ export function CharacterModal({
                             : `Enter a target from 1 to 20 to roll a ${currentField.roll.label} save`
                         }
                         disabled={!saveSetup || busy}
-                        onClick={() => saveSetup && void openSaveRoll(saveSetup)}
+                        onClick={() => saveSetup && void openSaveRoll(saveSetup, currentField)}
                       >
                         <Dices aria-hidden="true" />
                       </button>
@@ -1887,6 +2007,7 @@ export function CharacterModal({
               if (field.kind === "entries") return renderEntriesField(field, sectionCanEdit);
               if (field.kind === "vices") return renderVicesField(field);
               const fieldCanEdit =
+                (possessions && canWrite && folioEdits.has("section:gear")) ||
                 (notesSection &&
                   field.key === "characterNotes" &&
                   canWrite &&
@@ -1975,7 +2096,7 @@ export function CharacterModal({
                         disabled={!saveSetupForField(field, sheet[field.key]) || busy}
                         onClick={() => {
                           const setup = saveSetupForField(field, sheet[field.key]);
-                          if (setup) void openSaveRoll(setup);
+                          if (setup) void openSaveRoll(setup, field);
                         }}
                       >
                         <Dices aria-hidden="true" />
@@ -2003,13 +2124,24 @@ export function CharacterModal({
                         aria-haspopup="dialog"
                         disabled={busy}
                         onClick={async () => {
-                          if (await persistCurrent()) setShoppingId(selected.id);
+                          if (await persistCurrent()) setOutfitter({ character: selected.id, mode: "buy" });
                         }}
                       >
                         Shop
                       </button>
                     )}
-                  {dccAdvancement && field.key === "disapprovalRange" && !editingSheet ? (
+                  {dccAdvancement && field.key === "treasure" && fieldCanEdit ? (
+                    <DccTreasureFields
+                      id={fieldId}
+                      value={String(sheet.treasure ?? "")}
+                      rules={dccAdvancement.creation}
+                      onChange={(value) => setField("treasure", value)}
+                    />
+                  ) : dccAdvancement && field.key === "treasure" ? (
+                    <output id={fieldId} className="character-play-value">
+                      {displayDccTreasure(sheet.treasure, Object.keys(dccAdvancement.creation.coinValues)) || "\u2014"}
+                    </output>
+                  ) : dccAdvancement && field.key === "disapprovalRange" && !editingSheet ? (
                     <DccDisapprovalTracker
                       id={fieldId}
                       value={sheet[field.key]}
@@ -2152,6 +2284,18 @@ export function CharacterModal({
                       disabled={!fieldCanEdit}
                     />
                   )}
+                  {fieldCanEdit &&
+                    field.spendOptions?.map((option) => (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        key={option.label}
+                        disabled={busy || !(Number(sheet[field.key]) >= option.cost)}
+                        onClick={() => void spendResource(field.key, option.label)}
+                      >
+                        {option.label} (−{option.cost})
+                      </button>
+                    ))}
                 </div>
               );
             })}
@@ -2171,6 +2315,58 @@ export function CharacterModal({
             {!section.fields.some((field) => field.meter?.presentation === "cylinder") &&
               renderEditToggle(`section:${section.id}`, section.label)}
           </div>
+        )}
+        {canEdit &&
+          selected &&
+          section.recovery?.partial?.options.map((choice) => (
+            <RecoveryOption
+              key={JSON.stringify([selected.id, choice.usedField, sheet[choice.usedField]])}
+              choice={choice}
+              disabled={busy || sheet[choice.usedField] === true}
+              conditions={
+                choice.clearOne
+                  ? (definition?.sections.flatMap((s) => s.fields) ?? []).filter(
+                      (f) => section.recovery!.clear.includes(f.key) && sheet[f.key] === true
+                    )
+                  : []
+              }
+              onApply={(bonuses, condition) =>
+                void perform(`/api/rooms/${roomId}/characters/${selected.id}/recovery`, "POST", {
+                  section: section.id,
+                  option: choice.usedField,
+                  bonuses,
+                  condition,
+                  requestId: crypto.randomUUID(),
+                  lastReport: String(sheet[section.recovery!.partial!.reportField] ?? "")
+                })
+              }
+            />
+          ))}
+        {section.recovery && canEdit && (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy || !recovery || !Object.keys(recovery).length}
+            onClick={() => recovery && setFields(recovery)}
+          >
+            {section.recovery.label}
+          </button>
+        )}
+        {advancement && canEdit && selected && (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy || !markedRatings.length}
+            onClick={() =>
+              void perform(`/api/rooms/${roomId}/characters/${selected.id}/advancement`, "POST", {
+                section: section.id,
+                lastReport: String(sheet[advancement.reportField] ?? ""),
+                ratings: Object.fromEntries(markedRatings.map((key) => [key, Number(sheet[key] ?? 0)]))
+              })
+            }
+          >
+            {advancement.label} ({markedRatings.length})
+          </button>
         )}
         {section.id === "resources" && canEdit && canRoll && coreResources?.spotlight !== undefined && (
           <div className="character-spotlight-actions">
@@ -3315,20 +3511,23 @@ export function CharacterModal({
             }}
           />
         )}
-      {selected && shoppingId === selected.id && canWrite && dccAdvancement && (
+      {selected && outfitter?.character === selected.id && canWrite && dccAdvancement && (
         <DccOutfitter
-          shopping
+          shopping={outfitter.mode}
           rules={dccAdvancement.creation}
           initialName={selected.name}
           sheet={sheet}
           catalogue={itemCatalogue}
-          onClose={() => setShoppingId(undefined)}
+          onClose={() => setOutfitter(undefined)}
           onFinish={async (_, purchases) => {
-            await api(`/api/rooms/${roomId}/characters/${selected.id}/shop`, {
-              method: "POST",
-              body: JSON.stringify({ purchases })
-            });
-            setShoppingId(undefined);
+            await api(
+              `/api/rooms/${roomId}/characters/${selected.id}/${outfitter.mode === "add" ? "possessions" : "shop"}`,
+              {
+                method: "POST",
+                body: JSON.stringify({ purchases })
+              }
+            );
+            setOutfitter(undefined);
             await load(selected.id);
           }}
         />

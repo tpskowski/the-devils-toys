@@ -1,4 +1,5 @@
 import express from "express";
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import {
   classifyItem,
@@ -340,6 +341,27 @@ function publicMedia(roomId: number, media: MediaRow | null) {
   };
 }
 
+function initiativeSlots(encounterId: number, visible: Set<number>) {
+  const rows = all<{ rank: number; combatantId: number; used: string | null; waited: number }>(
+    `SELECT s.rank,m.combatant_id AS combatantId,s.used,s.waited FROM initiative_slots s
+     JOIN initiative_slot_members m ON m.slot_id=s.id
+     JOIN encounter_combatants c ON c.id=m.combatant_id
+     WHERE s.encounter_id=? AND c.included=1 ORDER BY s.rank,m.combatant_id`,
+    encounterId
+  );
+  const slots = new Map<
+    number,
+    { rank: number; combatantId: number; combatantIds: number[]; used: string | null; waited: boolean }
+  >();
+  for (const row of rows) {
+    if (!visible.has(row.combatantId)) continue;
+    const slot = slots.get(row.rank);
+    if (slot) slot.combatantIds.push(row.combatantId);
+    else slots.set(row.rank, { ...row, combatantIds: [row.combatantId], waited: Boolean(row.waited) });
+  }
+  return [...slots.values()];
+}
+
 /** Build the encounter as seen by one account. All player filtering happens here. */
 export function visibleEncounter(accountId: number, roomId: number, encounterId: number) {
   const context = roomSystem(accountId, roomId);
@@ -359,7 +381,12 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     "SELECT * FROM encounter_combatants WHERE encounter_id = ? ORDER BY sort_order, id",
     encounterId
   );
-  const combatants: Record<string, unknown>[] = rows.flatMap((row): Record<string, unknown>[] => {
+  type VisibleCombatant = Record<string, unknown> &
+    Pick<CombatantRow, "id" | "kind" | "side"> & {
+      included: boolean;
+      statblock?: ReturnType<typeof statblock>;
+    };
+  const combatants = rows.flatMap((row): VisibleCombatant[] => {
     const common = {
       id: row.id,
       kind: row.kind,
@@ -464,6 +491,14 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     ];
   });
   const media = publicMedia(roomId, mediaFor(roomId, encounter.media_id) ?? null);
+  const cardState =
+    system.initiative.model === "cards"
+      ? one<{ round: number; revision: number }>(
+          "SELECT round,revision FROM encounter_card_rounds WHERE encounter_id=?",
+          encounterId
+        )
+      : undefined;
+  const included = new Set<number>(combatants.filter((actor) => actor.included).map((actor) => actor.id));
   return {
     id: encounter.id,
     name: encounter.name,
@@ -484,6 +519,14 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     ),
     combatants,
     initiative: system.initiative,
+    cardRound:
+      system.initiative.model === "cards"
+        ? {
+            round: cardState?.round ?? 0,
+            revision: cardState?.revision ?? 0,
+            slots: initiativeSlots(encounterId, included)
+          }
+        : undefined,
     // The rail renders a statblock from this rather than guessing at field names.
     npcStatblock: context.role === "gm" ? system.npcStatblock : undefined,
     // Not GM-only: a player spends their own character's attributes from the rail.
@@ -560,6 +603,188 @@ encounterRouter.post("/rooms/:roomId/encounters", requireAuth, (req: AuthedReque
     db.exec("ROLLBACK");
     throw error;
   }
+});
+
+encounterRouter.post("/rooms/:roomId/encounters/:encounterId/cards", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = gmRoom(req, res);
+  if (!roomId) return;
+  const encounterId = Number(req.params.encounterId);
+  const access = encounterForGm(req.account!.id, roomId, encounterId);
+  if (!access) return res.status(404).json({ error: "Encounter not found." });
+  const config = systemOrThrow(access.context.system).initiative;
+  if (config.model !== "cards" || !config.cards)
+    return res.status(400).json({ error: "This system has no initiative deck." });
+  const input = z
+    .discriminatedUnion("action", [
+      z
+        .object({
+          action: z.literal("deal"),
+          revision: z.number().int().nonnegative(),
+          picks: z
+            .array(
+              z
+                .object({
+                  combatantId: z.number().int().positive(),
+                  rank: z.number().int().positive()
+                })
+                .strict()
+            )
+            .max(config.cards.size)
+            .optional(),
+          groups: z.array(z.array(z.number().int().positive()).min(2)).max(config.cards.size).optional()
+        })
+        .strict(),
+      z
+        .object({
+          action: z.literal("wait"),
+          revision: z.number().int().nonnegative(),
+          rank: z.number().int().positive(),
+          target: z.number().int().positive()
+        })
+        .strict(),
+      z
+        .object({
+          action: z.literal("mark"),
+          revision: z.number().int().nonnegative(),
+          rank: z.number().int().positive(),
+          used: z.enum(["turn", "reaction"]).nullable()
+        })
+        .strict()
+    ])
+    .safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Invalid card action." });
+  let view: ReturnType<typeof visibleEncounter>;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // A visiting character can leave the GM's roster between the deal and a turn.
+    view = visibleEncounter(req.account!.id, roomId, encounterId);
+    if (!view?.cardRound) {
+      db.exec("ROLLBACK");
+      return res.status(404).json({ error: "Encounter not found." });
+    }
+    const { revision, slots: visibleSlots } = view.cardRound;
+    if (revision !== input.data.revision) {
+      db.exec("ROLLBACK");
+      return res.status(409).json({ error: "The initiative cards changed. Refresh the encounter." });
+    }
+    let round = view.cardRound.round;
+    const actors = view.combatants.filter((actor) => actor.included);
+    if (input.data.action === "deal") {
+      const groups = new Map<number, number[]>();
+      const byId = new Map(actors.map((actor) => [actor.id, actor]));
+      for (const group of input.data.groups ?? []) {
+        for (const id of group) {
+          const actor = byId.get(id);
+          const turns = actor?.statblock?.[config.cards.slotsFrom];
+          if (
+            !config.cards.npcGroups ||
+            groups.has(id) ||
+            actor?.kind !== "npc" ||
+            actor.side !== byId.get(group[0])?.side ||
+            (turns !== undefined && turns !== "")
+          ) {
+            db.exec("ROLLBACK");
+            return res.status(400).json({ error: "Group distinct included ordinary NPCs on the same side." });
+          }
+          groups.set(id, group);
+        }
+      }
+      const slots: number[] = [];
+      for (const actor of actors) {
+        const value = actor.statblock?.[config.cards.slotsFrom];
+        if (groups.has(actor.id) && groups.get(actor.id)![0] !== actor.id) continue;
+        const count = value === undefined || value === "" ? 1 : Number(value);
+        if (!Number.isInteger(count) || count < 1 || count + slots.length > config.cards.size) {
+          db.exec("ROLLBACK");
+          return res.status(400).json({
+            error: "Check the monster turn counts and the number of included actors. The deal must fit the deck."
+          });
+        }
+        for (let i = 0; i < count; i++) slots.push(actor.id);
+      }
+      if (!slots.length) {
+        db.exec("ROLLBACK");
+        return res.status(400).json({ error: "Include a combatant before dealing." });
+      }
+      const ranks = Array.from({ length: config.cards.size }, (_, i) => i + 1);
+      const picks = input.data.picks ?? [];
+      const reserved = new Map<number, number>();
+      for (const pick of picks) {
+        const owner = groups.get(pick.combatantId)?.[0] ?? pick.combatantId;
+        if (
+          round !== 0 ||
+          !config.cards.firstRoundPicks ||
+          !slots.includes(owner) ||
+          reserved.has(owner) ||
+          !ranks.includes(pick.rank)
+        ) {
+          db.exec("ROLLBACK");
+          return res
+            .status(400)
+            .json({ error: "First-round picks must assign distinct available cards to distinct included combatants." });
+        }
+        reserved.set(owner, pick.rank);
+        ranks.splice(ranks.indexOf(pick.rank), 1);
+      }
+      db.prepare("DELETE FROM initiative_slots WHERE encounter_id=?").run(encounterId);
+      const insert = db.prepare("INSERT INTO initiative_slots(encounter_id,rank) VALUES(?,?)");
+      const member = db.prepare("INSERT INTO initiative_slot_members(slot_id,combatant_id) VALUES(?,?)");
+      for (const actor of slots) {
+        const rank = reserved.get(actor) ?? ranks.splice(randomInt(ranks.length), 1)[0];
+        reserved.delete(actor);
+        const slot = insert.run(encounterId, rank).lastInsertRowid;
+        for (const id of groups.get(actor) ?? [actor]) member.run(slot, id);
+      }
+      round++;
+    } else if (input.data.action === "wait") {
+      const ready = visibleSlots.filter((slot) => !slot.used);
+      const source = ready[0];
+      const actor = source && view.combatants.find((entry) => entry.id === source.combatantId);
+      const targetRank = input.data.target;
+      const target = ready.find((slot) => slot.rank === targetRank);
+      if (
+        !config.cards.waiting ||
+        !source ||
+        source.rank !== input.data.rank ||
+        !target ||
+        target.rank <= source.rank ||
+        target.waited ||
+        source.combatantId === target.combatantId ||
+        (actor?.kind === "npc" && Number(actor.statblock?.[config.cards.slotsFrom]) > 0)
+      ) {
+        db.exec("ROLLBACK");
+        return res.status(400).json({
+          error: "Only the current non-monster turn may wait for a later unused card whose owner has not waited."
+        });
+      }
+      const swap = db.prepare("UPDATE initiative_slots SET rank=?,waited=? WHERE encounter_id=? AND rank=?");
+      swap.run(0, 1, encounterId, source.rank);
+      swap.run(source.rank, 0, encounterId, target.rank);
+      swap.run(target.rank, 1, encounterId, 0);
+    } else {
+      const { rank, used } = input.data;
+      if (!visibleSlots.some((slot) => slot.rank === rank)) {
+        db.exec("ROLLBACK");
+        return res.status(409).json({ error: "That turn card is no longer available." });
+      }
+      db.prepare("UPDATE initiative_slots SET used=? WHERE encounter_id=? AND rank=?").run(used, encounterId, rank);
+    }
+    db.prepare(
+      `INSERT INTO encounter_card_rounds(encounter_id,round,revision) VALUES(?,?,?)
+      ON CONFLICT(encounter_id) DO UPDATE SET round=excluded.round,revision=excluded.revision`
+    ).run(encounterId, round, revision + 1);
+    view.cardRound = {
+      round,
+      revision: revision + 1,
+      slots: initiativeSlots(encounterId, new Set(actors.map((actor) => actor.id)))
+    };
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  broadcastRoom(roomId, { type: "encounters-updated" });
+  return res.json({ encounter: view });
 });
 
 encounterRouter.patch("/rooms/:roomId/encounters/:encounterId", requireAuth, (req: AuthedRequest, res) => {

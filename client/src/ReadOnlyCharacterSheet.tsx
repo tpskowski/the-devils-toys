@@ -1,3 +1,4 @@
+import { displayDccTreasure } from "./DccTreasureFields";
 import { DccClassAbility, isClassAbility } from "./DccClassAbility";
 import { DccLuckySign } from "./DccLuckySign";
 import { trainedWeapons } from "./dcc-weapon-training";
@@ -35,6 +36,7 @@ export interface ReadOnlyCharacter {
   name: string;
   sheet: Record<string, unknown>;
   combatTraining?: string[];
+  coinUnits?: string[];
   backstabWeapons?: Record<string, string>;
   abilityTable?: { order: FunnelRules["abilityOrder"]; modifiers: number[] };
   sheetDefinition?: CharacterSheetDefinition;
@@ -233,6 +235,10 @@ export function ReadOnlyCharacterSheet({
                           markdown={rulesMarkdown}
                         />
                       </span>
+                    ) : isDcc && field.key === "treasure" ? (
+                      <InlineMarkdown>
+                        {fixedValue(displayDccTreasure(character.sheet.treasure, character.coinUnits))}
+                      </InlineMarkdown>
                     ) : isDcc && section.id === "gear" && ["equipment", "weapons"].includes(field.key) ? (
                       <div className="dcc-possession-rules">
                         <DccPossessionRules

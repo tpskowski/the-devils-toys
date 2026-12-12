@@ -32,8 +32,11 @@ describe("the published system schema", () => {
     expect(validate({ ...toyboxDefinition(), id: "Toybox" })).toBe(false);
   });
 
-  it("refuses a theme this application does not ship", () => {
+  it("accepts legacy system defaults but rejects unknown and dice-only themes", () => {
     const validate = validator();
+    for (const defaultTheme of ["heroic", "digital"])
+      expect(validate({ ...toyboxDefinition(), defaultTheme }), defaultTheme).toBe(true);
+    expect(validate({ ...toyboxDefinition(), defaultTheme: "sea-glass" })).toBe(false);
     expect(validate({ ...toyboxDefinition(), defaultTheme: "chartreuse" })).toBe(false);
   });
 

@@ -5,7 +5,7 @@ import type {
   ResolvedCreationDefinition,
   ResolvedCreationStep
 } from "@devils-toys/shared";
-import { creationEntryFrom } from "@devils-toys/shared";
+import { creationEntryFrom, type CreationRollTableStep } from "@devils-toys/shared";
 import {
   builderSteps,
   currentStepIndex,
@@ -13,6 +13,7 @@ import {
   describeDerivation,
   enteredCandidates,
   plannedRolls,
+  listedSuggestions,
   rearrangeWarning,
   seedArrangement,
   stepDecision,
@@ -201,6 +202,24 @@ describe("what a step is about to roll", () => {
     };
     const packetDefinition: ResolvedCreationDefinition = { label: "Make one", steps: [packet] };
     const draft = draftWith({ trade: { chosen: "Cooper" } }, "trade-table");
+    packetDefinition.suggestionTables = {
+      [JSON.stringify(["keepsake", "Cooper's Keepsake"])]: ["Brass key", "Silver ring"]
+    };
+    const step: CreationRollTableStep = {
+      id: "keepsake",
+      kind: "roll-table",
+      label: "Keepsake",
+      section: "Trades",
+      tables: [{ fromPacket: "trade", position: 1 }],
+      editable: { listSuggestions: true }
+    };
+    expect(listedSuggestions(step, packetDefinition, draft)).toEqual(["Brass key", "Silver ring"]);
+    expect(listedSuggestions(step, packetDefinition, null)).toEqual([]);
+    expect(listedSuggestions({ ...step, tables: [{ table: "Cooper's Keepsake" }] }, packetDefinition, null)).toEqual([
+      "Brass key",
+      "Silver ring"
+    ]);
+    expect(listedSuggestions({ ...step, editable: {} }, packetDefinition, draft)).toEqual([]);
     expect(
       plannedRolls([{ fromPacket: "trade", position: 1, fromStep: "hit-protection" }], [], packetDefinition, draft)
     ).toEqual([{ table: "Cooper's Keepsake (d6)", columns: [] }]);

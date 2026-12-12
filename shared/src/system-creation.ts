@@ -132,6 +132,8 @@ export interface CreationScoreArray {
 export interface CreationRollScoresStep extends CreationStepBase {
   kind: "roll-scores";
   scores: readonly CreationScore[];
+  /** Assign each roll to an unused destination before revealing the next die pool. */
+  sequential?: boolean;
   rearrange?: CreationRearrange;
   /** Offered beside the dice as the other way to fill these scores in. */
   array?: CreationScoreArray;
@@ -285,7 +287,7 @@ export interface CreationRollTableStep extends CreationStepBase {
    * result remains the starting value, so this is one editable answer rather
    * than a separate custom-value step.
    */
-  editable?: { placeholder?: string; multiline?: boolean };
+  editable?: { placeholder?: string; multiline?: boolean; stowInto?: string; listSuggestions?: boolean };
 }
 
 /**
@@ -304,6 +306,10 @@ export interface CreationPacketStep extends CreationStepBase {
   kind: "packet";
   /** The heading whose sections are the options, such as `BACKGROUNDS`. */
   under: string;
+  /** Additional option sections supplied by enabled books. */
+  additionalSections?: readonly string[];
+  /** Ordered draw tables. The first available table names the chosen option in its first column. */
+  drawTables?: readonly string[];
   /** Offered as a roll as well as a choice. Omit where the book only ever lets you pick. */
   dice?: string;
   /** The sub-heading to show as an option's description, such as `PROFILE`. */
@@ -349,6 +355,21 @@ export interface CreationGrantRoll {
  */
 export interface CreationGrantStep extends CreationStepBase {
   kind: "grant";
+  requiredEntriesFrom?: Readonly<Record<string, number | "all">>;
+  entryChoices?: CreationEntryChoices;
+  loadouts?: {
+    field: string;
+    dice: string;
+    groups: Readonly<
+      Record<
+        string,
+        {
+          roll: readonly CreationGrantRoll[];
+          sets: readonly { name: string; lists: Readonly<Record<string, readonly (string | readonly string[])[]>> }[];
+        }
+      >
+    >;
+  };
   /** The sheet list the items are stowed in. Omit for a step that only rolls money. */
   listKey?: string;
   /**
@@ -385,6 +406,59 @@ export type CreationNestedStep =
   | CreationSetStep
   | CreationTextStep
   | CreationRulesStep;
+
+export interface CreationEntryChoices {
+  requires: { field: string; value: string };
+  ratingStep: string;
+  common: readonly string[];
+  byRating: Readonly<Record<string, readonly string[]>>;
+  maximum: number;
+  entryText: string;
+  marking?: { label: string; field: string; ladder: readonly { atLeast: number; value: number }[] };
+}
+
+export function eligibleCreationEntries(
+  rule: CreationEntryChoices,
+  sheet: Readonly<Record<string, unknown>>,
+  records: Readonly<Record<string, CreationStepRecord>>
+) {
+  if (sheet[rule.requires.field] !== rule.requires.value) return undefined;
+  const source = records[rule.ratingStep];
+  const rating = !source?.skipped && source?.selectedRatings?.find((key) => Object.hasOwn(rule.byRating, key));
+  if (!rating) return undefined;
+  return [...rule.common, ...rule.byRating[rating]];
+}
+
+export function creationMarkLimit(rule: CreationEntryChoices, sheet: Readonly<Record<string, unknown>>) {
+  const marking = rule.marking;
+  if (!marking) return 0;
+  return entryMarkLimit(marking, sheet);
+}
+
+export function entryMarkLimit(
+  marking: NonNullable<CreationEntryChoices["marking"]>,
+  sheet: Readonly<Record<string, unknown>>
+) {
+  const input = Number(sheet[marking.field]);
+  return Math.max(0, ...marking.ladder.filter((row) => input >= row.atLeast).map((row) => row.value));
+}
+
+export function entryMarkState(text: string, rule: { categories: readonly string[]; label: string }) {
+  const header = text.split(/\r?\n/, 1)[0];
+  const category = rule.categories.find((value) => header === value || header === value + " · " + rule.label);
+  return { category, marked: !!category && header === category + " · " + rule.label };
+}
+
+export function chosenCreationEntries(
+  rule: CreationEntryChoices,
+  selected: readonly string[],
+  marked: readonly string[]
+) {
+  return selected.map((title) => ({
+    title,
+    text: rule.marking && marked.includes(title) ? `${rule.entryText} · ${rule.marking.label}` : rule.entryText
+  }));
+}
 
 export interface CreationSaveStep extends CreationStepBase {
   kind: "save";
@@ -428,13 +502,61 @@ export interface CreationDerivation {
   value?: number;
   /** `lookup` only: what `from` is read against, matched at the highest `atLeast` it reaches. */
   ladder?: readonly { atLeast: number; value: number }[];
+  /** Add the amount for the exact text stored in another field. An unlisted choice leaves the rating unset. */
+  offsetByChoice?: { field: string; values: Readonly<Record<string, number>> };
+  /** Upper bound on the final value, including any choice adjustment. */
+  maximum?: number;
 }
 
 export interface CreationDeriveStep extends CreationStepBase {
   kind: "derive";
   derive: readonly CreationDerivation[];
+  selection?: CreationRatingSelection;
+  /** Preview changed results on a previously applied step before the player recalculates. */
+  reviewChanges?: boolean;
   /** Run when the player finishes instead of presenting this as a screen. */
   automatic?: boolean;
+}
+
+export interface CreationRatingSelection {
+  multiplier: number;
+  countField: string;
+  counts: Readonly<Record<string, number>>;
+  groupField: string;
+  groupMinimum: number;
+  groups: Readonly<
+    Record<string, { fields: readonly string[]; specialties?: Readonly<Record<string, readonly string[]>> }>
+  >;
+}
+
+export function ratingSelectionOptions(rule: CreationRatingSelection, sheet: Readonly<Record<string, unknown>>) {
+  const groupKey = String(sheet[rule.groupField]);
+  const countKey = String(sheet[rule.countField]);
+  const group = Object.hasOwn(rule.groups, groupKey) ? rule.groups[groupKey] : undefined;
+  const count = Object.hasOwn(rule.counts, countKey) ? rule.counts[countKey] : undefined;
+  return { group, count };
+}
+
+export function ratingSelectionError(
+  step: CreationDeriveStep,
+  sheet: Readonly<Record<string, unknown>>,
+  selected: readonly string[]
+) {
+  const rule = step.selection;
+  if (!rule) return "This step has no selectable ratings.";
+  const { group, count } = ratingSelectionOptions(rule, sheet);
+  if (!group || !Number.isInteger(count)) return "Complete the earlier choices that determine eligible ratings.";
+  const picks = new Set(selected);
+  if (picks.size !== selected.length || picks.size !== count) return `Select ${count} distinct ratings.`;
+  const keys = new Set(step.derive.map((entry) => entry.key));
+  if (selected.some((key) => !keys.has(key))) return "Select only ratings offered by this step.";
+  const specialties = new Set(Object.values(rule.groups).flatMap((entry) => Object.keys(entry.specialties ?? {})));
+  const chosen = selected.filter((key) => specialties.has(key));
+  if (group.specialties ? chosen.length !== 1 || !Object.hasOwn(group.specialties, chosen[0]) : chosen.length > 0)
+    return group.specialties ? "Select one eligible specialty." : "This group has no eligible specialty.";
+  const eligible = new Set([...group.fields, ...chosen, ...(group.specialties?.[chosen[0]] ?? [])]);
+  if (selected.filter((key) => eligible.has(key)).length < rule.groupMinimum)
+    return `Select at least ${rule.groupMinimum} ratings from the group list.`;
 }
 
 export interface CreationSetStep extends CreationStepBase {
@@ -462,6 +584,7 @@ export interface CreationRulesStep extends CreationStepBase {
 export type CreationStep = CreationNestedStep | CreationSaveStep;
 
 export interface CharacterCreationDefinition {
+  guidedFinish?: boolean;
   /** What the button says, in the system's own words: "Build a freelancer". */
   label: string;
   /** The chapter this all comes out of, for the link to the full text. */
@@ -541,6 +664,8 @@ export interface CreationSaveRecord {
  * taking the other step's lines with it.
  */
 export interface CreationWrite {
+  /** Quantities added by a grant, retained so replacing or skipping it can reverse the same amounts. */
+  add?: Record<string, number>;
   /** Keys written outright, the last writer winning. `CREATION_NAME_KEY` is the character's own name. */
   set?: Record<string, unknown>;
   /** Lines appended to a text field, so a details box can hold five steps' worth. */
@@ -571,6 +696,9 @@ export type CreationScoreSource = "rolled" | "array";
  * does with a setting for a rule that has gone.
  */
 export interface CreationStepRecord {
+  selectedEntries?: string[];
+  markedEntries?: string[];
+  selectedRatings?: string[];
   /** The total a later step's `fromStep` reads. */
   total?: number;
   rolled?: CreationRollRecord[];
@@ -634,6 +762,8 @@ export interface ResolvedCreationStep {
 }
 
 export interface ResolvedCreationDefinition {
+  suggestionTables?: Record<string, string[]>;
+  guidedFinish?: boolean;
   label: string;
   rulesQuery?: string;
   steps: ResolvedCreationStep[];
@@ -680,6 +810,7 @@ export function creationStepFieldKeys(step: CreationStep): string[] {
     case "grant":
       return [
         ...(step.roll ?? []).map((roll) => roll.field),
+        ...Object.values(step.loadouts?.groups ?? {}).flatMap((group) => group.roll.map((roll) => roll.field)),
         ...(step.describeInto ? [step.describeInto.field] : []),
         ...(step.entryInto ? [step.entryInto.field] : [])
       ];
@@ -698,10 +829,17 @@ export function creationStepFieldKeys(step: CreationStep): string[] {
 
 /** The sheet fields a step reads but does not write, which must exist just as surely. */
 export function creationStepReadKeys(step: CreationStep): string[] {
+  if (step.kind === "grant" && step.entryChoices)
+    return [step.entryChoices.requires.field, ...(step.entryChoices.marking ? [step.entryChoices.marking.field] : [])];
+  if (step.kind === "grant" && step.loadouts) return [step.loadouts.field];
   if (step.kind === "derive")
-    return step.derive.flatMap((derivation) =>
-      derivation.op === "equipment-armor" ? [] : [...(derivation.from ?? [])]
-    );
+    return [
+      ...(step.selection ? [step.selection.countField, step.selection.groupField] : []),
+      ...step.derive.flatMap((derivation) => [
+        ...(derivation.op === "equipment-armor" ? [] : (derivation.from ?? [])),
+        ...(derivation.offsetByChoice ? [derivation.offsetByChoice.field] : [])
+      ])
+    ];
   if (step.kind === "save") return [step.key];
   return [];
 }
@@ -714,8 +852,17 @@ export function creationStepReadKeys(step: CreationStep): string[] {
  * pressing Take on a list the sheet has not got.
  */
 export function creationStepListKeys(step: CreationStep): string[] {
+  if (step.kind === "grant" && step.loadouts)
+    return [
+      ...(step.listKey ? [step.listKey] : []),
+      ...Object.values(step.loadouts.groups).flatMap((group) => group.sets.flatMap((set) => Object.keys(set.lists)))
+    ];
   if (step.kind === "grant" || step.kind === "packet") return step.listKey ? [step.listKey] : [];
-  if (step.kind === "roll-table") return step.tables.flatMap((entry) => (entry.stowInto ? [entry.stowInto] : []));
+  if (step.kind === "roll-table")
+    return [
+      ...(step.editable?.stowInto ? [step.editable.stowInto] : []),
+      ...step.tables.flatMap((entry) => (entry.stowInto ? [entry.stowInto] : []))
+    ];
   if (step.kind === "derive")
     return step.derive.flatMap((derivation) =>
       derivation.op === "equipment-armor" ? [...(derivation.from ?? [])] : []
@@ -782,7 +929,15 @@ export function creationStepDice(step: CreationStep): string[] {
     case "packet":
       return step.dice ? [step.dice] : [];
     case "grant":
-      return (step.roll ?? []).map((roll) => roll.dice);
+      return [
+        ...(step.roll ?? []).map((roll) => roll.dice),
+        ...(step.loadouts
+          ? [
+              step.loadouts.dice,
+              ...Object.values(step.loadouts.groups).flatMap((group) => group.roll.map((roll) => roll.dice))
+            ]
+          : [])
+      ];
     default:
       return [];
   }
@@ -799,7 +954,7 @@ export function creationStepRolls(step: CreationStep): boolean {
     case "roll-table":
       return step.tables.length === 1;
     case "packet":
-      return Boolean(step.dice);
+      return Boolean(step.dice || step.drawTables?.length);
     default:
       return false;
   }

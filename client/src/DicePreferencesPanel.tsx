@@ -126,7 +126,7 @@ export function DicePreferencesPanel({
               value={draft.theme}
               onChange={(e) => setDraft({ ...draft, theme: e.target.value as DicePreferences["theme"] })}
             >
-              <option value="room">Use room dice theme</option>
+              <option value="room">Match theme</option>
               {DICE_THEME_IDS.map((id) => (
                 <option key={id} value={id}>
                   {DICE_THEMES[id].name}

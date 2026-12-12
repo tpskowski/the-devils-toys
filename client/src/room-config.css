@@ -111,8 +111,28 @@
 }
 
 .room-config-empty {
+  overflow-wrap: anywhere;
   max-width: 560px;
   padding: clamp(40px, 8vw, 110px) clamp(24px, 5vw, 64px);
+}
+
+.room-config-privacy-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.room-config-privacy-actions button {
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  color: var(--text);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.room-config-privacy-actions button:hover {
+  border-color: var(--text);
 }
 
 /* The rail of sections. */

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { sampleDiceMotion } from "./dice-motion";
 import { cigaretteFaceUvs, diceFaceTileUvs } from "./chinese-cigarettes-atlas";
 import { DICE_BODY_TILE, DICE_DECAL_OFFSET, diceTileUv } from "./chinese-cigarettes-layout";
-import { diceAtlasUrls, DICE_SWATCH_TILE, usesProjectedTexture } from "./dice-texture-assets";
+import { diceAtlasUrls, DICE_SWATCH_TILE, firstEditionColors, usesProjectedTexture } from "./dice-texture-assets";
 import { physicalGeometry, simulateDice } from "@devils-toys/shared/dice-physics";
 import {
   diceFaceBasis,
@@ -90,7 +90,7 @@ function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: Di
        vec3 pigment = ${stoneSample("yz")} * weight.x + ${stoneSample("xz")} * weight.y + ${stoneSample("xy")} * weight.z;`
            : "vec3 pigment = texture2D(map, swatchUv).rgb;"
        }
-       diffuseColor.rgb *= mix(pigment, ink.rgb, ink.a);`
+       diffuseColor.rgb = mix(diffuseColor.rgb * pigment, ink.rgb, ink.a);`
       );
   };
 }
@@ -152,6 +152,9 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
   const depths = planes.map((normal, index) => normal.dot(vector(geometry.vertices[geometry.faces[index][0]])));
   const radius = spherical ? depths[0] * 1.11 : 0;
   const texture = die.custom ? undefined : atlas;
+  const vintage = !die.custom && appearance.texture === "first-edition-v1";
+  const plastic =
+    die.shape === 10 && die.role === "tens" ? firstEditionColors.d00 : firstEditionColors[`d${die.shape}`];
   const projected = !die.custom && usesProjectedTexture(appearance.texture);
   const faceUvs = texture && !rounded ? cigaretteFaceUvs(die, geometry) : undefined;
   let solid: THREE.BufferGeometry;
@@ -164,8 +167,41 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
   } else {
     const positions: number[] = [];
     const uvs: number[] = [];
+    const normals: number[] = [];
     for (const [faceIndex, face] of geometry.faces.entries()) {
       const uv = texture && (faceUvs?.[faceIndex] ?? diceFaceTileUvs(die, geometry, face, DICE_BODY_TILE, 52));
+      if (vintage) {
+        // A narrow rolled lip catches the light without moving the numbered flat.
+        const center = vector(faceCenter(geometry, face));
+        const normal = vector(faceNormal(geometry, face));
+        const midpoint =
+          uv &&
+          uv.reduce((sum, [u, v]) => sum.add(new THREE.Vector2(u, v)), new THREE.Vector2()).divideScalar(face.length);
+        const vertex = (index: number, rim = false) => {
+          const point = vector(geometry.vertices[face[index]]);
+          const direction = rim ? point.clone().normalize() : normal;
+          if (rim) point.multiplyScalar(0.987);
+          else point.lerp(center, 0.09);
+          positions.push(...point.toArray());
+          normals.push(...direction.toArray());
+          if (uv && midpoint) uvs.push(...new THREE.Vector2(...uv[index]).lerp(midpoint, rim ? 0 : 0.09).toArray());
+        };
+        for (let i = 0; i < face.length; i++) {
+          const next = (i + 1) % face.length;
+          if (i > 0 && next !== 0) {
+            vertex(0);
+            vertex(i);
+            vertex(next);
+          }
+          vertex(i, true);
+          vertex(next, true);
+          vertex(next);
+          vertex(i, true);
+          vertex(next);
+          vertex(i);
+        }
+        continue;
+      }
       for (let i = 1; i < face.length - 1; i++) {
         for (const index of [0, i, i + 1]) {
           positions.push(...geometry.vertices[face[index]]);
@@ -176,14 +212,15 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
     solid = new THREE.BufferGeometry();
     solid.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     if (texture) solid.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-    solid.computeVertexNormals();
+    if (vintage) solid.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    else solid.computeVertexNormals();
   }
   const material = new THREE.MeshStandardMaterial({
-    color: texture ? 0xffffff : appearance.body,
+    color: vintage ? plastic : texture ? 0xffffff : appearance.body,
     map: texture ?? null,
     roughness: appearance.finish === "matte" ? 0.82 : appearance.finish === "gloss" ? 0.22 : 0.48,
-    metalness: 0.08,
-    flatShading: !rounded
+    metalness: vintage ? 0 : 0.08,
+    flatShading: !rounded && !vintage
   });
   if (projected && texture) applyProjectedTexture(material, appearance.texture);
   group.add(new THREE.Mesh(solid, material));

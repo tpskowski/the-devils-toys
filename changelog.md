@@ -1,5 +1,15 @@
 # Changelog
 
+- Admins playing in a room can confirm **Assume admin** in the top bar to access private content and room controls. **Return to player** restores their player view. The GM keeps their seat.
+
+- Any account can join a room as a player. Room Config warns admins before opening another GM's content. Management hides other rooms' characters by default for admins and limits GMs to their own rooms.
+
+- Retired Heroic Tales and Digital Future. Existing rooms switch to Used Universe and Grim Adventure respectively. Retired personal choices follow the room, and retired dice schemes return to **Match theme**.
+
+- **First Edition** dice pair glossy, solid-coloured plastic with uneven crayon-filled numbers. Each size has its own colour, including percentile dice.
+
+- **Your view** now pairs independent theme and dice choices with separate preview buttons. Desktop opens the dice preview automatically. Midnight Gold and Sea Glass selections return to Match theme.
+
 - DCC sheets now preview and apply one eligible level at a time. Promotion keeps the funnel record, shows HP and class changes, and supports the judge’s first-adventure survivor rule.
 
 - Added **Classic Dungeons** and **Christmas Town** room and personal themes with Mara Voss lettering and matching dice. Christmas Town adds small twinkling lights around the tabletop frame.

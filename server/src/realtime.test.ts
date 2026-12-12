@@ -4,7 +4,7 @@ import { WebSocket } from "ws";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "./db.js";
 import { logger } from "./logger.js";
-import { attachRealtime, broadcastRoom, disconnectSession, roomMembers } from "./realtime.js";
+import { attachRealtime, broadcastRoom, disconnectSession, refreshRoomAccess, roomMembers } from "./realtime.js";
 import { installToybox } from "./test-fixture.js";
 
 installToybox();
@@ -93,6 +93,16 @@ async function connect(accountId: number, options: { autoPong?: boolean; watch?:
   }
   return { socket, events };
 }
+
+it("reports a move from GM to player to the open table, including for an admin", async () => {
+  db.exec("UPDATE accounts SET is_admin = 1, account_role = 'admin' WHERE id = 1");
+  const viewer = await connect(1);
+  expect(viewer.events).toContainEqual(expect.objectContaining({ type: "presence", role: "gm" }));
+  db.exec("UPDATE memberships SET role = 'player' WHERE room_id = 1 AND account_id = 1");
+  refreshRoomAccess(1);
+  await flush(viewer);
+  expect(viewer.events).toContainEqual(expect.objectContaining({ type: "presence", role: "player" }));
+});
 
 // A marker proves earlier messages reached the viewer before asserting absence.
 async function flush(viewer: { events: Event[] }, roomId = 1) {

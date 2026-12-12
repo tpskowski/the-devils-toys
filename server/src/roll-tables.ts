@@ -38,6 +38,11 @@ export interface CompactRollTable {
   entries: readonly ReadonlyMap<number, string>[];
 }
 
+export function encounterTableRow(index: number, previous: number | null, random: boolean, rowCount: number) {
+  const advanced = random && previous === index;
+  return { index: advanced ? (index + 1) % rowCount : index, advanced };
+}
+
 /**
  * The result a roll lands on, in the named column or in the first where no
  * column is named. A column the table does not have is reported rather than

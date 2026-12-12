@@ -1,9 +1,11 @@
-import type { ChatMessage, CharacterFieldDefinition } from "@devils-toys/shared";
+import type { ChatMessage, CharacterFieldDefinition, CharacterSheetDefinition } from "@devils-toys/shared";
 import { api } from "./api";
 
 export interface SaveRollSetup {
   label: string;
   target: number;
+  source?: { characterId: number; field: string };
+  activeCondition?: string;
 }
 
 /**
@@ -32,4 +34,27 @@ export function saveSetupForScore(label: string, value: unknown): SaveRollSetup 
 export function saveSetupForField(field: CharacterFieldDefinition, value: unknown): SaveRollSetup | undefined {
   if (!field.roll || field.roll.kind !== "save") return undefined;
   return saveSetupForScore(field.roll.label, value);
+}
+
+export function opposingChecks(
+  character: { id: number; sheet: Record<string, unknown>; sheetDefinition?: CharacterSheetDefinition },
+  roomDefinition: CharacterSheetDefinition
+) {
+  const { id, sheet } = character;
+  const fields = (character.sheetDefinition ?? roomDefinition).sections.flatMap((section) => section.fields);
+  return fields.flatMap((field) => {
+    const setup = saveSetupForField(field, sheet[field.key]);
+    if (!setup || !field.roll?.unfavorableWhen) return [];
+    const condition = fields.find((entry) => entry.key === field.roll?.unfavorableWhen);
+    return [
+      {
+        key: JSON.stringify([id, field.key]),
+        setup: {
+          ...setup,
+          source: { characterId: id, field: field.key },
+          activeCondition: condition && sheet[condition.key] === true ? condition.label : undefined
+        }
+      }
+    ];
+  });
 }

@@ -4,7 +4,7 @@
 
 ## The Rooms section
 
-**Management → Rooms** in the rail is the register of every room on the server:
+**Management → Rooms** in the rail is the register of rooms you can manage, showing
 what each one is played on, who runs it, and who sits at it. A GM sees the same
 screen holding only the rooms they run.
 
@@ -13,16 +13,31 @@ Three things happen here that happen nowhere else:
 - **Opening a room for somebody else.** The create form takes a name, a system,
   and — for an admin — the account that will run it. A GM's form has no such
   field: a GM makes rooms for themselves.
-- **Assigning its players.** The room's record lists every account you manage
-  with a toggle beside each. It writes the same memberships as **Room access**
-  on an account's own record; this is the other way round, and one room at a
-  time rather than one account at a time.
+- **Assigning its players.** Choose any existing player, GM or admin account
+  under **Players at this table**. They join with player permissions. Only the
+  room's current GM is excluded from the choices.
 - **Handing the room to a different GM**, below.
 
 Deleting a room is here too, and is the same permanent deletion the room's own
 settings offers.
 
-## Reaching every room
+## At the live table
+
+Only members can open a live room, read its chat, or join its presence.
+An admin seated as a player enters immediately with the same view as any
+other player. Changing seats clears the previous view, including private
+rolls and hidden media.
+
+To manage a room where you play, choose **Assume admin** in the top bar
+and confirm. You can then use the GM controls, read private rolls and hidden
+notes, and open the room in Room Config and Management. The GM keeps their
+seat and your active character stays selected.
+
+Access applies to this room across tabs in the current sign-in. Choose
+**Return to player** in the top bar to switch back. Signing out or losing
+your player seat also ends the temporary access.
+
+## Opening Room Config
 
 **Room Config** is where a room is set up rather than run. It opens from the
 rail's Manage section, at its own address, carrying the room you already had
@@ -34,8 +49,11 @@ What each role finds there:
 
 - a **player** reaches nothing;
 - a **GM** reaches the rooms they are GM of;
-- an **admin** reaches every room on the server, marked _as admin_, **without
-  joining any of them**.
+- an **admin** can open rooms they run, rooms where they have assumed admin
+  access, and rooms they have not joined.
+  A privacy screen appears before another GM's content loads. Choose
+  **View private content** to continue or **Back to rooms** to leave.
+  Reloading or switching rooms resets that choice.
 
 Archived rooms are listed too, and marked. Retiring a room is exactly when
 somebody wants to go and tidy it up.
@@ -49,16 +67,13 @@ Reaching a room as an admin **does not add you to it**. You appear in no room's
 presence, you receive none of its chat, and the players see no sign that you are
 there. Membership is untouched.
 
-Inside the panel, and inside the room's own routes, you are treated as the
-room's GM — a Library an admin cannot list is not a Library they can manage. So
-the two facts to hold together are:
+**An admin or GM who joins as a player has player permissions in that room.**
+The room stays out of Room Config and the management register while they play.
+The room's GM can remove that membership under **Players at this table**.
 
-> An admin can see and change anything in any room, and is never _at_ the table
-> unless they were invited to it.
-
-One consequence worth knowing: **an admin who genuinely plays in a room sees it
-as its GM**, in the game as well as in the panel. There is no way to hold an
-admin account and sit at a table as an ordinary player.
+**Management → Characters** initially shows characters from rooms you run.
+This includes rooms where you have assumed admin access. Admins can reveal
+characters from other rooms they manage. Rooms still in player mode stay hidden.
 
 ## Archiving
 
@@ -124,8 +139,7 @@ seating one would be undone the next time anybody looked.
 The incoming GM sees the change where they sit: they are not signed out, and
 neither is the outgoing one.
 
-An admin is never locked out regardless: Room Config reaches every room whether
-or not anyone can run it from the inside.
+An outgoing admin now has player permissions in that room.
 
 ---
 

@@ -120,13 +120,13 @@ describe("landing a campaign's library in a room", () => {
   });
 
   it("takes dice settings only when room settings are requested", () => {
-    const room = text(JSON.stringify({ dice3dEnabled: true, dice3dTheme: "digital" }));
+    const room = text(JSON.stringify({ dice3dEnabled: true, dice3dTheme: "grim" }));
     const settings = () => one("SELECT dice_3d_enabled, dice_3d_theme FROM rooms WHERE id = ?", roomId);
     apply(stage({ "room.json": room, "maps/keep.png": png() }));
     expect(settings()).toEqual({ dice_3d_enabled: 0, dice_3d_theme: "room" });
     const result = apply(stage({ "room.json": room, "maps/other.png": png() }), { takeRoomSettings: true });
-    expect(settings()).toEqual({ dice_3d_enabled: 1, dice_3d_theme: "digital" });
-    expect(result.room).toEqual(["3D dice on", "dice theme set to digital"]);
+    expect(settings()).toEqual({ dice_3d_enabled: 1, dice_3d_theme: "grim" });
+    expect(result.room).toEqual(["3D dice on", "dice theme set to grim"]);
   });
 
   it("takes the room's settings only when asked", () => {

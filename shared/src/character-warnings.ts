@@ -65,7 +65,19 @@ export interface CompareWarningRule {
   beyond?: { offset: number; message: string };
 }
 
-export type CharacterWarningRule = RangeWarningRule | FlagWarningRule | ListOccupancyWarningRule | CompareWarningRule;
+export interface InventoryLoadWarningRule {
+  kind: "inventory-load";
+  listKey: string;
+  capacityField: string;
+  capacityDivisor: number;
+  itemWeights: Record<string, number>;
+  capacityItem?: { name: string; bonus: number };
+  groups: readonly { fields: readonly string[]; perItem: number; rounding: "up" | "down" }[];
+  message: string;
+}
+
+export type CharacterWarningRule =
+  RangeWarningRule | FlagWarningRule | ListOccupancyWarningRule | CompareWarningRule | InventoryLoadWarningRule;
 
 /**
  * A sheet value read as a number, or undefined where there is nothing to judge.
@@ -94,6 +106,33 @@ function occupied(sheet: Record<string, unknown>, listKey: string) {
 
 function evaluateRule(rule: CharacterWarningRule, sheet: Record<string, unknown>): string | undefined {
   switch (rule.kind) {
+    case "inventory-load": {
+      const score = numeric(sheet, rule.capacityField);
+      if (score === undefined) return;
+      let capacity = Math.ceil(score / rule.capacityDivisor);
+      const weights = new Map(Object.entries(rule.itemWeights).map(([name, weight]) => [name.toLowerCase(), weight]));
+      const entries = sheet[rule.listKey];
+      let load = 0;
+      let usedCapacityItem = false;
+      for (const entry of Array.isArray(entries) ? entries : []) {
+        const name = String(entry ?? "")
+          .trim()
+          .toLowerCase();
+        if (!name) continue;
+        if (!usedCapacityItem && rule.capacityItem && name === rule.capacityItem.name.toLowerCase()) {
+          capacity += rule.capacityItem.bonus;
+          usedCapacityItem = true;
+        } else {
+          load += weights.get(name) ?? 1;
+        }
+      }
+      for (const group of rule.groups) {
+        const quantity = group.fields.reduce((sum, key) => sum + Math.max(0, numeric(sheet, key) ?? 0), 0);
+        const units = quantity / group.perItem;
+        load += group.rounding === "up" ? Math.ceil(units) : Math.floor(units);
+      }
+      return load > capacity ? rule.message : undefined;
+    }
     case "range": {
       const value = numeric(sheet, rule.key);
       if (value === undefined) return;

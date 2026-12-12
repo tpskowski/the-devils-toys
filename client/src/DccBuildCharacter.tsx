@@ -1,5 +1,12 @@
 import { useRef, useState } from "react";
-import { dccCopper, dccPurse, dccStartingStock, type FunnelRules, type CharacterItem } from "@devils-toys/shared";
+import {
+  dccWallet,
+  dccCopper,
+  dccPurse,
+  dccStartingStock,
+  type FunnelRules,
+  type CharacterItem
+} from "@devils-toys/shared";
 import { Modal } from "./Modal";
 import { DccEquipmentBook } from "./DccEquipmentRules";
 import { DccOccupationHelp } from "./DccOccupationHelp";
@@ -68,14 +75,14 @@ export function DccStartingLevel({
 export function DccOutfitter({
   rules,
   initialName,
-  shopping = false,
+  shopping,
   sheet,
   catalogue,
   onFinish,
   onClose
 }: {
   initialName: string;
-  shopping?: boolean;
+  shopping?: "buy" | "add";
   rules: FunnelRules;
   sheet: Record<string, unknown>;
   catalogue: Record<string, CharacterItem[]>;
@@ -91,7 +98,7 @@ export function DccOutfitter({
   const items = dccStartingStock(catalogue, rules);
   const query = search.trim().toLowerCase();
   const matches = items.filter((item) => (item.label + " " + item.category).toLowerCase().includes(query));
-  const purse = dccCopper(String(sheet.treasure ?? ""), rules);
+  const { copper: purse } = dccWallet(String(sheet.treasure ?? ""), rules);
   const spent = items.reduce((sum, item) => sum + (purchases[item.id] ?? 0) * dccCopper(item.cost, rules)!, 0);
   const remaining = (purse ?? 0) - spent;
   async function finish() {
@@ -105,6 +112,7 @@ export function DccOutfitter({
       setBusy(false);
     }
   }
+  const adding = shopping === "add";
   const classShop = shopping || sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2;
   const shop = (
     <>
@@ -117,9 +125,11 @@ export function DccOutfitter({
           onChange={(event) => setSearch(event.target.value)}
         />
       </label>
-      <p aria-live="polite">
-        Remaining <strong>{dccPurse(remaining, rules)}</strong>
-      </p>
+      {!adding && (
+        <p aria-live="polite">
+          Remaining <strong>{dccPurse(remaining, rules)}</strong>
+        </p>
+      )}
       <div className="dcc-equipment-results">
         {Array.from(new Set(matches.map((item) => item.category))).map((category) => (
           <section key={category}>
@@ -129,7 +139,8 @@ export function DccOutfitter({
               .map((item) => (
                 <div key={item.id} className="dcc-equipment-result">
                   <div className="dcc-equipment-item-label">
-                    {item.label} · {item.cost}
+                    {item.label}
+                    {!adding && ` · ${item.cost}`}
                     {purchases[item.id] ? ` · ×${purchases[item.id]}` : ""}
                     <DccEquipmentBook itemId={item.id} label={item.label} />
                   </div>
@@ -137,7 +148,7 @@ export function DccOutfitter({
                     type="button"
                     className="secondary-button"
                     aria-label={`Add one ${item.name}`}
-                    disabled={dccCopper(item.cost, rules)! > remaining}
+                    disabled={busy || (!adding && dccCopper(item.cost, rules)! > remaining)}
                     onClick={() => setPurchases((old) => ({ ...old, [item.id]: (old[item.id] ?? 0) + 1 }))}
                   >
                     Add
@@ -162,7 +173,7 @@ export function DccOutfitter({
   );
   return (
     <Modal
-      title={shopping ? "Equipment shop" : `Finish level ${sheet.level} character`}
+      title={adding ? "Add possessions" : shopping ? "Equipment shop" : `Finish level ${sheet.level} character`}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -191,12 +202,12 @@ export function DccOutfitter({
             <h3>Starting equipment</h3>
             <p>{[sheet.weapons, sheet.armor, sheet.equipment].filter(Boolean).join(" · ")}</p>
             <p>
-              Starting purse <strong>{String(sheet.treasure || "0 cp")}</strong>
+              Starting purse <strong>{String(sheet.treasure || dccPurse(0, rules))}</strong>
             </p>
           </>
         )}
         {classShop ? (
-          <section className="dcc-starting-shop" aria-label="Equipment shop">
+          <section className="dcc-starting-shop" aria-label={adding ? "Mundane equipment" : "Equipment shop"}>
             {!shopping && <h3>Equipment shop</h3>}
             {shop}
           </section>
@@ -214,7 +225,7 @@ export function DccOutfitter({
             Browse mundane equipment
           </button>
         )}
-        {purse === undefined && (
+        {!adding && purse === undefined && (
           <p role="alert">The purse could not be read. Review the treasure on the sheet to buy equipment.</p>
         )}
         {items
@@ -222,8 +233,8 @@ export function DccOutfitter({
           .map((item) => (
             <div key={item.id} className="dcc-purchase">
               <span>
-                {item.label} × {purchases[item.id]} ·{" "}
-                {dccPurse(purchases[item.id] * dccCopper(item.cost, rules)!, rules)}
+                {item.label} × {purchases[item.id]}
+                {!adding && ` · ${dccPurse(purchases[item.id] * dccCopper(item.cost, rules)!, rules)}`}
               </span>
               <button
                 className="secondary-button"
@@ -242,7 +253,7 @@ export function DccOutfitter({
               </button>
             </div>
           ))}
-        {purse !== undefined && (
+        {!adding && purse !== undefined && (
           <p aria-live="polite">
             Remaining <strong>{dccPurse(remaining, rules)}</strong>
           </p>
@@ -251,9 +262,16 @@ export function DccOutfitter({
         <button
           className="primary-button"
           type="submit"
-          disabled={busy || (shopping ? spent === 0 : !name.trim()) || remaining < 0}
+          disabled={
+            busy || (adding ? !Object.keys(purchases).length : (shopping ? spent === 0 : !name.trim()) || remaining < 0)
+          }
         >
-          {shopping ? "Buy items" : "Finish character"} ({dccPurse(spent, rules).replace(/(\d) (?=[a-z])/gi, "$1")})
+          {adding
+            ? "Add to possessions"
+            : (shopping ? "Buy items" : "Finish character") +
+              " (" +
+              dccPurse(spent, rules).replace(/(\d) (?=[a-z])/gi, "$1") +
+              ")"}
         </button>
       </form>
       {!classShop && (

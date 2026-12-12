@@ -63,6 +63,8 @@ interface ManagementData {
   /** Empty for a GM: only an admin seats somebody else at a table. */
   gmCandidates: RoomGmCandidate[];
   players: ManagedPlayer[];
+  playerCandidates: Pick<ManagedPlayer, "id" | "username" | "role">[];
+  characterRoomIds: number[];
   characters: ManagedCharacter[];
 }
 
@@ -85,8 +87,11 @@ export function ManagementWorkspace({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    const next = await api<ManagementData>("/api/management");
+  const [includePrivate, setIncludePrivate] = useState(false);
+
+  async function load(reveal = includePrivate) {
+    const next = await api<ManagementData>(reveal ? "/api/management?includePrivate=true" : "/api/management");
+    setIncludePrivate(reveal);
     setData(next);
     setSelectedRoomId((current) =>
       current && next.rooms.some((room) => room.id === current) ? current : next.rooms[0]?.id
@@ -194,15 +199,38 @@ export function ManagementWorkspace({
           act={act}
         />
       ) : (
-        <CharacterManagement
-          data={data}
-          selected={selectedCharacter}
-          selectedId={selectedCharacterId}
-          onSelect={setSelectedCharacterId}
-          busy={busy}
-          act={act}
-          onCreated={setSelectedCharacterId}
-        />
+        <>
+          {data.viewerRole === "admin" && (
+            <div className="management-message">
+              Rooms where you play are always excluded.{" "}
+              <button
+                className="secondary-button compact"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await load(!includePrivate);
+                  } catch (cause) {
+                    setError((cause as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                {includePrivate ? "Hide other rooms’ characters" : "Show private characters from other rooms"}
+              </button>
+            </div>
+          )}
+          <CharacterManagement
+            data={{ ...data, rooms: data.rooms.filter((room) => data.characterRoomIds.includes(room.id)) }}
+            selected={selectedCharacter}
+            selectedId={selectedCharacterId}
+            onSelect={setSelectedCharacterId}
+            busy={busy}
+            act={act}
+            onCreated={setSelectedCharacterId}
+          />
+        </>
       )}
     </section>
   );
@@ -238,7 +266,7 @@ function RoomManagement({
   // The GM is listed as the room's GM rather than as one of its players, and
   // holds a membership already: offering them the player toggle would only ever
   // produce a refusal.
-  const assignablePlayers = data.players.filter((player) => player.id !== selected?.gm?.id);
+  const assignablePlayers = data.playerCandidates.filter((player) => player.id !== selected?.gm?.id);
 
   async function createRoom(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -284,13 +312,15 @@ function RoomManagement({
     );
   }
 
-  async function togglePlayer(player: ManagedPlayer, assigned: boolean) {
+  async function togglePlayer(player: ManagementData["playerCandidates"][number], assigned: boolean) {
     if (!selected) return;
     await act(
-      () =>
-        api(`/api/management/players/${player.id}/rooms/${selected.id}`, {
+      async () => {
+        await api(`/api/management/players/${player.id}/rooms/${selected.id}`, {
           method: assigned ? "DELETE" : "PUT"
-        }),
+        });
+        if (player.id === data.viewerAccountId) await onRoomsChanged?.();
+      },
       assigned ? `${player.username} removed from ${selected.name}.` : `${player.username} joined ${selected.name}.`
     );
   }
@@ -419,7 +449,7 @@ function RoomManagement({
               </section>
               <section className="inspector-section">
                 <h3>Players at this table</h3>
-                <p>Assign any account you manage. A player reaches the room as soon as they are added.</p>
+                <p>Any account can join as a player. Its server role stays the same.</p>
                 <div className="assignment-list">
                   {assignablePlayers.length === 0 ? (
                     <p className="ledger-empty">
@@ -937,7 +967,7 @@ function CharacterManagement({
                   Player
                   <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
                     <option value="">Unassigned</option>
-                    {data.players.map((player) => (
+                    {data.playerCandidates.map((player) => (
                       <option key={player.id} value={player.id}>
                         {player.username}
                       </option>
@@ -959,11 +989,11 @@ function CharacterManagement({
                 </label>
                 {ownerId &&
                   roomId &&
-                  !data.players
-                    .find((player) => player.id === Number(ownerId))
-                    ?.rooms.some((room) => room.id === Number(roomId)) && (
+                  !data.rooms
+                    .find((room) => room.id === Number(roomId))
+                    ?.players.some((player) => player.id === Number(ownerId)) && (
                     <p className="assignment-warning">
-                      Assign this player to the room in Players before saving both placements.
+                      Assign this player to the room under Rooms before saving both placements.
                     </p>
                   )}
               </section>

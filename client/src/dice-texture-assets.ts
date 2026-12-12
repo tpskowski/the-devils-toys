@@ -1,4 +1,5 @@
 import stoneAtlasUrl from "./assets/dungeon-stone-v1.webp";
+import firstEditionAtlasUrl from "./assets/first-edition-v1.webp";
 import wrappingPaperAtlasUrl from "./assets/christmas-wrap-v1.webp";
 import cigaretteAtlasUrl from "./assets/chinese-cigarettes-v1.webp";
 import roanapurAtlasUrl from "./assets/roanapur-1995-v1.webp";
@@ -11,9 +12,27 @@ import {
   DICE_DECAL_OFFSET,
   DICE_DECALS
 } from "./chinese-cigarettes-layout";
-import type { DiceAppearance } from "@devils-toys/shared";
+import type { BuiltInDie, DiceAppearance } from "@devils-toys/shared";
+
+export const firstEditionColors: Record<BuiltInDie, string> = {
+  d3: "#df8fa2",
+  d4: "#f5d349",
+  d5: "#9dbf59",
+  d6: "#dc652e",
+  d7: "#b294cc",
+  d8: "#4ab675",
+  d10: "#da5149",
+  d00: "#57bdbb",
+  d12: "#608eac",
+  d14: "#edab48",
+  d16: "#8d9bd2",
+  d20: "#f1ead5",
+  d24: "#c57d5e",
+  d30: "#96cae0"
+};
 
 export const diceAtlasUrls: Record<NonNullable<DiceAppearance["texture"]>, string> = {
+  "first-edition-v1": firstEditionAtlasUrl,
   "christmas-wrap-v1": wrappingPaperAtlasUrl,
   "dungeon-stone-v1": stoneAtlasUrl,
   "chinese-cigarettes-v1": cigaretteAtlasUrl,
@@ -26,6 +45,7 @@ export const DICE_SWATCH_TILE = DICE_DECAL_OFFSET + DICE_DECALS.length;
 export function usesProjectedTexture(texture: DiceAppearance["texture"]) {
   return (
     texture === "christmas-wrap-v1" ||
+    texture === "first-edition-v1" ||
     texture === "dungeon-stone-v1" ||
     texture === "shinji-swirl-v1" ||
     texture === "production-blocks-v1"

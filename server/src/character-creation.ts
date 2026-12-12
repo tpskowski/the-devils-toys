@@ -1,11 +1,17 @@
 import {
   CREATION_NAME_KEY,
+  creationMarkLimit,
+  creationEntryFrom,
+  ratingSelectionError,
+  chosenCreationEntries,
+  eligibleCreationEntries,
   creationStepRolls,
   creationSteps,
   type CharacterCreationDefinition,
   type CharacterItem,
   type CharacterVice,
   type CreationDerivation,
+  type CreationDeriveStep,
   type CreationDraft,
   type CreationGearCandidate,
   type CreationGrantStep,
@@ -35,6 +41,8 @@ import { characterItemsFor } from "./character-items.js";
 import { characterVicesFor } from "./character-vices.js";
 import { diceRandom, evaluateSave, rollDice, type DiceResult } from "./dice.js";
 import { compactEntry, compactTables, parseCompactRollTables, type CompactRollTable } from "./roll-tables.js";
+import { roomSystemConfiguration } from "./system-composition.js";
+import { parseRollTables } from "@devils-toys/shared";
 import { systemMarkdown, systemOrThrow } from "./systems.js";
 
 /**
@@ -99,6 +107,8 @@ export interface CreationStepOutcome {
 export type CreationTableSource = { kind: "system"; system: SystemId } | { kind: "markdown"; markdown: string };
 
 export interface CreationRunContext {
+  selectedEntries?: string[];
+  markedEntries?: string[];
   system: SystemId;
   /** The room, so a room's own additions to the item catalogue are the ones offered. */
   roomId?: number;
@@ -132,6 +142,7 @@ interface Run {
   definition: () => GameSystem;
   rolled: CreationRollRecord[];
   set: Record<string, unknown>;
+  add: Record<string, number>;
   join: { field: string; separator: string; lines: string[] }[];
   stow: { key: string; items: unknown[] }[];
 }
@@ -145,12 +156,14 @@ export function performCreationStep(step: CreationStep, context: CreationRunCont
     definition: () => (definition ??= systemOrThrow(context.system)),
     rolled: [],
     set: {},
+    add: {},
     join: [],
     stow: []
   };
 
   const partial = perform(run);
   const applied: CreationWrite = {
+    ...(Object.keys(run.add).length ? { add: run.add } : {}),
     ...(Object.keys(run.set).length ? { set: run.set } : {}),
     ...(run.join.length ? { join: run.join } : {}),
     ...(run.stow.length ? { stow: run.stow } : {})
@@ -158,7 +171,7 @@ export function performCreationStep(step: CreationStep, context: CreationRunCont
   return {
     stepId: step.id,
     kind: step.kind,
-    applied,
+    applied: step.kind === "roll-table" ? stowEditableResult(step, applied) : applied,
     rolled: run.rolled,
     ...partial
   };
@@ -179,7 +192,7 @@ function perform(run: Run): PartialOutcome {
     case "save":
       return performSave(run, run.step);
     case "derive":
-      return performDerive(run, run.step.derive);
+      return performDerive(run, run.step);
     case "set": {
       const setStep = run.step;
       run.set = Object.fromEntries(
@@ -208,6 +221,7 @@ function rollForCreation(run: Run, expression: string) {
 }
 
 function performRollScores(run: Run, step: CreationRollScoresStep): PartialOutcome {
+  if (step.sequential) return performSequentialScores(run, step);
   const scores = step.scores.map((score) => {
     const roll = rollForCreation(run, score.dice);
     run.rolled.push({ label: score.label, expression: roll.expression, total: roll.total, detail: roll.detail });
@@ -228,6 +242,49 @@ function performRollScores(run: Run, step: CreationRollScoresStep): PartialOutco
     scores,
     source: "rolled",
     ...(creationStepRolls(step) ? { total: scores[0].total } : {})
+  };
+}
+
+/** Keep dice in reveal order and placements in sheet order for the final rearrangement. */
+function performSequentialScores(run: Run, step: CreationRollScoresStep): PartialOutcome {
+  const previous = run.context.records?.[step.id];
+  const assigned = new Map((previous?.scores ?? []).map((score) => [score.currentKey, score]));
+  run.rolled.push(...(previous?.rolled ?? []));
+  const pending = run.rolled.at(-1);
+  if (assigned.size >= step.scores.length) throw new Error("Every score has already been assigned.");
+  if (pending) {
+    const destination = step.scores.find((score) => score.currentKey === run.context.choice);
+    if (!destination || assigned.has(destination.currentKey))
+      throw new Error("Assign the pending roll to an unused score.");
+    assigned.set(destination.currentKey, {
+      label: destination.label,
+      currentKey: destination.currentKey,
+      maximumKey: destination.maximumKey,
+      total: pending.total
+    });
+  } else if (run.context.choice !== undefined) {
+    throw new Error("Roll the first score before assigning it.");
+  }
+
+  const scores = step.scores.map((score) => assigned.get(score.currentKey)).filter((score) => score !== undefined);
+  if (scores.length === step.scores.length) {
+    run.set = scoreAssignment(
+      step,
+      scores.map((score) => score.total)
+    );
+  } else {
+    const roll = rollForCreation(run, step.scores[scores.length].dice);
+    run.rolled.push({
+      label: `Roll ${scores.length + 1}`,
+      expression: roll.expression,
+      total: roll.total,
+      detail: roll.detail
+    });
+  }
+  return {
+    scores,
+    source: "rolled",
+    ...(scores.length === 1 && step.scores.length === 1 ? { total: scores[0].total } : {})
   };
 }
 
@@ -277,7 +334,10 @@ function rollTableEntry(
     // A skipped packet has no section and therefore no table. This is the same
     // conditional absence as a table whose fromStep never produced a total.
     if (!chosen) return undefined;
-    const options = creationPacketOptions(systemMarkdown(run.context.system), [...tables.values()], packet);
+    const markdown = packetMarkdown(run.context.system, run.context.roomId);
+    tables = new Map(tables);
+    for (const table of additionalPacketTables(markdown, packet)) tables.set(folded(table.name), table);
+    const options = creationPacketOptions(markdown, [...tables.values()], packet);
     const option = options.find((candidate) => folded(candidate.name) === folded(chosen));
     if (!option) throw new Error(`The "${entry.fromPacket}" packet no longer offers "${chosen}".`);
     name = option.tables[entry.position - 1]?.name;
@@ -331,6 +391,19 @@ function rollTableEntry(
   const column = wanted ?? table.columns[0] ?? "";
   run.rolled.push({ ...record, ...(column ? { column } : {}), result: value });
   return { table, column, total, value };
+}
+
+/** Keep a rolled or typed item in the declared list under the same ledger entry as its text. */
+export function stowEditableResult(step: CreationRollTableStep, write: CreationWrite): CreationWrite {
+  const key = step.editable?.stowInto;
+  if (!key || !step.joinInto) return write;
+  const joined = write.join?.find((entry) => entry.field === step.joinInto!.field);
+  if (!joined) return write;
+  const value = joined.lines.join(joined.separator).trim();
+  return {
+    ...write,
+    stow: [...(write.stow ?? []).filter((entry) => entry.key !== key), { key, items: value ? [value] : [] }]
+  };
 }
 
 function performRollTable(run: Run, step: CreationRollTableStep): PartialOutcome {
@@ -493,12 +566,15 @@ export function creationPacketSections(markdown: string, under: string): { name:
 export function creationPacketOptions(
   markdown: string,
   tables: readonly CompactRollTable[],
-  step: Pick<CreationPacketStep, "under" | "prose" | "grantFrom">
+  step: Pick<CreationPacketStep, "under" | "additionalSections" | "prose" | "grantFrom">
 ): CreationPacketOption[] {
   const lines = markdown.split("\n");
   const headings = markdownHeadings(markdown);
 
-  const options = packetSections(headings, step.under).map(({ section, own }) => {
+  const sections = [step.under, ...(step.additionalSections ?? [])].flatMap((under) =>
+    packetSections(headings, under).map((section) => ({ ...section, under }))
+  );
+  const options = sections.map(({ section, own, under }) => {
     const prose = step.prose ? own.find((heading) => folded(heading.text) === folded(step.prose ?? "")) : undefined;
     const gear = step.grantFrom
       ? own.find((heading) => folded(heading.text) === folded(step.grantFrom ?? ""))
@@ -507,7 +583,7 @@ export function creationPacketOptions(
       name: section.text,
       ...(prose ? { prose: paragraph(bodyOf(lines, headings, prose)) } : {}),
       gear: gear ? bullets(bodyOf(lines, headings, gear)) : [],
-      tables: tablesUnder(tables, step.under, section.text)
+      tables: tablesUnder(tables, under, section.text)
     };
   });
 
@@ -551,11 +627,35 @@ function bullets(lines: readonly string[]) {
   });
 }
 
+function packetMarkdown(system: SystemId, roomId?: number) {
+  const configuration = roomId === undefined ? undefined : roomSystemConfiguration(roomId)?.resolved.configuration;
+  return systemMarkdown(system, configuration, undefined, "player");
+}
+
+function additionalPacketTables(markdown: string, step: CreationPacketStep) {
+  return (step.additionalSections ?? []).flatMap((section) => parseCompactRollTables(markdown, section));
+}
+
+function packetTables(system: SystemId, markdown: string, step: CreationPacketStep) {
+  return [...compactTables(system, step.under), ...additionalPacketTables(markdown, step)];
+}
+
+function packetDraw(markdown: string, step: CreationPacketStep) {
+  if (!step.drawTables) return undefined;
+  const tables = parseRollTables(markdown);
+  for (const name of step.drawTables) {
+    const table = tables.find((candidate) => folded(candidate.name) === folded(name));
+    if (table) return table;
+  }
+  return undefined;
+}
+
 function performPacket(run: Run, step: CreationPacketStep): PartialOutcome {
   if (run.context.tables && run.context.tables.kind !== "system")
     throw new Error("A creation packet reads the system's own rules and tables.");
-  const tables = compactTables(run.context.system, step.under);
-  const options = creationPacketOptions(systemMarkdown(run.context.system), tables, step);
+  const markdown = packetMarkdown(run.context.system, run.context.roomId);
+  const tables = packetTables(run.context.system, markdown, step);
+  const options = creationPacketOptions(markdown, tables, step);
   if (!options.length) throw new Error(`The rules have no sections under "${step.under}".`);
 
   let chosen: CreationPacketOption | undefined;
@@ -564,10 +664,15 @@ function performPacket(run: Run, step: CreationPacketStep): PartialOutcome {
     chosen = options.find((option) => folded(option.name) === folded(run.context.choice ?? ""));
     if (!chosen) throw new Error(`"${run.context.choice}" is not one of the sections under "${step.under}".`);
   } else {
-    if (!step.dice) throw new Error(`The "${step.id}" step is chosen rather than rolled.`);
-    const roll = rollForCreation(run, step.dice);
+    const draw = packetDraw(markdown, step);
+    const dice = draw?.dice ?? step.dice;
+    if (!dice) throw new Error(`The "${step.id}" step is chosen rather than rolled.`);
+    const roll = rollForCreation(run, dice);
     total = roll.total;
-    chosen = options[roll.total - 1];
+    const result = draw?.rows.find((row) => row.min <= roll.total && roll.total <= row.max)?.cells[0];
+    chosen = draw
+      ? options.find((option) => result && folded(option.name) === folded(result))
+      : options[roll.total - 1];
     if (!chosen)
       throw new Error(
         `The "${step.id}" step rolled ${roll.total} on ${step.dice}, and "${step.under}" has ${options.length} sections.`
@@ -671,18 +776,67 @@ function gearCandidates(
 }
 
 function performGrant(run: Run, step: CreationGrantStep): PartialOutcome {
+  if (step.entryChoices) {
+    const rule = step.entryChoices;
+    const options = eligibleCreationEntries(rule, run.context.sheet, run.context.records ?? {});
+    const selected = run.context.selectedEntries;
+    const marked = run.context.markedEntries ?? [];
+    if (!options || !selected || !step.entryInto)
+      throw new Error("Complete the required choices before selecting entries.");
+    if (
+      selected.length > rule.maximum ||
+      new Set(selected).size !== selected.length ||
+      selected.some((name) => !options.includes(name))
+    )
+      throw new Error(`Choose up to ${rule.maximum} distinct eligible entries.`);
+    if (
+      marked.length > creationMarkLimit(rule, run.context.sheet) ||
+      new Set(marked).size !== marked.length ||
+      marked.some((name) => !selected.includes(name))
+    )
+      throw new Error("Mark only selected entries, within the current allowance.");
+    const items = chosenCreationEntries(rule, selected, marked);
+    run.stow.push({ key: step.entryInto.field, items });
+  }
+  let chosen: string | undefined;
+  let rolls = step.roll ?? [];
+  if (step.loadouts) {
+    const { field, dice, groups } = step.loadouts;
+    const key = String(run.context.sheet[field]);
+    if (!Object.hasOwn(groups, key)) throw new Error("Choose the group that supplies this equipment first.");
+    const group = groups[key];
+    const draw = <T>(options: readonly T[], label: string) => {
+      const sides = Number(/^1?d(\d+)$/i.exec(dice)?.[1]);
+      if (!sides || sides % options.length) throw new Error("The equipment die must divide evenly among its choices.");
+      const roll = rollForCreation(run, dice);
+      run.rolled.push({ label, expression: roll.expression, total: roll.total, detail: roll.detail });
+      return options[Math.floor(((roll.total - 1) * options.length) / sides)];
+    };
+    const set =
+      run.context.choice === undefined
+        ? draw(group.sets, step.label)
+        : group.sets.find((set) => set.name === run.context.choice);
+    if (!set) throw new Error("Choose a set available to the current group.");
+    chosen = set.name;
+    for (const [list, entries] of Object.entries(set.lists)) {
+      const items = entries.map((entry) => (typeof entry === "string" ? entry : draw(entry, entry.join(" / "))));
+      run.stow.push({ key: list, items });
+    }
+    rolls = [...rolls, ...group.roll];
+  }
   if (step.items?.length && step.listKey) {
     const catalogue = characterItemsFor(run.context.system, run.context.roomId);
     const items = step.items.map((entry) => matchCatalogueItem(catalogue, entry, step.listKey)?.item.label ?? entry);
     run.stow.push({ key: step.listKey, items });
   }
-  for (const roll of step.roll ?? []) {
+  for (const roll of rolls) {
     const result = rollForCreation(run, roll.dice);
     run.rolled.push({ label: roll.label, expression: result.expression, total: result.total, detail: result.detail });
-    run.set[roll.field] = result.total;
+    if (step.loadouts) run.add[roll.field] = (run.add[roll.field] ?? 0) + result.total;
+    else run.set[roll.field] = result.total;
   }
   const candidates = (step.reviewFrom ?? []).flatMap((stepId) => run.context.records?.[stepId]?.candidates ?? []);
-  return { ...(candidates.length ? { candidates } : {}) };
+  return { ...(chosen ? { chosen } : {}), ...(candidates.length ? { candidates } : {}) };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -732,9 +886,25 @@ function performSave(run: Run, step: CreationSaveStep): PartialOutcome {
  * The step it reads from may have been skipped, and a field holding NaN is
  * worse than a field left as the player will fill it.
  */
-function performDerive(run: Run, derivations: readonly CreationDerivation[]): PartialOutcome {
-  for (const derivation of derivations) {
-    const value = deriveValue(run.context.sheet, derivation);
+function selectedRatingValue(
+  step: CreationDeriveStep,
+  derivation: CreationDerivation,
+  sheet: Readonly<Record<string, unknown>>,
+  selected?: readonly string[]
+) {
+  const rule = step.selection;
+  const value = deriveValue(sheet, derivation);
+  if (!rule || value === undefined) return value;
+  if (selected?.includes(derivation.key)) return value * rule.multiplier;
+  if (Object.values(rule.groups).some((group) => group.specialties && Object.hasOwn(group.specialties, derivation.key)))
+    return undefined;
+  return value;
+}
+
+function performDerive(run: Run, step: CreationDeriveStep): PartialOutcome {
+  const selected = run.context.records?.[step.id]?.selectedRatings;
+  for (const derivation of step.derive) {
+    const value = selectedRatingValue(step, derivation, run.context.sheet, selected);
     if (value !== undefined) run.set[derivation.key] = value;
   }
   return {};
@@ -744,6 +914,47 @@ export function deriveValue(
   sheet: Readonly<Record<string, unknown>>,
   derivation: CreationDerivation
 ): number | undefined {
+  let value = deriveBaseValue(sheet, derivation);
+  if (value === undefined) return undefined;
+  const offset = derivation.offsetByChoice;
+  if (offset) {
+    const choice = sheet[offset.field];
+    if (typeof choice !== "string" || !Object.hasOwn(offset.values, choice)) return undefined;
+    value += offset.values[choice];
+  }
+  return derivation.maximum === undefined ? value : Math.min(value, derivation.maximum);
+}
+
+/** Compare the last wizard write to the current inputs without mutating manually edited output fields. */
+export function creationRatingReview(
+  definition: CharacterCreationDefinition,
+  draft: CreationDraft,
+  sheet: Readonly<Record<string, unknown>>
+): Record<string, Record<string, number | null>> {
+  const review: Record<string, Record<string, number | null>> = {};
+  for (const step of availableCreationSteps(definition, draft)) {
+    const record = draft.steps[step.id];
+    if (step.kind !== "derive" || !step.reviewChanges || !record?.applied || record.skipped) continue;
+    const changes = changedDerivedRatings(step, record, sheet);
+    if (Object.keys(changes).length) review[step.id] = changes;
+  }
+  return review;
+}
+
+export function changedDerivedRatings(
+  step: CreationDeriveStep,
+  previous: CreationStepRecord,
+  sheet: Readonly<Record<string, unknown>>
+): Record<string, number | null> {
+  const changes: Record<string, number | null> = {};
+  for (const derivation of step.derive) {
+    const next = selectedRatingValue(step, derivation, sheet, previous.selectedRatings);
+    if (next !== previous.applied?.set?.[derivation.key]) changes[derivation.key] = next ?? null;
+  }
+  return changes;
+}
+
+function deriveBaseValue(sheet: Readonly<Record<string, unknown>>, derivation: CreationDerivation): number | undefined {
   if (derivation.op === "constant") return derivation.value ?? 0;
 
   if (derivation.op === "equipment-armor") {
@@ -823,6 +1034,9 @@ export function applyCreationWrite(
   previous?: CreationWrite
 ): Record<string, unknown> {
   const sheet: Record<string, unknown> = { ...target };
+  for (const key of new Set([...Object.keys(previous?.add ?? {}), ...Object.keys(write.add ?? {})])) {
+    sheet[key] = Number(sheet[key] ?? 0) - (previous?.add?.[key] ?? 0) + (write.add?.[key] ?? 0);
+  }
 
   for (const entry of write.join ?? []) {
     // A name is not a details box. Every other join target holds a step's lines
@@ -1060,10 +1274,89 @@ export function availableCreationSteps(
  * on the characters payload beside `sheetDefinition` and `itemCatalogue`, which
  * is where a client already looks for what its system offers.
  */
-export function resolveCreationDefinition(system: SystemId): ResolvedCreationDefinition | null {
+export function guidedCreationIssues(
+  definition: CharacterCreationDefinition,
+  draft: CreationDraft | undefined,
+  sheet: Readonly<Record<string, unknown>>
+) {
+  const issues: Record<string, string> = {};
+  for (const step of availableCreationSteps(definition, draft)) {
+    if (step.optional || step.kind === "rules") continue;
+    const record = draft?.steps[step.id];
+    if (
+      record?.skipped &&
+      step.kind === "roll-scores" &&
+      step.scores.every((score) => Number.isInteger(sheet[score.currentKey]))
+    )
+      continue;
+    if (!record || record.skipped || !record.applied) {
+      issues[step.id] = "Complete this step.";
+      continue;
+    }
+    if (step.kind === "packet" && (!record.chosen || (step.into?.field && record.chosen !== sheet[step.into.field])))
+      issues[step.id] = "Confirm the current choice.";
+    if (step.kind === "roll-scores" && step.scores.some((score) => !Number.isFinite(sheet[score.currentKey])))
+      issues[step.id] = "Assign every score.";
+    if (step.kind === "roll-scores" && step.sequential && record.scores?.length !== step.scores.length)
+      issues[step.id] = "Finish assigning the rolls.";
+    if (step.kind === "roll-table" && step.joinInto && !String(sheet[step.joinInto.field] ?? "").trim())
+      issues[step.id] = "Enter or roll a value.";
+    if (step.kind === "derive") {
+      const selectionError = step.selection && ratingSelectionError(step, sheet, record.selectedRatings ?? []);
+      const specialties = new Set(
+        Object.values(step.selection?.groups ?? {}).flatMap((group) => Object.keys(group.specialties ?? {}))
+      );
+      if (selectionError) issues[step.id] = selectionError;
+      else if (
+        step.derive.some((rule) => {
+          if (specialties.has(rule.key) && !record.selectedRatings?.includes(rule.key)) return false;
+          const value = selectedRatingValue(step, rule, sheet, record.selectedRatings);
+          return value === undefined || value !== record.applied?.set?.[rule.key] || value !== sheet[rule.key];
+        })
+      )
+        issues[step.id] = "Review and apply the current ratings.";
+    }
+    if (step.kind === "grant" && step.loadouts) {
+      const group = step.loadouts.groups[String(sheet[step.loadouts.field])];
+      if (!group?.sets?.some((set) => set.name === record.chosen))
+        issues[step.id] = "Choose equipment for the current group.";
+      else
+        for (const list of record.applied.stow ?? []) {
+          const actual = sheet[list.key];
+          if (!Array.isArray(actual) || withoutEach(list.items, actual).length)
+            issues[step.id] = "Review the equipment on the sheet.";
+        }
+    }
+    if (step.kind === "grant" && step.requiredEntriesFrom && step.entryInto) {
+      const field = step.entryInto.field;
+      const filed = record.applied.stow?.find((entry) => entry.key === field)?.items ?? [];
+      const actual = Array.isArray(sheet[field]) ? (sheet[field] as unknown[]) : [];
+      const titles = new Set(
+        filed
+          .filter((item) => actual.some((entry) => JSON.stringify(entry) === JSON.stringify(item)))
+          .map((item) => (item as { title?: string })?.title)
+      );
+      const eligible = new Set<string>();
+      for (const [source, count] of Object.entries(step.requiredEntriesFrom)) {
+        const options = (draft?.steps[source]?.candidates ?? []).map((item) => creationEntryFrom(item.text).title);
+        options.forEach((name) => eligible.add(name));
+        if (
+          options.filter((name) => titles.has(name)).length !==
+          (count === "all" ? options.length : Math.min(count, options.length))
+        )
+          issues[step.id] = "Review the abilities granted by your current choices.";
+      }
+      if ([...titles].some((title) => !title || !eligible.has(title)))
+        issues[step.id] = "Replace abilities from earlier choices.";
+    }
+  }
+  return issues;
+}
+
+export function resolveCreationDefinition(system: SystemId, roomId?: number): ResolvedCreationDefinition | null {
   const creation = systemOrThrow(system).characterCreation;
   if (!creation) return null;
-  const markdown = systemMarkdown(system);
+  const markdown = packetMarkdown(system, roomId);
   const resolve = (step: CreationStep): ResolvedCreationStep => {
     if (step.kind === "roll-table") {
       const tables = new Map(compactTables(system, step.section).map((table) => [folded(table.name), table]));
@@ -1076,15 +1369,45 @@ export function resolveCreationDefinition(system: SystemId): ResolvedCreationDef
         })
       };
     }
-    if (step.kind === "packet")
-      return { step, options: creationPacketOptions(markdown, compactTables(system, step.under), step) };
+    if (step.kind === "packet") {
+      const draw = packetDraw(markdown, step);
+      return {
+        step: draw ? { ...step, dice: draw.dice } : step,
+        options: creationPacketOptions(markdown, packetTables(system, markdown, step), step)
+      };
+    }
     if (step.kind === "save") return { step, then: step.then.map(resolve) };
     return { step };
   };
+  const steps = creation.steps.filter((step) => !("automatic" in step && step.automatic)).map(resolve);
+  const visibleTables = steps.some(({ step }) => step.kind === "roll-table" && step.editable?.listSuggestions)
+    ? parseRollTables(markdown)
+    : [];
+  const suggestionTables: Record<string, string[]> = {};
+  for (const { step } of steps) {
+    if (step.kind !== "roll-table" || !step.editable?.listSuggestions || step.tables.length !== 1) continue;
+    const ref = step.tables[0];
+    const names = ref.fromPacket
+      ? (steps
+          .find((entry) => entry.step.id === ref.fromPacket)
+          ?.options?.map((option) => option.tables[(ref.position ?? 1) - 1]?.name) ?? [])
+      : [ref.table, ...(ref.firstOf ?? [])];
+    for (const name of names) {
+      if (!name) continue;
+      const table = visibleTables.find((candidate) => folded(candidate.name) === folded(name));
+      if (!table) continue;
+      const column = ref.column ? table.columns.findIndex((value) => folded(value) === folded(ref.column!)) : 0;
+      suggestionTables[JSON.stringify([step.id, name])] = [
+        ...new Set(table.rows.map((row) => row.cells[column]?.trim()).filter(Boolean))
+      ];
+    }
+  }
   return {
     label: creation.label,
+    ...(Object.keys(suggestionTables).length && { suggestionTables }),
+    ...(creation.guidedFinish && { guidedFinish: true }),
     ...(creation.rulesQuery ? { rulesQuery: creation.rulesQuery } : {}),
-    steps: creation.steps.filter((step) => !("automatic" in step && step.automatic)).map(resolve)
+    steps
   };
 }
 

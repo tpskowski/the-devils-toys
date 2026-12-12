@@ -31,6 +31,120 @@ await runSmoke("Room Config smoke test", async ({ request, json, bytes, setup, l
   );
   const player = await redeem(invitation.invitation.token, "config-player-password");
 
+  // Both assignment routes must seat privileged accounts as ordinary players.
+  const privacyRoom = (await makeRoom(gm.headers, "Privacy Table", "toybox")).room;
+  const path = `/api/rooms/${privacyRoom.id}`;
+  for (const { headers } of [admin, rival]) {
+    await json(path, { headers }, 404);
+    await json(`${path}/messages`, { headers }, 404);
+  }
+  await request(
+    `${path}/rolls`,
+    {
+      method: "POST",
+      headers: gm.headers,
+      body: JSON.stringify({ expression: "1d6", private: true })
+    },
+    201
+  );
+  assert.ok((await request(`${path}/messages`, { headers: gm.headers })).messages.some((message) => message.private));
+  const options = await request(`${path}/member-options`, { headers: gm.headers });
+  for (const { account } of [admin, rival, player])
+    assert.ok(options.accounts.some((candidate) => candidate.id === account.id));
+  await request(
+    `${path}/members`,
+    {
+      method: "POST",
+      headers: gm.headers,
+      body: JSON.stringify({ accountId: admin.account.id })
+    },
+    201
+  );
+  for (const { account } of [rival, player])
+    await request(
+      `/api/management/players/${account.id}/rooms/${privacyRoom.id}`,
+      { method: "PUT", headers: gm.headers },
+      204
+    );
+  for (const { headers, account } of [admin, rival, player]) {
+    assert.equal((await request(path, { headers })).room.role, "player");
+    const history = await request(`${path}/messages`, { headers });
+    assert.ok(!history.messages.some((message) => message.private));
+    await json(`${path}/private-rolls`, { headers }, 403);
+    await json(`${path}/npcs`, { headers }, 403);
+    assert.ok(!("revealedReferenceIds" in (await request(`${path}/media`, { headers }))));
+    await json(`/api/room-config/${privacyRoom.id}`, { headers }, account.role === "player" ? 403 : 404);
+    await json(path, { method: "PATCH", headers, body: JSON.stringify({ name: "Changed" }) }, 403);
+  }
+  for (const { account } of [admin, rival]) {
+    await json(`/api/management/players/${account.id}/password-reset`, { method: "POST", headers: gm.headers }, 404);
+    await json(
+      `/api/accounts/${account.id}/password`,
+      {
+        method: "PATCH",
+        headers: gm.headers,
+        body: JSON.stringify({ password: "cannot-reset-this" })
+      },
+      403
+    );
+  }
+  await json(path, { method: "DELETE", headers: admin.headers }, 403);
+  const changeAccess = (headers, body, status, room = privacyRoom) =>
+    json(`/api/rooms/${room.id}/admin-access`, { method: "PUT", headers, body: JSON.stringify(body) }, status);
+  const confirm = { enabled: true, confirmed: true };
+  for (const { headers } of [player, rival]) await changeAccess(headers, confirm, 403);
+  await changeAccess(admin.headers, confirm, 403, rivalRoom);
+  await changeAccess(admin.headers, confirm, 403, adminRoom);
+  await changeAccess(admin.headers, { enabled: true }, 400);
+  const other = await login("ConfigAdmin", "config-admin-password");
+  const elevated = await connect(admin.cookie, privacyRoom.id);
+  const ordinary = await connect(other.cookie, privacyRoom.id);
+  await waitFor(elevated.events, (e) => e.type === "presence" && e.role === "player");
+  await waitFor(ordinary.events, "presence");
+  await changeAccess(admin.headers, confirm, 204);
+  await waitFor(elevated.events, (e) => e.type === "presence" && e.role === "gm");
+  const summary = (await request("/api/rooms", { headers: admin.headers })).rooms.find((r) => r.id === privacyRoom.id);
+  assert.equal(summary.assumedAdmin, true);
+  assert.equal(summary.role, "gm");
+  assert.equal((await request(path, { headers: admin.headers })).room.role, "gm");
+  assert.equal((await request(path, { headers: other.headers })).room.role, "player");
+  await json(`${path}/private-rolls`, { headers: other.headers }, 403);
+  await request(`${path}/private-rolls`, { headers: admin.headers });
+  await request(`/api/room-config/${privacyRoom.id}`, { headers: admin.headers });
+  const management = await request("/api/management", { headers: admin.headers });
+  assert.equal(management.rooms.find((r) => r.id === privacyRoom.id).gm.id, gm.account.id);
+  assert.ok(management.characterRoomIds.includes(privacyRoom.id));
+  await request(
+    `${path}/rolls`,
+    {
+      method: "POST",
+      headers: player.headers,
+      body: JSON.stringify({ expression: "1d6", private: true })
+    },
+    201
+  );
+  await waitFor(elevated.events, (e) => e.type === "message" && e.message.private);
+  elevated.events.length = 0;
+  await changeAccess(admin.headers, { enabled: false }, 204);
+  await waitFor(elevated.events, (e) => e.type === "presence" && e.role === "player");
+  assert.ok(!ordinary.events.some((e) => e.message?.private || e.role === "gm"));
+  await json(`${path}/private-rolls`, { headers: admin.headers }, 403);
+  await json(`/api/room-config/${privacyRoom.id}`, { headers: admin.headers }, 404);
+  await changeAccess(admin.headers, confirm, 204);
+  await request(`${path}/members/${admin.account.id}`, { method: "DELETE", headers: gm.headers }, 204);
+  await request(
+    `${path}/members`,
+    {
+      method: "POST",
+      headers: gm.headers,
+      body: JSON.stringify({ accountId: admin.account.id })
+    },
+    201
+  );
+  assert.equal((await request(path, { headers: admin.headers })).room.role, "player");
+  await request(`${path}/members/${admin.account.id}`, { method: "DELETE", headers: gm.headers }, 204);
+  await request(path, { method: "DELETE", headers: admin.headers }, 204);
+
   // --- Who may open the panel at all ---
 
   await json("/api/room-config/rooms", { headers: player.headers }, 403);

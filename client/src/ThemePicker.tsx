@@ -53,27 +53,27 @@ export function DiceThemePicker({
   texturesSupported = true,
   onChange
 }: {
-  value: DiceThemeId | "room" | undefined;
+  value: DiceThemeId | "room" | "custom" | undefined;
   triggerLabel?: string;
   saving?: boolean;
-  roomTheme: ThemeId;
+  roomTheme: DiceThemeId;
   texturesSupported?: boolean;
   onChange: (theme: DiceThemeId | "room") => void;
 }) {
   return (
     <PalettePicker
-      value={value}
+      value={value === "custom" ? undefined : value}
+      fallback={value === "custom" ? "Custom colors" : undefined}
       triggerLabel={triggerLabel}
       saving={saving}
-      names={{ room: "Match room theme", ...diceThemeNames }}
+      names={{ room: "Match theme", ...diceThemeNames }}
       options={["room", ...DICE_THEME_IDS]}
       onChange={onChange}
       label="Dice theme"
       menuLabel="Dice themes"
       palette={(theme) => (
         <ThemeInfo
-          theme={theme === "room" ? roomTheme : theme}
-          name={theme === "room" ? "Match room theme" : diceThemeNames[theme]}
+          name={theme === "room" ? "Match theme" : diceThemeNames[theme]}
           appearance={diceAppearance({ ...DEFAULT_DICE_PREFERENCES, theme }, roomTheme, texturesSupported)}
         />
       )}
@@ -90,7 +90,8 @@ function PalettePicker<T extends string>({
   menuLabel,
   triggerLabel,
   saving,
-  palette
+  palette,
+  fallback
 }: {
   value: T | undefined;
   triggerLabel?: string;
@@ -100,6 +101,7 @@ function PalettePicker<T extends string>({
   onChange: (value: T) => void;
   label: string;
   menuLabel: string;
+  fallback?: string;
   palette: (value: T) => ReactNode;
 }) {
   const picker = useRef<HTMLDetailsElement>(null);
@@ -127,7 +129,7 @@ function PalettePicker<T extends string>({
       }}
     >
       <summary aria-label={triggerLabel ?? (value && `${label}: ${names[value]}`)} title={value && names[value]}>
-        {triggerLabel ?? (value && palette(value))}
+        {triggerLabel ?? (value ? palette(value) : fallback)}
       </summary>
       <div
         className="theme-picker-menu"

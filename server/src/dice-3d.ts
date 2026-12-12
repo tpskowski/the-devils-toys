@@ -1,4 +1,5 @@
 import express from "express";
+import { retiredDiceThemes } from "./retired-themes.js";
 import { randomInt, randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -58,7 +59,9 @@ export function readDicePreferences(accountId: number): DicePreferences {
   );
   if (!row) return DEFAULT_DICE_PREFERENCES;
   try {
-    return dicePreferencesSchema.parse(JSON.parse(row.settings_json));
+    const saved = JSON.parse(row.settings_json);
+    if (retiredDiceThemes.has(saved?.theme)) saved.theme = "room";
+    return dicePreferencesSchema.parse(saved);
   } catch {
     return DEFAULT_DICE_PREFERENCES;
   }

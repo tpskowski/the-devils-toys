@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { DICE_THEME_IDS, DIRECTOR_GROUP_PREFIX, SYSTEM_ID_PATTERN, THEME_IDS } from "@devils-toys/shared";
+import { retiredDiceThemes, retiredThemes } from "./retired-themes.js";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { calendarInput, calendarSchema } from "./calendar.js";
@@ -778,6 +779,8 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
     if (manifest.system === ANY_SYSTEM)
       throw new Error("A campaign with systemConfiguration must name its game system in manifest.json.");
   }
+  if (room.theme) room.theme = retiredThemes.get(room.theme) ?? room.theme;
+  if (room.dice3dTheme && retiredDiceThemes.has(room.dice3dTheme)) room.dice3dTheme = "room";
   if (room.theme && !(THEME_IDS as readonly string[]).includes(room.theme)) {
     warnings.push(
       `room.json names the theme "${room.theme}", which this server does not have. The room keeps its own.`

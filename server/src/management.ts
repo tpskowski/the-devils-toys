@@ -1,11 +1,12 @@
 import { accountRoleSchema, usernameSchema } from "./account-schema.js";
 import { createPasswordReset } from "./password-resets.js";
+import { seatableAccounts } from "./invitation-utils.js";
 import express from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { THEME_IDS, type AccountRole, type SystemId, type ThemeId } from "@devils-toys/shared";
 import type { AuthedRequest, AuthAccount } from "./auth.js";
-import { requireAuth } from "./auth.js";
+import { requireAuth, roomRole } from "./auth.js";
 import { all, db, one } from "./db.js";
 import { removeStoredPortrait } from "./portrait-files.js";
 import { broadcastRoom, disconnectAccount, refreshRoomAccess } from "./realtime.js";
@@ -89,7 +90,12 @@ const asyncRoute =
 
 function managedRooms(account: AuthAccount): RoomRow[] {
   if (account.isAdmin)
-    return all<RoomRow>("SELECT id, name, system, theme, archived FROM rooms ORDER BY archived, name");
+    return all<RoomRow & { role: "gm" | "player" | null }>(
+      `SELECT r.id, r.name, r.system, r.theme, r.archived, m.role FROM rooms r
+       LEFT JOIN memberships m ON m.room_id = r.id AND m.account_id = ?
+       ORDER BY r.archived, r.name`,
+      account.id
+    ).filter((room) => room.role !== "player" || roomRole(account.id, room.id) === "gm");
   if (account.role === "player") return [];
   return all<RoomRow>(
     `SELECT r.id, r.name, r.system, r.theme, r.archived FROM rooms r
@@ -172,7 +178,21 @@ function managerContext(req: AuthedRequest, res: express.Response) {
           !player.is_admin &&
           (player.created_by === req.account!.id || roomPlayers.has(player.id))))
   );
-  return { rooms, roomIds, players, playerIds: new Set(players.map((player) => player.id)) };
+  // Seating someone grants no authority over their account or their other characters.
+  const characterRoomIds =
+    req.account!.isAdmin && req.method === "GET" && req.query.includePrivate !== "true"
+      ? new Set(rooms.filter((room) => roomRole(req.account!.id, room.id) === "gm").map((room) => room.id))
+      : roomIds;
+  return {
+    rooms,
+    roomIds,
+    characterRoomIds,
+    players,
+    playerIds: new Set(players.map((player) => player.id)),
+    playerCandidates: all<Pick<ManagedPlayer, "id" | "username" | "account_role">>(
+      `${seatableAccounts} ORDER BY a.username`
+    ).map(({ id, username, account_role }) => ({ id, username, role: account_role }))
+  };
 }
 
 const managedCharacterSelect = `SELECT c.*, NOT ${hasActiveCharacterRoom} AS archived,
@@ -183,12 +203,10 @@ const managedCharacterSelect = `SELECT c.*, NOT ${hasActiveCharacterRoom} AS arc
 
 function manageableCharacterRows(context: NonNullable<ReturnType<typeof managerContext>>, account: AuthAccount) {
   const rows = all<ManagedCharacter>(`${managedCharacterSelect} ORDER BY c.name`);
-  return rows.filter(
-    (character) =>
-      account.isAdmin ||
-      character.created_by === account.id ||
-      (character.home_room_id !== null && context.roomIds.has(character.home_room_id)) ||
-      (character.owner_account_id !== null && context.playerIds.has(character.owner_account_id))
+  return rows.filter((character) =>
+    character.home_room_id !== null
+      ? context.characterRoomIds.has(character.home_room_id)
+      : account.isAdmin || character.created_by === account.id
   );
 }
 
@@ -258,6 +276,8 @@ managementRouter.get("/management", requireAuth, (req: AuthedRequest, res) => {
     // account as a room's GM, and "me" is not something a list of usernames says.
     viewerAccountId: req.account!.id,
     rooms: roomRecords(context.rooms),
+    playerCandidates: context.playerCandidates,
+    characterRoomIds: [...context.characterRoomIds],
     // Only an admin seats somebody else, so nobody else is sent the roster to
     // seat them from.
     gmCandidates: req.account!.isAdmin ? roomGmCandidates() : [],
@@ -478,6 +498,8 @@ managementRouter.patch("/management/players/:playerId/role", requireAuth, (req: 
       parsed.data.role === "admin" ? 1 : 0,
       playerId
     );
+    // A later promotion must require fresh confirmation in every room.
+    if (parsed.data.role !== "admin") db.prepare("DELETE FROM room_admin_sessions WHERE account_id = ?").run(playerId);
     if (parsed.data.role === "player") {
       for (const room of roomsToTransfer) {
         db.prepare("UPDATE memberships SET role = 'player' WHERE room_id = ? AND account_id = ?").run(
@@ -506,7 +528,8 @@ managementRouter.put("/management/players/:playerId/rooms/:roomId", requireAuth,
   if (!context) return;
   const playerId = Number(req.params.playerId);
   const roomId = Number(req.params.roomId);
-  if (!context.playerIds.has(playerId)) return res.status(404).json({ error: "Player not found." });
+  if (!context.playerCandidates.some((candidate) => candidate.id === playerId))
+    return res.status(404).json({ error: "Player not found." });
   if (!context.roomIds.has(roomId)) return res.status(403).json({ error: "You cannot manage that room." });
   try {
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'player')").run(roomId, playerId);
@@ -524,7 +547,8 @@ managementRouter.delete("/management/players/:playerId/rooms/:roomId", requireAu
   if (!context) return;
   const playerId = Number(req.params.playerId);
   const roomId = Number(req.params.roomId);
-  if (!context.playerIds.has(playerId)) return res.status(404).json({ error: "Player not found." });
+  if (!context.playerCandidates.some((candidate) => candidate.id === playerId))
+    return res.status(404).json({ error: "Player not found." });
   if (!context.roomIds.has(roomId)) return res.status(403).json({ error: "You cannot manage that room." });
   const result = db
     .prepare("DELETE FROM memberships WHERE room_id = ? AND account_id = ? AND role = 'player'")
@@ -541,12 +565,12 @@ function validateAssignments(
   roomId: number | null,
   res: express.Response
 ) {
-  if (ownerAccountId !== null && !context.playerIds.has(ownerAccountId)) {
+  if (ownerAccountId !== null && !context.playerCandidates.some((candidate) => candidate.id === ownerAccountId)) {
     res.status(404).json({ error: "Player not found." });
     return false;
   }
   const room = roomId === null ? undefined : context.rooms.find((item) => item.id === roomId);
-  if (roomId !== null && !room) {
+  if (roomId !== null && (!room || !context.characterRoomIds.has(roomId))) {
     res.status(403).json({ error: "You cannot manage that room." });
     return false;
   }

@@ -93,7 +93,7 @@ The direct **Reset password** form is also available. It does two things:
    disconnecting it from any room it is sitting in.
 
 An admin can reset any account, including another admin's. A GM can reset only a
-non-admin account they manage; the application says so plainly rather than
+player-level account they manage; the application says so plainly rather than
 failing quietly.
 
 ### When nobody can sign in

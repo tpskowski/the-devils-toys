@@ -57,8 +57,6 @@ export * from "./wiki-markdown.js";
  */
 export const BUILTIN_SYSTEM_IDS = [] as const;
 export const THEME_IDS = [
-  "heroic",
-  "digital",
   "used",
   "grim",
   "shinji",
@@ -109,6 +107,7 @@ export interface RoomSummary {
   systemName: string;
   theme: ThemeId;
   role: RoomRole;
+  assumedAdmin?: boolean;
   archived: boolean;
   calendarEnabled: boolean;
   mapNotationEnabled: boolean;
@@ -184,6 +183,7 @@ export interface RoomConfigRoom {
   wikiEnabled: boolean;
   rules: RoomRuleSettings;
   access: RoomConfigAccess;
+  requiresPrivacyScreen?: boolean;
 }
 
 export interface RoomConfigPayload {
@@ -401,6 +401,8 @@ export interface MeterCheckResult {
 }
 
 export interface ChatMessage {
+  pushReview?: boolean;
+  pushSourceId?: number;
   id: number;
   roomId: number;
   accountId: number;
@@ -471,6 +473,14 @@ export interface CharacterFieldDefinition {
   kind: CharacterFieldKind;
   rulesQuery?: string;
   placeholder?: string;
+  spendOptions?: readonly { label: string; cost: number }[];
+  entryMarking?: {
+    label: string;
+    action: string;
+    categories: readonly string[];
+    field: string;
+    ladder: readonly { atLeast: number; value: number }[];
+  };
   /** Fixed text choices declared by the system; an empty value remains allowed. */
   options?: readonly { value: string; label: string; rulesQuery?: string }[];
   /** Starting value for a new character, never reapplied to existing sheets. */
@@ -507,6 +517,8 @@ export interface CharacterFieldDefinition {
   roll?: {
     kind: "save";
     label: string;
+    /** A checked field adds one unfavorable die to a save from this sheet field. */
+    unfavorableWhen?: string;
   };
 }
 
@@ -517,6 +529,48 @@ export interface CharacterSheetSection {
   layout?: "paired-current-max" | "meters";
   hideHeader?: boolean;
   fields: readonly CharacterFieldDefinition[];
+  advancement?: {
+    label: string;
+    sides: number;
+    maximum: number;
+    ratings: readonly string[];
+    markSuffix: string;
+    reportField: string;
+    rewardField: string;
+  };
+  recovery?: {
+    label: string;
+    pools: readonly { current: string; maximum: string }[];
+    clear: readonly string[];
+    partial?: {
+      reportField: string;
+      options: readonly {
+        label: string;
+        usedField: string;
+        clearOne?: boolean;
+        rolls: readonly { current: string; sides: number; bonusDice?: readonly string[] }[];
+      }[];
+    };
+  };
+}
+
+/** A full recovery edits only the listed fields. Incomplete maxima leave the sheet untouched. */
+export function fullRecoveryChanges(
+  recovery: NonNullable<CharacterSheetSection["recovery"]>,
+  sheet: Record<string, unknown>
+) {
+  const changes: Record<string, unknown> = {};
+  for (const { current, maximum } of recovery.pools) {
+    const raw = sheet[maximum];
+    if ((typeof raw !== "number" && typeof raw !== "string") || !String(raw).trim()) return undefined;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) return undefined;
+    if (sheet[current] !== value) changes[current] = value;
+  }
+  for (const key of recovery.clear) if (sheet[key] === true) changes[key] = false;
+  for (const option of recovery.partial?.options ?? [])
+    if (sheet[option.usedField] === true) changes[option.usedField] = false;
+  return changes;
 }
 
 export interface CharacterListDefinition {
@@ -819,6 +873,13 @@ export interface SaveOutcomeLabels {
   failure: string;
 }
 
+/** One kept d20 after opposing extra dice cancel. */
+export function savePoolExpression(success: "equal-or-under" | "equal-or-over", net: number) {
+  if (!net) return "1d20";
+  const keepLow = (success === "equal-or-under") === net > 0;
+  return `${1 + Math.abs(net)}d20${keepLow ? "kl1" : "kh1"}`;
+}
+
 export type MatchingRollMove = "reroll" | "free-reroll" | "all-in";
 
 export interface MatchingPoolResult {
@@ -894,6 +955,10 @@ export interface DiceRules {
     success: "equal-or-under" | "equal-or-over";
     automaticSuccess: number;
     automaticFailure: number;
+    automaticLabels?: SaveOutcomeLabels;
+    poolLabels?: { favorable: string; unfavorable: string };
+    opposedBest?: "lower" | "higher";
+    push?: { module: string; conditions: readonly string[]; excludedUses: Record<string, string[]> };
     /** Save choices shown by the dice builder when a roll is not launched from the sheet. */
     types: readonly { id: string; label: string }[];
     outcomes: {
@@ -1079,10 +1144,11 @@ export interface RollTableSet {
   tables: readonly RollTableSummary[];
 }
 
-export type InitiativeModel = "none" | "side" | "individual";
+export type InitiativeModel = "none" | "side" | "individual" | "cards";
 
 export interface InitiativeRules {
   model: InitiativeModel;
+  cards?: { size: number; slotsFrom: string; firstRoundPicks?: boolean; waiting?: boolean; npcGroups?: boolean };
   sides?: readonly { id: string; label: string }[];
   sideOrder?: "fixed" | "roll";
   roll?: { dice: string; modifierFrom?: "best-dex" | "dex"; label: string };
@@ -1124,6 +1190,7 @@ export type NpcStatblockParser = (typeof NPC_STATBLOCK_PARSERS)[number];
 
 export interface NpcStatblockDefinition {
   hitPointsKey: string;
+  attackTables?: { field: string; byValue: Record<string, string> };
   armorKey?: string;
   /** Defaults to `inline`, which is what most of these books write. */
   parser?: NpcStatblockParser;

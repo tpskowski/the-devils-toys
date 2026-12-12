@@ -1,6 +1,7 @@
 import type { ChatMessage, KeptMatchingResult } from "@devils-toys/shared";
 import { roomDisplayName } from "./display-name.js";
 import { meterCheckForMessage } from "./meter-checks.js";
+import { all, db, one } from "./db.js";
 
 /** Public/history readers must not resurrect a stale, incompatible active identity. */
 export function publicMessage(row: {
@@ -19,11 +20,15 @@ export function publicMessage(row: {
   mercurial_effect_index?: number | null;
   dcc_attack_json?: string | null;
   dcc_cast_json?: string | null;
+  push_review?: number;
+  push_source_id?: number | null;
   matching_result_json?: string | null;
   created_at: string;
 }) {
   return {
     id: row.id,
+    pushReview: row.push_review ? true : undefined,
+    pushSourceId: row.push_source_id ?? undefined,
     roomId: row.room_id,
     accountId: row.account_id,
     username: row.username,
@@ -54,6 +59,39 @@ export function publicMessage(row: {
   };
 }
 
+// A GM can push a player's check. The author changes, but the private audience stays the same.
+const privateRollSelect = `SELECT pr.id, pr.room_id, pr.account_id, a.username, pr.expression, pr.result, pr.created_at
+  FROM private_rolls pr JOIN accounts a ON a.id = pr.account_id`;
+
+export function recordPrivateRoll(
+  roomId: number,
+  authorId: number,
+  expression: string,
+  result: object,
+  recipientId = authorId
+) {
+  const stored = recipientId === authorId ? result : { ...result, recipientId };
+  const inserted = db
+    .prepare("INSERT INTO private_rolls (room_id, account_id, expression, result) VALUES (?, ?, ?, ?)")
+    .run(roomId, authorId, expression, JSON.stringify(stored));
+  return privateRollMessage(
+    one<Parameters<typeof privateRollMessage>[0]>(`${privateRollSelect} WHERE pr.id = ?`, inserted.lastInsertRowid)!
+  );
+}
+
+export function privateRollHistory(roomId: number, accountId: number, role: "gm" | "player") {
+  return all<Parameters<typeof privateRollMessage>[0]>(
+    `${privateRollSelect}
+     WHERE pr.room_id = ? AND (COALESCE(json_extract(pr.result, '$.recipientId'), pr.account_id) = ? OR ? = 'gm')
+     ORDER BY pr.id DESC LIMIT 200`,
+    roomId,
+    accountId,
+    role
+  )
+    .reverse()
+    .map(privateRollMessage);
+}
+
 export function privateRollMessage(row: {
   id: number;
   room_id: number;
@@ -71,6 +109,8 @@ export function privateRollMessage(row: {
     matchingPool?: { label: string };
     keptMatchingResult?: KeptMatchingResult;
     visibility?: "private" | "invisible";
+    saveCheck?: { review?: boolean };
+    pushSourceId?: number;
   };
   return {
     id: row.id,
@@ -83,6 +123,8 @@ export function privateRollMessage(row: {
     detail: result.detail,
     keptMatchingResult: result.keptMatchingResult,
     private: true,
+    pushReview: result.saveCheck?.review || undefined,
+    pushSourceId: result.pushSourceId,
     rollVisibility: result.visibility ?? "private",
     createdAt: row.created_at
   };

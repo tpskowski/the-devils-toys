@@ -41,9 +41,19 @@ export function concurrentCharacterFields(definition: CharacterSheetDefinition, 
         ...skills.map(({ key }) => key)
       ])
     : new Set<string>();
+  for (const { recovery } of definition.sections) {
+    if (!recovery?.partial) continue;
+    for (const key of [
+      ...recovery.clear,
+      recovery.partial.reportField,
+      ...recovery.pools.flatMap((p) => [p.current, p.maximum]),
+      ...recovery.partial.options.map((option) => option.usedField)
+    ])
+      resourceKeys.add(key);
+  }
   const fields = definition.sections
     .flatMap((section) => section.fields)
-    .filter((field) => (field.inEncounter && !field.meter?.check) || resourceKeys.has(field.key));
+    .filter((field) => field.spendOptions || (field.inEncounter && !field.meter?.check) || resourceKeys.has(field.key));
   if (!core) return fields;
   const gear = definition.lists
     .filter(({ key }) => key === "inventory" || key === "storage")

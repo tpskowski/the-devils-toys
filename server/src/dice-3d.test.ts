@@ -104,7 +104,7 @@ describe("audience and preference boundaries", () => {
   beforeAll(() => {
     installToybox();
     db.prepare("INSERT INTO accounts (id,username,password_hash) VALUES (920,'dice-test','unused')").run();
-    db.prepare("INSERT INTO rooms (id,name,system,theme,created_by) VALUES (920,'Dice','toybox','digital',920)").run();
+    db.prepare("INSERT INTO rooms (id,name,system,theme,created_by) VALUES (920,'Dice','toybox','grim',920)").run();
   });
   it("defaults rooms off and personal animation on; disabling does not erase appearance", () => {
     expect(readDicePreferences(920).enabled).toBe(true);
@@ -125,22 +125,39 @@ describe("audience and preference boundaries", () => {
         .prepare("UPDATE dice_preferences SET settings_json = ? WHERE account_id = 920")
         .run(JSON.stringify(preferences));
     setPreferences(DEFAULT_DICE_PREFERENCES);
-    db.exec("UPDATE rooms SET dice_3d_theme='shinji' WHERE id=920");
+    db.exec("UPDATE rooms SET dice_3d_theme='first-edition' WHERE id=920");
     expect(presentDice(920, 920, rollDice("d6"), "room")[0].appearance).toEqual(
-      diceAppearance(DEFAULT_DICE_PREFERENCES, "shinji")
+      diceAppearance(DEFAULT_DICE_PREFERENCES, "first-edition")
     );
-    setPreferences({ ...DEFAULT_DICE_PREFERENCES, theme: "grim" });
+    setPreferences({ ...DEFAULT_DICE_PREFERENCES, theme: "used" });
     expect(presentDice(920, 920, rollDice("d6"), "room")[0].appearance).toEqual(
-      diceAppearance(DEFAULT_DICE_PREFERENCES, "grim")
+      diceAppearance(DEFAULT_DICE_PREFERENCES, "used")
     );
     setPreferences({ ...DEFAULT_DICE_PREFERENCES, theme: "custom" });
     expect(presentDice(920, 920, rollDice("d6"), "room")[0].appearance).toEqual(DEFAULT_DICE_PREFERENCES.custom);
     setPreferences(DEFAULT_DICE_PREFERENCES);
     db.exec("UPDATE rooms SET dice_3d_theme='room' WHERE id=920");
     expect(presentDice(920, 920, rollDice("d6"), "room")[0].appearance).toEqual(
-      diceAppearance(DEFAULT_DICE_PREFERENCES, "digital")
+      diceAppearance(DEFAULT_DICE_PREFERENCES, "grim")
     );
   });
+  it.each(["heroic", "digital", "midnight-gold", "sea-glass"])(
+    "keeps other preferences when %s dice retire",
+    (theme) => {
+      const preferences = {
+        ...DEFAULT_DICE_PREFERENCES,
+        enabled: false,
+        custom: { ...DEFAULT_DICE_PREFERENCES.custom, body: "#334455" }
+      };
+      db.prepare("UPDATE dice_preferences SET settings_json = ? WHERE account_id = 920").run(
+        JSON.stringify({ ...preferences, theme })
+      );
+      expect(readDicePreferences(920)).toEqual(preferences);
+      db.prepare("UPDATE dice_preferences SET settings_json = ? WHERE account_id = 920").run(
+        JSON.stringify(DEFAULT_DICE_PREFERENCES)
+      );
+    }
+  );
   it("routes result metadata only to the explicit audience", () => {
     for (const audience of ["room", "roller", "roller-and-gms"] as const) {
       vi.clearAllMocks();
@@ -153,7 +170,7 @@ describe("audience and preference boundaries", () => {
   it("keeps ordinary roll presentations available when the room's system package is missing", () => {
     db.exec(`INSERT INTO systems (id, name, origin, retired) VALUES ('missing-dice-system', 'Missing', 'installed', 1);
       INSERT INTO rooms (id, name, system, theme, created_by, dice_3d_enabled)
-        VALUES (921, 'Legacy dice', 'missing-dice-system', 'heroic', 920, 1);`);
+        VALUES (921, 'Legacy dice', 'missing-dice-system', 'used', 920, 1);`);
     const roll = rollDice("d6", () => 0.5);
     expect(presentDice(921, 920, roll, "room")[0]).toMatchObject({ roomId: 921, total: roll.total, dice: roll.dice });
   });

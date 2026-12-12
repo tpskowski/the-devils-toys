@@ -43,5 +43,5 @@ export function writePersonalTheme(
 
 /** A player's choice wins over the room's theme; without one the room decides. */
 export function effectiveTheme(roomTheme: ThemeId | undefined, personal: ThemeId | undefined): ThemeId {
-  return personal ?? roomTheme ?? "heroic";
+  return personal ?? roomTheme ?? "used";
 }

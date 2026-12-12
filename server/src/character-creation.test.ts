@@ -306,6 +306,22 @@ describe("the derive operations", () => {
     ).toBe(1);
   });
 
+  it("adds an exact choice's offset only when both inputs exist", () => {
+    const derivation = {
+      key: "rating",
+      op: "copy" as const,
+      from: ["score"],
+      offsetByChoice: { field: "size", values: { Small: -2, Medium: 0 } }
+    };
+    expect(deriveValue({ score: 8, size: "Small" }, derivation)).toBe(6);
+    expect(deriveValue({ score: 8, size: "Medium" }, derivation)).toBe(8);
+    expect(deriveValue({ size: "Medium" }, derivation)).toBeUndefined();
+    expect(deriveValue({ score: 8 }, derivation)).toBeUndefined();
+    expect(deriveValue({ score: 8, size: "constructor" }, derivation)).toBeUndefined();
+    expect(deriveValue({ score: 8, size: "Small" }, { ...derivation, maximum: 7 })).toBe(6);
+    expect(deriveValue({ score: 8, size: "Medium" }, { ...derivation, maximum: 7 })).toBe(7);
+  });
+
   it("reads a ladder at the highest rung its sources reach, and nothing below the bottom", () => {
     const ladder = [
       { atLeast: 4, value: -1 },
@@ -744,6 +760,11 @@ describe("the creation routes", () => {
     );
     expect(taken.sheet.inventory).toEqual(["Crowbar"]);
     expect(taken.sheet.trade).toBe("Cooper");
+
+    const rerolled = expectCharacter(
+      rollCreationStep(owner, roomId, characterId, { stepId: "trade", choice: "Cooper" })
+    );
+    expect(rerolled.sheet.inventory).toEqual([]);
   });
 
   it("keeps fixed kit when the final review adds background gear", () => {

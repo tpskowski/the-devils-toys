@@ -29,7 +29,7 @@ function storedRoomConfiguration(roomId: number) {
 }
 
 export function roomHasSupplements(roomId: number, system: GameSystem | undefined) {
-  if (system?.id !== "outgunned" || !system.composition) return false;
+  if (!system?.composition || !(system.composition.offerSupplements ?? system.id === "outgunned")) return false;
   const { composition } = system;
   const base = storedRoomConfiguration(roomId).input?.base ?? composition.defaultBase;
   return roomSupplementModules(composition, base).length > 0;

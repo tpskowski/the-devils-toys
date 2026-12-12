@@ -6,6 +6,7 @@ import type {
   CharacterItem,
   CharacterSheetDefinition,
   CreationDerivation,
+  CreationDeriveStep,
   CreationDraft,
   CreationGearCandidate,
   CreationGrantStep,
@@ -20,7 +21,15 @@ import type {
   ResolvedCreationDefinition,
   SystemId
 } from "@devils-toys/shared";
-import { CREATION_NAME_KEY, creationEntryFrom, creationStepEntryField } from "@devils-toys/shared";
+import {
+  CREATION_NAME_KEY,
+  creationEntryFrom,
+  creationStepEntryField,
+  ratingSelectionError,
+  ratingSelectionOptions,
+  eligibleCreationEntries,
+  creationMarkLimit
+} from "@devils-toys/shared";
 import { api } from "./api";
 import { InlineMarkdown } from "./InlineMarkdown";
 import { ReadOnlyCharacterSheet, type ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
@@ -33,6 +42,7 @@ import {
   describeDerivation,
   enteredCandidates,
   plannedRolls,
+  listedSuggestions,
   rearrangeWarning,
   seedArrangement,
   stepDecision,
@@ -63,7 +73,12 @@ import "./CharacterBuilder.css";
  * warn before a round trip, never to decide.
  */
 
-export type BuilderCharacter = ReadOnlyCharacter & { creation: CreationDraft | null };
+export type BuilderCharacter = ReadOnlyCharacter & {
+  creation: CreationDraft | null;
+  creationRevision?: string;
+  creationIssues?: Record<string, string>;
+  ratingReview?: Record<string, Record<string, number | null>>;
+};
 
 /**
  * A score screen the player has started arranging, against the step and the roll
@@ -86,6 +101,162 @@ function sheetValue(sheet: Record<string, unknown>, key: string) {
   if (value === false) return "no";
   const text = String(value ?? "").trim();
   return text || "—";
+}
+
+function RatingChoices({
+  step,
+  sheet,
+  saved,
+  labelFor,
+  busy,
+  apply
+}: {
+  step: CreationDeriveStep;
+  sheet: Record<string, unknown>;
+  saved: readonly string[];
+  labelFor: (key: string) => string;
+  busy: boolean;
+  apply: (keys: string[]) => void;
+}) {
+  const rule = step.selection!;
+  const { group, count } = ratingSelectionOptions(rule, sheet);
+  const specialties = Object.keys(group?.specialties ?? {});
+  const allSpecialties = new Set(Object.values(rule.groups).flatMap((entry) => Object.keys(entry.specialties ?? {})));
+  const [picked, setPicked] = useState(() =>
+    saved.filter((key) => !allSpecialties.has(key) || specialties.includes(key))
+  );
+  if (!group || !count)
+    return (
+      <p>
+        Choose {labelFor(rule.groupField)} and {labelFor(rule.countField)} to select trained ratings.
+      </p>
+    );
+  const specialty = picked.find((key) => specialties.includes(key));
+  const eligible = new Set([...group.fields, ...(specialty ? group.specialties![specialty] : [])]);
+  const error = ratingSelectionError(step, sheet, picked);
+  return (
+    <fieldset disabled={busy}>
+      <legend>
+        Trained ratings · {picked.length} of {count}
+      </legend>
+      {specialties.length > 0 && (
+        <label>
+          Specialty
+          <select
+            value={specialty ?? ""}
+            onChange={(event) =>
+              setPicked([...picked.filter((key) => !allSpecialties.has(key)), ...[event.target.value].filter(Boolean)])
+            }
+          >
+            <option value="">Choose a specialty</option>
+            {specialties.map((key) => (
+              <option key={key} value={key}>
+                {labelFor(key)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {[true, false].map((inGroup) => (
+        <fieldset key={String(inGroup)}>
+          <legend>{inGroup ? `${labelFor(rule.groupField)} ratings` : "Other ratings"}</legend>
+          {step.derive
+            .filter(({ key }) => !allSpecialties.has(key) && eligible.has(key) === inGroup)
+            .map(({ key }) => (
+              <label key={key} style={{ display: "block" }}>
+                <input
+                  type="checkbox"
+                  checked={picked.includes(key)}
+                  onChange={(event) =>
+                    setPicked(event.target.checked ? [...picked, key] : picked.filter((item) => item !== key))
+                  }
+                />
+                {labelFor(key)}
+              </label>
+            ))}
+        </fieldset>
+      ))}
+      {error && <p>{error}</p>}
+      <button type="button" className="cb-primary" disabled={Boolean(error)} onClick={() => apply(picked)}>
+        Apply training
+      </button>
+    </fieldset>
+  );
+}
+
+function EntryChoices({
+  options,
+  saved,
+  marked,
+  maximum,
+  markLabel,
+  limit,
+  busy,
+  apply
+}: {
+  options: string[];
+  saved: string[];
+  marked: string[];
+  maximum: number;
+  markLabel?: string;
+  limit: number;
+  busy: boolean;
+  apply: (selected: string[], marked: string[]) => void;
+}) {
+  const [selected, setSelected] = useState(saved.filter((name) => options.includes(name)));
+  const [marks, setMarks] = useState(marked.filter((name) => selected.includes(name)));
+  return (
+    <fieldset disabled={busy}>
+      <legend>
+        {selected.length} of {maximum} chosen
+      </legend>
+      {options.map((name) => (
+        <div key={name}>
+          <label>
+            <input
+              type="checkbox"
+              checked={selected.includes(name)}
+              disabled={!selected.includes(name) && selected.length >= maximum}
+              onChange={(event) => {
+                if (event.target.checked) setSelected([...selected, name]);
+                else {
+                  setSelected(selected.filter((item) => item !== name));
+                  setMarks(marks.filter((item) => item !== name));
+                }
+              }}
+            />{" "}
+            {name}
+          </label>
+          {markLabel && selected.includes(name) && (
+            <label>
+              <input
+                type="checkbox"
+                checked={marks.includes(name)}
+                disabled={!marks.includes(name) && marks.length >= limit}
+                onChange={(event) =>
+                  setMarks(event.target.checked ? [...marks, name] : marks.filter((item) => item !== name))
+                }
+              />{" "}
+              {markLabel}
+            </label>
+          )}
+        </div>
+      ))}
+      {markLabel && (
+        <p>
+          {markLabel} · {marks.length} of {limit}
+        </p>
+      )}
+      <button
+        type="button"
+        className="cb-primary"
+        disabled={marks.length > limit}
+        onClick={() => apply(selected, marks)}
+      >
+        Save choices
+      </button>
+    </fieldset>
+  );
 }
 
 export function CharacterBuilder<C extends BuilderCharacter>({
@@ -214,11 +385,24 @@ export function CharacterBuilder<C extends BuilderCharacter>({
 
   const creationPath = `/api/rooms/${roomId}/characters/${character.id}/creation`;
 
-  const roll = (body: { stepId: string; choice?: string }) =>
-    act(() => api<{ character: C }>(`${creationPath}/roll`, { method: "POST", body: JSON.stringify(body) }));
+  const roll = (body: {
+    stepId: string;
+    choice?: string;
+    expectedRuns?: number;
+    reviewedRatings?: Record<string, number | null>;
+    selectedRatings?: string[];
+    selectedEntries?: string[];
+    markedEntries?: string[];
+  }) =>
+    act(() =>
+      api<{ character: C }>(`${creationPath}/roll`, {
+        method: "POST",
+        body: JSON.stringify({ ...body, revision: character.creationRevision })
+      })
+    );
 
-  const requestChange = (body: Record<string, unknown>) =>
-    api<{ character: C }>(creationPath, { method: "PATCH", body: JSON.stringify(body) });
+  const requestChange = (body: Record<string, unknown>, revision = character.creationRevision) =>
+    api<{ character: C }>(creationPath, { method: "PATCH", body: JSON.stringify({ ...body, revision }) });
 
   const change = (body: Record<string, unknown>) => act(() => requestChange(body));
 
@@ -228,8 +412,14 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   };
 
   function pendingChange() {
+    if (record?.skipped) return undefined;
     const body: Record<string, unknown> = { stepId: step.id };
-    if (step.kind === "roll-scores" && arrangement.length > 0 && (source === "array" || step.rearrange))
+    if (
+      step.kind === "roll-scores" &&
+      arrangement.length > 0 &&
+      (!step.sequential || arrangement.length === step.scores.length) &&
+      (source === "array" || step.rearrange)
+    )
       Object.assign(body, source === "array" ? { array: arrangement } : { assign: arrangement });
     if (step.kind === "text" || (step.kind === "roll-table" && step.editable)) body.text = typed;
     if (record?.candidates?.length && !reviewedGearSteps.has(step.id)) {
@@ -246,19 +436,31 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     if (!target) return;
     return act(async () => {
       const pending = pendingChange();
-      if (pending) await requestChange(pending);
-      return requestChange({ stepId: target.step.id });
+      const latest = pending ? (await requestChange(pending)).character : character;
+      return requestChange({ stepId: target.step.id }, latest.creationRevision);
     });
   }
 
-  async function finish() {
+  async function finish(manual = false) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       const pending = pendingChange();
-      if (pending) await requestChange(pending);
-      const result = await api<{ character: C }>(`${creationPath}/finish`, { method: "POST" });
+      const latest = pending && !manual ? (await requestChange(pending)).character : character;
+      if (definition.guidedFinish && !manual) {
+        const first = Object.entries(latest.creationIssues ?? {})[0];
+        if (first) {
+          onCharacter((await requestChange({ stepId: first[0] }, latest.creationRevision)).character);
+          setError(first[1]);
+          setBusy(false);
+          return;
+        }
+      }
+      const result = await api<{ character: C }>(`${creationPath}/finish`, {
+        method: "POST",
+        body: definition.guidedFinish ? JSON.stringify({ manual, revision: latest.creationRevision }) : undefined
+      });
       onCharacter(result.character);
       onClose();
     } catch (cause) {
@@ -324,6 +526,44 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     const placeable = source === "array" || (Boolean(rearrange) && rolled.length > 0);
     const warning = source === "rolled" ? rearrangeWarning(rearrange, rolled, arrangement) : "";
 
+    if (scores.sequential && rolled.length < scores.scores.length) {
+      const pending = record?.rolled?.at(-1);
+      return (
+        <>
+          <p className="cb-note">
+            {pending
+              ? `Roll ${rolled.length + 1} of ${scores.scores.length}: ${pending.total} (${pending.detail})`
+              : scores.scores[0].dice}
+          </p>
+          {record?.scores?.map((score) => (
+            <p key={score.currentKey}>
+              {score.label} · {score.total}
+            </p>
+          ))}
+          <div className="cb-actions">
+            {pending ? (
+              scores.scores
+                .filter((score) => !record?.scores?.some((placed) => placed.currentKey === score.currentKey))
+                .map((score) => (
+                  <button
+                    type="button"
+                    key={score.currentKey}
+                    disabled={busy}
+                    onClick={() => roll({ stepId: step.id, expectedRuns: runs, choice: score.currentKey })}
+                  >
+                    Assign {pending.total} to {score.label}
+                  </button>
+                ))
+            ) : (
+              <button type="button" disabled={busy} onClick={() => roll({ stepId: step.id, expectedRuns: runs })}>
+                Roll first score
+              </button>
+            )}
+          </div>
+        </>
+      );
+    }
+
     const pick = (position: number) => {
       if (picked === undefined) return place({ picked: position });
       if (picked === position) return place({ picked: undefined });
@@ -365,7 +605,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
         {source === "rolled" ? (
           <p className="cb-note">
             {scores.scores.map((score) => `${score.label} ${score.dice}`).join(" · ")}
-            {rearrange?.kind === "swap" && ` · swap any ${rearrange.count}`}
+            {rearrange?.kind === "swap" && ` · up to ${rearrange.count} ${rearrange.count === 1 ? "swap" : "swaps"}`}
             {rearrange?.kind === "substitute" && ` · replace up to ${rearrange.count} with ${rearrange.value}`}
           </p>
         ) : (
@@ -374,7 +614,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
           </p>
         )}
 
-        {source === "rolled" && (
+        {source === "rolled" && !scores.sequential && (
           <div className="cb-actions">
             <button type="button" className="cb-roll" disabled={busy} onClick={() => roll({ stepId: step.id })}>
               <Dices size={15} aria-hidden="true" /> {rolled.length ? "Roll again" : "Roll"}
@@ -449,6 +689,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     const chosenTable =
       (picking?.stepId === step.id ? picking.table : undefined) ?? choice?.rolled ?? choice?.options[0];
     const rolled = Boolean(record?.rolled?.length);
+    const suggestions = listedSuggestions(rollTable, definition, draft, chosenTable);
     const rollLabel = chosenTable
       ? `Roll ${tableChoiceLabel(chosenTable)}${rolled ? " again" : ""}`
       : rolled
@@ -492,6 +733,25 @@ export function CharacterBuilder<C extends BuilderCharacter>({
           </button>
         </div>
         {renderRolls(record?.rolled)}
+        {suggestions.length > 0 && (
+          <label className="cb-text">
+            <span>Choose a suggestion</span>
+            <select
+              value={suggestions.includes(typed) ? typed : ""}
+              disabled={busy || record?.skipped}
+              onChange={(event) => setTyping({ stepId: step.id, runs, value: event.target.value })}
+            >
+              <option value="" disabled>
+                Select an entry
+              </option>
+              {suggestions.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {rollTable.editable && rollTable.joinInto && (
           <label className="cb-text">
             <span>{labelFor(rollTable.joinInto.field)}</span>
@@ -723,6 +983,29 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   /* ------------------------------------------------------------------------ */
 
   function renderGrant(grant: CreationGrantStep) {
+    if (grant.entryChoices) {
+      const rule = grant.entryChoices;
+      const options = eligibleCreationEntries(rule, character.sheet, draft?.steps ?? {});
+      if (!options) return <p>Available after choosing {rule.requires.value} and saving the required training.</p>;
+      return (
+        <EntryChoices
+          key={JSON.stringify([step.id, runs, options])}
+          options={options}
+          saved={record?.selectedEntries ?? []}
+          marked={record?.markedEntries ?? []}
+          maximum={rule.maximum}
+          markLabel={rule.marking?.label}
+          limit={creationMarkLimit(rule, character.sheet)}
+          busy={busy}
+          apply={(selectedEntries, markedEntries) =>
+            roll({ stepId: step.id, expectedRuns: runs, selectedEntries, markedEntries })
+          }
+        />
+      );
+    }
+    const loadouts = grant.loadouts;
+    const group = loadouts?.groups[String(character.sheet[loadouts.field])];
+    if (loadouts && !group) return <p>Choose {labelFor(loadouts.field)} first.</p>;
     return (
       <>
         {grant.items?.length ? <p className="cb-note">{grant.items.map(catalogueName).join(" · ")}</p> : null}
@@ -730,10 +1013,38 @@ export function CharacterBuilder<C extends BuilderCharacter>({
           <p className="cb-note">{grant.roll.map((money) => `${money.label} ${money.dice}`).join(" · ")}</p>
         ) : null}
         <div className="cb-actions">
-          <button type="button" className="cb-roll" disabled={busy} onClick={() => roll({ stepId: step.id })}>
-            <Dices size={15} aria-hidden="true" /> {record?.runs ? "Take it again" : "Take it"}
+          <button
+            type="button"
+            className="cb-roll"
+            disabled={busy}
+            onClick={() => roll({ stepId: step.id, expectedRuns: runs })}
+          >
+            <Dices size={15} aria-hidden="true" /> {group ? "Roll a set" : record?.runs ? "Take it again" : "Take it"}
           </button>
         </div>
+        {group && (
+          <>
+            <p>{group.roll.map((roll) => `${roll.label} ${roll.dice}`).join(" · ")}</p>
+            {group.sets.map((set) => (
+              <div key={set.name}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => roll({ stepId: step.id, choice: set.name, expectedRuns: runs })}
+                >
+                  {set.name}
+                </button>
+                <p>
+                  {Object.values(set.lists)
+                    .flat()
+                    .map((item) => (typeof item === "string" ? item : item.join(" / ")))
+                    .join(", ")}
+                </p>
+              </div>
+            ))}
+            {record?.chosen && <p>Selected set · {record.chosen}</p>}
+          </>
+        )}
         {record?.applied?.stow?.length ? (
           <ul className="cb-stowed">
             {record.applied.stow.flatMap((entry) =>
@@ -807,19 +1118,43 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   }
 
   function renderDerive(derivations: readonly CreationDerivation[]) {
+    const changes = character.ratingReview?.[step.id];
+    const missingInput = changes && Object.values(changes).some((value) => value === null);
     return (
       <>
+        {changes && (
+          <div className="cb-warning">
+            <p>Inputs changed. Review these ratings before recalculating.</p>
+            <ul>
+              {Object.entries(changes).map(([key, value]) => (
+                <li key={key}>
+                  {labelFor(key)}: {sheetValue(character.sheet, key)} → {value ?? "missing input"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <ul className="cb-plain">
           {derivations.map((derivation) => (
             <li key={derivation.key}>
               <strong>{labelFor(derivation.key)}</strong>
-              <span>{describeDerivation(derivation, labelFor)}</span>
+              <span>
+                {describeDerivation(derivation, labelFor)}
+                {derivation.offsetByChoice && ` adjusted for ${labelFor(derivation.offsetByChoice.field)}`}
+                {derivation.maximum !== undefined && ` (maximum ${derivation.maximum})`}
+              </span>
             </li>
           ))}
         </ul>
         <div className="cb-actions">
-          <button type="button" className="cb-primary" disabled={busy} onClick={() => roll({ stepId: step.id })}>
-            <Check size={15} aria-hidden="true" /> {record?.runs ? "Work them out again" : "Work them out"}
+          <button
+            type="button"
+            className="cb-primary"
+            disabled={busy || missingInput}
+            onClick={() => roll({ stepId: step.id, reviewedRatings: changes })}
+          >
+            <Check size={15} aria-hidden="true" />{" "}
+            {changes ? "Apply changed ratings" : record?.runs ? "Work them out again" : "Work them out"}
           </button>
         </div>
         <dl className="cb-written">
@@ -893,7 +1228,22 @@ export function CharacterBuilder<C extends BuilderCharacter>({
       case "save":
         return renderSave(step);
       case "derive":
-        return renderDerive(step.derive);
+        return (
+          <>
+            {step.selection && (
+              <RatingChoices
+                key={`${step.id}-${runs}-${character.sheet[step.selection.groupField]}-${character.sheet[step.selection.countField]}`}
+                step={step}
+                sheet={character.sheet}
+                saved={record?.selectedRatings ?? []}
+                labelFor={labelFor}
+                busy={busy}
+                apply={(selectedRatings) => roll({ stepId: step.id, expectedRuns: runs, selectedRatings })}
+              />
+            )}
+            {renderDerive(step.derive)}
+          </>
+        );
       case "set":
         return renderSet(step);
       case "text":
@@ -975,11 +1325,19 @@ export function CharacterBuilder<C extends BuilderCharacter>({
               <button type="button" className="cb-finish" disabled={busy} onClick={() => void finish()}>
                 <Flag size={15} aria-hidden="true" /> Finish
               </button>
-              {remaining > 0 && (
+              {definition.guidedFinish && (
+                <button type="button" disabled={busy} onClick={() => void finish(true)}>
+                  Finish on editable sheet
+                </button>
+              )}
+              {remaining > 0 && !definition.guidedFinish && (
                 <p className="cb-nav-note">
                   {remaining} {remaining === 1 ? "step is" : "steps are"} still untouched. Finishing keeps what the
                   sheet already has; its own warnings say what is missing.
                 </p>
+              )}
+              {Object.keys(character.ratingReview ?? {}).length > 0 && (
+                <p className="cb-nav-note">Ratings need review. Select a marked step in the summary.</p>
               )}
             </footer>
           </div>
@@ -990,8 +1348,14 @@ export function CharacterBuilder<C extends BuilderCharacter>({
             </button>
             <ol className="cb-summary">
               {steps.map((candidate, position) => {
-                const state = stepState(draft?.steps[candidate.step.id]);
+                const state = stepState(draft?.steps[candidate.step.id], candidate.step);
                 const decided = stepDecision(candidate, draft?.steps[candidate.step.id], labelFor);
+                const savedPicks = draft?.steps[candidate.step.id]?.selectedRatings;
+                const needsTrainingReview =
+                  savedPicks &&
+                  candidate.step.kind === "derive" &&
+                  candidate.step.selection &&
+                  ratingSelectionError(candidate.step, character.sheet, savedPicks);
                 return (
                   <li key={candidate.step.id}>
                     <button
@@ -1003,7 +1367,14 @@ export function CharacterBuilder<C extends BuilderCharacter>({
                     >
                       <span className="cb-summary-label">{candidate.step.label}</span>
                       <span className="cb-summary-value">
-                        <InlineMarkdown>{decided || (state === "waiting" ? "—" : "")}</InlineMarkdown>
+                        {character.creationIssues?.[candidate.step.id] ??
+                          (needsTrainingReview ? (
+                            "Review training choices"
+                          ) : character.ratingReview?.[candidate.step.id] ? (
+                            "Review changed ratings"
+                          ) : (
+                            <InlineMarkdown>{decided || (state === "waiting" ? "—" : "")}</InlineMarkdown>
+                          ))}
                       </span>
                     </button>
                   </li>

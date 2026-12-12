@@ -20,7 +20,7 @@ import {
   spellKey,
   spellResult
 } from "@devils-toys/shared";
-import { characterSheet } from "./character-links.js";
+import { characterSheet, prepareLinkedSheetWrite, saveLinkedSheetWrite } from "./character-links.js";
 import { dccLevelRouter } from "./dcc-level-route.js";
 import { coreCarriedGear, coreCarriedWeapons, removeCoreGear, spendCoreWeaponAmmo } from "./core-gear.js";
 import {
@@ -73,8 +73,8 @@ import {
   planCoreProtection,
   protectionAssessment
 } from "./core-protection.js";
-import { applyCoreProtection } from "@devils-toys/shared";
-import { publicMessage, privateRollMessage } from "./chat-messages.js";
+import { applyCoreProtection, savePoolExpression } from "@devils-toys/shared";
+import { publicMessage, privateRollHistory, recordPrivateRoll } from "./chat-messages.js";
 import {
   freeRollForRoom,
   roomHasSupplements,
@@ -109,6 +109,7 @@ import {
   evaluateCheck,
   evaluateMatchingPool,
   evaluateSave,
+  opposedWinner,
   keepMatchedDice,
   matchingRollMoves,
   parseRollCommand,
@@ -384,18 +385,23 @@ app.patch(
   requireAuth,
   asyncRoute(async (req, res) => {
     const accountId = Number(req.params.accountId);
-    const target = one<{ id: number; is_admin: number }>("SELECT id, is_admin FROM accounts WHERE id = ?", accountId);
+    const target = one<{ id: number; is_admin: number; account_role: AccountRole }>(
+      "SELECT id, is_admin, account_role FROM accounts WHERE id = ?",
+      accountId
+    );
     if (!target) return res.status(404).json({ error: "Account not found." });
-    const managesTarget = Boolean(
-      one(
-        `SELECT 1 FROM memberships gm
+    const managesTarget =
+      target.account_role === "player" &&
+      Boolean(
+        one(
+          `SELECT 1 FROM memberships gm
          JOIN memberships player ON player.room_id = gm.room_id
          WHERE gm.account_id = ? AND gm.role = 'gm'
            AND player.account_id = ? AND player.role = 'player' LIMIT 1`,
-        req.account!.id,
-        accountId
-      )
-    );
+          req.account!.id,
+          accountId
+        )
+      );
     if (!canResetAccountPassword(req.account!.isAdmin, Boolean(target.is_admin), managesTarget)) {
       const error = target.is_admin
         ? "Game masters cannot reset a server admin’s password."
@@ -451,6 +457,9 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
   ).map(
     ({ calendar_enabled, map_notation_enabled, music_enabled, show_other_room_characters, wiki_enabled, ...room }) => ({
       ...room,
+      ...(room.role === "player" && roomRole(req.account!.id, room.id) === "gm"
+        ? { role: "gm", assumedAdmin: true }
+        : {}),
       archived: Boolean(room.archived),
       dice3dEnabled: Boolean(room.dice3dEnabled),
       calendarEnabled: Boolean(calendar_enabled),
@@ -879,7 +888,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   if (!role) return res.status(404).json({ error: "Room not found." });
   const publicMessages = all<any>(
     `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+            m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id
      LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
      LEFT JOIN characters c ON c.id = rm.active_character_id
@@ -889,30 +898,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
     .reverse()
     .map(publicMessage)
     .filter((message) => role !== "gm" || message.body !== DEFAULT_TABLE_ROLL_NOTICE);
-  const privateMessages = all<{
-    id: number;
-    room_id: number;
-    account_id: number;
-    username: string;
-    character_name: string | null;
-    expression: string;
-    result: string;
-    created_at: string;
-  }>(
-    `SELECT pr.id, pr.room_id, pr.account_id, a.username, c.name AS character_name,
-            pr.expression, pr.result, pr.created_at
-     FROM private_rolls pr JOIN accounts a ON a.id = pr.account_id
-     LEFT JOIN memberships rm ON rm.room_id = pr.room_id AND rm.account_id = pr.account_id
-     LEFT JOIN characters c ON c.id = rm.active_character_id
-     WHERE pr.room_id = ? AND (pr.account_id = ? OR ? = 'gm')
-     ORDER BY pr.id DESC LIMIT 200`,
-    roomId,
-    req.account!.id,
-    // Historical GM rolls belong to the room and remain available after a GM handoff.
-    role
-  )
-    .reverse()
-    .map(privateRollMessage);
+  const privateMessages = privateRollHistory(roomId, req.account!.id, role);
   const messages = [...publicMessages, ...privateMessages]
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .slice(-200);
@@ -1277,6 +1263,30 @@ app.post("/api/rooms/:roomId/rolls/protection", requireAuth, (req: AuthedRequest
   res.json(status);
 });
 
+interface RecordedSide {
+  characterId?: number;
+  field?: string;
+  use?: string;
+  target: number;
+  label: string;
+  expression: string;
+  rolls: number[];
+  total: number;
+  passed: boolean;
+  position: "normal" | "advantage" | "disadvantage";
+  pushResult?: { messageId: number; total: number; passed: boolean; condition: string };
+}
+interface RecordedCheck {
+  first: RecordedSide;
+  second?: RecordedSide;
+  mode?: "active" | "open";
+  review?: boolean;
+}
+
+function eligiblePushSide(side: RecordedSide | undefined, automaticFailure: number | undefined) {
+  return Boolean(side?.characterId && !side.use && !side.passed && side.total !== automaticFailure && !side.pushResult);
+}
+
 function postRollMessage(
   roomId: number,
   accountId: number,
@@ -1298,20 +1308,21 @@ function postRollMessage(
     mercurialSource?: ChatMessage["mercurialSource"];
     dccCast?: ChatMessage["dccCast"];
     outcomeLabel?: string;
+    saveCheck?: RecordedCheck;
+    pushSourceId?: number;
+    privateRecipientId?: number;
     broadcast?: boolean;
   }
 ) {
   if (options.private) {
     const visibility = options.invisible ? "invisible" : "private";
-    const inserted = db
-      .prepare("INSERT INTO private_rolls (room_id, account_id, expression, result) VALUES (?, ?, ?, ?)")
-      .run(roomId, accountId, label, JSON.stringify({ ...result, visibility }));
-    const row = one<Parameters<typeof privateRollMessage>[0]>(
-      `SELECT pr.id, pr.room_id, pr.account_id, a.username, pr.expression, pr.result, pr.created_at
-       FROM private_rolls pr JOIN accounts a ON a.id = pr.account_id WHERE pr.id = ?`,
-      Number(inserted.lastInsertRowid)
-    )!;
-    const message = privateRollMessage(row);
+    const message = recordPrivateRoll(
+      roomId,
+      accountId,
+      label,
+      { ...result, visibility, saveCheck: options.saveCheck, pushSourceId: options.pushSourceId },
+      options.privateRecipientId
+    );
     if (options.broadcast !== false) {
       if (!options.invisible) broadcastRoom(roomId, { type: "message", message: rollNotice(roomId, accountId) });
       if (role !== "gm") sendToRoomGms(roomId, { type: "message", message });
@@ -1321,7 +1332,7 @@ function postRollMessage(
   const text = `${label} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
   const inserted = db
     .prepare(
-      "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json, dcc_cast_json, mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_draft, mercurial_target, mercurial_result_json) VALUES (?, ?, 'roll', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json, dcc_cast_json, mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_draft, mercurial_target, mercurial_result_json,save_check_json,push_source_id) VALUES (?, ?, 'roll', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)"
     )
     .run(
       roomId,
@@ -1335,10 +1346,12 @@ function postRollMessage(
       options.mercurialSource?.option ?? options.draftRoll?.option ?? 0,
       options.draftRoll?.key ?? null,
       options.rollTarget ?? "",
-      options.rollResult ? JSON.stringify(options.rollResult) : null
+      options.rollResult ? JSON.stringify(options.rollResult) : null,
+      options.saveCheck ? JSON.stringify(options.saveCheck) : null,
+      options.pushSourceId ?? null
     );
   const row = one<Parameters<typeof publicMessage>[0]>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = ?`,
     Number(inserted.lastInsertRowid)
   )!;
@@ -2407,6 +2420,13 @@ function autoKeepMatchingRoll(key: string, token: string) {
   }
 }
 
+const sheetRollSource = z
+  .object({
+    characterId: z.number().int().positive(),
+    field: z.string().min(1).max(120),
+    use: z.string().min(1).max(120).optional()
+  })
+  .strict();
 app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   const callerId = req.account!.id;
@@ -2549,7 +2569,25 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         .object({
           target: z.number().int().min(1).max(20),
           label: z.string().trim().min(1).max(40),
-          position: z.enum(["normal", "advantage", "disadvantage"])
+          position: z.enum(["normal", "advantage", "disadvantage"]),
+          opposition: z
+            .object({
+              mode: z.enum(["active", "open"]),
+              label: z.string().trim().min(1).max(40),
+              target: z.number().int().min(1).max(20),
+              netDice: z.number().int().min(-19).max(19),
+              source: sheetRollSource.optional()
+            })
+            .strict()
+            .optional(),
+          source: sheetRollSource.optional(),
+          pool: z
+            .object({
+              favorable: z.number().int().nonnegative().safe(),
+              unfavorable: z.number().int().nonnegative().safe()
+            })
+            .strict()
+            .optional()
         })
         .optional(),
       check: z
@@ -3003,6 +3041,49 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     return res.status(400).json({ error: `${systemOrThrow(system).name} does not define skill checks.` });
   if (body.save && !diceRules.save)
     return res.status(400).json({ error: `${systemOrThrow(system).name} does not define saving throws.` });
+  const savePool = body.save?.pool;
+  const opposition = body.save?.opposition;
+  if (opposition && (!diceRules.save?.opposedBest || body.matchingPool || body.attack || body.check || body.customDie))
+    return res.status(400).json({ error: "Choose an opposed check supported by this system." });
+  if (savePool && !diceRules.save?.poolLabels)
+    return res.status(400).json({ error: "This system has no extra dice for saves." });
+  let conditionLabel: string | undefined;
+  let opposingCondition: string | undefined;
+  let opposingCharacter: string | undefined;
+  for (const check of [body.save, opposition]) {
+    if (!check?.source) continue;
+    if (body.check || body.matchingPool || body.attack)
+      return res.status(400).json({ error: "Roll the sheet check separately." });
+    const source = check.source;
+    const uses = diceRules.save?.push?.excludedUses[source.field];
+    if (source.use && !(Array.isArray(uses) && uses.includes(source.use)))
+      return res.status(400).json({ error: "Choose a listed use of this sheet check." });
+    const access = findAccessibleCharacter(accountId, roomId, source.characterId);
+    if (!access) return res.status(404).json({ error: "Character not found." });
+    const sheet = characterSheet(access.row);
+    const fields = characterRules(access.row, roomId, sheet).sheetDefinition.sections.flatMap(
+      (section) => section.fields
+    );
+    const field = fields.find((entry) => entry.key === source.field);
+    const condition = fields.find((entry) => entry.key === field?.roll?.unfavorableWhen && entry.kind === "checkbox");
+    if (!diceRules.save?.poolLabels || !field?.roll || !condition)
+      return res.status(400).json({ error: "Choose a configured check on the character sheet." });
+    if (field.roll.label !== check.label || Number(sheet[field.key]) !== check.target)
+      return res.status(409).json({ error: "Reopen the check from the sheet to use its current rating." });
+    const penalty = sheet[condition.key] === true ? condition.label : undefined;
+    if (check === opposition) {
+      opposingCondition = penalty;
+      opposingCharacter = access.row.name;
+    } else conditionLabel = penalty;
+  }
+  const opposingNet = (opposition?.netDice ?? 0) - (opposingCondition ? 1 : 0);
+  if (Math.abs(opposingNet) > 19)
+    return res.status(400).json({ error: "The opposing pool can contain up to 20 dice." });
+  const unfavorableDice = (savePool?.unfavorable ?? 0) + (conditionLabel ? 1 : 0);
+  const netSaveDice = (savePool?.favorable ?? 0) - unfavorableDice;
+  if (Math.abs(netSaveDice) > 19)
+    return res.status(400).json({ error: "The remaining pool can contain up to 20 dice." });
+  const saveExpression = diceRules.save ? savePoolExpression(diceRules.save.success, netSaveDice) : "1d20";
   if (body.save && body.save.position !== "normal" && !diceRules.save?.outcomes[body.save.position])
     return res.status(400).json({
       error: `${systemOrThrow(system).name} does not define ${body.save.position} for saves.`
@@ -3020,6 +3101,8 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     matchingPool?: ReturnType<typeof evaluateMatchingPool>;
   };
   let saveOutcome;
+  let recordedCheck: RecordedCheck | undefined;
+  let opposedLabel: string | undefined;
   let checkOutcome;
   let matchingProgress: MatchingRollProgress | undefined;
   const matching = previous ?? body.matchingPool;
@@ -3082,7 +3165,11 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
                 customDie
                   ? rollCustomDie(system, customDie, body.count)
                   : rollDice(
-                      matching ? `${matchingCount}d6` : body.save ? "1d20" : (attackExpression ?? body.expression!)
+                      matching
+                        ? `${matchingCount}d6`
+                        : body.save
+                          ? saveExpression
+                          : (attackExpression ?? body.expression!)
                     ),
               previous?.diceContinuation?.fixed
             );
@@ -3185,11 +3272,70 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     }
     if (body.attack && !body.save) rolled.detail = `${rolled.detail} · ${body.attack.damage}`;
     if (body.save) {
+      if ((savePool || conditionLabel) && diceRules.save?.poolLabels) {
+        const labels = diceRules.save.poolLabels;
+        rolled.detail += ` · ${labels.favorable} ${savePool?.favorable ?? 0}, ${labels.unfavorable} ${unfavorableDice}`;
+        if (conditionLabel) rolled.detail += ` (${conditionLabel})`;
+      }
       saveOutcome = evaluateSave(rolled.total, body.save.target, body.save.position, diceRules);
+      const push = diceRules.save?.push;
+      if (
+        push &&
+        (body.save.source || opposition?.source) &&
+        !customDie &&
+        !matching &&
+        !body.attack &&
+        !body.check &&
+        roomSystemConfiguration(roomId)?.resolved.moduleIds.includes(push.module)
+      ) {
+        recordedCheck = {
+          first: {
+            ...body.save.source,
+            target: body.save.target,
+            label: body.save.label,
+            position: body.save.position,
+            expression: rolled.expression,
+            rolls: rolled.rolls,
+            total: rolled.total,
+            passed: saveOutcome.passed
+          }
+        };
+      }
       Object.assign(rolled, {
         outcome: saveOutcome,
-        detail: `${rolled.detail} · ${body.save.label} ${body.save.target} · ${saveOutcome.label}`
+        detail: `${rolled.detail} · ${body.save.source?.use ?? body.save.label} ${body.save.target} · ${saveOutcome.label}`
       });
+      if (opposition && diceRules.save?.opposedBest) {
+        const expression = savePoolExpression(diceRules.save.success, opposingNet);
+        const second = await withRoomDice(roomId, accountId, () => rollDice(expression));
+        const secondOutcome = evaluateSave(second.total, opposition.target, "normal", diceRules);
+        if (recordedCheck) {
+          recordedCheck.mode = opposition.mode;
+          recordedCheck.second = {
+            ...opposition.source,
+            label: opposition.label,
+            target: opposition.target,
+            position: "normal",
+            expression: second.expression,
+            rolls: second.rolls,
+            total: second.total,
+            passed: secondOutcome.passed
+          };
+        }
+        const winner = opposedWinner(
+          { total: rolled.total, passed: saveOutcome.passed },
+          { total: second.total, passed: secondOutcome.passed },
+          opposition.mode,
+          diceRules.save.opposedBest
+        );
+        const label =
+          winner === "reroll" ? "Reroll both sides" : winner === "first" ? "First side wins" : "Opposing side wins";
+        opposedLabel = label;
+        Object.assign(rolled, {
+          opposition: { ...opposition, netDice: opposingNet, roll: second, outcome: secondOutcome, winner, label }
+        });
+        rolled.detail += ` · ${opposition.mode === "open" ? "Open" : "Active"} opposed check · ${opposingCharacter ? opposingCharacter + " · " : ""}${opposition.source?.use ?? opposition.label} ${opposition.target}: ${second.detail} = ${second.total} (${secondOutcome.label})${opposingCondition ? " · " + opposingCondition : ""} · ${label}`;
+      }
     } else if (body.check) {
       checkOutcome = evaluateCheck(rolled.total, body.check.difficulty);
       Object.assign(rolled, {
@@ -3414,10 +3560,15 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     if (error instanceof CoreCombatFeatError) return res.status(409).json({ error: error.message });
     throw error;
   }
+  if (recordedCheck)
+    recordedCheck.review =
+      eligiblePushSide(recordedCheck.first, diceRules.save?.automaticFailure) ||
+      (recordedCheck.mode === "open" && eligiblePushSide(recordedCheck.second, diceRules.save?.automaticFailure));
   const message = postRollMessage(roomId, accountId, role, rollLabel, rolled, {
     private: hidden,
     invisible,
-    outcomeLabel: saveOutcome?.label ?? checkOutcome?.label
+    outcomeLabel: opposedLabel ?? saveOutcome?.label ?? checkOutcome?.label,
+    saveCheck: recordedCheck
   });
   if (hidden && accountId !== callerId) sendToRoomAccount(roomId, accountId, { type: "message", message });
   const diceAnimations = presentDice(
@@ -3436,6 +3587,151 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     private: hidden,
     diceAnimations
   });
+});
+
+function pushContext(roomId: number, accountId: number, id: number, visibility: string) {
+  const role = roomRole(accountId, roomId);
+  const room = role && roomSystemConfiguration(roomId);
+  const save = room?.definition.dice.save;
+  if (!role || !room || room.archived || !save?.push || !room.resolved.moduleIds.includes(save.push.module)) return;
+  const hidden = visibility === "private";
+  if (!hidden && visibility !== "public") return;
+  const record = hidden
+    ? one<{ original: string; roller: number; invisible: number }>(
+        `SELECT json_extract(result,'$.saveCheck') AS original,
+        account_id AS roller,json_extract(result,'$.visibility')='invisible' AS invisible FROM private_rolls
+        WHERE id=? AND room_id=? AND (account_id=? OR ?='gm')`,
+        id,
+        roomId,
+        accountId,
+        role
+      )
+    : one<{ original: string; roller: number; invisible: number }>(
+        "SELECT save_check_json AS original,account_id AS roller,0 AS invisible FROM messages WHERE id=? AND room_id=?",
+        id,
+        roomId
+      );
+  if (!record?.original) return;
+  const original: RecordedCheck = JSON.parse(record.original);
+  const options = [];
+  for (const key of ["first", "second"] as const) {
+    const side = original[key];
+    if (
+      !side?.characterId ||
+      (key === "second" && original.mode !== "open") ||
+      !eligiblePushSide(side, save.automaticFailure)
+    )
+      continue;
+    const actor = findAccessibleCharacter(accountId, roomId, side.characterId);
+    if (!actor) continue;
+    const sheet = characterSheet(actor.row);
+    const fields = characterRules(actor.row, roomId, sheet).sheetDefinition.sections.flatMap((s) => s.fields);
+    const conditions = fields
+      .filter((f) => f.kind === "checkbox" && save.push!.conditions.includes(f.key) && sheet[f.key] !== true)
+      .map(({ key, label }) => ({ key, label }));
+    if (conditions.length) options.push({ key, side, actor, sheet, conditions });
+  }
+  return {
+    options,
+    original,
+    hidden,
+    invisible: Boolean(record.invisible),
+    roller: record.roller,
+    role,
+    rules: room.definition.dice
+  };
+}
+
+const pushPath = "/api/rooms/:roomId/rolls/:visibility/:messageId/push";
+app.get(pushPath, requireAuth, (req: AuthedRequest, res) => {
+  const state = pushContext(
+    Number(req.params.roomId),
+    req.account!.id,
+    Number(req.params.messageId),
+    String(req.params.visibility)
+  );
+  if (!state) return res.status(404).json({ error: "This check is unavailable." });
+  res.json({
+    options: state.options.map(({ key, side, actor, conditions }) => ({
+      key,
+      label: actor.row.name + " · " + side.label,
+      conditions
+    }))
+  });
+});
+
+app.post(pushPath, requireAuth, (req: AuthedRequest, res) => {
+  const input = z
+    .object({
+      side: z.enum(["first", "second"]),
+      condition: z.string().min(1),
+      reason: z.string().trim().min(1).max(300)
+    })
+    .strict()
+    .safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Choose a side and a condition, and explain the push." });
+  const roomId = Number(req.params.roomId),
+    id = Number(req.params.messageId),
+    accountId = req.account!.id;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const state = pushContext(roomId, accountId, id, String(req.params.visibility));
+    const option = state?.options.find((o) => o.key === input.data.side);
+    const cost = option?.conditions.find((c) => c.key === input.data.condition);
+    if (!state || !option || !cost) {
+      db.exec("ROLLBACK");
+      return res.status(state ? 409 : 404).json({ error: "This check or condition is no longer available to push." });
+    }
+    const { side, actor, sheet } = option;
+    const roll = rollDice(side.expression);
+    const outcome = evaluateSave(roll.total, side.target, side.position, state.rules);
+    let label = outcome.label;
+    const { first, second, mode } = state.original;
+    if (second && mode && state.rules.save?.opposedBest) {
+      const replacement = { total: roll.total, passed: outcome.passed };
+      const winner = opposedWinner(
+        option.key === "first" ? replacement : (first.pushResult ?? first),
+        option.key === "second" ? replacement : (second.pushResult ?? second),
+        mode,
+        state.rules.save.opposedBest
+      );
+      label = winner === "reroll" ? "Reroll both sides" : winner === "first" ? "First side wins" : "Opposing side wins";
+    }
+    roll.detail += ` · ${side.label} ${side.target} · ${outcome.label}${mode ? " · " + label : ""} · ${cost.label} · ${input.data.reason}`;
+    const message = postRollMessage(roomId, accountId, state.role, `${actor.row.name} pushed #${id}`, roll, {
+      privateRecipientId: state.hidden ? state.roller : undefined,
+      private: state.hidden,
+      invisible: state.invisible,
+      broadcast: false,
+      outcomeLabel: label,
+      pushSourceId: id
+    });
+    side.pushResult = { messageId: message.id, total: roll.total, passed: outcome.passed, condition: cost.key };
+    state.original.review =
+      eligiblePushSide(first, state.rules.save?.automaticFailure) ||
+      (mode === "open" && eligiblePushSide(second, state.rules.save?.automaticFailure));
+    const json = JSON.stringify(state.original);
+    if (state.hidden)
+      db.prepare("UPDATE private_rolls SET result=json_set(result,'$.saveCheck',json(?)) WHERE id=?").run(json, id);
+    else db.prepare("UPDATE messages SET save_check_json=? WHERE id=?").run(json, id);
+    const change = prepareLinkedSheetWrite(actor.row.id, { ...sheet, [cost.key]: true });
+    db.prepare("UPDATE characters SET sheet_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(
+      JSON.stringify(change.sheet),
+      actor.row.id
+    );
+    saveLinkedSheetWrite(change);
+    db.exec("COMMIT");
+    broadcastCharacterChange(actor.row);
+    if (state.hidden) {
+      sendToRoomAccount(roomId, state.roller, { type: "message", message });
+      sendToRoomGms(roomId, { type: "message", message });
+      if (!state.invisible) broadcastRoom(roomId, { type: "message", message: rollNotice(roomId, accountId) });
+    } else broadcastRoom(roomId, { type: "message", message });
+    res.status(201).json({ message, roll, outcome, label });
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
 });
 
 app.get("/api/rooms/:roomId/private-rolls", requireAuth, (req: AuthedRequest, res) => {

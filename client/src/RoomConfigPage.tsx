@@ -21,7 +21,13 @@ import type {
 } from "@devils-toys/shared";
 import { switchableRules } from "@devils-toys/shared";
 import { api } from "./api";
-import { roomConfigPath, roomIdFromConfigSearch, sectionFromHash, sectionStorageKey } from "./room-config";
+import {
+  activeConfigRoomId,
+  roomConfigPath,
+  roomIdFromConfigSearch,
+  sectionFromHash,
+  sectionStorageKey
+} from "./room-config";
 import { RoomConfigCalendar } from "./RoomConfigCalendar";
 import { RoomConfigItems } from "./RoomConfigItems";
 import { RoomConfigCampaign } from "./RoomConfigCampaign";
@@ -56,6 +62,9 @@ const toggleLabels: Record<RoomConfigToggle, string> = {
 export function RoomConfigPage() {
   const [roomId, setRoomId] = useState(() => roomIdFromConfigSearch(window.location.search));
   const [rooms, setRooms] = useState<RoomConfigRoom[]>();
+  const [confirmedRoom, setConfirmedRoom] = useState<number>();
+  const selected = rooms?.find((room) => room.id === roomId);
+  const activeRoomId = activeConfigRoomId(selected, confirmedRoom);
   const [config, setConfig] = useState<RoomConfigPayload>();
   const [section, setSection] = useState<RoomConfigSectionId>();
   const [error, setError] = useState("");
@@ -103,15 +112,15 @@ export function RoomConfigPage() {
   }, [loadRooms]);
 
   useEffect(() => {
-    if (roomId === undefined) {
+    if (activeRoomId === undefined) {
       setConfig(undefined);
       return;
     }
-    loadConfig(roomId);
+    loadConfig(activeRoomId);
     return () => {
       configGeneration.current += 1;
     };
-  }, [roomId, loadConfig]);
+  }, [activeRoomId, loadConfig]);
 
   // The address is the panel's memory of which room it is on, so a reload and a
   // shared link both land in the same place.
@@ -120,6 +129,7 @@ export function RoomConfigPage() {
     configGeneration.current += 1;
     setConfig(undefined);
     setError("");
+    setConfirmedRoom(undefined);
     setRoomId(id);
     window.history.replaceState(null, "", roomConfigPath(id));
   }, []);
@@ -143,14 +153,14 @@ export function RoomConfigPage() {
     if (config && section) window.localStorage.setItem(sectionStorageKey(config.room.id), section);
   }, [config, section]);
 
-  const theme = config?.room.theme ?? "heroic";
+  const theme = config?.room.theme ?? "used";
   useEffect(() => {
     document.title = config ? `${config.room.name} · Room Config` : "Room Config";
   }, [config]);
 
-  useRoomWatch(roomId, () => {
+  useRoomWatch(activeRoomId, () => {
     setRevision((current) => current + 1);
-    if (roomId !== undefined) loadConfig(roomId);
+    if (activeRoomId !== undefined) loadConfig(activeRoomId);
   });
 
   /**
@@ -201,6 +211,27 @@ export function RoomConfigPage() {
           <a className="room-config-link" href="/">
             Go to The Devil’s Toys <ExternalLink size={14} />
           </a>
+        </div>
+      </main>
+    );
+
+  if (selected && activeRoomId === undefined)
+    return (
+      <main className={`room-config theme-${theme}`}>
+        <div className="room-config-empty">
+          <p className="room-config-eyebrow">Admin access</p>
+          <h1>{selected.name}</h1>
+          <p className="room-config-lede">
+            Another GM runs this room. Opening it will show private notes and material hidden from players.
+          </p>
+          <div className="room-config-privacy-actions">
+            <button type="button" onClick={() => openRoom(undefined)}>
+              Back to rooms
+            </button>
+            <button type="button" onClick={() => setConfirmedRoom(selected.id)}>
+              View private content
+            </button>
+          </div>
         </div>
       </main>
     );

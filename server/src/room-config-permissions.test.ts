@@ -126,11 +126,18 @@ describe("the role a room's own routes see", () => {
     expect(roomAccessRole(admin, otherRoom)).toBe("gm");
   });
 
-  it("treats an admin who plays in a room as its GM there too", () => {
-    // Deliberate: an admin reaches every room, and one answer that holds on
-    // every screen beats a narrower one that changes with the caller.
+  it("keeps an admin seated as a player out of configuration", () => {
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'player')").run(otherRoom, admin.id);
-    expect(roomAccessRole(admin, otherRoom)).toBe("gm");
+    expect(roomAccessRole(admin, otherRoom)).toBe("player");
+    expect(roomConfigAccess(admin, otherRoom)).toBeUndefined();
+    expect(configurableRooms(admin).some((room) => room.id === otherRoom)).toBe(false);
+  });
+
+  it("requires confirmation only outside the admin's own tables", () => {
+    db.prepare("UPDATE memberships SET account_id = ? WHERE room_id = ? AND role = 'gm'").run(admin.id, otherRoom);
+    const rooms = configurableRooms(admin);
+    expect(rooms.find((room) => room.id === otherRoom)?.requiresPrivacyScreen).toBe(false);
+    expect(rooms.find((room) => room.id === ownedRoom)?.requiresPrivacyScreen).toBe(true);
   });
 
   it("gives a player no more than their membership anywhere", () => {

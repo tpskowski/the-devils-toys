@@ -250,9 +250,7 @@ test("roll metadata respects server audiences, custom dice and fresh live delive
     window.addEventListener("devils-dice-roll", (e) => (window as any).diceEvents.push((e as CustomEvent).detail));
   });
   expect((await context.request.patch(`/api/rooms/${roomId}`, { data: { dice3dEnabled: false } })).status()).toBe(403);
-  expect((await context.request.patch(`/api/rooms/${roomId}`, { data: { dice3dTheme: "digital" } })).status()).toBe(
-    403
-  );
+  expect((await context.request.patch(`/api/rooms/${roomId}`, { data: { dice3dTheme: "grim" } })).status()).toBe(403);
   expect((await page.request.patch(`/api/rooms/${roomId}`, { data: { dice3dTheme: "unknown" } })).status()).toBe(400);
   const publicRoll = await (
     await page.request.post(`/api/rooms/${roomId}/rolls`, { data: { expression: "d100" } })
