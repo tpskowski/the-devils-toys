@@ -59,8 +59,11 @@ export function attributionLines(attribution: string): string[] {
 }
 
 /** One of them, at random. Takes its randomness so a test can pin it. */
-export function randomQuote(random: () => number = Math.random): Quote {
-  return quotes[Math.min(quotes.length - 1, Math.floor(random() * quotes.length))];
+export function randomQuote(random: () => number = Math.random, current?: Quote): Quote {
+  // Two credits can share the same passage. Skip both when refreshing it.
+  const text = current?.lines.join("\n");
+  const pool = current ? quotes.filter((quote) => quote.lines.join("\n") !== text) : quotes;
+  return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] ?? quotes[0];
 }
 
 /**

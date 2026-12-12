@@ -59,7 +59,8 @@ describe("the quotes file", () => {
   });
 
   it("holds the one the page opened with before it had a file to read", () => {
-    expect(quotes.map((quote) => quote.attribution)).toContain("Thomas Fuller");
+    const original = quotes.find((quote) => quote.lines[0].startsWith("Those who play with the devil’s toys"));
+    expect(original?.attribution).toBe("Thomas Fuller, Paraphrase of “The Witch” in The Profane State, 1642");
   });
 
   it("keeps the speaker and source beneath the quote", () => {
@@ -108,6 +109,11 @@ describe("attributionLines", () => {
 });
 
 describe("randomQuote", () => {
+  it("skips the current wording on refresh even with a different credit", () => {
+    const current = { ...quotes[0], attribution: "Another source" };
+    expect(randomQuote(() => 0, current).lines).not.toEqual(current.lines);
+  });
+
   it("reaches the first and the last, and never runs off the end", () => {
     expect(randomQuote(() => 0)).toBe(quotes[0]);
     expect(randomQuote(() => 0.999999)).toBe(quotes.at(-1));

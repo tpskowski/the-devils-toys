@@ -73,7 +73,7 @@ import type {
 import { api, ApiError } from "./api";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
 import { roomPath, roomSlugFromPath } from "./room-path";
-import { attributionLines, quoteScale, randomQuote } from "./quotes";
+import { OpeningQuote } from "./OpeningQuote";
 import { tablesAppUrl, type TablesApp } from "./tables-app";
 import { TablesAppDialog } from "./TablesAppDialog";
 import { shouldSubmitChatOnEnter } from "./chat";
@@ -315,7 +315,6 @@ function LoadingScreen({ reconnecting, onRetry }: { reconnecting: boolean; onRet
 }
 
 function AuthScreen({ mode, onSuccess }: { mode: "setup" | "login"; onSuccess: (account: Account) => void }) {
-  const [quote] = useState(randomQuote);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -341,12 +340,7 @@ function AuthScreen({ mode, onSuccess }: { mode: "setup" | "login"; onSuccess: (
     <main className="auth-screen">
       <section className="auth-quote" aria-label="Opening quote">
         <div className="lobby-copy">
-          <h2 className={`lobby-quote is-${quoteScale(quote)}`}>{quote.lines.join("\n")}</h2>
-          <p className="lobby-attribution">
-            {attributionLines(quote.attribution).map((line, index) => (
-              <span key={index}>{index === 0 ? `— ${line}` : line}</span>
-            ))}
-          </p>
+          <OpeningQuote />
         </div>
       </section>
       <section className="auth-panel">
@@ -766,22 +760,10 @@ function Lobby({
 }) {
   const joined = rooms.filter((room) => !room.archived);
   const archived = rooms.filter((room) => room.archived);
-  // Drawn once when the page is opened rather than on render, so it does not
-  // change under the reader as the room list arrives.
-  const [quote] = useState(randomQuote);
   return (
     <section className="lobby">
       <div className="lobby-copy">
-        {/* Preserve the author's line breaks and internal dialogue punctuation
-            without adding quotation marks around the whole passage. */}
-        <h2 className={`lobby-quote is-${quoteScale(quote)}`}>{quote.lines.join("\n")}</h2>
-        {/* A name on the first line, the work and the year on the second, so
-            the attribution does not run wider than the quote it sits under. */}
-        <p className="lobby-attribution">
-          {attributionLines(quote.attribution).map((line, index) => (
-            <span key={index}>{index === 0 ? `— ${line}` : line}</span>
-          ))}
-        </p>
+        <OpeningQuote />
         <section className="lobby-rooms" aria-label="Your tables">
           <p className="nav-label">Your tables</p>
           {joined.length > 0 ? (

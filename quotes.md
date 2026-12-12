@@ -2,10 +2,10 @@ When I was young, I had to choose between the life of being and the life of doin
 The Archmage, The Farthest Shore, 1972
 
 So there I was, between a rock and a hard place, when I thought "What am I doing on this side of the rock?"
-Star Commander Karra, Clan Ghost Bear
+Star Commander Karra of Clan Ghost Bear, BattleTech CCG, 1998
 
 I am Kai Allard-Liao. I am a killer of men. This pass is mine to ward.
-Kai Allard-Liao, Twycross, 3050
+Kai Allard-Liao at Twycross (3050), BattleTech: Lethal Heritage, 1990
 
 He’s going home in a shoebox!
 Thunder, Mechcommander, 1998
@@ -23,7 +23,7 @@ Let's just say God works too slowly.
 Magneto, X-Men, 2000
 
 To hell with information-ammunition is ammuniation!
-Patch McGuire, 1st Somerset Strikers
+Patch McGuire of the 1st Somerset Strikers, BattleTech CCG, 1996
 
 Only a coward feels mighty when stepping on ants.
 Apocalypse, X-Men '97, 2026
@@ -45,25 +45,25 @@ calling anyone ...
 please help ...
 This is Free Trader Beowulf ...
 Mayday ...
-Traveller, 1977
+Traveller, Original boxed set cover, 1977
 
 All dead come here. Some must have traveled with you once.
 Dhall, Planscape Torment, 1999
 
 When in doubt, have a man come through a door with a gun in his hand.
-Raymond Chandler, 1950
+Raymond Chandler, Introduction to The Simple Art of Murder, 1950
 
 The secret we should never let the gamemasters know is that they don't need any rules.
 Gary Gygax
 
 I would like the world to remember me as the guy who really enjoyed playing games and sharing his knowledge and his fun pastimes with everybody else.
-Gary Gygax
+Gary Gygax, 2004
 
 If the time ever comes when all aspects of fantasy are covered and the vast majority of its players agree on how the game should be played, D&D will have become stald and boring indeed.
-Gary Gygax, 1975
+Gary Gygax, Letter to Alarums & Excursions #2, 1975
 
 Frankly, the reason I enjoy playing in Dave Arneson's campaign is that I do NOT know his treatments of monsters and suchlike, so I must keep thinking and reasoning in order to survive.
-Gary Gygax, 1975
+Gary Gygax, Letter to Alarums & Excursions #2, 1975
 
 No character looks the same from all angles
 Deishuu Kaiki, Hanamonogatari, 2014
@@ -72,10 +72,10 @@ The fake is of far greater value. In its deliberate attempt to be real, it's mor
 Yozuru Kagenui (quoting Deishuu Kaiki), Nisemonogatari, 2012
 
 I am not a friend of justice. I am an enemy of evil.
-Senjougahara Hitagi, Monogatari
+Senjougahara Hitagi, Nisemonogatari, 2012
 
 I don't know everything, I just know what I know.
-Hanekawa Tsubasa, Monogatari
+Hanekawa Tsubasa, Bakemonogatari, 2009
 
 When the world is filled with red lights signaling danger, the world is safer than usual. But when it's filled with green lights signaling safety, it creates a place more dangerous than anywhere
 Oshino Ōgi, Kabukimonogatari, 2013
@@ -90,13 +90,13 @@ If you gaze long into an abyss, the abyss also gazes into you.
 Friedrich Nietzsche, Beyond Good and Evil, 1886
 
 Man fears the darkness, and so he scrapes away at the edges of it with fire. He creates life by diminishing the Darkness.
-Rei Ayanami, Neon Genesis Evangelion
+Rei Ayanami, Neon Genesis Evangelion, 1995
 
 What's wrong with running away from reality if it sucks?!
 Shinji Ikari, Neon Genesis Evangelion, 1996
 
 I was here once before, much younger. A child. Trying to see beyond the sky.
-Iain Banks
+Iain Banks, A Song of Stone, 1997
 
 There may be an ending, but there is no end.
 Yu Miri, Tokyo Ueno Station, 2014
@@ -106,7 +106,7 @@ Iain Banks, Descendant, 1987
 
 “Don’t you have a religion?”
 “Yes, my survival.”
-Iain Banks
+Iain M. Banks, Consider Phlebas, 1987
 
 One of the advantages of having laws is the pleasure one may take in breaking them.
 Iain Banks, The Player of Games, 1988
@@ -118,7 +118,7 @@ I've seen things you people wouldn't believe. Attack ships on fire off the shoul
 Roy Batty, Blade Runner, 1982
 
 “Well,” he sighed to no one in particular, and looked up into yet another alien sky. “Here we are again.”
-Iain Banks
+Iain M. Banks, Use of Weapons, 1990
 
 Had a slight weapons malfunction but, uh everything’s perfectly all right now. We’re fine. We’re all fine here now. Thank you. How are you?
 Han Solo, Star Wars, 1977
@@ -127,10 +127,33 @@ I have a bad feeling about this
 Luke Skywalker, Star Wars, 1977
 
 I am become death, the destroyer of worlds.
-Bhagavad Gita
+J. Robert Oppenheimer quoting Bhagavad Gita, 1965
 
 This is how liberty dies...with thunderous applause.
 Padmé Amidala, Star Wars: Revenge of the Sith, 2005
+
+Shoot, maim, kill! Is your trigger finger as itchy as mine?
+Twitch, Star Wars: Knights of the Old Republic, 2003
+
+“I say we leave him.”
+“You know, you're pretty heartless for such a pretty lady.”
+“I take it back. Let's congratulate his wife.”
+Bastila Shan & Tanis Venn, Star Wars: Knights of the Old Republic, 2003
+
+“I don't think "killee" is a word...”
+“Exclamation: Damn it, master! I am an assassination droid, not a dictionary!”
+Revan & HK-47, Star Wars: Knights of the Old Republic, 2003
+
+“Can I break his neck now master? It's been a long time fantasy of mine...”
+“Maybe later...”
+“Did you hear that meatbag? "I'LL BE BACK!"”
+HK-47 & Revan, Star Wars: Knights of the Old Republic, 2003
+
+You know the problem with the youth nowadays? They are YOUNG!
+Jolee Bindo, Star Wars: Knights of the Old Republic, 2003
+
+Suggestion: Perhaps we could dismember the organic? It would make it easier for transport to the surface.
+HK-47, Star Wars: Knights of the Old Republic, 2003
 
 I have altered the deal, pray I don’t alter it further.
 Darth Vader, The Empire Strikes Back, 1980
@@ -139,28 +162,28 @@ But I was going into Tosche Station to pick up some power converters!
 Luke Skywalker, Star Wars, 1977
 
 It's a dangerous business, Frodo, going out your door. You step onto the road, and if you don't keep your feet, there's no knowing where you might be swept off to.
-Bilbo Baggins
+Bilbo Baggins, The Lord of the Rings: The Fellowship of the Ring, 2001
 
 Home is behind, the world ahead, and there are many paths to tread through shadows to the edge of night, until the stars are all alight.
 J.R.R. Tolkien, The Lord of the Rings: The Return of the King, 2003
 
 The world is indeed full of peril and in it there are many dark places.
-J.R.R. Tolkien, The Lord of the Rings
+J.R.R. Tolkien, The Fellowship of the Ring, 1954
 
 God does not play dice
-Albert Einstein
+Albert Einstein, Paraphrase of a letter to Max Born, 1926
 
 Einstein would turn over in his grave. Not only does God play dice, the dice are loaded.
-Sid Meier's Alpha Centauri, 1999
+Chairman Sheng-ji Yang, Sid Meier's Alpha Centauri, 1999
 
 If I gotta die, rather fall into my grave gun in hand and on fire. And not drag anyone down with me.
-Cyberpunk 2077, 2020
+V, Cyberpunk 2077, 2020
 
 Make no little plans. They have no magic to stir men's blood and probably themselves will not be realized.
-Daniel Burnham
+Daniel Burnham, 1921
 
 Your lack of fear is based on your ignorance.
-Liu Cixin
+Liu Cixin, The Three-Body Problem, 2008
 
 My name is Ozymandias, king of kings:
 Look on my works, ye Mighty, and despair!
@@ -168,22 +191,22 @@ Percy Bysshe Shelley, Ozymandias, 1818
 
 “What is best in life?”
 “To crush your enemies, see them driven before you, and to hear the lamentation of their women!”
-Conan the Barbarian, 1982
+Mongol General and Conan, Conan the Barbarian, 1982
 
 None of you understand. I'm not locked up in here with YOU. You're locked up in here with ME.
-Alan Moore, Watchmen
+Alan Moore, Watchmen, 1986
 
 We have laboured long to build a heaven, only to find it populated with horrors.
-Alan Moore
+Alan Moore, Watchmen, 1986
 
 Many that live deserve death. And some that die deserve life. Can you give it to them? Then do not be too eager to deal out death in judgement. For even the very wise cannot see all ends.
-Gandalf the Grey, The Lord of the Rings
+Gandalf the Grey, The Fellowship of the Ring, 1954
 
 I sang of leaves, of leaves of gold, and leaves of gold there grew:
 Of wind I sang, a wind there came and in the branches blew.
 Beyond the Sun, beyond the Moon, the foam was on the Sea,
 And by the strand of Ilmarin there grew a Golden Tree.
-J.R.R. Tolkien, The Lord of the Rings, 1954
+J.R.R. Tolkien, The Fellowship of the Ring, 1954
 
 Let this be the hour when we draw swords together. Fell deeds awake. Now for wrath, now for ruin, and the red dawn!
 Theoden, King of Rohan, The Lord of the Rings: The Two Towers, 2002
@@ -195,13 +218,13 @@ Look to my coming at first light on the fifth day. At dawn, look to the East
 Gandalf the White, The Lord of the Rings: The Two Towers, 2002
 
 All we have to decide is what to do with the time that is given to us.
-Gandalf the Grey, The Lord of the Rings
+Gandalf the Grey, The Lord of the Rings: The Fellowship of the Ring, 2001
 
 The ground shakes, drums... drums in the deep. We cannot get out. A shadow lurks in the dark. We can not get out... they are coming.
 J.R.R. Tolkien, The Lord of the Rings: The Fellowship of the Ring, 2001
 
 I am a servant of the Secret Fire, wielder of the flame of Anor. You cannot pass! The dark fire will not avail you, flame of Udûn. Go back to the shadows! You cannot pass!
-Gandalf the Grey, The Lord of the Rings
+Gandalf the Grey, The Fellowship of the Ring, “The Bridge of Khazad-dûm”, 1954
 
 We've had one, yes. But what about second breakfast?
 Pippin Took, The Lord of the Rings: The Fellowship of the Ring, 2001
@@ -213,7 +236,7 @@ An Outside Context Problem was the sort of thing most civilisations encountered 
 Iain Banks, Excession, 1996
 
 We dance in the light of ancient mistakes
-Iain Banks
+Iain M. Banks, Paraphrase from Look to Windward, 2000
 
 The story starts with a battle that is not a battle, and ends with a game that is not a game.
 Iain Banks, The Player of Games, 1988
@@ -223,11 +246,11 @@ Iain Banks, Use of Weapons, 1990
 
 I stroke my sword and grieve over the course of the world
 singing a sorrowful song, I weep for my worthy plans.
-Cén Shēn
+Cén Shēn, Two Marching Poems, II, 757
 
 The hour for great accomplishment has come too late;
 I face the mirror and grieve to see my beard turn white.
-Cén Shēn
+Cén Shēn, Two Marching Poems, II, 757
 
 You humans have a saying. An eye for an eye; a life for a life. Well he owes me ten lives and I plan to collect.
 Garrus Vakarian, Mass Effect 2, 2010
@@ -257,34 +280,74 @@ The need to be observed and understood was once satisfied by God. Now we can imp
 Morpheus, Deus Ex, 2000
 
 See battle Boo? Run, Boo, run!
-Minsc, Baldur's Gate
+Minsc, Baldur's Gate, 1998
+
+Fool me once, shame on you. Fool me twice, watch it! I'm huge!
+Minsc, Baldur's Gate, 1998
+
+There is safety in numbers. And I'm two or three at least.
+Minsc, Baldur's Gate, 1998
+
+Ho there wanderer, stay thy course a while and indulge an old man.
+Elminster, Baldur's Gate, 1998
+
+Yes, oh omnipresent authority figure?
+Jaheira, Baldur's Gate, 1998
+
+Stay a while and listen
+Deckard Cain, Diablo, 1996
 
 No, you'll warrant no villain's exposition from me.
 Jon Irenicus, Baldur's Gate II: Shadows of Amn, 2000
+
+I won't cry for the dead! I won't! Well, maybe a little... but I will staunch the tears with righteous fury!
+Minsc, Baldur's Gate II: Shadows of Amn, 2000
+
+This is silly! Buttons are not how one escapes dungeons! I would smash the button and rain beatings liberally down on the wizard for playing such a trick!
+Minsc, Baldur's Gate II: Shadows of Amn, 2000
+
+Why do you stand for this? Why do you submit to the flesh, when death is bred in your bones?
+Jon Irenicus, Baldur's Gate II: Shadows of Amn, 2000
+
+I wonder if you are destined to be forgotten. Will your life fade in the shadow of greater beings?
+Jon Irenicus, Baldur's Gate II: Shadows of Amn, 2000
+
+“Ah, I see you still have that... rodent. Dare I ask how you have kept it hidden from our captors?”
+“Don't ask questions better left to aged sages. Boo is so quick and evasive and there is ever so much of Minsc to search, there is no hope of getting us apart!”
+Child of Bhaal & Minsc, Baldur's Gate II: Shadows of Amn, 2000
+
+He dropped to his knees to beg for mercy, which offered me height advantage as I smashed in his skull with a sledgehammer.
+Viconia, Baldur's Gate II: Shadows of Amn, 2000
+
+You know I am an intelligent sword, although I had no formal edumacation.
+Lilarcor, Baldur's Gate II: Shadows of Amn, 2000
 
 I live, I die. I LIVE AGAIN!
 Nux, Mad Max: Fury Road, 2015
 
 You dare to refuse my batchall?
-Nikolai Malthus, MechWarrior 2: 31st Century Combat, 1995
+Nikolai Malthus, BattleTech: The Animated Series, 1994
 
 It's been a long time...far too long. They've brought the war to me because they've forgotten. They've forgotten that before I became Prince of the Federated Suns, a command couch was my throne, a neurohelmet was my crown, and the battlefield was my domain. After tonight, no one will ever forget that again.
-Hanse Davion
+Hanse Davion, BattleTech: Warrior: Coupé, 1989
 
 My dear, I give you the Cappellen Confederation.
-Hanse Davion
+Hanse Davion, BattleTech: Warrior: Riposte, 1988
+
+Information is ammunition.
+Adam Steiner, BattleTech: The Animated Series, 1994
 
 To hell with information, sir, ammunition is ammunition!
-Patch McQuire, 1st Somerset Strikers
+Patch McGuire of the 1st Somerset Strikers, BattleTech CCG, 1996
 
 Reactor online,
 sensors online,
 weapons online,
 all systems nominal
-MechWarrior 2: 31st Century Combat, 1995
+Betty, MechWarrior 2: 31st Century Combat, 1995
 
 It's dangerous to go alone! Take this.
-The Legend of Zelda, 1986
+Old Man, The Legend of Zelda, 1986
 
 If you’ve got a problem with the world, change yourself. If that’s a problem, close your eyes, shut your mouth, and live like a hermit.
 Motoko Kusanagi, Ghost in the Shell: Stand Alone Complex, 2002
@@ -296,16 +359,16 @@ If you let AIs handle everything; then even the mice will outsmart you.
 Motoko Kusanagi, Ghost in the Shell: Stand Alone Complex, 2002
 
 Justice. I can't think of another word more loved by the people. It does have a nice ring to it. However, without ever exercising your own strength, you seek the death of others at the hands of someone else. Well, the justice you refer to smells pretty rotten to me.
-Balalaika, Black Lagoon
+Balalaika, Black Lagoon: The Second Barrage, 2006
 
 If you cling to life, you live in fear of death. And that fear will cloud your judgment.
-Revy, Black Lagoon
+Revy, Black Lagoon, 2006
 
 People are like dice, a certain Frenchman said that. You throw yourself in the direction of your own choosing. People are free because they can do that.
-Rokuro Okajima, Black Lagoon
+Rokuro Okajima, Black Lagoon: The Second Barrage, 2006
 
 There's a noose that hangs at the entrance to the city. It's a message to be read by all who encounter it. For the cautious, the sane - it's a warning. For the reckless, the wild at heart - an invitation they cannot refuse.
-Okajima Rokuro, Black Lagoon
+Rokuro Okajima, Black Lagoon: The Second Barrage, 2006
 
 This women deserves revenge, and we all deserve to die
 Bud, Kill Bill: Vol. 2, 2004
@@ -329,13 +392,24 @@ Those of you lucky enough to still have their lives, take them with you!
 The Bride, Kill Bill: Vol. 1, 2003
 
 Hate is a place, someone who can't take sadness goes
-Godo, Berserk
+Godo, Berserk, 1989
 
 You're right, we are mortal and fragile. But even if we are tortured or wounded, we'll fight to survive. You should feel the pain we feel and understand. I am the messenger that will deliver you to that pain and understanding.
-Guts, Berserk
+Guts, Berserk, 1989
 
 I've got until dawn to kill all of you.
-Guts, Berserk
+Guts, Berserk, 1989
+
+“How did you end up here?”
+“Well, I tried to start a revolution, but didn't print enough pamphlets so hardly anyone turned up.”
+Thor & Korg, Thor: Ragnarok, 2017
+
+“Last time we saw you, you were trying to kill everyone. What are you up to these days?”
+“It varies from moment to moment.”
+Bruce Banner & Loki, Thor: Ragnarok, 2017
+
+Hey, let's do 'Get Help'
+Thor to Loki, Thor: Ragnarok, 2017
 
 Are you Thor, the god of hammers?
 Odin, Thor: Ragnarok, 2017
@@ -351,31 +425,34 @@ Dennis, Monty Python and the Holy Grail, 1975
 
 “By what name are you known?”
 “There are some who call me... Tim?”
-Monty Python and the Holy Grail, 1975
+King Arthur and Tim the Enchanter, Monty Python and the Holy Grail, 1975
 
 We shall see how brave you are when nailed to the walls of Hoover Dam, your body facing west so you may watch your world die.
 Legate Lanius, Fallout: New Vegas, 2010
 
 I'm a person who believes in karma. Better retaliation from authorities than punishment from the gods, no?
-Anita Mui
+Attributed to Anita Mui (1963-2003)
+
+My hope is that when they feel bored and look at the stars in the sky, people will think of my name.
+Attributed to Anita Mui (1963-2003)
 
 Those who play with the devil’s toys will be brought by degrees to wield his sword.
-Thomas Fuller
+Thomas Fuller, Paraphrase of “The Witch” in The Profane State, 1642
 
 But I don't want to cure cancer. I want to turn people into dinosaurs.
 Sauron, Spider-Man and the X-Men #2, 2015
 
 Do you hear us, Olympus? We have stolen your fire, and with it, we will burn you all.
-Sentinel
+Mother Mold, House of X #4, 2019
 
 To me my X-Men!
-Professor Xavier
+Professor Xavier, New X-Men #146, 2003
 
 Scars are more vivid reminders than memories.
-Magneto
+Magneto, Magneto #13, 2014
 
 Life is the ultimate adventure, and Death, the prize that awaits us all.
-Wolverine
+Wolverine, Uncanny X-Men #172, 1983
 
 If I destroy you, what business is it of yours?
 Liu Cixin, The Dark Forest, 2008
@@ -390,13 +467,13 @@ I am Rei Ginsei, vampire hunter and killing men like you is my greatest pleasure
 Rei Ginsei, Vampire Hunter D, 1985
 
 Maps. I love maps. I love to write the stories. The other paperwork is essential, but a drag. I usually start with the maps and then do the story.
-Dave Arneson, 2009
+Dave Arneson, Interview in Kobold Quarterly #9, 2009
 
 Dungeon crawls were, I think, the easiest things to set up because all you had to do was draw a grid map and didn't have to worry about the great outdoors and setting up trees and stuff. People also couldn't go wandering off where you didn't have a map because it was solid rock.
-Dave Arneson, 2004
+Dave Arneson, GameSpy interview with Allen Rausch, 2004
 
 Some other people in my group set up rules for modern games, or even back in the age of Napoleon. We would get in these arguments, though, about historical accuracy, the latest translation of the latest book, and what was "real." Going into a fantasy world was actually again kind of a copout from my point of view.
-Dave Arneson, 2004
+Dave Arneson, GameSpy interview with Allen Rausch, 2004
 
 I'm not going there to die, I'm going there to find out if I'm really alive.
 Spike Spiegel, Cowboy Bebop, 1998
@@ -419,20 +496,17 @@ Marida Cruz, Mobile Suit Gundam: Unicorn, 2010
 I can see things the rest of you can't see now. Here, even time seems to glow.
 Marida Cruz, Mobile Suit Gundam: Unicorn, 2010
 
-It's a dangerous business, Frodo, going out your door. You step onto the road, and if you don't keep your feet, there's no knowing where you might be swept off to.
-J.R.R. Tolkien
-
 Don't Panic.
-Douglas Adams, Hitchhiker's Guide the Galaxy
+Douglas Adams, The Hitchhiker’s Guide to the Galaxy, 1979
 
 YOU CAN NOT HAVE A MEANINGFUL CAMPAIGN IF STRICT TIME RECORDS ARE NOT KEPT.
 Gary Gygax, Advanced Dungeons & Dragons Dungeon Masters Guide, 1979
 
 Space is big. You just won't believe how vastly, hugely, mind-bogglingly big it is. I mean, you may think it's a long way down the road to the chemist's, but that's just peanuts to space.
-Douglas Adams, Hitchhiker's Guide the Galaxy
+Douglas Adams, The Hitchhiker’s Guide to the Galaxy, chapter 8, 1979
 
 Meanwhile, the poor Babel fish, by effectively removing all barriers to communication between different races and cultures, has caused more and bloodier wars than anything else in the history of creation.
-Douglas Adams, Hitchhiker's Guide the Galaxy
+Douglas Adams, The Hitchhiker’s Guide to the Galaxy, 1979
 
 The story so far:
 In the beginning the Universe was created.
@@ -444,10 +518,29 @@ Elsa Korr, Jojo Rabbit, 2019
 
 “Do the interns get Glocks?”
 “No, they all share one.”
-The Life Aquatic with Steve Zissou, 2004
+Steve Zissou and Anne-Marie, The Life Aquatic with Steve Zissou, 2004
+
+Only too well. Sometimes we're allies, at others we're enemies. Occasionally, we're even lovers. The guy's a natural born lady-killer. Watch your step around him.
+Fujiko Mine, Lupin III: The Castle of Cagliostro, 1979
+
+Why, it's the way of thieves to risk their lives.
+Lupin III, Lupin III: The Castle of Cagliostro, 1979
+
+I'd rather be a pig than a fascist.
+Porco Rosso, Porco Rosso, 1992
+
+A pig that doesn't fly is just a pig.
+Porco Rosso, Porco Rosso, 1992
+
+“Captain, there's no smoking on the bridge!”
+“Oh, of course not, Shammy. I was just holding it.”
+Lieutenant Milliome and Captain Global, Super Dimensional Fortress Macross, 1982
 
 Bond, James Bond.
 James Bond, Dr. No, 1962
+
+No, Mr. Bond, I expect you to die.
+Auric Goldfinger, Goldfinger, 1964
 
 You only live twice:
 Once when you are born
@@ -490,5 +583,47 @@ The Nameless One, Planescape Torment, 1999
 Today you boys will be involved in such activities as marching, bayonet drills, grenade throwing, trench digging, map reading, gas defense, camouflage, ambush techniques, war games, firing guns and blowing stuff up.
 Captain Klenzendorf, Jojo Rabbit, 2019
 
+Last time I seen my brother. Last time I seen the sun. And just for a few hours, we was free.
+Stack, Sinners, 2025
+
+You keep dancing with the devil... one day he's gonna follow you home.
+Jedidiah, Sinners, 2025
+
+Those men lied to themselves and lied to us. They told stories of a God above and a Devil below. And lies of a dominion of man over beast and Earth.
+Remmick, Sinners, 2025
+
+You will taste the sweet pain of death. We will make beautiful music together.
+Remmick, Sinners, 2025
+
+I wasn't looking for you so I could kill you. I was just looking for someone who could see what I see, feel what I feel.
+Jobu Tupaki, Everything Everywhere All At Once, 2022
+
+Just be a rock.
+Jobu Tupaki, Everything Everywhere All At Once, 2022
+
+The universe is so much bigger than you realize.
+Jobu Tupaki, Everything Everywhere All At Once, 2022
+
+I've seen you die a thousand ways, in a thousand worlds. In every single one, you were murdered.
+Alpha Waymond, Everything Everywhere All At Once, 2022
+
+The enemy's gate is down.
+Ender Wiggin, Ender's Game, 1985
+
+My books are about killing God.
+Philip Pullman, The Sydney Morning Herald interview, 2003
+
+Good and evil are names for what people do, not for what they are.
+Mary Malone, The Amber Spyglass, 2000
+
+That is what the Church does, and every church is the same: control, destroy, obliterate every good feeling.
+Ruta Skadi, The Subtle Knife, 1997
+
+He's a-going to find the Authority and kill Him.
+Thorold, The Subtle Knife, 1997
+
+What happens when we realize that there is nothing to believe in?
+Philip Pullman, Dæmon Voices: Essays on Storytelling, 2017
+
 She begins at first with doing tricks rather strange then hurtfull: yea some of them are pretty and pleasing. But it is dangerous to gather floures that grow on the banks of the pit of hell, for fear of falling in; yea they which play with the devils rattles, will be brought by degrees to wield his sword, and from making of sport they come to doing of mischief.
-Thomas Fuller
+Thomas Fuller, “The Witch” in The Profane State, 1642

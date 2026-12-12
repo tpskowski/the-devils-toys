@@ -126,7 +126,6 @@ button:disabled {
   --muted: #aaa797;
   min-width: 0;
   display: flex;
-  align-items: center;
   padding: clamp(40px, 6vw, 96px);
   color: #ebe7dc;
   background: linear-gradient(135deg, #24241d, #10110e);
@@ -660,21 +659,46 @@ button:disabled {
   letter-spacing: -0.008em;
   max-width: 28em;
 }
-.lobby-copy > p:not(.eyebrow) {
+.opening-quote {
+  position: relative;
+  margin-bottom: 28px;
+}
+/* Center the text within the login panel while keeping the refresh control
+   anchored to the same top edge as in the lobby. */
+.auth-quote .lobby-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.auth-quote .opening-quote {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.lobby-attribution {
   color: var(--muted);
   font-size: 17px;
-  line-height: 1.55;
   max-width: 460px;
-  margin: 22px 0 28px;
-}
-/* The attribution is set over two lines — the name, then the work and the year
-   — so it stays narrower than the quote instead of trailing off past it. The
-   lines sit closer together than the leading the paragraph rule above gives
-   them, which is set for prose rather than for two halves of one credit. */
-.lobby-copy > p.lobby-attribution {
+  margin: 22px 0 0;
   display: flex;
   flex-direction: column;
   line-height: 1.35;
+}
+.quote-refresh {
+  position: absolute;
+  right: 0;
+  top: -36px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  transition: color 150ms var(--ease);
+}
+.quote-refresh:hover,
+.quote-refresh:focus-visible {
+  color: inherit;
 }
 .lobby-rooms {
   position: relative;
