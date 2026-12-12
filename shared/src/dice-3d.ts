@@ -1,5 +1,3 @@
-import type { ThemeId } from "./index.js";
-
 export const DICE_SHAPES = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30] as const;
 export type DiceShape = (typeof DICE_SHAPES)[number];
 export const STANDARD_DICE = ["d4", "d6", "d8", "d10", "d12", "d20", "d00"] as const;
@@ -30,6 +28,7 @@ export interface DiceAppearance {
   accent: string;
   finish: "matte" | "satin" | "gloss";
   texture?:
+    | `/api/theme-assets/${string}`
     | "chinese-cigarettes-v1"
     | "roanapur-1995-v1"
     | "shinji-swirl-v1"
@@ -38,7 +37,7 @@ export interface DiceAppearance {
     | "christmas-wrap-v1"
     | "first-edition-v1";
 }
-export type DiceThemeId = ThemeId | "first-edition";
+export type DiceThemeId = string;
 export interface DicePreferences {
   enabled: boolean;
   theme: DiceThemeId | "room" | "custom";
@@ -105,6 +104,7 @@ export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }>
   }
 };
 export const DICE_THEME_IDS = Object.keys(DICE_THEMES) as DiceThemeId[];
+
 export const DEFAULT_DICE_PREFERENCES: DicePreferences = {
   enabled: true,
   theme: "room",
@@ -113,10 +113,12 @@ export const DEFAULT_DICE_PREFERENCES: DicePreferences = {
 export function diceAppearance(
   preferences: DicePreferences,
   theme: DiceThemeId,
-  texturesSupported = true
+  texturesSupported = true,
+  themes = DICE_THEMES
 ): DiceAppearance {
   if (preferences.theme === "custom") return preferences.custom;
-  const { body, ink, accent, finish, texture } = DICE_THEMES[preferences.theme === "room" ? theme : preferences.theme];
+  const { body, ink, accent, finish, texture } =
+    themes[preferences.theme === "room" ? theme : preferences.theme] ?? themes[theme] ?? DICE_THEMES.grim;
   return { body, ink, accent, finish, ...(texture && texturesSupported ? { texture } : {}) };
 }
 export function contrastingDiceInk(body: string) {

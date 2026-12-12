@@ -39,11 +39,11 @@ export function Modal({
         {showEyebrow && <p className="eyebrow">The Devil’s Toys</p>}
         {titleAction ? (
           <div className="modal-title-row">
-            <h2>{title}</h2>
+            <h2 data-ui="window-title">{title}</h2>
             {titleAction}
           </div>
         ) : (
-          <h2>{title}</h2>
+          <h2 data-ui="window-title">{title}</h2>
         )}
         {headerAction ? (
           <div className="modal-header-actions">

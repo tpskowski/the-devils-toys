@@ -121,6 +121,8 @@ export function EncounterMap({
     return (
       <button
         key={combatant.id}
+        data-relation={combatant.side === "party" ? "friendly" : "hostile"}
+        data-state={holding ? "selected" : undefined}
         type="button"
         className={`encounter-map-token combat-side-${combatant.side === "party" ? "friendly" : "hostile"}${
           holding ? " encounter-map-token-carried" : ""

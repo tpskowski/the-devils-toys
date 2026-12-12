@@ -1,3 +1,4 @@
+import { meterStyle } from "./theme-state";
 import { useDialogEscape } from "./useDialogEscape";
 import type { CharacterFieldDefinition } from "@devils-toys/shared";
 import { playMeterSpin } from "./meter-spin";
@@ -112,7 +113,7 @@ export function SheetMeter({
       onCheck && canEdit && spinFrom === null && !confirming && !checking && bulletTarget === undefined
     );
     return (
-      <div className="sheet-meter-cylinder" aria-busy={spinFrom !== null}>
+      <div {...meterStyle(displayedValue, meter.max)} className="sheet-meter-cylinder" aria-busy={spinFrom !== null}>
         {soundUrl && <audio ref={audio} src={soundUrl} preload="auto" />}
         {cylinderControls && <div className="cylinder-controls folio-section-tools">{cylinderControls}</div>}
         <svg
@@ -268,6 +269,7 @@ export function SheetMeter({
   }
   return (
     <div
+      {...meterStyle(displayedValue, meter.max)}
       className={`sheet-meter sheet-meter-${meter.shape}${meter.presentation ? ` sheet-meter-${meter.presentation}` : ""}`}
     >
       {meter.presentation === "badge" && (

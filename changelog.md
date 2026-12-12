@@ -1,5 +1,7 @@
 # Changelog
 
+- **Management → Themes** lets admins preview and install room designs, dice sets, or both from the catalogue, an HTTPS URL or a local file. Alongside JSON palettes, `.devilstheme.zip` packages support scoped styles, local graphics, fonts, dice textures and selectable variants. Personal display settings and `?safeTheme=1` let each browser control custom styling. Designs load on demand and new ZIP installs can be recompiled locally after an upgrade. Safe mode preserves player simulation. Campaign imports and player invitations use protected styling.
+
 - **Room Config → Import** lets GMs import a full campaign ZIP or choose categories and individual entries, including player characters. Partial imports keep the room's books by default. The preview shows linked content, flags matching room items and updates storage estimates as you choose how to handle conflicts.
 
 - Admins playing in a room can confirm **Assume admin** in the top bar to access private content and room controls. **Return to player** restores their player view. The GM keeps their seat.

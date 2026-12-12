@@ -115,7 +115,11 @@ export function MeterCheckMessage({
         spinProgress={progress}
         highlightChamber={revealed ? result.roll : undefined}
       />
-      <div aria-live="polite" className="meter-check-outcome">
+      <div
+        aria-live="polite"
+        data-state={revealed ? (result.passed ? "success" : "failure") : "loading"}
+        className="meter-check-outcome"
+      >
         {revealed ? (
           <>
             <strong>{outcome}</strong>

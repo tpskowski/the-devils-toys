@@ -17,9 +17,6 @@ fs.mkdirSync(path.join(config.dataDir, "logs"), { recursive: true });
 
 export const db = new DatabaseSync(path.join(config.dataDir, "devils-toys.sqlite"));
 
-const themeCheckList = THEME_IDS.map((theme) => `'${theme}'`).join(",");
-const diceThemeCheckList = DICE_THEME_IDS.map((theme) => `'${theme}'`).join(",");
-
 /**
  * Every system this server has, compiled in or installed by an admin. It exists
  * so an installed system has somewhere to be recorded, and so a room can point
@@ -55,7 +52,7 @@ const roomsColumns = `
     name TEXT NOT NULL,
     slug TEXT,
     system TEXT NOT NULL REFERENCES systems(id),
-    theme TEXT NOT NULL CHECK(theme IN (${themeCheckList})),
+    theme TEXT NOT NULL REFERENCES themes(id),
     archived INTEGER NOT NULL DEFAULT 0,
     calendar_enabled INTEGER NOT NULL DEFAULT 0,
     calendar_json TEXT,
@@ -64,7 +61,7 @@ const roomsColumns = `
     show_other_room_characters INTEGER NOT NULL DEFAULT 0,
     wiki_enabled INTEGER NOT NULL DEFAULT 1,
     dice_3d_enabled INTEGER NOT NULL DEFAULT 0,
-    dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${diceThemeCheckList})),
+    dice_3d_theme TEXT NOT NULL DEFAULT 'room' REFERENCES dice_themes(id),
     created_by INTEGER NOT NULL REFERENCES accounts(id),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`;
 
@@ -212,6 +209,23 @@ function initializeDatabase() {
   );
   CREATE TABLE IF NOT EXISTS systems (${systemsColumns}
   );
+  CREATE TABLE IF NOT EXISTS theme_bundles (id TEXT PRIMARY KEY, definition TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS theme_designs (
+    theme_id TEXT PRIMARY KEY REFERENCES theme_bundles(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    compiler INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    compiled TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS theme_assets (
+    theme_id TEXT NOT NULL REFERENCES theme_bundles(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL,
+    PRIMARY KEY(hash,theme_id)
+  );
+  CREATE TABLE IF NOT EXISTS themes (id TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS dice_themes (id TEXT PRIMARY KEY);
+  INSERT OR IGNORE INTO dice_themes (id) VALUES ('room'), ${DICE_THEME_IDS.map((id) => "('" + id + "')").join(",")};
+  INSERT OR IGNORE INTO themes (id) VALUES ${THEME_IDS.map((id) => "('" + id + "')").join(",")};
   CREATE TABLE IF NOT EXISTS rooms (${roomsColumns}
   );
   CREATE TABLE IF NOT EXISTS memberships (
@@ -751,34 +765,18 @@ function initializeDatabase() {
   }
 
   /**
-   * Rebuild `rooms` when either theme CHECK is stale, when `system` still
-   * carries a CHECK, or when `system` does not point at the registry.
-   *
-   * The system constraint is dropped rather than widened. It listed the compiled
-   * systems, so every release that added one required this rebuild — and an
-   * installed system could never be listed, because its id is not known until an
-   * admin uploads it. What replaces it is a foreign key, which answers the
-   * question the CHECK could not: whether a system may be deleted.
-   *
-   * Each condition is read from the stored schema, which is what makes this
-   * idempotent — once the reference and both theme lists are current, the table
-   * is left alone.
+   * Replace the old fixed lists with registry references. Missing dice columns
+   * also require a rebuild because SQLite cannot add a non-null FK with a default.
    */
   const roomsSchema = storedSchema("rooms");
   const roomsConstrainsSystem = /CHECK\s*\(\s*system\s+IN/i.test(roomsSchema);
   const roomsReferencesSystems = /system\s+TEXT[^,]*REFERENCES\s+systems/i.test(roomsSchema);
-  const oldRoomThemeCheck = /CHECK\s*\(\s*theme\s+IN\s*\(([^)]*)\)/i.exec(roomsSchema)?.[1];
-  const oldDiceThemeCheck = /CHECK\s*\(\s*dice_3d_theme\s+IN\s*\(([^)]*)\)/i.exec(roomsSchema)?.[1];
+  const roomsReferenceThemes = /\btheme\s+TEXT[^,]*REFERENCES\s+themes/i.test(roomsSchema);
+  const roomsReferenceDice = /dice_3d_theme\s+TEXT[^,]*REFERENCES\s+dice_themes/i.test(roomsSchema);
   const retiredDice = [...retiredDiceThemes];
   if (
     roomsSchema &&
-    (roomsConstrainsSystem ||
-      !roomsReferencesSystems ||
-      [...retiredThemes.keys()].some((id) => oldRoomThemeCheck?.includes(`'${id}'`)) ||
-      retiredDice.some((id) => oldDiceThemeCheck?.includes(`'${id}'`)) ||
-      THEME_IDS.some((theme) => !oldRoomThemeCheck?.includes(`'${theme}'`)) ||
-      (hasColumn("rooms", "dice_3d_theme") &&
-        DICE_THEME_IDS.some((theme) => !oldDiceThemeCheck?.includes(`'${theme}'`))))
+    (roomsConstrainsSystem || !roomsReferencesSystems || !roomsReferenceThemes || !roomsReferenceDice)
   ) {
     const preservedColumns = [
       "id",
@@ -984,11 +982,6 @@ function initializeDatabase() {
   }
   if (!hasColumn("rooms", "dice_3d_enabled")) {
     db.exec("ALTER TABLE rooms ADD COLUMN dice_3d_enabled INTEGER NOT NULL DEFAULT 0");
-  }
-  if (!hasColumn("rooms", "dice_3d_theme")) {
-    db.exec(
-      `ALTER TABLE rooms ADD COLUMN dice_3d_theme TEXT NOT NULL DEFAULT 'room' CHECK(dice_3d_theme IN ('room', ${diceThemeCheckList}))`
-    );
   }
   db.exec(`CREATE TABLE IF NOT EXISTS dice_preferences (
   account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,

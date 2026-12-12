@@ -27,9 +27,9 @@ export function roleNotice(account: Account | undefined) {
 
 const themeKey = "devils-tables-theme";
 
-export function storedTheme(): ThemeId {
+export function storedTheme(ids: readonly string[] = THEME_IDS): ThemeId {
   const stored = localStorage.getItem(themeKey);
-  return THEME_IDS.includes(stored as ThemeId) ? (stored as ThemeId) : "grim";
+  return ids.includes(stored as ThemeId) ? (stored as ThemeId) : "grim";
 }
 
 export function storeTheme(theme: ThemeId) {

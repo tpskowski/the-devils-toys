@@ -46,6 +46,13 @@ export const config = {
    * tenant of the disk.
    */
   campaignStageTtlHours: Number(process.env.DEVILS_TOYS_CAMPAIGN_STAGE_TTL_HOURS ?? 24),
+  themeCatalogUrl:
+    process.env.DEVILS_TOYS_THEME_CATALOG_URL ??
+    "https://raw.githubusercontent.com/tpskowski/the-devils-themes/main/index.json",
+  themeSourceHosts: (process.env.DEVILS_TOYS_THEME_HOSTS ?? "raw.githubusercontent.com")
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean),
   /**
    * The menu of systems an admin can install without going looking for one.
    *

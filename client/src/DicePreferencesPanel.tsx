@@ -1,9 +1,8 @@
+import { useThemeCatalog } from "./theme-catalog";
 import { useEffect, useRef, useState } from "react";
 import {
   contrastingDiceInk,
   diceAppearance,
-  DICE_THEMES,
-  DICE_THEME_IDS,
   builtInDiceForPresentation,
   builtInDieShape,
   type DicePreferences,
@@ -27,6 +26,7 @@ export function DicePreferencesPanel({
   roomEnabled: boolean;
   presentation?: DicePresentationPolicy;
 }) {
+  const { dice } = useThemeCatalog();
   const [draft, setDraft] = useState(preferences),
     [error, setError] = useState(""),
     [saving, setSaving] = useState(false),
@@ -35,7 +35,7 @@ export function DicePreferencesPanel({
   const allowedDice = builtInDiceForPresentation(presentation);
   const demoDie = allowedDice.find((die) => die === "d20") ?? allowedDice[0];
   const demoShape = demoDie ? builtInDieShape(demoDie) : undefined;
-  const appearance = diceAppearance(draft, theme, Boolean(demoDie));
+  const appearance = diceAppearance(draft, theme, Boolean(demoDie), dice);
   const { texture, ...colors } = appearance;
   useEffect(() => {
     if (!host.current || !demoDie || !demoShape) return;
@@ -127,9 +127,9 @@ export function DicePreferencesPanel({
               onChange={(e) => setDraft({ ...draft, theme: e.target.value as DicePreferences["theme"] })}
             >
               <option value="room">Match theme</option>
-              {DICE_THEME_IDS.map((id) => (
+              {Object.keys(dice).map((id) => (
                 <option key={id} value={id}>
-                  {DICE_THEMES[id].name}
+                  {dice[id].name}
                 </option>
               ))}
               <option value="custom">Custom colors</option>

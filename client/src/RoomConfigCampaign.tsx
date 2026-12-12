@@ -295,7 +295,7 @@ export function RoomConfigCampaign({ roomId, onImported }: { roomId: number; onI
   }
 
   return (
-    <div className="campaign-panel">
+    <div data-theme-protected="" className="campaign-panel">
       {!preview && (
         <>
           <p className="campaign-lead">

@@ -821,3 +821,74 @@
     display: grid;
   }
 }
+.management-tabs {
+  overflow-x: auto;
+}
+.management-tabs button {
+  flex-shrink: 0;
+}
+.install-themes {
+  max-width: 940px;
+  padding-top: 20px;
+}
+.install-themes h3 {
+  margin-top: 36px;
+}
+.install-themes p {
+  line-height: 1.5;
+}
+.install-themes form,
+.install-theme-actions,
+.install-theme-row,
+.install-theme-sample {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.install-theme-actions label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.install-themes input {
+  min-width: 0;
+  max-width: 100%;
+}
+.install-themes form {
+  margin-top: 16px;
+}
+.install-themes input[type="url"] {
+  flex: 1 1 260px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 12px;
+}
+.install-theme-row {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.install-theme-row code {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 12px;
+  flex: 1 1 140px;
+}
+.install-theme-sample {
+  flex: 2 1 320px;
+  justify-content: space-between;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.install-theme-colors {
+  display: flex;
+}
+.install-theme-colors span {
+  width: 19px;
+  height: 24px;
+}

@@ -1,19 +1,7 @@
+import { useThemeCatalog } from "./theme-catalog";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ThemeInfo } from "./ThemeInfo";
-import {
-  DICE_THEMES,
-  DICE_THEME_IDS,
-  THEME_IDS,
-  diceAppearance,
-  DEFAULT_DICE_PREFERENCES,
-  type DiceThemeId,
-  type ThemeId
-} from "@devils-toys/shared";
-
-const diceThemeNames = Object.fromEntries(DICE_THEME_IDS.map((id) => [id, DICE_THEMES[id].name])) as Record<
-  DiceThemeId,
-  string
->;
+import { diceAppearance, DEFAULT_DICE_PREFERENCES, type DiceThemeId, type ThemeId } from "@devils-toys/shared";
 
 export function ThemePicker({
   value,
@@ -26,11 +14,13 @@ export function ThemePicker({
   texturesSupported?: boolean;
   onChange: (theme: ThemeId) => void;
 }) {
+  const { rooms, dice } = useThemeCatalog();
+  names = { ...names, ...rooms };
   return (
     <PalettePicker
       value={value}
       names={names}
-      options={THEME_IDS}
+      options={Object.keys(names)}
       onChange={onChange}
       label="Theme"
       menuLabel="Themes"
@@ -38,7 +28,7 @@ export function ThemePicker({
         <ThemeInfo
           theme={theme}
           name={names[theme]}
-          appearance={diceAppearance(DEFAULT_DICE_PREFERENCES, theme, texturesSupported)}
+          appearance={dice[theme] && diceAppearance(DEFAULT_DICE_PREFERENCES, theme, texturesSupported, dice)}
         />
       )}
     />
@@ -60,6 +50,10 @@ export function DiceThemePicker({
   texturesSupported?: boolean;
   onChange: (theme: DiceThemeId | "room") => void;
 }) {
+  const { dice } = useThemeCatalog();
+  const diceThemeNames: Record<string, string> = Object.fromEntries(
+    Object.entries(dice).map(([id, t]) => [id, t.name])
+  );
   return (
     <PalettePicker
       value={value === "custom" ? undefined : value}
@@ -67,14 +61,14 @@ export function DiceThemePicker({
       triggerLabel={triggerLabel}
       saving={saving}
       names={{ room: "Match theme", ...diceThemeNames }}
-      options={["room", ...DICE_THEME_IDS]}
+      options={["room", ...Object.keys(dice)]}
       onChange={onChange}
       label="Dice theme"
       menuLabel="Dice themes"
       palette={(theme) => (
         <ThemeInfo
           name={theme === "room" ? "Match theme" : diceThemeNames[theme]}
-          appearance={diceAppearance({ ...DEFAULT_DICE_PREFERENCES, theme }, roomTheme, texturesSupported)}
+          appearance={diceAppearance({ ...DEFAULT_DICE_PREFERENCES, theme }, roomTheme, texturesSupported, dice)}
         />
       )}
     />

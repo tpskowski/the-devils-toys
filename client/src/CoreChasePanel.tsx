@@ -169,7 +169,11 @@ export function CoreChasePanel({
       )}
       {chase && (
         <>
-          <p role="status">
+          <p
+            role="status"
+            data-turn={!chase.result ? "current" : undefined}
+            data-state={chase.result ? (chase.result === "won" ? "success" : "failure") : undefined}
+          >
             <strong>{chase.name}</strong> ·{" "}
             {chase.result
               ? chase.result === "won"
@@ -178,7 +182,12 @@ export function CoreChasePanel({
               : `${chase.turn === "action" ? "Action" : "Reaction"} Turn ${chase.actionTurn}`}
             {` · Speed ${chase.speed} · Need ${chase.filled}`}
             {chase.need !== undefined && ` of ${chase.need}`}
-            {chase.countdown !== undefined && ` · Countdown ${chase.countdown}`}
+            {chase.countdown !== undefined && (
+              <span
+                data-ui="countdown"
+                data-state={chase.countdown <= 1 ? "warning" : undefined}
+              >{` · Countdown ${chase.countdown}`}</span>
+            )}
             {chase.actionDeadline !== undefined && ` · Deadline Action Turn ${chase.actionDeadline}`}
           </p>
           {chase.rides.length > 0 && (

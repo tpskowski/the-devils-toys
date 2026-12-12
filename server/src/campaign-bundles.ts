@@ -722,6 +722,8 @@ function refuseUnresolvedEncounters(
 }
 
 export interface ReadOptions {
+  hasDiceTheme?: (id: string) => boolean;
+  hasTheme?: (id: string) => boolean;
   /** Names a campaign whose bundle carries no manifest — the uploaded filename, less its suffixes. */
   fallbackName?: string;
 }
@@ -785,7 +787,7 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
   }
   if (room.theme) room.theme = retiredThemes.get(room.theme) ?? room.theme;
   if (room.dice3dTheme && retiredDiceThemes.has(room.dice3dTheme)) room.dice3dTheme = "room";
-  if (room.theme && !(THEME_IDS as readonly string[]).includes(room.theme)) {
+  if (room.theme && !(options.hasTheme?.(room.theme) ?? (THEME_IDS as readonly string[]).includes(room.theme))) {
     warnings.push(
       `room.json names the theme "${room.theme}", which this server does not have. The room keeps its own.`
     );
@@ -795,7 +797,7 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
   if (
     room.dice3dTheme !== undefined &&
     room.dice3dTheme !== "room" &&
-    !(DICE_THEME_IDS as readonly string[]).includes(room.dice3dTheme)
+    !(options.hasDiceTheme?.(room.dice3dTheme) ?? (DICE_THEME_IDS as readonly string[]).includes(room.dice3dTheme))
   ) {
     warnings.push(
       'room.json names the dice theme "' +

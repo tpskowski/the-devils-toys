@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { BookOpen, Library, LogOut, Tags } from "lucide-react";
 import {
   THEME_IDS,
+  watchActiveTheme,
+  watchInstalledThemes,
+  type InstalledTheme,
   toTagSlug,
   type Account,
   type TableTag,
@@ -27,7 +30,20 @@ export function App() {
   // The guide has an address of its own so it can be opened in its own tab.
   const standaloneGuide = isGuidePath(window.location.pathname);
   const [view, setView] = useState<View>(standaloneGuide ? "guide" : "sets");
-  const [theme, setTheme] = useState<ThemeId>(storedTheme);
+  const [theme, setTheme] = useState<ThemeId>(() => storedTheme());
+  const [installed, setInstalled] = useState<InstalledTheme[]>([]);
+  useEffect(
+    () =>
+      watchInstalledThemes((themes) => {
+        const rooms = themes.filter((t) => t.room);
+        setInstalled(rooms);
+        setTheme(storedTheme([...THEME_IDS, ...rooms.map((t) => t.id)]));
+      }),
+    []
+  );
+  const [css, setCss] = useState("");
+  const activeTheme = account ? installed.find((t) => t.id === theme) : undefined;
+  useEffect(() => watchActiveTheme(activeTheme, setCss), [activeTheme]);
   const [vocabulary, setVocabulary] = useState<TagWithUsage[]>([]);
   const [error, setError] = useState("");
 
@@ -64,8 +80,6 @@ export function App() {
     loadVocabulary().catch((cause: Error) => setError(cause.message));
   }, [account, loadVocabulary]);
 
-  useEffect(() => storeTheme(theme), [theme]);
-
   function showTags() {
     setView("tags");
     loadVocabulary().catch((cause: Error) => setError(cause.message));
@@ -84,6 +98,7 @@ export function App() {
 
   return (
     <div className={`tables-app theme-${theme}`}>
+      <style>{css}</style>
       <header className="tables-header">
         <h1>
           <Library size={18} aria-hidden /> The Devil&rsquo;s Tables
@@ -102,10 +117,21 @@ export function App() {
         <div className="tables-account">
           <label className="tables-theme">
             <span className="nav-label">Theme</span>
-            <select value={theme} onChange={(event) => setTheme(event.target.value as ThemeId)}>
+            <select
+              value={theme}
+              onChange={(event) => {
+                setTheme(event.target.value);
+                storeTheme(event.target.value);
+              }}
+            >
               {THEME_IDS.map((entry) => (
                 <option key={entry} value={entry}>
                   {entry}
+                </option>
+              ))}
+              {installed.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
                 </option>
               ))}
             </select>

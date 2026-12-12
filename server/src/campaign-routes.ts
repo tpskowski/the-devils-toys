@@ -1,3 +1,4 @@
+import { roomThemeSchema } from "./themes.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -11,7 +12,6 @@ import { all, db } from "./db.js";
 import { hasSystem, systemOrThrow } from "./systems.js";
 import { isSystemOffered } from "./system-registry.js";
 import { logger } from "./logger.js";
-import { THEME_IDS, type ThemeId } from "@devils-toys/shared";
 import { ANY_SYSTEM, type Campaign } from "./campaign-bundles.js";
 import { campaignParts, selectCampaign } from "./campaign-selection.js";
 import {
@@ -314,11 +314,8 @@ campaignRouter.post(
         return res.status(409).json({ error: `${systemOrThrow(system).name} is retired and cannot take new rooms.` });
 
       const name = (campaign.room.name ?? campaign.manifest.name).slice(0, 80);
-      // Resolved once, and validated rather than asserted. The row and the
-      // response have to be told the same thing, and `as ThemeId` asserted a
-      // string the reader had already been asked to drop.
       const themeAsked = campaign.room.theme ?? systemOrThrow(system).defaultTheme;
-      const theme = ((THEME_IDS as readonly string[]).includes(themeAsked) ? themeAsked : "grim") as ThemeId;
+      const theme = roomThemeSchema.safeParse(themeAsked).success ? themeAsked : "grim";
 
       let roomId: number;
       try {

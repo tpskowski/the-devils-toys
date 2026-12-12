@@ -1,4 +1,6 @@
-import { StrictMode, Suspense, lazy } from "react";
+import { watchInstalledThemes, type InstalledTheme } from "@devils-toys/shared";
+import { ThemeCatalog } from "./theme-catalog";
+import { StrictMode, Suspense, lazy, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { PasswordResetScreen } from "./PasswordResetScreen";
 import { App } from "./App";
@@ -39,6 +41,17 @@ const RoomConfigPage = lazy(() => import("./RoomConfigPage").then((module) => ({
 // out too and only fetched at their own address.
 const HelpPage = lazy(() => import("./HelpPage").then((module) => ({ default: module.HelpPage })));
 
+// Standalone windows do not mount App, which normally loads the palettes.
+function StandaloneThemes() {
+  const [themes, setThemes] = useState<InstalledTheme[]>([]);
+  useEffect(() => watchInstalledThemes(setThemes), []);
+  return (
+    <ThemeCatalog.Provider value={themes}>
+      <Entry />
+    </ThemeCatalog.Provider>
+  );
+}
+
 function Entry() {
   if (window.location.pathname === "/reset-password") return <PasswordResetScreen />;
   if (isHelpPath(window.location.pathname))
@@ -59,6 +72,6 @@ function Entry() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Entry />
+    {rulesSystem || isRoomConfigPath(window.location.pathname) ? <StandaloneThemes /> : <Entry />}
   </StrictMode>
 );

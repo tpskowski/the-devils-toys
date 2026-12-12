@@ -1,6 +1,8 @@
+import { previewAsset } from "./theme-preview.js";
 import express from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { installedThemes, installedDesign } from "./themes.js";
 import { THEME_IDS, type AccountRole } from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
 import { clearSession, createSession, requireAuth } from "./auth.js";
@@ -77,8 +79,49 @@ const systemStatus = ({
   traits: itemTraitsFor(id)
 });
 
+sessionRouter.get("/theme-assets/:hash", requireAuth, (req: AuthedRequest, res) => {
+  const hash = String(req.params.hash);
+  if (!/^[a-f0-9]{64}$/.test(hash)) return res.sendStatus(404);
+  const stored = one<{ mime: string; bytes: Uint8Array }>(
+    "SELECT mime, bytes FROM theme_assets WHERE hash=? LIMIT 1",
+    hash
+  );
+  const asset = stored ?? (req.account?.isAdmin ? previewAsset(req.account.id, hash) : undefined);
+  if (!asset) return res.sendStatus(404);
+  res
+    .set({
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Cache-Control": stored ? "private, max-age=31536000, immutable" : "no-store"
+    })
+    .type(asset.mime)
+    .send(Buffer.from(asset.bytes));
+});
+
+sessionRouter.get("/themes/:id/design/:hash/:compiler", requireAuth, (req, res) => {
+  const { id, hash, compiler } = req.params;
+  if (
+    typeof id !== "string" ||
+    typeof hash !== "string" ||
+    typeof compiler !== "string" ||
+    !/^[a-f0-9]{64}$/.test(hash) ||
+    !/^\d+$/.test(compiler)
+  )
+    return res.sendStatus(404);
+  const design = installedDesign(id, hash, Number(compiler));
+  if (design === null)
+    return res.status(422).json({ error: "This design is incompatible with the current theme compiler." });
+  if (!design) return res.sendStatus(404);
+  return res.set("Cache-Control", "private, max-age=31536000, immutable").json(design);
+});
+
+// Both applications can refresh palettes without loading the system catalogues.
+sessionRouter.get("/themes", (_req, res) => res.json(installedThemes()));
+
 sessionRouter.get("/status", (_req, res) => {
   const count = one<{ count: number }>("SELECT COUNT(*) AS count FROM accounts")?.count ?? 0;
+  const palettes = installedThemes();
   res.json({
     initialized: count > 0,
     // Only what a new room may be made on. A retired system keeps its rooms
@@ -86,7 +129,8 @@ sessionRouter.get("/status", (_req, res) => {
     systems: offeredSystems().map(systemStatus),
     // Existing rooms still need the metadata of retired systems.
     roomSystems: allSystems().map(systemStatus),
-    themes: THEME_IDS
+    themes: [...THEME_IDS, ...palettes.filter((t) => t.room).map((theme) => theme.id)],
+    installedThemes: palettes
   });
 });
 

@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "minApi": 1,
+  "id": "installed-instrument",
+  "name": "Instrument test",
+  "version": "1.0",
+  "author": "Toys test fixture",
+  "description": "Visual regression sample",
+  "room": {
+    "scheme": "dark",
+    "colors": {
+      "bg": "#10202b",
+      "surface": "#192f3d",
+      "rail": "#09151f",
+      "text": "#edf5ef",
+      "muted": "#b3c6ca",
+      "line": "#466171",
+      "accent": "#f5b66b",
+      "accent-soft": "#5a4232",
+      "button-text": "#15212d",
+      "friendly": "#83dfc2",
+      "hostile": "#ffa799",
+      "dice-match-1": "#ffa799",
+      "dice-match-2": "#83dfc2",
+      "dice-match-3": "#f5cf92",
+      "dice-match-4": "#cabefa"
+    }
+  },
+  "dice": {
+    "body": "#f5b66b",
+    "ink": "#10202b",
+    "accent": "#2b5562",
+    "finish": "satin",
+    "texture": "tile.png"
+  },
+  "assets": [
+    {
+      "path": "readout.woff2",
+      "license": "OFL-1.1",
+      "credit": "DM Mono, Google Inc."
+    },
+    {
+      "path": "pointer.png"
+    },
+    {
+      "path": "tile.png"
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Readout",
+      "path": "readout.woff2",
+      "fallback": "monospace"
+    }
+  ],
+  "typography": {
+    "heading": "Readout",
+    "numeric": "Readout",
+    "dice-result": "Readout"
+  },
+  "stylesheets": ["theme.css"],
+  "effects": {
+    "segments": 12,
+    "scanlines": 0.04,
+    "pulse": "#ffc581",
+    "corners": "cut"
+  },
+  "variants": [
+    {
+      "id": "orchid",
+      "name": "Orchid",
+      "colors": {
+        "accent": "#d9a8f8",
+        "surface": "#31283c",
+        "bg": "#211933"
+      },
+      "effects": {
+        "corners": "round",
+        "scanlines": 0
+      }
+    }
+  ]
+}

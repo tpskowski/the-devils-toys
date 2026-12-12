@@ -12,7 +12,7 @@ import {
   DICE_DECAL_OFFSET,
   DICE_DECALS
 } from "./chinese-cigarettes-layout";
-import type { BuiltInDie, DiceAppearance } from "@devils-toys/shared";
+import { themeSafeMode, type BuiltInDie, type DiceAppearance } from "@devils-toys/shared";
 
 export const firstEditionColors: Record<BuiltInDie, string> = {
   d3: "#df8fa2",
@@ -53,7 +53,13 @@ export function usesProjectedTexture(texture: DiceAppearance["texture"]) {
 }
 
 const standardPreviewTile = CIGARETTE_NUMERALS.indexOf("20");
+export function packagedTexture(value: DiceAppearance["texture"]) {
+  return !themeSafeMode() && value && /^\/api\/theme-assets\/[a-f0-9]{64}$/.test(value) ? value : undefined;
+}
+
 export function diceTexturePreviewStyle(texture: DiceAppearance["texture"]) {
+  if (packagedTexture(texture))
+    return { backgroundImage: 'url("' + texture + '")', backgroundSize: "cover", color: "inherit" };
   const previewTile = usesProjectedTexture(texture) ? DICE_SWATCH_TILE + 1 : standardPreviewTile;
   const url = texture && diceAtlasUrls[texture];
   if (url)

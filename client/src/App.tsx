@@ -1,9 +1,14 @@
+import { canonicalRoomHref } from "./theme-location";
+import { ThemeStyles, ThemeOptions, ThemeCredits } from "./ThemeDesign";
+import { ThemeCatalog } from "./theme-catalog";
+import { THEME_IDS, watchInstalledThemes, handleThemeEvent, type InstalledTheme } from "@devils-toys/shared";
 import { DccAttackActions } from "./DccWeaponAttack";
 import { useDialogEscape } from "./useDialogEscape";
 import { ChristmasLights } from "./ChristmasLights";
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -149,6 +154,7 @@ interface Status {
   systems: SystemStatus[];
   roomSystems: SystemStatus[];
   themes: ThemeId[];
+  installedThemes: InstalledTheme[];
 }
 
 interface RoomDetail {
@@ -205,6 +211,20 @@ export function App() {
   const [account, setAccount] = useState<Account>();
   const [loading, setLoading] = useState(true);
   const [previewError, setPreviewError] = useState<string>();
+  useEffect(() => {
+    if (!account || !status) return;
+    return watchInstalledThemes((installedThemes) => {
+      setStatus((current) =>
+        current === status
+          ? {
+              ...current,
+              installedThemes,
+              themes: [...THEME_IDS, ...installedThemes.filter((t) => t.room).map((t) => t.id)]
+            }
+          : current
+      );
+    }, status.installedThemes);
+  }, [account, status]);
   const [startupRetry, setStartupRetry] = useState(0);
   const [reconnecting, setReconnecting] = useState(false);
 
@@ -287,15 +307,17 @@ export function App() {
     );
   if (!account) return <AuthScreen mode="login" onSuccess={setAccount} />;
   return (
-    <Workspace
-      account={account}
-      status={status}
-      onSystemsChanged={refreshStatus}
-      onLogout={async () => {
-        await api("/api/logout", { method: "POST" });
-        setAccount(undefined);
-      }}
-    />
+    <ThemeCatalog.Provider value={status.installedThemes ?? []}>
+      <Workspace
+        account={account}
+        status={status}
+        onSystemsChanged={refreshStatus}
+        onLogout={async () => {
+          await api("/api/logout", { method: "POST" });
+          setAccount(undefined);
+        }}
+      />
+    </ThemeCatalog.Provider>
   );
 }
 
@@ -428,8 +450,11 @@ function Workspace({
       if (generation !== roomListGeneration.current) return;
       const legacyRoom = legacyId && next.find((room) => room.id === Number(legacyId));
       const canonical = preview ? playerPreviewUrl(next[0], preview.player) : legacyRoom && roomPath(legacyRoom);
-      if (canonical && canonical !== window.location.pathname + window.location.search)
-        window.history.replaceState(null, "", canonical + window.location.hash);
+      if (canonical) {
+        const href = canonicalRoomHref(canonical);
+        if (href !== window.location.pathname + window.location.search + window.location.hash)
+          window.history.replaceState(null, "", href);
+      }
       setRooms(next);
       setRoomsError("");
     } catch (cause) {
@@ -469,8 +494,8 @@ function Workspace({
   // Read on render rather than in an effect so opening a room never shows one
   // theme before settling on another.
   const personalTheme = useMemo(
-    () => readPersonalThemeForRole(active?.role, browserStorage, active?.id),
-    [active?.id, active?.role, themeChoiceRevision]
+    () => readPersonalThemeForRole(active?.role, browserStorage, active?.id, status.themes),
+    [active?.id, active?.role, themeChoiceRevision, status.themes]
   );
   const displayedTheme = roomThemePreview ?? effectiveTheme(active?.theme, personalTheme);
   const activeRoomId = active?.id;
@@ -496,8 +521,11 @@ function Workspace({
   }
   return (
     <main
-      className={`workspace theme-${displayedTheme}${railCollapsed ? " rail-collapsed" : ""}${autoClosingRail ? " rail-auto-closing" : ""}`}
+      data-ui="application"
+      data-theme-protected={managementOpen ? "" : undefined}
+      className={`workspace theme-${managementOpen ? "used" : displayedTheme}${railCollapsed ? " rail-collapsed" : ""}${autoClosingRail ? " rail-auto-closing" : ""}`}
     >
+      <ThemeStyles active={managementOpen ? "used" : displayedTheme} />
       {displayedTheme === "christmas-town" && <ChristmasLights />}
       <aside className={`rail ${menuOpen ? "rail-open" : ""}`}>
         <a className="brand" href="/" aria-label="The Devil's Toys home">
@@ -893,6 +921,7 @@ function TableRoom({
   const [diceInitialSave, setDiceInitialSave] = useState<SaveRollSetup>();
   const [diceInitialTarget, setDiceInitialTarget] = useState<CoreAttackTarget>();
   const [diceSupporting, setDiceSupporting] = useState<CoreSupportingRollSource>();
+  const installedThemes = useContext(ThemeCatalog);
   const [dicePreferences, setDicePreferences] = useState<DicePreferences>();
   useEffect(() => {
     let stopped = false;
@@ -911,7 +940,7 @@ function TableRoom({
       stopped = true;
       window.removeEventListener("focus", refresh);
     };
-  }, [accountId]);
+  }, [accountId, installedThemes]);
   const [charactersOpen, setCharactersOpen] = useState(false);
   const [characterToOpen, setCharacterToOpen] = useState<number>();
   const [charactersRevision, setCharactersRevision] = useState(0);
@@ -963,6 +992,7 @@ function TableRoom({
   /** The tracker sits above chat; collapsing it leaves only its header. */
   const [trackerOpen, setTrackerOpen] = useState(true);
 
+  const [connection, setConnection] = useState<"loading" | "success" | "warning">("loading");
   const socketRef = useRef<WebSocket | null>(null);
   const preview = previewSelection();
   const previewing = Boolean(preview);
@@ -1285,6 +1315,8 @@ function TableRoom({
       const socket = new WebSocket(`${protocol}//${location.host}/ws`);
       socketRef.current = socket;
       socket.onopen = () => {
+        if (stopped) return;
+        setConnection("success");
         socket.send(JSON.stringify({ type: "join", roomId: room.id }));
         refreshPendingRolls();
         setMapNotationSyncRevision((current) => current + 1);
@@ -1292,6 +1324,7 @@ function TableRoom({
       socket.onmessage = (event) => {
         if (stopped) return;
         const data = JSON.parse(event.data);
+        if (handleThemeEvent(data.type)) return;
         // Drop all previously loaded room state, including private rolls and hidden media,
         // when a handoff changes the seat or a reconnect finds it gone.
         if (data.type === "room-access-removed" || (data.type === "presence" && data.role && data.role !== room.role))
@@ -1374,7 +1407,10 @@ function TableRoom({
         }
       };
       socket.onclose = () => {
-        if (!stopped) retry = window.setTimeout(connect, 1500);
+        if (!stopped) {
+          setConnection("warning");
+          retry = window.setTimeout(connect, 1500);
+        }
       };
     };
     connect();
@@ -1454,7 +1490,7 @@ function TableRoom({
       />
       <header className="table-header">
         <div>
-          <p className="eyebrow">
+          <p className="eyebrow" data-ui="connection" data-state={preview ? undefined : connection}>
             {room.system} ·{" "}
             {preview
               ? "Player · Read-only"
@@ -1469,6 +1505,7 @@ function TableRoom({
         <div className="header-actions">
           {isAdmin && !preview && (room.role === "player" || room.assumedAdmin) && (
             <button
+              data-theme-protected=""
               className={`secondary-button simulation-action admin-access-action${room.assumedAdmin ? " simulation-stop" : ""}`}
               disabled={changingAccess}
               title={room.assumedAdmin ? "Return to player" : "Assume admin"}
@@ -1501,7 +1538,12 @@ function TableRoom({
             </a>
           )}
           {detail.room.role === "gm" && (
-            <button className="icon-button invite-player-button" onClick={onCreatePlayer} title="Create player">
+            <button
+              data-theme-protected=""
+              className="icon-button invite-player-button"
+              onClick={onCreatePlayer}
+              title="Create player"
+            >
               <UserPlus />
             </button>
           )}
@@ -1542,11 +1584,21 @@ function TableRoom({
             </button>
           )}
           {detail.room.role === "gm" ? (
-            <button className="icon-button" onClick={() => setSettingsOpen(true)} title="Room settings">
+            <button
+              data-theme-protected=""
+              className="icon-button"
+              onClick={() => setSettingsOpen(true)}
+              title="Room settings"
+            >
               <Settings2 />
             </button>
           ) : (
-            <button className="icon-button" onClick={() => setAppearanceOpen(true)} title="Your view">
+            <button
+              data-theme-protected=""
+              className="icon-button"
+              onClick={() => setAppearanceOpen(true)}
+              title="Your view"
+            >
               <Settings2 />
             </button>
           )}
@@ -1771,7 +1823,7 @@ function TableRoom({
             setAccessError("");
           }}
         >
-          <div className="stack-form">
+          <div data-theme-protected="" className="stack-form">
             {confirmAdmin && (
               <>
                 <p>
@@ -2208,6 +2260,8 @@ function Chat({
         )}
         {messages.map((message) => (
           <article
+            data-ui="chat-message"
+            data-kind={message.kind}
             className={`message message-${message.kind}${message.private ? " message-private" : ""}`}
             id={`chat-${message.private ? "private" : "public"}-${message.id}`}
             key={`${message.private ? "private" : "public"}-${message.id}`}
@@ -2560,7 +2614,7 @@ function CreateRoom({
   );
 }
 
-function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void }) {
+export function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void }) {
   const [invitations, setInvitations] = useState<ManagedInvitation[]>([]);
   const [createdLink, setCreatedLink] = useState("");
   const [error, setError] = useState("");
@@ -2607,7 +2661,7 @@ function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void
 
   return (
     <Modal title="Invite a player" onClose={onClose}>
-      <form className="stack-form" onSubmit={submit}>
+      <form data-theme-protected="" className="stack-form" onSubmit={submit}>
         <p className="modal-intro">
           Create a private, single-use link. The player chooses their own password when they join this room.
         </p>
@@ -2757,6 +2811,7 @@ export function RoomSettings({
             }}
           />
         </div>
+        <ThemeOptions id={theme} />
         {dice3dEnabled && (
           <div className="theme-field dice-theme-field room-dice-theme">
             <span>Dice theme</span>
@@ -2922,6 +2977,7 @@ function DocumentModal({ name, onClose }: { name: string; onClose: () => void })
   return (
     <Modal title={name[0].toUpperCase() + name.slice(1)} onClose={onClose} wide>
       <div className="markdown project-document">
+        {name === "credits" && <ThemeCredits />}
         <RulesMarkdown markdown={content} idPrefix={`project-${name}`} />
       </div>
     </Modal>
@@ -2959,7 +3015,7 @@ function Modal({
       >
         <header>
           <p className="eyebrow">The Devil’s Toys</p>
-          <h2>{title}</h2>
+          <h2 data-ui="window-title">{title}</h2>
           <button onClick={onClose} aria-label="Close">
             <X />
           </button>

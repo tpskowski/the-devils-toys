@@ -1,5 +1,7 @@
+import { ThemesManagement } from "./ThemesManagement";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
+  Palette,
   Boxes,
   Check,
   ContactRound,
@@ -68,7 +70,7 @@ interface ManagementData {
   characters: ManagedCharacter[];
 }
 
-type Section = "rooms" | "players" | "characters" | "systems";
+type Section = "rooms" | "players" | "characters" | "systems" | "themes";
 
 export function ManagementWorkspace({
   onSystemsChanged,
@@ -167,6 +169,11 @@ export function ManagementWorkspace({
             <Boxes size={17} /> Systems <span>{data?.systems.length ?? 0}</span>
           </button>
         )}
+        {data?.viewerRole === "admin" && (
+          <button className={section === "themes" ? "active" : ""} onClick={() => setSection("themes")}>
+            <Palette size={17} /> Themes
+          </button>
+        )}
       </nav>
 
       {(error || notice) && (
@@ -177,6 +184,8 @@ export function ManagementWorkspace({
 
       {!data ? (
         <div className="management-loading">Opening the company ledger…</div>
+      ) : section === "themes" && data.viewerRole === "admin" ? (
+        <ThemesManagement refresh={onSystemsChanged} />
       ) : section === "systems" ? (
         <SystemsManagement onSystemsChanged={onSystemsChanged} />
       ) : section === "rooms" ? (
