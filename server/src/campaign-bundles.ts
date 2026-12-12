@@ -372,6 +372,10 @@ export interface CampaignPlaylist {
   tracks: string[];
 }
 
+export function tableImportWarning(count: number) {
+  return `${count} table set${count === 1 ? "" : "s"} would be added to this server's table catalogue, which every room can read.`;
+}
+
 export interface Campaign {
   manifest: CampaignManifest;
   /** What was assumed rather than read, so a preview can say so out loud. */
@@ -846,10 +850,7 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
         json: fs.readFileSync(path.join(directory, relative), "utf8")
       };
     });
-  if (tables.length)
-    warnings.push(
-      `${tables.length} table set${tables.length === 1 ? "" : "s"} would be added to this server's table catalogue, which every room can read.`
-    );
+  if (tables.length) warnings.push(tableImportWarning(tables.length));
 
   const items = exists(directory, "items/index.json")
     ? readJsonFile(directory, "items/index.json", itemsSchema, "the item list")

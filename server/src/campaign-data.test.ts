@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import { applyCampaign, type ApplyOptions } from "./campaign-apply.js";
+import { campaignPreview } from "./campaign-routes.js";
 import { digestOf } from "./campaign-ledger.js";
 import { stageCampaignArchive, type StagedCampaign } from "./campaign-staging.js";
 import { config } from "./config.js";
@@ -219,6 +220,46 @@ describe("the room's cast", () => {
 });
 
 describe("the room's gear", () => {
+  it.each(["skip", "replace", "add"] as const)(
+    "previews a room item collision and honours %s for Wiki links",
+    (policy) => {
+      const gear = { listKey, name: "Travel kit", spec: "small", key: "kit" };
+      apply({ "items/index.json": { added: [{ ...gear, cost: "local" }] } });
+      const staged = stage({
+        "items/index.json": { added: [{ ...gear, cost: "incoming" }] },
+        "wiki/travel.md": ':item[Kit]{path="items/index.json#kit"}'
+      });
+      expect(campaignPreview(staged.campaign, staged.record.token, roomId).kinds).toContainEqual({
+        kind: "items",
+        new: 0,
+        conflict: 1
+      });
+      const result = applyCampaign(staged.directory, staged.campaign, roomId, ACCOUNT, {
+        policy,
+        takeRoomSettings: false
+      });
+      expect(result.items).toEqual({
+        added: Number(policy === "add"),
+        replaced: Number(policy === "replace"),
+        skipped: Number(policy === "skip"),
+        unchanged: 0
+      });
+      const rows = all<{ item_json: string }>(
+        "SELECT item_json FROM room_items WHERE room_id = ? ORDER BY id",
+        roomId
+      ).map((row) => JSON.parse(row.item_json));
+      expect(rows).toHaveLength(policy === "add" ? 2 : 1);
+      expect(rows[0].cost).toBe(policy === "replace" ? "incoming" : "local");
+      if (policy === "add") expect(rows[1]).toMatchObject({ name: "Travel kit (2)", cost: "incoming" });
+      expect(
+        one(
+          "SELECT item_id FROM wiki_mentions JOIN wiki_pages ON wiki_pages.id = wiki_mentions.page_id WHERE wiki_pages.room_id = ?",
+          roomId
+        )
+      ).toEqual({ item_id: rows.at(-1).id });
+    }
+  );
+
   it("mints an added item against the room that will hold it", () => {
     const result = apply({
       "items/index.json": { added: [{ listKey, name: "Serpent Blade", spec: "d8", cost: "20gp" }] }
@@ -522,11 +563,6 @@ describe("a portrait is a reference, not a path", () => {
     ).toThrow(/names "maps\/keep\.png", which the bundle does not contain/);
   });
 
-  /**
-   * A portrait is moved before the transaction opens, which is before anything
-   * knows whether its wearer will be written. One whose wearer the system cannot
-   * hold must not be left behind in uploads.
-   */
   it("leaves no file behind when its wearer could not land", () => {
     const uploads = path.join(config.dataDir, "uploads");
     const before = fs.readdirSync(uploads).length;
@@ -537,6 +573,7 @@ describe("a portrait is a reference, not a path", () => {
     });
 
     expect(result.group.skipped).toBe(1);
+    expect(result.bytes).toBe(0);
     expect(all("SELECT id FROM group_assets WHERE room_id = ?", roomId)).toHaveLength(0);
     expect(fs.readdirSync(uploads).length).toBe(before);
   });

@@ -1,5 +1,7 @@
 # Changelog
 
+- **Room Config → Import** lets GMs import a full campaign ZIP or choose categories and individual entries, including player characters. Partial imports keep the room's books by default. The preview shows linked content, flags matching room items and updates storage estimates as you choose how to handle conflicts.
+
 - Admins playing in a room can confirm **Assume admin** in the top bar to access private content and room controls. **Return to player** restores their player view. The GM keeps their seat.
 
 - Any account can join a room as a player. Room Config warns admins before opening another GM's content. Management hides other rooms' characters by default for admins and limits GMs to their own rooms.

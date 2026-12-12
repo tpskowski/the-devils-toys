@@ -96,8 +96,8 @@ export function sectionsFor(room: ConfigurableRoom): RoomConfigSection[] {
   // adjusting it.
   sections.push({
     id: "campaign",
-    label: "Campaign",
-    hint: "Import a prepared campaign, or export this room as one",
+    label: "Import",
+    hint: "Import a full campaign or selected parts, or export this room",
     enabled: true
   });
   return sections;

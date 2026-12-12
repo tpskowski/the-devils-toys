@@ -13,13 +13,23 @@ import { isSystemOffered } from "./system-registry.js";
 import { logger } from "./logger.js";
 import { THEME_IDS, type ThemeId } from "@devils-toys/shared";
 import { ANY_SYSTEM, type Campaign } from "./campaign-bundles.js";
-import { applyCampaign, campaignWikiFolderPaths, importedCharacterPaths, incomingBytes } from "./campaign-apply.js";
+import { campaignParts, selectCampaign } from "./campaign-selection.js";
+import {
+  applyCampaign,
+  campaignWikiFolderPaths,
+  checkRoomCharacters,
+  existingItemIds,
+  importedCharacterPaths,
+  incomingBytes
+} from "./campaign-apply.js";
+import { roomItemId } from "./room-items.js";
 import { exportRoomCampaign } from "./campaign-export.js";
 import { previousImport, type PreviousImport } from "./campaign-ledger.js";
 import {
   discardStage,
   expandCampaignArchive,
   stageCampaignArchive,
+  stagedFiles,
   stagedCampaign,
   stagedRecordFor
 } from "./campaign-staging.js";
@@ -89,6 +99,7 @@ interface KindCount {
 }
 
 export interface CampaignPreview {
+  parts: ReturnType<typeof campaignParts>;
   rules?: ReturnType<typeof campaignRulesPreview>;
   assetProfileError?: string;
   token: string;
@@ -96,7 +107,7 @@ export interface CampaignPreview {
   /** `exact` when the room runs what the campaign names; `agnostic` when it names none. */
   systemMatch: "exact" | "agnostic";
   overview: string;
-  bytes: { incoming: number; remaining: number };
+  bytes: { incoming: number; remaining: number; byPolicy: ReturnType<typeof incomingBytes> };
   kinds: KindCount[];
   wiki?: { pages: number; folders: number };
   /** Whether the bundle carries a calendar, which is taken only if asked for. */
@@ -183,14 +194,17 @@ function countKinds(campaign: Campaign, roomId: number): KindCount[] {
   );
   for (const encounter of campaign.encounters) count("encounters", fights.has(encounter.name.toLocaleLowerCase()));
 
-  // Gear, hirelings, shared property, and debts are added rather than matched:
-  // nothing about them carries an identity a re-import could recognise, which is
-  // what the ledger is for. Until then they are honestly reported as additions.
+  const itemIds = existingItemIds(roomId);
+  for (const item of campaign.items.added) {
+    const id = roomItemId(roomId, item.name, item.spec);
+    count("items", itemIds.has(id));
+    itemIds.add(id);
+  }
+  for (const _id of campaign.items.retired) count("items", false);
   const add = (kind: string, many: number) => {
     if (many) counts.set(kind, { kind, new: many, conflict: 0 });
   };
   add("tables", campaign.tables.length);
-  add("items", campaign.items.added.length + campaign.items.retired.length);
   add("hirelings", campaign.hirelings.length);
   add("assets", campaign.assets.length);
   add("obligations", campaign.obligations.length);
@@ -203,15 +217,18 @@ export function campaignPreview(campaign: Campaign, token: string, roomId: numbe
   const rules = campaignRulesPreview(campaign, roomId);
   const wiki = { pages: campaign.wiki.pages.length, folders: campaignWikiFolderPaths(campaign.wiki).size };
   let assetProfileError: string | undefined;
-  if (!rules) {
+  let configuration: ReturnType<typeof planCampaignConfiguration>;
+  if (!rules?.error) {
     try {
-      planCampaignConfiguration(campaign, roomId);
+      configuration = planCampaignConfiguration(campaign, roomId);
     } catch (error) {
       assetProfileError = (error as Error).message;
     }
   }
+  const byPolicy = incomingBytes(campaign, roomId, stagedFiles(token), configuration);
   return {
     token,
+    parts: campaignParts(campaign),
     campaign: {
       campaignId: campaign.manifest.campaignId,
       name: campaign.manifest.name,
@@ -226,7 +243,8 @@ export function campaignPreview(campaign: Campaign, token: string, roomId: numbe
       // Portraits included, because the import counts them against the same
       // allowance. A preview that leaves them out is a preview that can say a
       // campaign fits and then refuse it.
-      incoming: incomingBytes(campaign),
+      incoming: byPolicy.skip,
+      byPolicy,
       remaining: Math.max(0, config.uploadLimitMb * 1024 * 1024 - storedUploadBytes())
     },
     kinds: countKinds(campaign, roomId),
@@ -442,6 +460,33 @@ campaignRouter.get("/rooms/:roomId/campaign/:token", requireAuth, (req: AuthedRe
   res.json(campaignPreview(staged.campaign, staged.record.token, roomId));
 });
 
+const selectionSchema = z.array(z.string().min(1)).min(1);
+
+function roomSelection(campaign: Campaign, selection: string[], roomId: number) {
+  const plan = selectCampaign(campaign, selection);
+  checkRoomCharacters(plan.campaign, roomId, campaign.room.systemConfiguration);
+  return plan;
+}
+
+campaignRouter.post(
+  "/rooms/:roomId/campaign/:token/review",
+  requireAuth,
+  (req: AuthedRequest, res: express.Response) => {
+    const roomId = requireRoomConfig(req, res);
+    if (!roomId) return;
+    const parsed = selectionSchema.safeParse(req.body?.selection);
+    if (!parsed.success) return res.status(400).json({ error: "Choose at least one part to import." });
+    try {
+      const staged = stagedCampaign(String(req.params.token), roomId);
+      if (!staged) return res.status(404).json({ error: "That upload has expired. Upload the campaign again." });
+      const { campaign, parts, required } = roomSelection(staged.campaign, parsed.data, roomId);
+      res.json({ ...campaignPreview(campaign, staged.record.token, roomId), parts, required });
+    } catch (cause) {
+      res.status(400).json({ error: (cause as Error).message });
+    }
+  }
+);
+
 campaignRouter.post(
   "/rooms/:roomId/campaign/:token/apply",
   requireAuth,
@@ -452,10 +497,12 @@ campaignRouter.post(
     const parsed = z
       .object({
         policy: z.enum(["skip", "replace", "add"]).default("skip"),
-        takeRoomSettings: z.boolean().default(false)
+        takeRoomSettings: z.boolean().default(false),
+        selection: selectionSchema.optional()
       })
+      .strict()
       .safeParse(req.body ?? {});
-    if (!parsed.success) return res.status(400).json({ error: "Choose what to do about anything already there." });
+    if (!parsed.success) return res.status(400).json({ error: "Check your selection and conflict policy." });
 
     let staged;
     try {
@@ -469,7 +516,15 @@ campaignRouter.post(
 
     let result;
     try {
-      result = applyCampaign(staged.directory, staged.campaign, roomId, req.account!.id, parsed.data);
+      const { selection, policy, takeRoomSettings } = parsed.data;
+      const plan = selection
+        ? roomSelection(staged.campaign, selection, roomId)
+        : { campaign: staged.campaign, takeRoomSettings };
+      result = applyCampaign(staged.directory, plan.campaign, roomId, req.account!.id, {
+        policy,
+        takeRoomSettings: plan.takeRoomSettings,
+        partial: Boolean(selection)
+      });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "That campaign could not be imported.";
       logger.warn("Campaign import refused", { room: roomId, error: message, by: req.account!.username });

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { applyCampaign } from "./campaign-apply.js";
 import { campaignPreview } from "./campaign-routes.js";
+import { selectCampaign } from "./campaign-selection.js";
 import { stageCampaignArchive, type StagedCampaign } from "./campaign-staging.js";
 import { config } from "./config.js";
 import { db } from "./db.js";
@@ -50,6 +51,58 @@ const preview = (files: Record<string, string>) => {
 };
 
 describe("what a preview says would happen", () => {
+  it("follows only the selected playlist and encounter references, including portraits", () => {
+    const { campaign } = stage({
+      "maps/home.png": "xx",
+      "maps/other.png": "x",
+      "audio/song.mp3": "abc",
+      "audio/unused.mp3": "unused",
+      "playlists/rest.json": JSON.stringify({ name: "Rest", tracks: ["audio/song.mp3"] }),
+      "npcs/finn.json": JSON.stringify({ name: "Finn" }),
+      "npcs/other.json": JSON.stringify({ name: "Other" }),
+      "hirelings/kit.json": JSON.stringify({ name: "Kit", portrait: "hirelings/kit.png" }),
+      "hirelings/kit.png": "kit",
+      "encounters/home.json": JSON.stringify({
+        name: "Home",
+        map: "maps/home.png",
+        combatants: [{ npc: "npcs/finn.json" }, { hireling: "hirelings/kit.json" }]
+      })
+    });
+    const plan = selectCampaign(campaign, ["playlists/rest.json", "encounters/home.json"]);
+    expect(plan.required.map((part) => part.id).sort()).toEqual([
+      "audio/song.mp3",
+      "hirelings/kit.json",
+      "maps/home.png",
+      "npcs/finn.json"
+    ]);
+    expect(campaignPreview(plan.campaign, "test", roomId).bytes.incoming).toBe(8);
+    expect(plan.campaign.npcs).toHaveLength(1);
+    expect(selectCampaign(campaign, ["maps/home.png"]).campaign.encounters).toEqual([]);
+  });
+
+  it("keeps Wiki targets without opting into unrelated settings or item retirements", () => {
+    const { campaign } = stage({
+      "manifest.json": JSON.stringify({
+        app: "devils-toys-campaign",
+        bundleVersion: 3,
+        campaignId: "keep",
+        name: "Keep",
+        system: "toybox"
+      }),
+      "room.json": JSON.stringify({ name: "New", groupState: { notes: "Shared" } }),
+      "wiki/entry.md":
+        ':npc[Finn]{path="npcs/finn.json"} :item[Kit]{path="items/index.json#kit"} :asset[Bad]{path="room"}',
+      "npcs/finn.json": JSON.stringify({ name: "Finn" }),
+      "items/index.json": JSON.stringify({ added: [{ name: "Kit", key: "kit", listKey: "gear" }], retired: ["other"] })
+    });
+    const plan = selectCampaign(campaign, ["wiki"]);
+    expect(plan.required.map((part) => part.id).sort()).toEqual(["add:0", "npcs/finn.json"]);
+    expect(plan.campaign.items.retired).toEqual([]);
+    expect(plan.takeRoomSettings).toBe(false);
+    expect(selectCampaign(campaign, ["group"]).campaign.room).toEqual({ groupState: { notes: "Shared" } });
+    expect(selectCampaign(campaign, ["room"]).campaign.room).toEqual({ name: "New" });
+  });
+
   it("counts each kind against what the room already holds", () => {
     hold("map", "the-keep.png");
     hold("scene", "the-keep.png");

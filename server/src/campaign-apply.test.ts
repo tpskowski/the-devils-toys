@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import { applyCampaign, type ApplyOptions } from "./campaign-apply.js";
+import { campaignPreview } from "./campaign-routes.js";
 import { stageCampaignArchive, type StagedCampaign } from "./campaign-staging.js";
 import { config } from "./config.js";
 import { all, db, one } from "./db.js";
@@ -158,6 +159,23 @@ describe("what happens to something the room already holds", () => {
     return mediaRows()[0];
   };
 
+  it.each(["skip", "replace", "add"] as const)(
+    "quotes the actual storage for %s including unchanged files and portraits",
+    (policy) => {
+      held();
+      const files = {
+        "maps/fresh.png": png(),
+        "hirelings/kit.json": text(JSON.stringify({ name: "Kit", portrait: "hirelings/kit.png" })),
+        "hirelings/kit.png": png()
+      };
+      expect(apply(stage(files)).bytes).toBe(128);
+      const next = stage({ ...files, "maps/keep.png": png(2) });
+      const preview = campaignPreview(next.campaign, next.record.token, roomId);
+      expect(preview.bytes.byPolicy).toEqual({ skip: 0, add: 64, replace: 64 });
+      expect(apply(next, { policy }).bytes).toBe(preview.bytes.byPolicy[policy]);
+    }
+  );
+
   it("skips it, and leaves the file that was there alone", () => {
     const before = held();
     const result = apply(stage({ "maps/keep.png": png(2) }));
@@ -248,6 +266,26 @@ describe("what it refuses, and what it leaves behind when it does", () => {
 
     expect(() => apply(staged)).toThrow(/past its upload-storage allowance/);
     expect(mediaRows()).toHaveLength(1);
+  });
+
+  it("can add an encounter using an existing map when the upload allowance is exhausted", () => {
+    const staged = stage({
+      "maps/keep.png": png(),
+      "encounters/gate.json": text(JSON.stringify({ name: "Gate", map: "maps/keep.png" }))
+    });
+    const held = db
+      .prepare(
+        `INSERT INTO media (room_id, uploaded_by, kind, category, filename, stored_name, mime_type, size)
+       VALUES (?, ?, 'scene', 'map', 'keep.png', 'keep-stored', 'image/png', ?)`
+      )
+      .run(roomId, ACCOUNT, config.uploadLimitMb * 1024 * 1024 + 1);
+    const preview = campaignPreview(staged.campaign, staged.record.token, roomId);
+    expect(preview.bytes).toMatchObject({ remaining: 0, incoming: 0, byPolicy: { skip: 0, add: 64, replace: 64 } });
+    expect(() => apply(staged, { policy: "add" })).toThrow(/allowance/);
+    expect(apply(staged).encounters.added).toBe(1);
+    expect(one("SELECT media_id FROM encounters WHERE room_id = ?", roomId)).toEqual({
+      media_id: Number(held.lastInsertRowid)
+    });
   });
 
   /**

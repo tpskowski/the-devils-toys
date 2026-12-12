@@ -1533,10 +1533,6 @@ button.rc-name {
 
 /* Campaign — importing a prepared campaign, and exporting this room as one. */
 
-.campaign-panel h3 {
-  margin: 0 0 6px;
-}
-
 .campaign-lead {
   margin: 0 0 16px;
   max-width: 60ch;
@@ -1545,8 +1541,86 @@ button.rc-name {
   line-height: 1.6;
 }
 
-.campaign-lead code {
-  font-size: 12px;
+.campaign-scope,
+.campaign-selection {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+
+.campaign-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.campaign-scope legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.campaign-panel input {
+  accent-color: var(--accent);
+}
+
+.campaign-scope label,
+.campaign-picker label,
+.campaign-category {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  cursor: pointer;
+}
+
+.campaign-category {
+  align-items: flex-start;
+  border-bottom: 1px solid var(--line);
+}
+
+.campaign-category > input {
+  margin-top: 13px;
+}
+
+.campaign-category details {
+  flex: 1;
+  min-width: 0;
+}
+
+.campaign-included {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.campaign-category summary,
+.campaign-included summary {
+  padding: 10px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.campaign-category summary span {
+  float: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.campaign-picker label,
+.campaign-included ul {
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}
+
+.campaign-picker small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+.campaign-counts {
+  overflow-x: auto;
 }
 
 .campaign-actions {

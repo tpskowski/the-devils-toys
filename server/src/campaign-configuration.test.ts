@@ -93,6 +93,9 @@ system.composition = {
   ]
 };
 const adventureSheet = structuredClone(system.characterSheet);
+system.composition.modules.find((module) => module.id === "first-book")!.characterSheet = {
+  lists: [{ ...system.characterSheet.lists[0], key: "bookGear", label: "Book gear" }]
+};
 adventureSheet.lists = [{ ...system.characterSheet.lists[0], key: "relics", label: "Relics" }];
 system.composition.bases.find((base) => base.id === "adventure")!.characterSheet = adventureSheet;
 registerSystem(system);
@@ -163,6 +166,90 @@ async function upload(route: string, archive: Uint8Array, account = 841) {
   const response = await fetch(origin + route, { method: "POST", headers: { "test-account": String(account) }, body });
   return { status: response.status, data: await response.json() };
 }
+
+it("keeps existing books by default and rejects incompatible characters before any changes", async () => {
+  const files = unzipSync(bundle(cfg(["first-book"])));
+  files["characters/vale.json"] = strToU8(JSON.stringify({ name: "Vale" }));
+  files["characters/ivy.json"] = strToU8(JSON.stringify({ name: "Ivy", sheet: { bookGear: ["Rope"] } }));
+  const route = `/rooms/${roomId}/campaign`;
+  const { data } = await upload(route + "/stage", zipSync(files));
+  const submit = (action: string, selection: string[]) =>
+    fetch(`${origin}${route}/${data.token}/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selection })
+    });
+  const before = roomSystemConfiguration(roomId)!;
+  for (const action of ["review", "apply"]) {
+    const blocked = await submit(action, ["characters/vale.json", "characters/ivy.json"]);
+    expect(blocked.status).toBe(400);
+    expect((await blocked.json()).error).toMatch(/ivy.json.*bookGear/);
+  }
+  expect(one("SELECT id FROM characters WHERE origin_room_id = ?", roomId)).toBeUndefined();
+  const selection = ["characters/vale.json"];
+  expect((await (await submit("review", selection)).json()).rules).toBeUndefined();
+  expect((await submit("apply", selection)).status).toBe(200);
+  expect(roomSystemConfiguration(roomId)!.revision).toBe(before.revision);
+  expect(roomSystemConfiguration(roomId)!.resolved.moduleIds).not.toContain("first-book");
+});
+
+it("reviews and applies only selected entries, retaining earlier character imports and explicitly selected books", async () => {
+  const files = unzipSync(bundle(cfg(["first-book"])));
+  files["characters/vale.json"] = strToU8(JSON.stringify({ name: "Vale", sheet: { bookGear: ["Rope"] } }));
+  files["characters/ivy.json"] = strToU8(JSON.stringify({ name: "Ivy" }));
+  const archive = zipSync(files);
+  const route = `/rooms/${roomId}/campaign`;
+  const submit = (token: string, action: string, selection: string[], account = "841") =>
+    fetch(`${origin}${route}/${token}/${action}`, {
+      method: "POST",
+      headers: { "test-account": account, "Content-Type": "application/json" },
+      body: JSON.stringify({ selection, takeRoomSettings: true })
+    });
+  const first = await upload(route + "/stage", archive);
+  const { token, parts } = first.data;
+  expect(parts).toContainEqual({ id: "characters/vale.json", kind: "characters", label: "Vale" });
+  const choice = ["characters/vale.json", "rules"];
+  expect((await submit(token, "review", choice, "842")).status).toBe(403);
+  for (const invalid of [[], ["missing"], [...choice, ...choice]]) {
+    expect((await submit(token, "apply", invalid)).status).toBe(400);
+  }
+  const preview = await (await submit(token, "review", choice)).json();
+  expect(preview.kinds).toEqual([{ kind: "characters", new: 1, conflict: 0 }]);
+  expect(preview.bytes.incoming).toBe(0);
+  expect(preview.required).toEqual([]);
+  expect(preview.rules.additions).toEqual(["first-book"]);
+  const count = () => one<{ n: number }>("SELECT COUNT(*) AS n FROM characters WHERE origin_room_id = ?", roomId)!.n;
+  expect(count()).toBe(0);
+  expect((await submit(token, "apply", choice)).status).toBe(200);
+  expect(count()).toBe(1);
+  expect(one("SELECT name FROM rooms WHERE id = ?", roomId)).toEqual({ name: "Destination" });
+  expect(one("SELECT id FROM media WHERE room_id = ?", roomId)).toBeUndefined();
+  expect(roomSystemConfiguration(roomId)!.resolved.moduleIds).toContain("first-book");
+  const second = await upload(route + "/stage", archive);
+  expect((await submit(second.data.token, "apply", ["characters/ivy.json"])).status).toBe(200);
+  const third = await upload(route + "/stage", archive);
+  expect(third.data.kinds).toContainEqual({ kind: "characters", new: 0, conflict: 0, preserved: 2 });
+  expect((await submit(third.data.token, "apply", choice)).status).toBe(200);
+  expect(count()).toBe(2);
+});
+
+it("imports a handout without applying an incompatible campaign base or changing the room", async () => {
+  const route = `/rooms/${roomId}/campaign`;
+  const { data } = await upload(route + "/stage", bundle(cfg([], "super")));
+  expect(data.rules.error).toBeTruthy();
+  for (const action of ["review", "apply"]) {
+    const response = await fetch(`${origin}${route}/${data.token}/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selection: ["references/welcome.md"] })
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    if (action === "review") expect(result.rules).toBeUndefined();
+    else expect(result.media.added).toBe(1);
+  }
+  expect(roomSystemConfiguration(roomId)!.resolved.configuration.base).toBe("core");
+});
 
 it.each(["core", "adventure", "super"])(
   "round-trips the %s base, selections, explicit mechanics and play mode through the new-room HTTP route",
