@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { groupAssetDefinitions } from "@devils-toys/shared";
+import { groupAssetDefinitions, groupPageForConfiguration, type CharacterSheetDefinition } from "@devils-toys/shared";
 import { characterRules, newRoomCharacterRules } from "./character-context.js";
 import { characterSheetDefaults, refuseImportedSheet } from "./sheet-choices.js";
 import { config } from "./config.js";
@@ -11,7 +11,7 @@ import { imageSignatureMatches, isUtf8Markdown, removeCachedThumbnails } from ".
 import { catalogKey as npcKey, roomNpcCatalog, npcStatblockIssues, spawnedNpcId } from "./npcs.js";
 import { editableEncounterNpcTextFields } from "./npc-statblocks.js";
 import { groupStateSchema, nextSortOrder } from "./group-rows.js";
-import { readRoomItem, writeRoomItem, retireForRoom } from "./room-items.js";
+import { readRoomItem, roomItemId, writeRoomItem, retireForRoom } from "./room-items.js";
 import { readItemCatalog } from "./item-catalog.js";
 import { roomSystemConfiguration, systemForRoom } from "./system-composition.js";
 import { CampaignLedger, digestOf, digestOfFile } from "./campaign-ledger.js";
@@ -52,6 +52,8 @@ export interface ApplyOptions {
   policy: ConflictPolicy;
   /** Whether `room.json`'s name, theme, and switches are taken. Off unless asked for. */
   takeRoomSettings: boolean;
+  /** Only the selected paths are authoritative for the import ledger. */
+  partial?: boolean;
 }
 
 export interface ApplyTally {
@@ -91,19 +93,149 @@ const MIME: Record<string, string> = {
 
 const uploadsDir = () => path.join(config.dataDir, "uploads");
 
-/**
- * What a campaign would store: its library, and the portraits its party wears.
- *
- * Shared with the preview so the number a GM is shown before they confirm is the
- * number the allowance is checked against when they do.
- */
-export function incomingBytes(campaign: Campaign) {
-  const media = campaign.media.reduce((total, entry) => total + entry.bytes, 0);
-  const portraits = [...campaign.hirelings, ...campaign.assets].reduce(
-    (total, wearer) => total + (wearer.portraitBytes ?? 0),
-    0
+/** Compute the ledger decision once, before applying the GM's conflict policy.
+ * During preview we only need file digests for paths already in the ledger. */
+function planMedia(campaign: Campaign, roomId: number, directory: string, ledger: CampaignLedger, preview: boolean) {
+  const existing = all<ExistingMedia>(
+    "SELECT id, COALESCE(category, kind) AS kind, filename, stored_name, display_name FROM media WHERE room_id = ?",
+    roomId
   );
-  return media + portraits;
+  const held = new Map(existing.map((row) => [`${row.kind}/${row.filename}`, row]));
+
+  /**
+   * Decide everything before touching anything, so a refusal costs nothing.
+   *
+   * The ledger is asked first, because it knows something a name comparison
+   * cannot: whether this exact file came from this campaign last time, and
+   * whether the room has touched it since. Only when it has nothing to say does
+   * the conflict policy get a vote.
+   */
+  const byId = new Map(existing.map((row) => [row.id, row]));
+
+  return campaign.media.map((entry) => {
+    const source =
+      !preview || ledger.has("media", entry.path)
+        ? digestOf(digestOfFile(path.join(directory, entry.path)), entry.displayName)
+        : "";
+    const verdict = ledger.verdict("media", entry.path, source, (rowId) => {
+      const row = byId.get(rowId);
+      return row && mediaState(row);
+    });
+    const match = verdict.state === "fresh" ? held.get(`${entry.category}/${entry.filename}`) : byId.get(verdict.rowId);
+    const action =
+      verdict.state === "unchanged"
+        ? "unchanged"
+        : verdict.state === "updatable"
+          ? "replace"
+          : match
+            ? "conflict"
+            : "add";
+    return { entry, match, action, source } as const;
+  });
+}
+
+const rowState = (table: string, id: number, legacyImageDigest?: string) => {
+  const row = one<{
+    name: string;
+    sheet_json?: string;
+    owed_to?: string;
+    amount?: string;
+    details?: string;
+    portrait_stored_name?: string | null;
+  }>(`SELECT * FROM ${table} WHERE id = ?`, id);
+  if (!row) return;
+  const state = digestOf(row.name, row.sheet_json ?? "", row.owed_to ?? "", row.amount ?? "", row.details ?? "");
+  const portrait = row.portrait_stored_name;
+  if (!portrait) return state;
+  if (legacyImageDigest === undefined) return digestOf(state, portrait);
+  // Older imports did not record the portrait state. Adopt their baseline
+  // when the incoming image matches the copy the room already holds.
+  if (path.basename(portrait) !== portrait) return;
+  const file = path.join(uploadsDir(), portrait);
+  return fs.existsSync(file) && digestOfFile(file) === legacyImageDigest ? state : undefined;
+};
+function groupImport(
+  ledger: CampaignLedger,
+  wearer: Campaign["assets"][number] | Campaign["hirelings"][number],
+  digest?: string
+) {
+  const { path: entryPath, name, sheet, portrait } = wearer;
+  const kind = "kind" in wearer ? "assets" : "hirelings";
+  const table = "kind" in wearer ? "group_assets" : "group_hirelings";
+  const legacySource =
+    "kind" in wearer
+      ? digestOf(wearer.kind, name, JSON.stringify(sheet), portrait ?? "")
+      : digestOf(name, JSON.stringify(sheet), portrait ?? "");
+
+  const source = digest ? digestOf(legacySource, digest) : legacySource;
+  const verdict = ledger.verdict(
+    kind,
+    entryPath,
+    source,
+    (id) => rowState(table, id),
+    digest ? { source: legacySource, held: (id) => rowState(table, id, digest) } : undefined
+  );
+  return { source, verdict };
+}
+
+function planPortraits(
+  campaign: Campaign,
+  roomId: number,
+  directory: string,
+  ledger: CampaignLedger,
+  configuration: ReturnType<typeof planCampaignConfiguration>,
+  preview: boolean
+) {
+  const results = new Map<string, ReturnType<typeof groupImport> & { store: boolean }>();
+  if (!campaign.assets.length && !campaign.hirelings.length) return results;
+  const page = configuration
+    ? groupPageForConfiguration(roomSystemConfiguration(roomId)!.definition, configuration.resolved)
+    : systemForRoom(roomId).groupPage;
+  const kinds = new Set(groupAssetDefinitions(page).map((asset) => asset.kind));
+  const wearers = [
+    ...(page?.hirelings ? campaign.hirelings : []),
+    ...campaign.assets.filter((asset) => kinds.has(asset.kind))
+  ];
+  for (const wearer of wearers) {
+    const digest =
+      wearer.portrait && (!preview || ledger.has("kind" in wearer ? "assets" : "hirelings", wearer.path))
+        ? digestOfFile(path.join(directory, wearer.portrait))
+        : undefined;
+    const result = groupImport(ledger, wearer, digest);
+    const store = result.verdict.state === "fresh" || result.verdict.state === "updatable";
+    results.set(wearer.path, { ...result, store });
+  }
+  return results;
+}
+
+function storageByPolicy(
+  campaign: Campaign,
+  media: ReturnType<typeof planMedia>,
+  portraits: ReturnType<typeof planPortraits>
+) {
+  let incoming = 0;
+  let conflicts = 0;
+  for (const { entry, action } of media) {
+    if (action === "conflict") conflicts += entry.bytes;
+    else if (action !== "unchanged") incoming += entry.bytes;
+  }
+  for (const wearer of [...campaign.hirelings, ...campaign.assets])
+    if (portraits.get(wearer.path)?.store) incoming += wearer.portraitBytes ?? 0;
+  return { skip: incoming, replace: incoming + conflicts, add: incoming + conflicts };
+}
+
+export function incomingBytes(
+  campaign: Campaign,
+  roomId: number,
+  directory: string,
+  configuration: ReturnType<typeof planCampaignConfiguration>
+) {
+  const ledger = new CampaignLedger(roomId, campaign.manifest.campaignId);
+  return storageByPolicy(
+    campaign,
+    planMedia(campaign, roomId, directory, ledger, true),
+    planPortraits(campaign, roomId, directory, ledger, configuration, true)
+  );
 }
 const tally = (): ApplyTally => ({ added: 0, replaced: 0, skipped: 0, unchanged: 0 });
 
@@ -187,7 +319,7 @@ export function applyCampaign(
   accountId: number,
   options: ApplyOptions
 ): ApplyResult {
-  planCampaignConfiguration(campaign, roomId);
+  const configuration = planCampaignConfiguration(campaign, roomId);
   /**
    * What the last import of this campaign into this room left behind. A campaign
    * this room has never taken has an empty one, and every path in it is fresh —
@@ -195,56 +327,15 @@ export function applyCampaign(
    */
   const ledger = new CampaignLedger(roomId, campaign.manifest.campaignId);
 
-  const existing = all<ExistingMedia>(
-    "SELECT id, COALESCE(category, kind) AS kind, filename, stored_name, display_name FROM media WHERE room_id = ?",
-    roomId
-  );
-  const held = new Map(existing.map((row) => [`${row.kind}/${row.filename}`, row]));
-
-  /**
-   * Decide everything before touching anything, so a refusal costs nothing.
-   *
-   * The ledger is asked first, because it knows something a name comparison
-   * cannot: whether this exact file came from this campaign last time, and
-   * whether the room has touched it since. Only when it has nothing to say does
-   * the conflict policy get a vote.
-   */
-  const byId = new Map(existing.map((row) => [row.id, row]));
-  const planned = campaign.media.map((entry) => {
-    const mimeType = refuseUnusableFile(directory, entry);
-    const source = digestOf(digestOfFile(path.join(directory, entry.path)), entry.displayName);
-    const verdict = ledger.verdict("media", entry.path, source, (rowId) => {
-      const row = byId.get(rowId);
-      return row && mediaState(row);
-    });
-
-    if (verdict.state === "unchanged" || verdict.state === "updatable" || verdict.state === "edited") {
-      const match = byId.get(verdict.rowId)!;
-      const action =
-        verdict.state === "unchanged"
-          ? "unchanged"
-          : verdict.state === "updatable"
-            ? "replace"
-            : options.policy === "add"
-              ? "add"
-              : options.policy;
-      return { entry, match, action, mimeType, source };
-    }
-
-    const match = held.get(`${entry.category}/${entry.filename}`);
-    const action = !match ? "add" : options.policy === "add" ? "add" : options.policy;
-    return { entry, match, action, mimeType, source };
-  });
-
-  const portraitBytes = [...campaign.hirelings, ...campaign.assets].reduce(
-    (total, wearer) => total + (wearer.portraitBytes ?? 0),
-    0
-  );
-  const incoming =
-    planned
-      .filter((item) => item.action !== "skip" && item.action !== "unchanged")
-      .reduce((total, item) => total + item.entry.bytes, 0) + portraitBytes;
-  if (storedUploadBytes() + incoming > config.uploadLimitMb * 1024 * 1024)
+  const mediaPlan = planMedia(campaign, roomId, directory, ledger, false);
+  const portraitPlan = planPortraits(campaign, roomId, directory, ledger, configuration, false);
+  const incoming = storageByPolicy(campaign, mediaPlan, portraitPlan)[options.policy];
+  const planned = mediaPlan.map((item) => ({
+    ...item,
+    action: item.action === "conflict" ? options.policy : item.action,
+    mimeType: refuseUnusableFile(directory, item.entry)
+  }));
+  if (incoming > 0 && storedUploadBytes() + incoming > config.uploadLimitMb * 1024 * 1024)
     throw new Error("This campaign would take the server past its upload-storage allowance.");
 
   const moved: { from: string; to: string }[] = [];
@@ -269,7 +360,7 @@ export function applyCampaign(
   const room: string[] = [];
   const skipped: string[] = [];
   /** Portraits, moved beside the media so a failure walks all of them back together. */
-  const portraits = new Map<string, { storedName: string; mimeType: string; bytes: number; digest: string }>();
+  const portraits = new Map<string, { storedName: string; mimeType: string; bytes: number }>();
   const system = one<{ system: string }>("SELECT system FROM rooms WHERE id = ?", roomId)?.system ?? "";
 
   try {
@@ -291,16 +382,15 @@ export function applyCampaign(
     }
 
     for (const wearer of [...campaign.hirelings, ...campaign.assets]) {
-      if (!wearer.portrait) continue;
+      if (!wearer.portrait || !portraitPlan.get(wearer.path)?.store) continue;
       const from = path.join(directory, wearer.portrait);
       const mimeType = MIME[path.extname(wearer.portrait).toLowerCase()] ?? "";
       if (!mimeType.startsWith("image/") || !imageSignatureMatches(from, mimeType))
         throw new Error(`The campaign's "${wearer.portrait}" is not an image this application stores.`);
       const bytes = fs.statSync(from).size;
-      const digest = digestOfFile(from);
       const move = moveIntoUploads(from, path.extname(wearer.portrait).toLowerCase());
       moved.push(move);
-      portraits.set(wearer.path, { storedName: move.storedName, mimeType, bytes, digest });
+      portraits.set(wearer.path, { storedName: move.storedName, mimeType, bytes });
     }
 
     db.exec("BEGIN IMMEDIATE");
@@ -369,8 +459,8 @@ export function applyCampaign(
       applyPlaylists(campaign, roomId, mediaIds, options.policy, playlists, ledger);
       applyNpcs(campaign, roomId, accountId, options.policy, npcs, skipped, npcIds, ledger);
       const itemIds = new Map<string, string>();
-      applyItems(campaign, roomId, accountId, system, items, skipped, itemIds);
-      applyGroup(campaign, roomId, system, group, skipped, portraits, superseded, hirelingIds, ledger);
+      applyItems(campaign, roomId, accountId, system, options.policy, items, skipped, itemIds);
+      applyGroup(campaign, roomId, system, group, skipped, portraits, superseded, hirelingIds, ledger, portraitPlan);
       wikiFoldersAdded = applyWiki(
         campaign,
         roomId,
@@ -391,6 +481,7 @@ export function applyCampaign(
         name: campaign.manifest.name,
         version: campaign.manifest.version,
         manifest: campaign.manifest,
+        partial: options.partial,
         accountId
       });
       db.exec("COMMIT");
@@ -412,10 +503,7 @@ export function applyCampaign(
     throw cause;
   }
 
-  // A wearer the system could not hold, or one the room has edited, is not
-  // written — and its portrait was moved before any of that was known, since
-  // files move before the transaction opens. `wearing` takes each one it uses,
-  // so whatever is left here was moved for nothing.
+  // Clean up any moved portrait that wasn't consumed by the transaction.
   for (const unused of portraits.values()) superseded.push(unused.storedName);
 
   for (const stored of superseded) {
@@ -468,6 +556,67 @@ export function importedCharacterPaths(roomId: number, campaignId: string) {
   return new Map(entries.map((entry) => [entry.path, entry.source_digest]));
 }
 
+function prepareCharacter(
+  pc: Campaign["characters"][number],
+  system: string,
+  roomId: number,
+  context: ReturnType<typeof newRoomCharacterRules>
+) {
+  try {
+    const rules = characterRules({ id: 0, system, sheet_json: "{}" }, roomId, pc.sheet, context);
+    const sheet = { ...characterSheetDefaults(rules.sheetDefinition), ...pc.sheet };
+    const issue = rules.missingModules.length
+      ? `requires unavailable modules: ${rules.missingModules.join(", ")}`
+      : refuseImportedSheet(rules.sheetDefinition, sheet);
+    if (issue) throw new Error(issue);
+    return { rules, sheet };
+  } catch (cause) {
+    throw new Error(`${pc.path}: ${(cause as Error).message}`);
+  }
+}
+
+/** Check only new PCs. A preserved sheet isn't rewritten or reinterpreted. */
+export function checkRoomCharacters(
+  campaign: Campaign,
+  roomId: number,
+  source: Campaign["room"]["systemConfiguration"]
+) {
+  if (!campaign.characters.length || campaign.room.systemConfiguration) return;
+  const existing = importedCharacterPaths(roomId, campaign.manifest.campaignId);
+  const system = systemForRoom(roomId);
+  const context = newRoomCharacterRules(system.id, roomId);
+  const composition = system.composition;
+  const keys = (sheet: Pick<CharacterSheetDefinition, "sections" | "lists">) => [
+    ...sheet.sections.flatMap((section) => section.fields.map((field) => field.key)),
+    ...sheet.lists.map((list) => list.key)
+  ];
+  // Sheet metadata is open-ended. Only reject fields we know belong to
+  // a profile or supplement that isn't available on the destination sheet.
+  const declared = new Set([
+    ...keys(system.characterSheet),
+    ...(composition?.bases ?? []).flatMap((base) => (base.characterSheet ? keys(base.characterSheet) : [])),
+    ...(composition?.modules ?? []).flatMap(({ characterSheet }) =>
+      keys({
+        sections: characterSheet?.sections ?? [],
+        lists: characterSheet?.lists ?? []
+      })
+    ),
+    ...(composition?.mechanicVariants ?? []).flatMap(({ characterSheet }) => [
+      ...keys({ sections: characterSheet?.sections ?? [], lists: [] }),
+      ...(characterSheet?.fields ?? []).map((entry) => entry.field.key)
+    ])
+  ]);
+  for (const pc of campaign.characters) {
+    if (existing.has(pc.path)) continue;
+    if (source && source.base !== context?.profile)
+      throw new Error(`${pc.path}: this character uses the ${source.base} base, which does not match this room.`);
+    const { rules } = prepareCharacter(pc, system.id, roomId, context);
+    const available = new Set(keys(rules.sheetDefinition));
+    const missing = Object.keys(pc.sheet).filter((key) => declared.has(key) && !available.has(key));
+    if (missing.length) throw new Error(`${pc.path}: this room's rules don't provide ${missing.join(", ")}.`);
+  }
+}
+
 function applyCharacters(
   campaign: Campaign,
   roomId: number,
@@ -492,12 +641,7 @@ function applyCharacters(
       }
       continue;
     }
-    const rules = characterRules({ id: 0, system, sheet_json: "{}" }, roomId, pc.sheet, context);
-    const sheet = { ...characterSheetDefaults(rules.sheetDefinition), ...pc.sheet };
-    const issue = rules.missingModules.length
-      ? `requires unavailable modules: ${rules.missingModules.join(", ")}`
-      : refuseImportedSheet(rules.sheetDefinition, sheet);
-    if (issue) throw new Error(`${pc.path}: ${issue}`);
+    const { rules, sheet } = prepareCharacter(pc, system, roomId, context);
     const row = db
       .prepare(
         `INSERT INTO characters (system, pool_room_id, origin_room_id, created_by, name, sheet_json, rule_context_json)
@@ -1006,6 +1150,7 @@ function applyItems(
   roomId: number,
   accountId: number,
   system: string,
+  policy: ConflictPolicy,
   counts: ApplyTally,
   skipped: string[],
   itemIds: Map<string, string>
@@ -1019,6 +1164,8 @@ function applyItems(
   );
 
   const enabled = roomSystemConfiguration(roomId)?.resolved.moduleIds ?? [];
+  const occupied = existingItemIds(roomId);
+  const reserved = new Set(added.map((item) => roomItemId(roomId, item.name, item.spec)));
   for (const input of added) {
     if (input.requires?.some((id) => !enabled.includes(id))) {
       skipped.push(`${input.name}: its required modules are unavailable.`);
@@ -1030,9 +1177,29 @@ function applyItems(
       counts.skipped += 1;
       continue;
     }
-    const row = writeRoomItem(roomId, accountId, input.listKey, readRoomItem(system, roomId, input, input.requires));
+    const id = roomItemId(roomId, input.name, input.spec);
+    if (occupied.has(id) && policy === "skip") {
+      // Wiki links to retained gear should resolve to the room's existing copy.
+      if (input.key) itemIds.set(`items/index.json#${input.key}`, id);
+      counts.skipped++;
+      continue;
+    }
+    let name = input.name;
+    if (occupied.has(id) && policy === "add") {
+      let index = 2;
+      let candidate: string;
+      do {
+        const suffix = ` (${index++})`;
+        name = input.name.slice(0, 120 - suffix.length).trimEnd() + suffix;
+        candidate = roomItemId(roomId, name, input.spec);
+      } while (occupied.has(candidate) || reserved.has(candidate));
+    }
+    const item = readRoomItem(system, roomId, { ...input, name }, input.requires);
+    const row = writeRoomItem(roomId, accountId, input.listKey, item);
     if (input.key) itemIds.set(`items/index.json#${input.key}`, row.item_id);
-    counts.added += 1;
+    if (occupied.has(item.id)) counts.replaced++;
+    else counts.added++;
+    occupied.add(item.id);
   }
 
   for (const id of retired) {
@@ -1044,6 +1211,12 @@ function applyItems(
     retireForRoom(roomId, id);
     counts.replaced += 1;
   }
+}
+
+export function existingItemIds(roomId: number) {
+  return new Set(
+    all<{ item_id: string }>("SELECT item_id FROM room_items WHERE room_id = ?", roomId).map((row) => row.item_id)
+  );
 }
 
 /**
@@ -1060,10 +1233,11 @@ function applyGroup(
   system: string,
   counts: ApplyTally,
   skipped: string[],
-  portraits: Map<string, { storedName: string; mimeType: string; bytes: number; digest: string }>,
+  portraits: Map<string, { storedName: string; mimeType: string; bytes: number }>,
   superseded: string[],
   hirelingIds: Map<string, number>,
-  ledger: CampaignLedger
+  ledger: CampaignLedger,
+  portraitPlan: ReturnType<typeof planPortraits>
 ) {
   /** The four columns a portrait is, in the shape `characters` already carries them. */
   const wearing = (
@@ -1098,44 +1272,6 @@ function applyGroup(
    * second import of the same campaign lays down a second Brann, and a third
    * lays down a third.
    */
-  const rowState = (table: string, id: number, legacyImageDigest?: string) => {
-    const row = one<{
-      name: string;
-      sheet_json?: string;
-      owed_to?: string;
-      amount?: string;
-      details?: string;
-      portrait_stored_name?: string | null;
-    }>(`SELECT * FROM ${table} WHERE id = ?`, id);
-    if (!row) return;
-    const state = digestOf(row.name, row.sheet_json ?? "", row.owed_to ?? "", row.amount ?? "", row.details ?? "");
-    const portrait = row.portrait_stored_name;
-    if (!portrait) return state;
-    if (legacyImageDigest === undefined) return digestOf(state, portrait);
-    // Older imports did not record the portrait state. Adopt their baseline
-    // when the incoming image matches the copy the room already holds.
-    if (path.basename(portrait) !== portrait) return;
-    const file = path.join(uploadsDir(), portrait);
-    return fs.existsSync(file) && digestOfFile(file) === legacyImageDigest ? state : undefined;
-  };
-
-  const groupImport = (
-    kind: "hirelings" | "assets",
-    table: "group_hirelings" | "group_assets",
-    entryPath: string,
-    legacySource: string
-  ) => {
-    const digest = portraits.get(entryPath)?.digest;
-    const source = digest ? digestOf(legacySource, digest) : legacySource;
-    const verdict = ledger.verdict(
-      kind,
-      entryPath,
-      source,
-      (id) => rowState(table, id),
-      digest ? { source: legacySource, held: (id) => rowState(table, id, digest) } : undefined
-    );
-    return { source, verdict };
-  };
 
   for (const hireling of campaign.hirelings) {
     if (!groupPage?.hirelings) {
@@ -1143,12 +1279,7 @@ function applyGroup(
       counts.skipped += 1;
       continue;
     }
-    const { source, verdict } = groupImport(
-      "hirelings",
-      "group_hirelings",
-      hireling.path,
-      digestOf(hireling.name, JSON.stringify(hireling.sheet), hireling.portrait ?? "")
-    );
+    const { source, verdict } = portraitPlan.get(hireling.path)!;
     if (verdict.state === "unchanged" || verdict.state === "edited") {
       // Untouched needs nothing; edited belongs to whoever edited it, and its
       // ledger entry is carried forward rather than rewritten so it keeps
@@ -1192,12 +1323,7 @@ function applyGroup(
       counts.skipped += 1;
       continue;
     }
-    const { source, verdict } = groupImport(
-      "assets",
-      "group_assets",
-      asset.path,
-      digestOf(asset.kind, asset.name, JSON.stringify(asset.sheet), asset.portrait ?? "")
-    );
+    const { source, verdict } = portraitPlan.get(asset.path)!;
     if (verdict.state === "unchanged" || verdict.state === "edited") {
       if (verdict.state === "unchanged") {
         ledger.record("assets", asset.path, verdict.rowId, source, rowState("group_assets", verdict.rowId)!);

@@ -104,6 +104,10 @@ export class CampaignLedger {
     return this.importId !== undefined;
   }
 
+  has(kind: string, path: string) {
+    return this.previous.has(`${kind}\u0000${path}`);
+  }
+
   /**
    * Where an incoming thing stands.
    *
@@ -169,7 +173,7 @@ export class CampaignLedger {
    * pointer would mean a later import claiming a row the GM has since made their
    * own. Called inside the import's transaction, so it lands or it does not.
    */
-  commit(details: { name: string; version: string; manifest: unknown; accountId: number }) {
+  commit(details: { name: string; version: string; manifest: unknown; accountId: number; partial?: boolean }) {
     if (!this.written.size && this.importId === undefined) return;
 
     if (this.importId === undefined) {
@@ -193,11 +197,12 @@ export class CampaignLedger {
         `UPDATE room_imports SET name = ?, version = ?, manifest_json = ?, imported_by = ?, imported_at = CURRENT_TIMESTAMP
          WHERE id = ?`
       ).run(details.name, details.version, JSON.stringify(details.manifest), details.accountId, this.importId);
-      db.prepare("DELETE FROM room_import_entries WHERE import_id = ?").run(this.importId);
+      // A partial import says nothing about paths outside the selection.
+      if (!details.partial) db.prepare("DELETE FROM room_import_entries WHERE import_id = ?").run(this.importId);
     }
 
     const insert = db.prepare(
-      `INSERT INTO room_import_entries (import_id, kind, path, row_id, source_digest, state_digest)
+      `INSERT OR REPLACE INTO room_import_entries (import_id, kind, path, row_id, source_digest, state_digest)
        VALUES (?, ?, ?, ?, ?, ?)`
     );
     for (const entry of this.written.values())

@@ -8,7 +8,7 @@ instead of uploading forty maps one at a time.
 It is not a game system. A system says what a game _is_ — sheets, statblocks,
 rulebooks — and an admin installs it for the whole server. A campaign says what
 your table is _playing_, it belongs to one room, and you import it yourself from
-**Room Config → Campaign**.
+**Room Config → Import**.
 
 ## Making one
 
@@ -22,6 +22,7 @@ tomb-of-the-serpent-kings/
 ├── references/      handouts: images, or Markdown you have written
 ├── audio/           .mp3 only
 ├── playlists/       combat.json — a name and the tracks it plays
+├── characters/      vale.json — one unclaimed player character per file
 ├── npcs/            lady-vane.json — one file per NPC
 ├── encounters/      the-gate.json — a prepared fight
 ├── items/           index.json — gear this room adds to the system's lists
@@ -82,8 +83,8 @@ giving a campaign zip to someone else.
 
 Wiki chips travel where they can. Links to maps, NPCs, followers, room items,
 and other wiki pages are rewritten from portable paths to their new room's
-entries. A link to a player character cannot travel — characters are not part of
-a campaign — and an unresolved link becomes its visible label, with the import
+entries. A link to a player character cannot travel. An unresolved link
+becomes its visible label, with the import
 preview saying so.
 
 ### The one rule to remember
@@ -112,8 +113,22 @@ import it somewhere else.
 
 ## Importing one
 
-Room Config → **Campaign** → **Import a campaign**. Nothing is written yet. You
-get a summary of what it would do:
+Open **Room Config → Import**, press **Import** and choose a campaign ZIP.
+**Full bundle** shows a preview of all the prepared material. For a smaller
+import, select **Choose parts**. Tick a category to take everything in it,
+or expand it to pick individual entries. Press **Review selection**.
+
+The review lists anything else your choices need. A playlist brings its
+tracks. An encounter brings its map or scene and its cast. The Wiki travels
+as one set of pages and folders with its linked maps and other targets.
+**Choose parts** keeps the room's current books by default. If a new
+character needs unavailable rules, the review identifies the character
+and stops the import. Remove that character or select **Merge campaign
+books into this room** under **Room settings** to review the entire
+bundle's book configuration. Confirming a merge can permanently enable
+books. **Full bundle** still applies the campaign's required rules.
+
+Both previews show
 
 - how many of each thing are new, and how many are already here;
 - how much it will store, against how much room the server has left;
@@ -121,8 +136,18 @@ get a summary of what it would do:
   named after its file;
 - anything that will not survive the trip, said plainly.
 
-Read it, then press **Import into this room**. If you do not like it, press
-Cancel and nothing has happened.
+Press **Import full bundle** or **Import selection** to confirm.
+**Edit selection** keeps your choices. **Cancel** discards the upload
+without changing the room.
+
+### Bringing in player characters
+
+Put one JSON file per character in `characters/`. Each needs a name and
+can supply a `sheet` object using the system's field names. For example,
+`{"name":"Vale","sheet":{}}` starts Vale with the sheet defaults.
+Choose **Player characters** to import just the pregens. Players can then
+use **Claim & activate**. Re-importing the same campaign path preserves
+the character, even after a player claims or renames them.
 
 **A campaign written for another system is refused**, naming both. Its item
 lists and statblocks are shaped by the system it was made for. A campaign that
@@ -137,6 +162,11 @@ whole import:
 - **Leave what is here alone** — the safe one, and the default.
 - **Let the campaign overwrite it** — you want the campaign's version.
 - **Add the campaign's beside it** — you want both.
+
+For room items with matching names and specifications, adding both gives
+the imported copy a numbered name. Wiki links follow the copy you chose.
+The storage estimate changes with your choice. Skipped and unchanged
+files use no additional space.
 
 ### Importing the same campaign again
 
@@ -160,10 +190,10 @@ that a re-import cannot know about.
 
 ### The room's own settings
 
-**Also take this campaign's room name, theme and switches** is off by default,
-and applies `room.json` and `calendar.json` when you turn it on. Leave it off
-when you are adding material to a room that is already running — renaming a room
-and moving its calendar out from under the people at the table is startling.
+Full imports leave the room's name, theme, switches, calendar and shared
+group sheet alone unless you tick the extra settings box. Under **Choose
+parts** you can take the calendar, shared sheet or room preferences separately.
+Importing the calendar replaces the room's dates and enables the calendar.
 
 ## Starting a room from one
 
@@ -178,7 +208,7 @@ has not got says so, by name, and whoever runs the server can install it.
 
 ## What never travels
 
-A campaign is prepared material, not a save file. It carries none of this:
+**Export this room** leaves out
 
 - your players, their accounts, or who is a member of the room;
 - characters, or anything on a character sheet;
