@@ -7,8 +7,6 @@ describe("client system options", () => {
     // systems a server has from `/api/status`, never from a list compiled in.
     expect(BUILTIN_SYSTEM_IDS).toEqual([]);
     expect(THEME_IDS).toEqual([
-      "heroic",
-      "digital",
       "used",
       "grim",
       "shinji",

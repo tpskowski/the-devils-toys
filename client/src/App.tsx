@@ -35,6 +35,7 @@ import {
   LifeBuoy,
   ScrollText,
   Settings2,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Skull,
@@ -78,6 +79,7 @@ import { TablesAppDialog } from "./TablesAppDialog";
 import { shouldSubmitChatOnEnter } from "./chat";
 import { mercurialStep } from "@devils-toys/shared";
 import { DccChatMercurial, type ChatCaster } from "./DccChatMercurial";
+import { PushCheck } from "./PushCheck";
 import { RollDetail } from "./RollDetail";
 import { InlineMarkdown } from "./InlineMarkdown";
 import type { AudioPlaybackState, RoomAudioState } from "@devils-toys/shared";
@@ -172,8 +174,6 @@ interface ManagedInvitation {
 }
 
 const themeNames: Record<ThemeId, string> = {
-  heroic: "Heroic Tales",
-  digital: "Digital Future",
   used: "Used Universe",
   grim: "Grim Adventure",
   shinji: "Get in the VTT Shinji",
@@ -424,11 +424,14 @@ function Workspace({
   // Bumped when a player picks their own theme, to re-read what is stored.
   const [themeChoiceRevision, setThemeChoiceRevision] = useState(0);
 
+  const roomListGeneration = useRef(0);
   async function loadRooms() {
+    const generation = ++roomListGeneration.current;
     try {
       const next = preview
         ? [(await api<RoomDetail>(`/api/rooms/${preview.roomId}`)).room]
         : (await api<{ rooms: RoomSummary[] }>("/api/rooms")).rooms;
+      if (generation !== roomListGeneration.current) return;
       const legacyRoom = legacyId && next.find((room) => room.id === Number(legacyId));
       const canonical = preview ? playerPreviewUrl(next[0], preview.player) : legacyRoom && roomPath(legacyRoom);
       if (canonical && canonical !== window.location.pathname + window.location.search)
@@ -436,7 +439,7 @@ function Workspace({
       setRooms(next);
       setRoomsError("");
     } catch (cause) {
-      setRoomsError((cause as Error).message);
+      if (generation === roomListGeneration.current) setRoomsError((cause as Error).message);
     }
   }
   useEffect(() => {
@@ -567,7 +570,7 @@ function Workspace({
               */}
               <a
                 className="management-nav-button"
-                href={roomConfigPath(active?.id)}
+                href={roomConfigPath(active?.role === "gm" ? active.id : undefined)}
                 target="_blank"
                 rel="noreferrer"
                 title="Room Config, the GM control panel"
@@ -575,7 +578,7 @@ function Workspace({
                 <SlidersHorizontal size={18} />
                 <span>
                   Room Config
-                  <small>{active ? active.name : "Choose a room"}</small>
+                  <small>{active?.role === "gm" ? active.name : "Choose a room"}</small>
                 </span>
               </a>
               {tablesUrl &&
@@ -690,12 +693,19 @@ function Workspace({
         !roomsError && <div className="table-loading">Loading tables…</div>
       ) : active ? (
         <TableRoom
+          key={`${account.id}:${active.id}:${active.role}`}
           room={active}
           systemDefinition={status.roomSystems.find((system) => system.id === active.system)!}
           isAdmin={account.isAdmin}
           accountId={account.id}
           hasGroupPage={status.roomSystems.find((system) => system.id === active.system)?.groupPage ?? false}
           onRoomChange={loadRooms}
+          onAccessChange={() => {
+            setShowPlayer(false);
+            setRoomThemePreview(undefined);
+            setRooms(undefined);
+            void loadRooms();
+          }}
           onRoomThemePreview={setRoomThemePreview}
           onCreatePlayer={() => setShowPlayer(true)}
           personalTheme={personalTheme}
@@ -725,7 +735,7 @@ function Workspace({
           onCreated={(room) => window.location.assign(roomPath(room))}
         />
       )}
-      {showPlayer && active && <CreatePlayer roomId={active.id} onClose={() => setShowPlayer(false)} />}
+      {showPlayer && active?.role === "gm" && <CreatePlayer roomId={active.id} onClose={() => setShowPlayer(false)} />}
       {document && <DocumentModal name={document} onClose={() => setDocument(undefined)} />}
       {tablesPrompt && (
         <TablesAppDialog
@@ -832,6 +842,7 @@ function TableRoom({
   accountId,
   hasGroupPage,
   onRoomChange,
+  onAccessChange,
   onRoomThemePreview,
   onCreatePlayer,
   personalTheme,
@@ -843,12 +854,31 @@ function TableRoom({
   accountId: number;
   hasGroupPage: boolean;
   onRoomChange: () => void;
+  onAccessChange: () => void;
   onRoomThemePreview: (theme: ThemeId | undefined) => void;
   onCreatePlayer: () => void;
   personalTheme: ThemeId | undefined;
   onPersonalTheme: (theme: ThemeId | undefined) => void;
 }) {
   const [detail, setDetail] = useState<RoomDetail>();
+  const [confirmAdmin, setConfirmAdmin] = useState(false);
+  const [changingAccess, setChangingAccess] = useState(false);
+  const [accessError, setAccessError] = useState("");
+
+  async function changeAdminAccess(enabled: boolean) {
+    setChangingAccess(true);
+    setAccessError("");
+    try {
+      await api(`/api/rooms/${room.id}/admin-access`, {
+        method: "PUT",
+        body: JSON.stringify(enabled ? { enabled, confirmed: true } : { enabled })
+      });
+      onAccessChange();
+    } catch (cause) {
+      setAccessError((cause as Error).message);
+      setChangingAccess(false);
+    }
+  }
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const liveMeterChecks = useRef(new Set<number>());
   const playedMeterChecks = useRef(new Set<number>());
@@ -1209,6 +1239,7 @@ function TableRoom({
       api<RoomDetail>(`/api/rooms/${room.id}`),
       api<{ messages: ChatMessage[] }>(`/api/rooms/${room.id}/messages`)
     ]);
+    if (nextDetail.room.role !== room.role) return onAccessChange();
     setDetail(nextDetail);
     if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
     setMessages(nextMessages.messages);
@@ -1277,7 +1308,12 @@ function TableRoom({
         setMapNotationSyncRevision((current) => current + 1);
       };
       socket.onmessage = (event) => {
+        if (stopped) return;
         const data = JSON.parse(event.data);
+        // Drop all previously loaded room state, including private rolls and hidden media,
+        // when a handoff changes the seat or a reconnect finds it gone.
+        if (data.type === "room-access-removed" || (data.type === "presence" && data.role && data.role !== room.role))
+          return onAccessChange();
         if (data.type === "dice-roll") receiveDice(data.animation);
         if (data.type === "matching-rolls-changed" && data.roomId === room.id) {
           if (typeof data.closedToken === "string")
@@ -1354,7 +1390,6 @@ function TableRoom({
           load();
           onRoomChange();
         }
-        if (data.type === "room-access-removed") onRoomChange();
       };
       socket.onclose = () => {
         if (!stopped) retry = window.setTimeout(connect, 1500);
@@ -1438,11 +1473,30 @@ function TableRoom({
       <header className="table-header">
         <div>
           <p className="eyebrow">
-            {room.system} · {preview ? "Player · Read-only" : detail.room.role === "gm" ? "Game master" : "Player"}
+            {room.system} ·{" "}
+            {preview
+              ? "Player · Read-only"
+              : room.assumedAdmin
+                ? "Admin"
+                : detail.room.role === "gm"
+                  ? "Game master"
+                  : "Player"}
           </p>
           <h1 title={room.name}>{room.name}</h1>
         </div>
         <div className="header-actions">
+          {isAdmin && !preview && (room.role === "player" || room.assumedAdmin) && (
+            <button
+              className={`secondary-button simulation-action admin-access-action${room.assumedAdmin ? " simulation-stop" : ""}`}
+              disabled={changingAccess}
+              title={room.assumedAdmin ? "Return to player" : "Assume admin"}
+              aria-label={room.assumedAdmin ? "Return to player" : "Assume admin"}
+              onClick={() => (room.assumedAdmin ? void changeAdminAccess(false) : setConfirmAdmin(true))}
+            >
+              {room.assumedAdmin ? <RotateCcw size={16} /> : <ShieldCheck size={16} />}
+              <span>{room.assumedAdmin ? "Return to player" : "Assume admin"}</span>
+            </button>
+          )}
           {(detail.room.role === "gm" || preview) && (
             <button
               className={`secondary-button simulation-action${preview ? " simulation-switch" : ""}`}
@@ -1726,6 +1780,56 @@ function TableRoom({
           <span>Refs</span>
         </button>
       </nav>
+      {(confirmAdmin || accessError) && (
+        <Modal
+          title={confirmAdmin ? "Assume admin access?" : "Could not return to player"}
+          onClose={() => {
+            if (changingAccess) return;
+            setConfirmAdmin(false);
+            setAccessError("");
+          }}
+        >
+          <div className="stack-form">
+            {confirmAdmin && (
+              <>
+                <p>
+                  You’ll have full control of <strong>{room.name}</strong> and see private rolls, GM notes and hidden
+                  content.
+                </p>
+                <p>
+                  The GM keeps their seat. Access lasts across tabs for this sign-in until you select{" "}
+                  <strong>Return to player</strong> or sign out.
+                </p>
+              </>
+            )}
+            {accessError && (
+              <p className="form-error" role="alert">
+                {accessError}
+              </p>
+            )}
+            <div className="player-preview-actions">
+              <button
+                className="secondary-button"
+                autoFocus
+                disabled={changingAccess}
+                onClick={() => {
+                  setConfirmAdmin(false);
+                  setAccessError("");
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                className="primary-button"
+                disabled={changingAccess}
+                onClick={() => void changeAdminAccess(confirmAdmin)}
+              >
+                {changingAccess ? "Changing access…" : confirmAdmin ? "Assume admin" : "Try again"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {previewOpen && (
         <Modal title="Simulate a player" onClose={() => setPreviewOpen(false)}>
           <div className="stack-form">
@@ -1931,6 +2035,7 @@ function TableRoom({
       {diceOpen && (
         <SystemDiceModal
           roomId={room.id}
+          accountId={accountId}
           alwaysShowAllDice={room.system === "dcc"}
           room3dEnabled={detail.room.dice3dEnabled}
           preferences={dicePreferences ?? DEFAULT_DICE_PREFERENCES}
@@ -1967,7 +2072,7 @@ function TableRoom({
           onClose={closeDice}
         />
       )}
-      {settingsOpen && (
+      {settingsOpen && detail.room.role === "gm" && (
         <RoomSettings
           room={detail.room}
           optionalRules={systemDefinition.optionalRules}
@@ -2122,6 +2227,7 @@ function Chat({
         {messages.map((message) => (
           <article
             className={`message message-${message.kind}${message.private ? " message-private" : ""}`}
+            id={`chat-${message.private ? "private" : "public"}-${message.id}`}
             key={`${message.private ? "private" : "public"}-${message.id}`}
           >
             <div>
@@ -2173,6 +2279,13 @@ function Chat({
                 <RollDetail detail={message.detail} />
               </small>
             )}
+            {!readOnly && message.pushReview && <PushCheck message={message} onRolled={onRolled} />}
+            {message.pushSourceId &&
+              messages.some(
+                (m) => m.id === message.pushSourceId && Boolean(m.private) === Boolean(message.private)
+              ) && (
+                <a href={`#chat-${message.private ? "private" : "public"}-${message.pushSourceId}`}>Original check</a>
+              )}
             {!readOnly && message.dccAttack && message.accountId === accountId && (
               <DccAttackActions message={message} onRolled={onRolled} />
             )}
@@ -2721,7 +2834,10 @@ export function RoomSettings({
         <label className={`toggle-row ${showOtherRoomCharacters ? "enabled" : ""}`}>
           <span className="toggle-copy">
             <strong>Show characters from other rooms</strong>
-            <small>Include room members’ compatible characters from their other tables.</small>
+            <small>
+              Let members bring compatible characters from other tables. You see visiting characters once they are
+              active here.
+            </small>
           </span>
           <span className="toggle-control">
             <input

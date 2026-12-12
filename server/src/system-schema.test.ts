@@ -12,6 +12,36 @@ const firstIssue = (value: unknown) => {
 };
 
 describe("the system schema", () => {
+  it.each(["advancement", "recovery"])("only accepts rollable dice for %s", (action) => {
+    const system = toyboxDefinition();
+    const section = system.characterSheet.sections[0];
+    const withDie = (sides: number) => {
+      const rule =
+        action === "advancement"
+          ? {
+              label: "Advance",
+              sides,
+              maximum: 18,
+              ratings: ["skill"],
+              markSuffix: "Mark",
+              reportField: "report",
+              rewardField: "points"
+            }
+          : {
+              label: "Rest",
+              pools: [{ current: "hp", maximum: "max" }],
+              clear: [],
+              partial: {
+                reportField: "report",
+                options: [{ label: "Break", usedField: "used", rolls: [{ current: "hp", sides }] }]
+              }
+            };
+      return { ...system, characterSheet: { ...system.characterSheet, sections: [{ ...section, [action]: rule }] } };
+    };
+    expect(gameSystemSchema.safeParse(withDie(6)).success).toBe(true);
+    expect(firstIssue(withDie(9)).path).toContain("sides");
+  });
+
   // The test the schema exists for. A working system is a GameSystem, so a
   // schema that rejects one is wrong about the type rather than about the
   // system — and a schema that quietly drops a field it does not know would let
@@ -49,6 +79,13 @@ describe("the system schema", () => {
       expect(gameSystemSchema.safeParse({ ...valid(), id }).success).toBe(false);
     for (const id of ["monolith-2", "cairn2", "thirteenth-age"])
       expect(gameSystemSchema.safeParse({ ...valid(), id }).success).toBe(true);
+  });
+
+  it.each([
+    ["heroic", "used"],
+    ["digital", "grim"]
+  ])("reads retired system default %s as %s", (id, expected) => {
+    expect(gameSystemSchema.parse({ ...valid(), defaultTheme: id }).defaultTheme).toBe(expected);
   });
 
   it("refuses a theme this build does not ship", () => {

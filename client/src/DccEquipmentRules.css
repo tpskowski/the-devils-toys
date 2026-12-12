@@ -146,3 +146,19 @@
   flex-wrap: wrap;
   gap: 0.4rem;
 }
+
+.dcc-treasure-coins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(3.2rem, 100%), 1fr));
+  gap: 0.35rem;
+}
+.dcc-treasure-coins label {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.dcc-treasure-coins input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}

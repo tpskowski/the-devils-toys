@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { refuseUnisolatedTestDatabase } from "./test-data-guard.js";
 import { withMigrationLock } from "./migration-lock.js";
 import { availableRoomSlug } from "./room-slug.js";
+import { retiredDiceThemes, retiredThemes } from "./retired-themes.js";
 
 refuseUnisolatedTestDatabase();
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -220,6 +221,17 @@ function initializeDatabase() {
     active_character_id INTEGER,
     PRIMARY KEY(room_id, account_id)
   );
+  CREATE TABLE IF NOT EXISTS room_admin_sessions (
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    room_id INTEGER NOT NULL,
+    account_id INTEGER NOT NULL,
+    PRIMARY KEY(session_id, room_id),
+    FOREIGN KEY(room_id, account_id) REFERENCES memberships(room_id, account_id) ON DELETE CASCADE
+  );
+  CREATE TRIGGER IF NOT EXISTS clear_assumed_admin AFTER UPDATE OF role ON memberships
+  WHEN NEW.role <> OLD.role BEGIN
+    DELETE FROM room_admin_sessions WHERE room_id = OLD.room_id AND account_id = OLD.account_id;
+  END;
   CREATE TABLE IF NOT EXISTS characters (${charactersColumns}
   );
   CREATE TABLE IF NOT EXISTS dcc_wizard_studies (
@@ -298,6 +310,11 @@ function initializeDatabase() {
     request_json TEXT NOT NULL,
     response_json TEXT NOT NULL,
     PRIMARY KEY (room_id, account_id, request_id)
+  );
+  CREATE TABLE IF NOT EXISTS character_resource_spends (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    request_id TEXT NOT NULL, request_json TEXT NOT NULL,
+    PRIMARY KEY (character_id,request_id)
   );
   CREATE TABLE IF NOT EXISTS core_spotlight_actions (
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -602,6 +619,24 @@ function initializeDatabase() {
   );
   CREATE TABLE IF NOT EXISTS encounter_combatants (${encounterCombatantColumns}
   );
+  CREATE TABLE IF NOT EXISTS encounter_attack_history (
+    combatant_id INTEGER PRIMARY KEY REFERENCES encounter_combatants(id) ON DELETE CASCADE,
+    table_id TEXT NOT NULL, row_index INTEGER NOT NULL, revision INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS encounter_card_rounds (
+    encounter_id INTEGER PRIMARY KEY REFERENCES encounters(id) ON DELETE CASCADE,
+    round INTEGER NOT NULL, revision INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS initiative_slots (
+    id INTEGER PRIMARY KEY,
+    encounter_id INTEGER NOT NULL REFERENCES encounters(id) ON DELETE CASCADE,
+    rank INTEGER NOT NULL, used TEXT, waited INTEGER NOT NULL DEFAULT 0, UNIQUE(encounter_id,rank)
+  );
+  CREATE TABLE IF NOT EXISTS initiative_slot_members (
+    slot_id INTEGER NOT NULL REFERENCES initiative_slots(id) ON DELETE CASCADE,
+    combatant_id INTEGER NOT NULL REFERENCES encounter_combatants(id) ON DELETE CASCADE,
+    PRIMARY KEY(slot_id,combatant_id)
+  );
   CREATE UNIQUE INDEX IF NOT EXISTS encounter_combatants_character
     ON encounter_combatants (encounter_id, character_id) WHERE character_id IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS encounter_combatants_hireling
@@ -734,10 +769,13 @@ function initializeDatabase() {
   const roomsReferencesSystems = /system\s+TEXT[^,]*REFERENCES\s+systems/i.test(roomsSchema);
   const oldRoomThemeCheck = /CHECK\s*\(\s*theme\s+IN\s*\(([^)]*)\)/i.exec(roomsSchema)?.[1];
   const oldDiceThemeCheck = /CHECK\s*\(\s*dice_3d_theme\s+IN\s*\(([^)]*)\)/i.exec(roomsSchema)?.[1];
+  const retiredDice = [...retiredDiceThemes];
   if (
     roomsSchema &&
     (roomsConstrainsSystem ||
       !roomsReferencesSystems ||
+      [...retiredThemes.keys()].some((id) => oldRoomThemeCheck?.includes(`'${id}'`)) ||
+      retiredDice.some((id) => oldDiceThemeCheck?.includes(`'${id}'`)) ||
       THEME_IDS.some((theme) => !oldRoomThemeCheck?.includes(`'${theme}'`)) ||
       (hasColumn("rooms", "dice_3d_theme") &&
         DICE_THEME_IDS.some((theme) => !oldDiceThemeCheck?.includes(`'${theme}'`))))
@@ -765,8 +803,14 @@ function initializeDatabase() {
     try {
       db.exec(`CREATE TABLE rooms_rebuilt (${roomsColumns}
     )`);
+      const sources = preservedColumns.map((column) => {
+        if (column !== "theme" && column !== "dice_3d_theme") return column;
+        const retired = column === "theme" ? [...retiredThemes.keys()] : retiredDice;
+        const cases = retired.map((id) => `WHEN '${id}' THEN '${column === "theme" ? retiredThemes.get(id) : "room"}'`);
+        return `CASE ${column} ${cases.join(" ")} ELSE ${column} END`;
+      });
       db.exec(`INSERT INTO rooms_rebuilt (${preservedColumns.join(", ")})
-             SELECT ${preservedColumns.join(", ")} FROM rooms`);
+             SELECT ${sources.join(", ")} FROM rooms`);
       db.exec("DROP TABLE rooms");
       db.exec("ALTER TABLE rooms_rebuilt RENAME TO rooms");
       db.exec("COMMIT");
@@ -834,6 +878,9 @@ function initializeDatabase() {
 
   if (!hasColumn("messages", "dcc_attack_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_attack_json TEXT");
   if (!hasColumn("messages", "dcc_cast_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_cast_json TEXT");
+  if (!hasColumn("messages", "save_check_json")) db.exec("ALTER TABLE messages ADD COLUMN save_check_json TEXT");
+  if (!hasColumn("messages", "push_source_id"))
+    db.exec("ALTER TABLE messages ADD COLUMN push_source_id INTEGER REFERENCES messages(id) ON DELETE SET NULL");
   if (!hasColumn("messages", "mercurial_option")) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -1168,6 +1215,21 @@ function initializeDatabase() {
   // Coordinates are normalized against the image so a token stays in place as
   // the encounter map scales from a desktop table to a phone.
   if (!hasColumn("encounter_combatants", "map_x")) db.exec("ALTER TABLE encounter_combatants ADD COLUMN map_x REAL");
+  if (tableExists("encounter_cards")) {
+    const waited = hasColumn("encounter_cards", "waited") ? "waited" : "0";
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`INSERT INTO initiative_slots(encounter_id,rank,used,waited)
+        SELECT encounter_id,rank,used,${waited} FROM encounter_cards;
+        INSERT INTO initiative_slot_members(slot_id,combatant_id)
+        SELECT s.id,c.combatant_id FROM encounter_cards c JOIN initiative_slots s USING(encounter_id,rank);
+        DROP TABLE encounter_cards`);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   if (!hasColumn("encounter_combatants", "map_y")) db.exec("ALTER TABLE encounter_combatants ADD COLUMN map_y REAL");
   if (!hasColumn("room_state", "map_id"))
     db.exec("ALTER TABLE room_state ADD COLUMN map_id INTEGER REFERENCES media(id)");

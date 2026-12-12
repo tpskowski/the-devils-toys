@@ -300,13 +300,35 @@ export function evaluateSave(roll: number, target: number, position: SavePositio
     (roll !== rules.save.automaticFailure &&
       (rules.save.success === "equal-or-under" ? roll <= target : roll >= target));
   const labels = rules.save.outcomes[position] ?? rules.save.outcomes.normal;
-  return { passed, label: passed ? labels.success : labels.failure, target, position };
+  const automatic = rules.save.automaticLabels;
+  let label = passed ? labels.success : labels.failure;
+  if (automatic && roll === rules.save.automaticSuccess) label = automatic.success;
+  else if (automatic && roll === rules.save.automaticFailure) label = automatic.failure;
+  return { passed, label, target, position };
 }
 
 export function evaluateCheck(total: number, difficulty: number) {
   if (!Number.isInteger(difficulty) || difficulty < 1 || difficulty > 30)
     throw new Error("Check difficulties must be between 1 and 30.");
   return { passed: total >= difficulty, label: total >= difficulty ? "Success" : "Failure", difficulty };
+}
+
+export function advanceRating(face: number, before: number, maximum: number) {
+  const after = face > before ? Math.min(maximum, before + 1) : before;
+  return { after, earned: after === maximum && after > before };
+}
+
+export function opposedWinner(
+  first: { total: number; passed: boolean },
+  second: { total: number; passed: boolean },
+  mode: "active" | "open",
+  best: "lower" | "higher"
+): "first" | "second" | "reroll" {
+  if (!first.passed) return mode === "open" && !second.passed ? "reroll" : "second";
+  if (!second.passed) return "first";
+  if (first.total === second.total) return mode === "open" ? "reroll" : "first";
+  const firstWins = best === "lower" ? first.total < second.total : first.total > second.total;
+  return firstWins ? "first" : "second";
 }
 
 export function parseRollCommand(body: string): string | undefined {

@@ -1,30 +1,12 @@
 /*
  * The palettes, shared by The Devil's Toys and The Devil's Tables so a theme is
  * defined once. Layout lives with each application; only the colours are here.
- * The default is `heroic`, so a page that names no theme still has a palette.
+ * The default is `used`, so a page that names no theme still has a palette.
  *
  * `--muted` is quiet, not faint. Each one clears 4.5:1 against its own surface,
  * its background, and a surface tinted 8% with its accent — that last being what
  * a rolled table result sits on, and where `used` had been failing at 2.97:1.
  */
-:root,
-.theme-heroic {
-  --bg: #e7e3d7;
-  --surface: #f3f0e8;
-  --rail: #171711;
-  --text: #191914;
-  --muted: #68655b;
-  --line: #ccc7b9;
-  --accent: #b63e2e;
-  --accent-soft: #e8c9bd;
-  --button-text: #fff;
-  --friendly: #2f6f4f;
-  --hostile: #a33223;
-  --dice-match-1: var(--hostile);
-  --dice-match-2: var(--friendly);
-  --dice-match-3: #275b83;
-  --dice-match-4: #733783;
-}
 /*
  * Which side of a fight a name is on, in the initiative rail and on the encounter
  * board. A pair per palette rather than one pair over all of them: the green that
@@ -36,34 +18,17 @@
  * — dropdown panels, scrollbars, focus rings — from this, and without it a dark
  * theme gets a light panel behind light text.
  */
-.theme-heroic,
+:root,
 .theme-used {
   color-scheme: light;
 }
-.theme-digital,
 .theme-grim,
 .theme-shinji,
 .theme-production-type {
   color-scheme: dark;
 }
 
-.theme-digital {
-  --bg: #071018;
-  --surface: #0b1720;
-  --rail: #03080d;
-  --text: #e9f9ff;
-  --muted: #70919a;
-  --line: #1c3a45;
-  --accent: #18e1d1;
-  --accent-soft: #0c4c50;
-  --button-text: #031210;
-  --friendly: #4fd6a8;
-  --hostile: #ff6b8a;
-  --dice-match-1: var(--accent);
-  --dice-match-2: var(--hostile);
-  --dice-match-3: #f4c879;
-  --dice-match-4: #a99dff;
-}
+:root,
 .theme-used {
   --bg: #c9c0ad;
   --surface: #d8d0bf;

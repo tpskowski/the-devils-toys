@@ -11,7 +11,7 @@ function renderSettings(wikiEnabled: boolean) {
     slug: "table",
     system: "toybox",
     systemName: "Toybox",
-    theme: "heroic",
+    theme: "used",
     role: "gm",
     archived: false,
     affectedCharacterCount: 4,

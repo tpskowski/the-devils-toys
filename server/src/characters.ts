@@ -1,17 +1,26 @@
 import { throwMercurialDice } from "./dcc-mercurial-dice.js";
 import { manualDccBuild } from "./dcc-manual-build.js";
 import type { DccAdvancement } from "@devils-toys/shared";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { tablesForSystem } from "./table-sets.js";
 import { finishFunnelLanguages, rollFunnelCharacter } from "./dcc-funnel.js";
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemForRoom } from "./system-composition.js";
+import {
+  ratingSelectionError,
+  eligibleCreationEntries,
+  creationMarkLimit,
+  chosenCreationEntries,
+  entryMarkLimit,
+  entryMarkState
+} from "@devils-toys/shared";
 import {
   characterAdmission,
   characterRules,
   availableCharacterContexts,
   newRoomCharacterRules,
   removeIncompatibleActivations,
+  gmCharacterScope,
   roomCharacterScope
 } from "./character-context.js";
 import { characterRuleContextSchema } from "./system-schema.js";
@@ -37,6 +46,7 @@ import {
   dccCopper,
   dccStartingStock,
   dccPurse,
+  dccWallet,
   characterEntryChoices,
   concurrentCharacterFields,
   coreStartingSheet,
@@ -71,11 +81,16 @@ import { broadcastRoom, refreshRoomPresence } from "./realtime.js";
 import { presentDice, withRoomDice } from "./dice-3d.js";
 import { PendingPhysics } from "./dice-physics.js";
 import type { DiceResult } from "./dice.js";
+import { advanceRating, rollDice } from "./dice.js";
 import { characterWarningsFor, rulesMarkdown, systemOrThrow } from "./systems.js";
 import { characterVicesFor } from "./character-vices.js";
 import {
   applyCreationWrite,
   availableCreationSteps,
+  stowEditableResult,
+  guidedCreationIssues,
+  changedDerivedRatings,
+  creationRatingReview,
   creationTotals,
   matchCatalogueItem,
   performCreationStep,
@@ -192,8 +207,14 @@ function parseSheet(json: string) {
 }
 
 export function publicCharacter(row: CharacterRow, roomId: number) {
-  const advancement = systemOrThrow(row.system).dccAdvancement;
+  const system = systemOrThrow(row.system);
+  const advancement = system.dccAdvancement;
   const sheet = characterSheet(row);
+  const creation = readCreationDraft(row.system, row.creation_json) ?? null;
+  const ratingReview =
+    creation && system.characterCreation
+      ? creationRatingReview(system.characterCreation, creation, creationTarget(row))
+      : {};
   const rules = characterRules(row, roomId, sheet);
   const activeBy = all<{ account_id: number; username: string }>(
     `SELECT m.account_id, a.username FROM memberships m
@@ -215,6 +236,7 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     name: row.name,
     sheet,
     ...(advancement && {
+      coinUnits: Object.keys(advancement.creation.coinValues),
       abilityTable: { order: advancement.creation.abilityOrder, modifiers: advancement.modifiers }
     }),
     ...(advancement?.combat && {
@@ -236,7 +258,12 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     // What the builder has done so far, so a half-built character resumes where
     // it was left rather than starting again on a new phone. A draft naming
     // steps the system no longer declares comes back as a plain sheet.
-    creation: readCreationDraft(row.system, row.creation_json) ?? null,
+    creation,
+    ...(system.characterCreation?.guidedFinish && {
+      creationIssues: guidedCreationIssues(system.characterCreation, creation ?? undefined, creationTarget(row)),
+      creationRevision: creationRevision(row)
+    }),
+    ...(Object.keys(ratingReview).length ? { ratingReview } : {}),
     activeBy,
     updatedAt: row.updated_at
   };
@@ -248,10 +275,12 @@ export function findVisibleCharacter(accountId: number, roomId: number, characte
   const row = one<CharacterRow>(
     `SELECT c.*, a.username AS owner_username FROM characters c
        LEFT JOIN accounts a ON a.id = c.owner_account_id
-       JOIN rooms r ON r.id = ? WHERE c.id = ? AND c.system = ? AND ${roomCharacterScope}`,
+       JOIN rooms r ON r.id = ? WHERE c.id = ? AND c.system = ? AND ${roomCharacterScope}
+       ${context.role === "gm" ? `AND ${gmCharacterScope}` : ""}`,
     roomId,
     characterId,
-    context.system
+    context.system,
+    ...(context.role === "gm" ? [accountId] : [])
   );
   if (!row || !characterAdmission(row, roomId).allowed) return;
   if (context.role === "player") {
@@ -304,9 +333,10 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
   const rows =
     context.role === "gm"
       ? all<CharacterRow>(
-          `${select} WHERE ${roomCharacterScope} AND c.system = ? AND (c.pool_room_id = ? OR c.owner_account_id IN
+          `${select} WHERE ${roomCharacterScope} AND ${gmCharacterScope} AND c.system = ? AND (c.pool_room_id = ? OR c.owner_account_id IN
             (SELECT account_id FROM memberships WHERE room_id = ?)) ORDER BY c.owner_account_id IS NULL, a.username, c.name`,
           roomId,
+          req.account!.id,
           context.system,
           roomId,
           roomId
@@ -367,7 +397,7 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
     viceCatalogue: systemOrThrow(context.system).viceCatalog ? characterVicesFor(context.system) : [],
     // Null for a system that declares no creation, which is a system whose New
     // character button is the only door there has ever been and still works.
-    creationDefinition: resolveCreationDefinition(context.system)
+    creationDefinition: resolveCreationDefinition(context.system, roomId)
   });
 });
 
@@ -615,7 +645,11 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
 });
 
 characterRouter.post(
-  ["/rooms/:roomId/characters/:characterId/finish-build", "/rooms/:roomId/characters/:characterId/shop"],
+  [
+    "/rooms/:roomId/characters/:characterId/finish-build",
+    "/rooms/:roomId/characters/:characterId/shop",
+    "/rooms/:roomId/characters/:characterId/possessions"
+  ],
   requireAuth,
   (req: AuthedRequest, res) => {
     const roomId = Number(req.params.roomId),
@@ -625,7 +659,8 @@ characterRouter.post(
     const rules = access && systemOrThrow(access.row.system).dccAdvancement?.creation;
     if (!access || !rules) return res.status(404).json({ error: "Character builder unavailable." });
     const sheet = characterSheet(access.row);
-    const shopping = /\/shop\/?$/.test(req.path);
+    const adding = /\/possessions\/?$/.test(req.path);
+    const shopping = adding || /\/shop\/?$/.test(req.path);
     const building = [0, 1, 2].some((level) => sheet.dccBuildLevel === level);
     if (sheet.dccPendingAlignment || (shopping ? building : !building || sheet.dccBuildLevel !== sheet.level))
       return res
@@ -640,21 +675,26 @@ characterRouter.post(
     if (!input.success || (!shopping && !input.data.name))
       return res.status(400).json({ error: "Invalid character name or purchase quantities." });
     if (shopping && !Object.keys(input.data.purchases).length)
-      return res.status(400).json({ error: "Select an item to buy." });
-    let copper = dccCopper(String(sheet.treasure ?? ""), rules);
+      return res.status(400).json({ error: "Select at least one item." });
+    const wallet = dccWallet(String(sheet.treasure ?? ""), rules);
+    let copper = wallet.copper;
     const patch: Record<string, unknown> = shopping ? {} : { dccBuildLevel: undefined };
     const catalog = dccStartingStock(characterItemsFor(access.row.system, roomId), rules);
     for (const [id, quantity] of Object.entries(input.data.purchases)) {
       const item = catalog.find((entry) => entry.id === id);
       const price = item && dccCopper(item.cost, rules);
-      if (!item || !price || copper === undefined || price * quantity > copper)
-        return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
-      copper -= price * quantity;
+      if (!item) return res.status(400).json({ error: "That item is unavailable." });
+      if (!adding) {
+        if (!price || copper === undefined || price * quantity > copper)
+          return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
+        copper -= price * quantity;
+      }
       const field = item.weapon ? "weapons" : "equipment";
       const entry = item.label + (quantity > 1 ? " × " + quantity : "");
       patch[field] = [patch[field] ?? sheet[field], entry].filter(Boolean).join("\n");
     }
-    if (Object.keys(input.data.purchases).length && copper !== undefined) patch.treasure = dccPurse(copper, rules);
+    if (!adding && Object.keys(input.data.purchases).length && copper !== undefined)
+      patch.treasure = [dccPurse(copper, rules), wallet.other].filter(Boolean).join(" + ");
     const result = updateCharacter(account, roomId, characterId, {
       name: shopping ? undefined : input.data.name,
       expectedSheetJson: access.row.sheet_json,
@@ -662,6 +702,240 @@ characterRouter.post(
     });
     if ("error" in result) return res.status(result.status).json({ error: result.error });
     res.json(result);
+  }
+);
+
+characterRouter.post("/rooms/:roomId/characters/:characterId/spend", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = Number(req.params.roomId),
+    characterId = Number(req.params.characterId);
+  const accountId = req.account!.id;
+  const access = findAccessibleCharacter(accountId, roomId, characterId);
+  if (!access) return res.status(404).json({ error: "Character not found." });
+  const input = z
+    .object({
+      field: z.string(),
+      option: z.string(),
+      expected: z.number().int().nonnegative().safe(),
+      requestId: z.string().uuid()
+    })
+    .strict()
+    .safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Choose a resource cost on the sheet." });
+  const { field, option, expected, requestId } = input.data;
+  const requestJson = JSON.stringify([roomId, accountId, field, option, expected]);
+  const prior = one<{ request_json: string }>(
+    "SELECT request_json FROM character_resource_spends WHERE character_id=? AND request_id=?",
+    characterId,
+    requestId
+  );
+  if (prior)
+    return prior.request_json === requestJson
+      ? res.json({ character: publicCharacter(access.row, roomId) })
+      : res.status(409).json({ error: "This request was used for a different expenditure." });
+  const sheet = characterSheet(access.row);
+  const resource = characterRules(access.row, roomId, sheet)
+    .sheetDefinition.sections.flatMap((s) => s.fields)
+    .find((f) => f.key === field);
+  const choice = resource?.spendOptions?.find((item) => item.label === option);
+  if (!choice) return res.status(400).json({ error: "Choose a listed cost." });
+  if (expected !== Number(sheet[field]))
+    return res.status(409).json({ error: "Resource balance changed. Reopen the sheet." });
+  if (choice.cost > expected) return res.status(400).json({ error: "Insufficient points for this cost." });
+  const result = updateCharacter(accountId, roomId, characterId, {
+    sheetPatch: { [field]: expected - choice.cost },
+    expectedSheetJson: access.row.sheet_json,
+    spendReceipt: { requestId, requestJson }
+  });
+  if ("error" in result) return res.status(result.status).json({ error: result.error });
+  return res.json(result);
+});
+
+characterRouter.post("/rooms/:roomId/characters/:characterId/recovery", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = Number(req.params.roomId),
+    characterId = Number(req.params.characterId);
+  const accountId = req.account!.id;
+  const access = findAccessibleCharacter(accountId, roomId, characterId);
+  if (!access) return res.status(404).json({ error: "Character not found." });
+  const input = z
+    .object({
+      section: z.string(),
+      option: z.string(),
+      condition: z.string().optional(),
+      bonuses: z.array(z.string()),
+      lastReport: z.string(),
+      requestId: z.string().uuid()
+    })
+    .strict()
+    .safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Choose a recovery option." });
+  const { section, option, condition, bonuses, lastReport, requestId } = input.data;
+  const requestJson = JSON.stringify(["recovery", roomId, accountId, section, option, condition, bonuses, lastReport]);
+  const prior = one<{ request_json: string }>(
+    "SELECT request_json FROM character_resource_spends WHERE character_id=? AND request_id=?",
+    characterId,
+    requestId
+  );
+  if (prior)
+    return prior.request_json === requestJson
+      ? res.json({ character: publicCharacter(access.row, roomId) })
+      : res.status(409).json({ error: "The request was already used." });
+  const sheet = characterSheet(access.row);
+  const sections = characterRules(access.row, roomId, sheet).sheetDefinition.sections;
+  const recovery = sections.find((s) => s.id === section)?.recovery;
+  const partial = recovery?.partial;
+  const choice = partial?.options.find((c) => c.usedField === option);
+  if (!recovery || !partial || !choice) return res.status(400).json({ error: "Unknown recovery option." });
+  if (sheet[choice.usedField] === true || String(sheet[partial.reportField] ?? "") !== lastReport)
+    return res.status(409).json({ error: "Recovery usage changed. Review the sheet." });
+  const allowed = choice.rolls.flatMap((r) => r.bonusDice ?? []);
+  if (new Set(bonuses).size !== bonuses.length || bonuses.some((label) => !allowed.includes(label)))
+    return res.status(400).json({ error: "Choose listed bonus dice." });
+  const active = choice.clearOne ? recovery.clear.filter((key) => sheet[key] === true) : [];
+  if (active.length ? !condition || !active.includes(condition) : condition !== undefined)
+    return res.status(400).json({ error: "Choose one current condition to clear." });
+  const fields = sections.flatMap((s) => s.fields);
+  const label = (key: string) => fields.find((f) => f.key === key)?.label ?? key;
+  const patch: Record<string, unknown> = { [choice.usedField]: true };
+  const report = [choice.label, ...bonuses];
+  for (const roll of choice.rolls) {
+    const pool = recovery.pools.find((p) => p.current === roll.current)!;
+    const current = sheet[pool.current],
+      maximum = sheet[pool.maximum];
+    if (
+      [current, maximum].some(
+        (n) =>
+          (typeof n !== "number" && typeof n !== "string") ||
+          !String(n).trim() ||
+          !Number.isSafeInteger(Number(n)) ||
+          Number(n) < 0
+      ) ||
+      Number(current) > Number(maximum)
+    )
+      return res.status(400).json({ error: "Check the current and maximum values before recovery." });
+    const count = 1 + (roll.bonusDice ?? []).filter((b) => bonuses.includes(b)).length;
+    const dice = rollDice(count + "d" + roll.sides);
+    patch[pool.current] = Math.min(Number(maximum), Number(current) + dice.total);
+    report.push(`${label(pool.current)}: ${dice.rolls.join(" + ")} · ${current} → ${patch[pool.current]}`);
+  }
+  if (condition) {
+    patch[condition] = false;
+    report.push(label(condition));
+  }
+  patch[partial.reportField] = report.join("\n");
+  const result = updateCharacter(accountId, roomId, characterId, {
+    sheetPatch: patch,
+    expectedSheetJson: access.row.sheet_json,
+    spendReceipt: { requestId, requestJson }
+  });
+  if ("error" in result) return res.status(result.status).json({ error: result.error });
+  return res.json(result);
+});
+
+characterRouter.post("/rooms/:roomId/characters/:characterId/entry-marks", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = Number(req.params.roomId),
+    characterId = Number(req.params.characterId);
+  const access = findAccessibleCharacter(req.account!.id, roomId, characterId);
+  if (!access) return res.status(404).json({ error: "Character not found." });
+  const input = z
+    .object({ field: z.string(), expected: z.array(z.unknown()), marked: z.array(z.number().int().nonnegative()) })
+    .strict()
+    .safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Choose entries from this sheet." });
+  const sheet = characterSheet(access.row);
+  const field = characterRules(access.row, roomId, sheet)
+    .sheetDefinition.sections.flatMap((s) => s.fields)
+    .find((f) => f.key === input.data.field);
+  const rule = field?.entryMarking;
+  if (!rule || !field) return res.status(400).json({ error: "This field has no marking action." });
+  const entries = sheet[field.key];
+  if (!Array.isArray(entries) || JSON.stringify(entries) !== JSON.stringify(input.data.expected))
+    return res.status(409).json({ error: "The entries changed. Reopen the sheet." });
+  const selected = new Set(input.data.marked);
+  if (
+    selected.size !== input.data.marked.length ||
+    selected.size > entryMarkLimit(rule, sheet) ||
+    [...selected].some(
+      (i) =>
+        typeof entries[i]?.title !== "string" ||
+        !entries[i].title.trim() ||
+        typeof entries[i]?.text !== "string" ||
+        !entryMarkState(entries[i].text, rule).category
+    )
+  )
+    return res.status(400).json({ error: "Choose eligible entries within the current limit." });
+  const next = entries.map((entry, i) => {
+    if (typeof entry?.text !== "string") return entry;
+    const { category, marked } = entryMarkState(entry.text, rule);
+    if (!category || marked === selected.has(i)) return entry;
+    return {
+      ...entry,
+      text: entry.text.replace(/^[^\r\n]*/, () => category + (selected.has(i) ? " · " + rule.label : ""))
+    };
+  });
+  const result = updateCharacter(req.account!.id, roomId, characterId, {
+    sheetPatch: { [field.key]: next },
+    expectedSheetJson: access.row.sheet_json
+  });
+  if ("error" in result) return res.status(result.status).json({ error: result.error });
+  return res.json(result);
+});
+
+characterRouter.post(
+  "/rooms/:roomId/characters/:characterId/advancement",
+  requireAuth,
+  (req: AuthedRequest, res, next) => {
+    // Existing clients use this URL for both sheet sections and Core milestone grants.
+    if (req.body?.section === undefined) return next("route");
+    const roomId = Number(req.params.roomId),
+      characterId = Number(req.params.characterId);
+    const access = findAccessibleCharacter(req.account!.id, roomId, characterId);
+    if (!access) return res.status(404).json({ error: "Character not found." });
+    const input = z
+      .object({ section: z.string(), ratings: z.record(z.string(), z.number()), lastReport: z.string() })
+      .strict()
+      .safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: "Choose the marked skills to advance." });
+    const sheet = characterSheet(access.row);
+    const sections = characterRules(access.row, roomId, sheet).sheetDefinition.sections;
+    const rule = sections.find((section) => section.id === input.data.section)?.advancement;
+    if (!rule) return res.status(400).json({ error: "This sheet has no advancement action here." });
+    const marked = rule.ratings.filter((key) => sheet[key + rule.markSuffix] === true);
+    if (
+      !marked.length ||
+      marked.length !== Object.keys(input.data.ratings).length ||
+      marked.some((key) => input.data.ratings[key] !== Number(sheet[key] ?? 0)) ||
+      input.data.lastReport !== String(sheet[rule.reportField] ?? "")
+    )
+      return res.status(409).json({ error: "Marks or ratings changed. Reopen the sheet before advancing." });
+    if (
+      marked.some(
+        (key) => !Number.isInteger(Number(sheet[key])) || Number(sheet[key]) < 1 || Number(sheet[key]) > rule.maximum
+      )
+    )
+      return res.status(400).json({ error: "Each marked skill needs a learned rating within its allowed range." });
+    const patch: Record<string, unknown> = {};
+    const report: string[] = [];
+    const fields = sections.flatMap((section) => section.fields);
+    let rewards = 0;
+    for (const key of marked) {
+      const before = Number(sheet[key]);
+      const face = rollDice("1d" + rule.sides).total;
+      const { after, earned } = advanceRating(face, before, rule.maximum);
+      patch[key] = after;
+      patch[key + rule.markSuffix] = false;
+      if (earned) rewards++;
+      report.push(
+        `${fields.find((field) => field.key === key)?.label ?? key}: ${face} · ${before} → ${after}${earned ? " (reward earned)" : ""}`
+      );
+    }
+    patch[rule.reportField] = report.join("\n");
+    if (rewards) patch[rule.rewardField] = (Number(sheet[rule.rewardField]) || 0) + rewards;
+    const result = updateCharacter(req.account!.id, roomId, characterId, {
+      sheetPatch: patch,
+      expectedSheetJson: access.row.sheet_json
+    });
+    if ("error" in result) return res.status(result.status).json({ error: result.error });
+    return res.json(result);
   }
 );
 
@@ -703,6 +977,7 @@ export function updateCharacter(
     sheetPatch?: Record<string, unknown>;
     startingAlignment?: string;
     expectedSheetJson?: string;
+    spendReceipt?: { requestId: string; requestJson: string };
     expectedMeterCounts?: Record<string, unknown>;
     expectedEncounterValues?: Record<string, unknown>;
     expectedSharedFields?: Record<string, unknown>;
@@ -826,6 +1101,20 @@ export function updateCharacter(
   let row: CharacterRow;
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (
+      changes.expectedSheetJson !== undefined &&
+      changes.expectedSheetJson !==
+        one<{ sheet_json: string }>("SELECT sheet_json FROM characters WHERE id=?", characterId)?.sheet_json
+    ) {
+      db.exec("ROLLBACK");
+      return { error: "The sheet changed. Reload before applying this action.", status: 409 };
+    }
+    if (changes.spendReceipt)
+      db.prepare("INSERT INTO character_resource_spends(character_id,request_id,request_json) VALUES(?,?,?)").run(
+        characterId,
+        changes.spendReceipt.requestId,
+        changes.spendReceipt.requestJson
+      );
     if (systemOrThrow(accessible.row.system).dccAdvancement && sheet !== undefined) {
       const stored = one<{ sheet_json: string }>("SELECT sheet_json FROM characters WHERE id = ?", characterId);
       const saved = stored && parseSheet(stored.sheet_json);
@@ -936,6 +1225,12 @@ function creationTarget(row: CharacterRow): Record<string, unknown> {
   return { ...parseSheet(row.sheet_json), [CREATION_NAME_KEY]: row.name };
 }
 
+function creationRevision(row: CharacterRow) {
+  return createHash("sha256")
+    .update(JSON.stringify([row.id, row.name, row.sheet_json, row.creation_json]))
+    .digest("hex");
+}
+
 /**
  * Writes the sheet, the name, and the ledger in one statement, so a step that
  * rolled cannot land half-recorded. A character built by the wizard is
@@ -948,6 +1243,24 @@ function commitCreation(
   target: Record<string, unknown>,
   draft: CreationDraft
 ): CreationResult {
+  const definition = systemOrThrow(row.system).characterCreation;
+  if (definition)
+    for (const step of availableCreationSteps(definition, draft)) {
+      if (step.kind !== "grant" || !step.entryChoices || !step.entryInto) continue;
+      const record = draft.steps[step.id];
+      if (!record?.selectedEntries || !record.applied) continue;
+      const eligible = eligibleCreationEntries(step.entryChoices, target, draft.steps) ?? [];
+      const selected = record.selectedEntries.filter((name) => eligible.includes(name));
+      const marked = (record.markedEntries ?? [])
+        .filter((name) => selected.includes(name))
+        .slice(0, creationMarkLimit(step.entryChoices, target));
+      if (selected.length === record.selectedEntries.length && marked.length === (record.markedEntries?.length ?? 0))
+        continue;
+      const items = chosenCreationEntries(step.entryChoices, selected, marked);
+      const write = { stow: [{ key: step.entryInto.field, items }] };
+      if (!record.skipped) target = applyCreationWrite(target, write, record.applied);
+      draft.steps[step.id] = { ...record, selectedEntries: selected, markedEntries: marked, applied: write };
+    }
   const { [CREATION_NAME_KEY]: name, ...sheet } = target;
   if (!sheetSchema.safeParse(sheet).success) return { error: "Invalid character data.", status: 400 };
   const named = typeof name === "string" ? name.trim().slice(0, 80) : "";
@@ -977,7 +1290,16 @@ export function rollCreationStep(
   accountId: number,
   roomId: number,
   characterId: number,
-  request: { stepId?: string; choice?: string } = {},
+  request: {
+    stepId?: string;
+    revision?: string;
+    choice?: string;
+    expectedRuns?: number;
+    reviewedRatings?: Record<string, number | null>;
+    selectedRatings?: string[];
+    selectedEntries?: string[];
+    markedEntries?: string[];
+  } = {},
   onRoll?: (roll: DiceResult) => void
 ): CreationResult {
   const access = creationAccess(accountId, roomId, characterId);
@@ -985,12 +1307,50 @@ export function rollCreationStep(
   const { row, definition, draft } = access;
 
   const available = availableCreationSteps(definition, draft);
+  if (request.revision !== undefined && request.revision !== creationRevision(row))
+    return { error: "The draft changed. Reopen it to continue.", status: 409 };
   const stepId = request.stepId ?? draft.stepId;
   const step = available.find((candidate) => candidate.id === stepId);
   if (!step) return { error: "That is not a step this character can be on.", status: 400 };
 
+  if (step.kind === "roll-scores" && step.sequential && request.expectedRuns !== (draft.steps[step.id]?.runs ?? 0))
+    return { error: "This score has changed. Reopen the draft to see the pending roll.", status: 409 };
+  if (step.kind === "grant" && step.loadouts && request.expectedRuns !== (draft.steps[step.id]?.runs ?? 0))
+    return { error: "The equipment selection has changed. Reopen the step.", status: 409 };
   const target = creationTarget(row);
   const previous = draft.steps[step.id]?.applied;
+  const savedRecord = draft.steps[step.id];
+  if (step.kind === "grant" && step.entryChoices && request.expectedRuns !== (savedRecord?.runs ?? 0))
+    return { error: "Reopen this step to review the current entries.", status: 409 };
+  if ((request.selectedEntries || request.markedEntries) && !(step.kind === "grant" && step.entryChoices))
+    return { error: "This step does not accept entry choices.", status: 400 };
+  const selectedRatings = request.selectedRatings ?? savedRecord?.selectedRatings;
+  if (request.selectedRatings && request.expectedRuns !== (savedRecord?.runs ?? 0))
+    return { error: "Reopen this step to review the current selections.", status: 409 };
+  if (selectedRatings) {
+    const error =
+      step.kind === "derive"
+        ? ratingSelectionError(step, target, selectedRatings)
+        : "This step has no selectable ratings.";
+    if (error) return { error, status: 400 };
+  }
+  const records = request.selectedRatings
+    ? { ...draft.steps, [step.id]: { ...savedRecord, selectedRatings } }
+    : draft.steps;
+  const changed =
+    step.kind === "derive" && step.reviewChanges && previous && !draft.steps[step.id].skipped
+      ? changedDerivedRatings(step, savedRecord, target)
+      : {};
+  if (Object.values(changed).includes(null))
+    return { error: "Restore the missing input before recalculating these ratings.", status: 400 };
+  const reviewed = request.reviewedRatings;
+  if (
+    reviewed &&
+    (!Object.keys(changed).length ||
+      Object.keys(changed).length !== Object.keys(reviewed).length ||
+      Object.entries(changed).some(([key, value]) => reviewed[key] !== value))
+  )
+    return { error: "These ratings have changed. Reopen the draft to review the current values.", status: 409 };
   let outcome;
   try {
     outcome = performCreationStep(step, {
@@ -998,7 +1358,9 @@ export function rollCreationStep(
       roomId,
       sheet: target,
       totals: creationTotals(draft),
-      records: draft.steps,
+      records,
+      selectedEntries: request.selectedEntries,
+      markedEntries: request.markedEntries,
       onRoll,
       ...(request.choice !== undefined ? { choice: request.choice } : {})
     });
@@ -1008,6 +1370,10 @@ export function rollCreationStep(
   }
 
   const record: CreationStepRecord = {
+    ...(request.selectedEntries
+      ? { selectedEntries: request.selectedEntries, markedEntries: request.markedEntries ?? [] }
+      : {}),
+    ...(selectedRatings ? { selectedRatings } : {}),
     ...(outcome.total !== undefined ? { total: outcome.total } : {}),
     rolled: outcome.rolled,
     ...(outcome.scores ? { scores: outcome.scores } : {}),
@@ -1021,11 +1387,22 @@ export function rollCreationStep(
   draft.steps[step.id] = record;
   draft.stepId = step.id;
 
-  let next = outcome.skipped
-    ? previous
-      ? revertCreationWrite(target, previous)
-      : target
-    : applyCreationWrite(target, outcome.applied, previous);
+  // A rerun can offer new candidates before writing anything to the old list.
+  // Remove every previous contribution while the ledger still identifies it.
+  const reverted = previous && !savedRecord?.skipped ? revertCreationWrite(target, previous) : target;
+  let write = Object.keys(changed).length ? { set: changed } : outcome.applied;
+  if (request.selectedRatings) {
+    const calculated = outcome.applied.set ?? {};
+    if (request.selectedRatings.some((key) => calculated[key] === undefined))
+      return { error: "Enter the base attributes for all selected ratings first.", status: 400 };
+    const replacements = Object.fromEntries(
+      Object.entries(calculated).filter(([key, value]) => previous?.set?.[key] !== value)
+    );
+    for (const key of savedRecord?.selectedRatings ?? [])
+      if (calculated[key] === undefined && !request.selectedRatings.includes(key)) replacements[key] = "";
+    write = { set: replacements };
+  }
+  let next = outcome.skipped ? reverted : applyCreationWrite(reverted, write);
 
   // A rerolled save that lands the other way takes its branch back with it.
   // Leaving the vice a failure wrote on the sheet after a success would make
@@ -1043,6 +1420,7 @@ export function rollCreationStep(
 }
 
 export interface CreationChange {
+  revision?: string;
   stepId: string;
   /** Where the rolled numbers go, for a `roll-scores` that lets the player rearrange them. */
   assign?: number[];
@@ -1072,6 +1450,8 @@ export function updateCreationDraft(
   const { row, definition, draft } = access;
 
   const step = availableCreationSteps(definition, draft).find((candidate) => candidate.id === change.stepId);
+  if (change.revision !== undefined && change.revision !== creationRevision(row))
+    return { error: "The draft changed. Reopen it to continue.", status: 409 };
   if (!step) return { error: "That is not a step this character can be on.", status: 400 };
 
   const target = creationTarget(row);
@@ -1087,7 +1467,7 @@ export function updateCreationDraft(
     // record of what the step decided rather than a copy of the sheet: a
     // `roll-scores` step that came back without one would have its numbers
     // sitting on the sheet and nothing anywhere saying it put them there.
-    if (change.skip && previous) next = revertCreationWrite(target, previous);
+    if (change.skip && !record.skipped && previous) next = revertCreationWrite(target, previous);
     if (!change.skip && record.skipped && previous) next = applyCreationWrite(target, previous);
     record.skipped = change.skip;
   }
@@ -1100,6 +1480,8 @@ export function updateCreationDraft(
   if (placed && values) {
     if (step.kind !== "roll-scores") return { error: "Only a step that rolls scores assigns them.", status: 400 };
     const rolled = (record.scores ?? []).map((score) => score.total);
+    if (step.sequential && rolled.length !== step.scores.length)
+      return { error: "Assign every score before rearranging them.", status: 400 };
     if (placed === "rolled" && !rolled.length)
       return { error: "Roll this step's scores before placing them.", status: 400 };
     const refusal = refuseScoreAssignment(step, placed, rolled, values);
@@ -1136,8 +1518,9 @@ export function updateCreationDraft(
               }
             ]
           };
-    next = applyCreationWrite(next, write, previous);
-    record.applied = write;
+    const edited = step.kind === "roll-table" ? stowEditableResult(step, write) : write;
+    next = applyCreationWrite(next, edited, record.skipped ? undefined : previous);
+    record.applied = edited;
     record.chosen = change.text;
     record.skipped = false;
   }
@@ -1282,12 +1665,30 @@ function entryCandidates(
 }
 
 /** Drops the draft. What remains is a sheet, which is decision 4 in one statement. */
-export function finishCreation(accountId: number, roomId: number, characterId: number): CreationResult {
+export function finishCreation(
+  accountId: number,
+  roomId: number,
+  characterId: number,
+  request: { manual?: boolean; revision?: string } = {}
+): CreationResult {
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
   const definition = systemOrThrow(accessible.row.system).characterCreation;
   const draft = readCreationDraft(accessible.row.system, accessible.row.creation_json);
   let target = creationTarget(accessible.row);
+  if (definition?.guidedFinish) {
+    if (request.revision !== creationRevision(accessible.row))
+      return { error: "Reopen the draft to finish its latest revision.", status: 409 };
+    if (!request.manual) {
+      const issues = guidedCreationIssues(definition, draft, target);
+      const first = Object.keys(issues)[0];
+      if (first)
+        return {
+          error: `${definition.steps.find((step) => step.id === first)?.label ?? first}: ${issues[first]}`,
+          status: 400
+        };
+    }
+  }
   for (const step of definition?.steps ?? []) {
     if (!("automatic" in step && step.automatic)) continue;
     const outcome = performCreationStep(step, {
@@ -1316,11 +1717,21 @@ export function finishCreation(accountId: number, roomId: number, characterId: n
 }
 
 const creationRollSchema = z
-  .object({ stepId: z.string().max(80).optional(), choice: z.string().max(200).optional() })
+  .object({
+    revision: z.string().length(64).optional(),
+    stepId: z.string().max(80).optional(),
+    choice: z.string().max(200).optional(),
+    expectedRuns: z.number().int().nonnegative().optional(),
+    reviewedRatings: z.record(z.number().finite().nullable()).optional(),
+    selectedRatings: z.array(z.string().max(120)).max(100).optional(),
+    selectedEntries: z.array(z.string().max(120)).max(100).optional(),
+    markedEntries: z.array(z.string().max(120)).max(100).optional()
+  })
   .default({});
 
 const creationChangeSchema = z
   .object({
+    revision: z.string().length(64).optional(),
     stepId: z.string().max(80),
     assign: z.array(z.number().int().min(-100).max(1000)).max(20).optional(),
     array: z.array(z.number().int().min(-100).max(1000)).max(20).optional(),
@@ -1378,7 +1789,16 @@ characterRouter.post(
   "/rooms/:roomId/characters/:characterId/creation/finish",
   requireAuth,
   (req: AuthedRequest, res) => {
-    const result = finishCreation(req.account!.id, Number(req.params.roomId), Number(req.params.characterId));
+    const parsed = z
+      .object({ manual: z.boolean().optional(), revision: z.string().max(64).optional() })
+      .safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid finish request." });
+    const result = finishCreation(
+      req.account!.id,
+      Number(req.params.roomId),
+      Number(req.params.characterId),
+      parsed.data
+    );
     if ("error" in result) return res.status(result.status).json({ error: result.error });
     res.json(result);
   }

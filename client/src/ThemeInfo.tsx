@@ -8,14 +8,14 @@ export function ThemeInfo({
   appearance,
   detail
 }: {
-  theme: ThemeId;
+  theme?: ThemeId;
   name: string;
   appearance?: DiceAppearance;
   detail?: string;
 }) {
   return (
-    <span className={`appearance-theme-info${appearance ? " with-die" : ""}`}>
-      <span className={`appearance-swatch theme-${theme}`} aria-hidden="true" />
+    <span className={`appearance-theme-info${appearance && theme ? " with-die" : ""}`}>
+      {theme && <span className={`appearance-swatch theme-${theme}`} aria-hidden="true" />}
       {appearance && <DiePreview appearance={appearance} />}
       <span className="appearance-theme-name">
         {name}

@@ -284,7 +284,7 @@ describe("a room exported and imported again", () => {
   });
 
   it.each([
-    { enabled: true, theme: "digital" },
+    { enabled: true, theme: "grim" },
     { enabled: true, theme: "chinese-cigarettes" },
     { enabled: false, theme: "shinji" },
     { enabled: true, theme: "room" }
@@ -314,11 +314,11 @@ describe("a room exported and imported again", () => {
 
   it("leaves dice settings alone when importing an older bundle", () => {
     const roomId = makeRoom("Existing dice");
-    db.prepare("UPDATE rooms SET dice_3d_enabled = 1, dice_3d_theme = 'digital' WHERE id = ?").run(roomId);
+    db.prepare("UPDATE rooms SET dice_3d_enabled = 1, dice_3d_theme = 'grim' WHERE id = ?").run(roomId);
     importInto(roomId, source());
     expect(one("SELECT dice_3d_enabled, dice_3d_theme FROM rooms WHERE id = ?", roomId)).toEqual({
       dice_3d_enabled: 1,
-      dice_3d_theme: "digital"
+      dice_3d_theme: "grim"
     });
   });
 

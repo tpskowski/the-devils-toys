@@ -15,7 +15,7 @@ await runSmoke("Production smoke test", async ({ base, dataDir, json, setup, red
     },
     201
   );
-  assert.equal(room.body.room.theme, "heroic");
+  assert.equal(room.body.room.theme, "used");
   assert.equal(room.body.room.slug, "smoke-table");
   const tablePage = await fetch(`${base}/rooms/smoke-table`);
   assert.equal(tablePage.status, 200);

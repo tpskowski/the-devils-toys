@@ -15,6 +15,10 @@ import { systemRouter } from "./system-routes.js";
 import { invitationRouter } from "./invitations.js";
 import { invitationTokenHash } from "./invitation-utils.js";
 import { roomAdminRouter } from "./room-admin.js";
+import { managementRouter } from "./management.js";
+import { characterRouter } from "./characters.js";
+import { coreAdvancementRouter } from "./core-advancement.js";
+import { privateRollHistory, recordPrivateRoll } from "./chat-messages.js";
 import { mapNotationRouter } from "./map-notations.js";
 import { attachRealtime, broadcastRoom } from "./realtime.js";
 import { installToybox } from "./test-fixture.js";
@@ -45,6 +49,9 @@ beforeAll(async () => {
     systemRouter,
     invitationRouter,
     roomAdminRouter,
+    managementRouter,
+    characterRouter,
+    coreAdvancementRouter,
     groupRouter,
     tableSetRouter,
     mapNotationRouter,
@@ -109,6 +116,56 @@ function post(path: string, body: unknown = {}, account = 1) {
     account
   );
 }
+
+it("routes Core milestones and rating advancement independently", async () => {
+  db.exec(`INSERT INTO characters (id, system, owner_account_id, origin_room_id, name, sheet_json)
+    VALUES (1, 'toybox', 2, 1, 'Hero', '{}')`);
+  const core = await post(
+    "/rooms/1/characters/1/advancement",
+    {
+      grantId: 1,
+      choice: { type: "refine", remove: [], add: [] }
+    },
+    2
+  );
+  expect(core.status).toBe(409);
+  expect(await core.json()).toEqual({ error: "This Core milestone is no longer available." });
+  const ratings = await post(
+    "/rooms/1/characters/1/advancement",
+    {
+      section: "missing",
+      ratings: {},
+      lastReport: ""
+    },
+    2
+  );
+  expect(ratings.status).toBe(400);
+  expect(await ratings.json()).toEqual({ error: "This sheet has no advancement action here." });
+});
+
+it.each(["private", "invisible"])("keeps the GM's authorship and original audience for a %s push", (visibility) => {
+  const original = recordPrivateRoll(1, 2, "Check", { total: 15, visibility });
+  const push = recordPrivateRoll(1, 1, "Push", { total: 4, visibility, pushSourceId: original.id }, 2);
+  expect(push).toMatchObject({ accountId: 1, username: "user-1", displayName: "user-1", rollVisibility: visibility });
+  expect(privateRollHistory(1, 2, "player")).toEqual([original, push]);
+  expect(privateRollHistory(1, 1, "gm")).toEqual([original, push]);
+  expect(privateRollHistory(1, 3, "player")).toEqual([]);
+  expect(privateRollHistory(1, 1, "player")).toEqual([]);
+});
+
+it("reserves a pending player's seat for invitation redemption in both room editors", async () => {
+  db.prepare("INSERT INTO invitations (token_hash, room_id, account_id, expires_at) VALUES (?, 1, 3, ?)").run(
+    invitationTokenHash("pending"),
+    new Date(Date.now() + 3600_000).toISOString()
+  );
+  const candidates = async () => (await (await request("/management")).json()).playerCandidates;
+  expect(await candidates()).not.toContainEqual(expect.objectContaining({ id: 3 }));
+  expect((await request("/management/players/3/rooms/1", { method: "PUT" })).status).toBe(404);
+  expect((await post("/rooms/1/members", { accountId: 3 })).status).toBe(404);
+  expect((await post("/invitations/pending/redeem", { password: "test-password-long" })).status).toBe(200);
+  expect(await candidates()).toContainEqual(expect.objectContaining({ id: 3 }));
+  expect(one("SELECT role FROM memberships WHERE room_id = 1 AND account_id = 3")).toEqual({ role: "player" });
+});
 
 it("updates the dice theme without replacing the account's other preferences", async () => {
   const saved = {

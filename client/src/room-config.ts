@@ -1,4 +1,4 @@
-import { ROOM_CONFIG_SECTIONS, type RoomConfigSectionId } from "@devils-toys/shared";
+import { ROOM_CONFIG_SECTIONS, type RoomConfigRoom, type RoomConfigSectionId } from "@devils-toys/shared";
 
 /**
  * Room Config has an address of its own so it can be opened in its own tab, in
@@ -7,6 +7,15 @@ import { ROOM_CONFIG_SECTIONS, type RoomConfigSectionId } from "@devils-toys/sha
  * without a room is still a valid link.
  */
 export const roomConfigBasePath = "/config";
+
+/** Both the initial fetch and the live watch wait for the same room-specific choice. */
+export function activeConfigRoomId(
+  room: Pick<RoomConfigRoom, "id" | "requiresPrivacyScreen"> | undefined,
+  confirmedRoom: number | undefined
+) {
+  if (!room || (room.requiresPrivacyScreen && confirmedRoom !== room.id)) return undefined;
+  return room.id;
+}
 
 export function roomConfigPath(roomId?: number, section?: RoomConfigSectionId) {
   const base = roomId === undefined ? roomConfigBasePath : `${roomConfigBasePath}?room=${encodeURIComponent(roomId)}`;

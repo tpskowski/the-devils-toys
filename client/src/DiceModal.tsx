@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { BookOpen, Dice1, Dices, X, Zap } from "lucide-react";
 import type {
   CharacterEntry,
+  CharacterSheetDefinition,
   ChatMessage,
   CoreAttackTarget,
   CoreChaseRollOption,
@@ -23,9 +24,11 @@ import { DiceCountRow, DiceStepButtons } from "./DiceCountRow";
 import { Modal } from "./Modal";
 import { RulesMarkdown } from "./RulesMarkdown";
 import { findRuleExcerpt } from "./rules";
-import type { SaveRollSetup } from "./save-roll";
+import { opposingChecks, type SaveRollSetup } from "./save-roll";
+import { canEditCharacter } from "./character-permissions";
 import {
   applyCoreProtection,
+  savePoolExpression,
   assessCoreDanger,
   assessCoreDifficulty,
   CORE_CAREFREE_WEAPONS,
@@ -211,6 +214,7 @@ function DiceFeats({ name, entries }: { name: string; entries: CharacterEntry[] 
 
 export function DiceModal({
   roomId,
+  accountId,
   alwaysShowAllDice = false,
   diceRules,
   isGm,
@@ -232,10 +236,11 @@ export function DiceModal({
   preferences,
   onPreferences,
   room3dEnabled = false,
-  theme = "heroic",
+  theme = "used",
   presentation
 }: {
   roomId: number;
+  accountId?: number;
   alwaysShowAllDice?: boolean;
   diceRules: DiceRules;
   isGm: boolean;
@@ -494,6 +499,50 @@ export function DiceModal({
   const [target, setTarget] = useState(initialSave?.target ?? 10);
   const [difficulty, setDifficulty] = useState(diceRules.skillCheck?.defaultDifficulty ?? 8);
   const [savePosition, setSavePosition] = useState<SavePosition>("normal");
+  const [favorable, setFavorable] = useState(0);
+  const [unfavorable, setUnfavorable] = useState(0);
+  const [opposedMode, setOpposedMode] = useState<"" | "active" | "open">("");
+  const [opposingLabel, setOpposingLabel] = useState("Opponent");
+  const [opposingTarget, setOpposingTarget] = useState(10);
+  const [opposingNetDice, setOpposingNetDice] = useState(0);
+  const [opposingKey, setOpposingKey] = useState("");
+  const [firstUse, setFirstUse] = useState("");
+  const [secondUse, setSecondUse] = useState("");
+  const [opposingSheets, setOpposingSheets] = useState<
+    { name: string; checks: { key: string; setup: SaveRollSetup }[] }[]
+  >([]);
+  useEffect(() => {
+    if (!opposedMode || !accountId) return;
+    let active = true;
+    type Opponent = {
+      id: number;
+      name: string;
+      ownerAccountId: number | null;
+      sheet: Record<string, unknown>;
+      sheetDefinition?: CharacterSheetDefinition;
+    };
+    void api<{ characters: Opponent[]; sheetDefinition: CharacterSheetDefinition }>(`/api/rooms/${roomId}/characters`)
+      .then(({ characters, sheetDefinition }) => {
+        if (!active) return;
+        setOpposingSheets(
+          characters
+            .filter((pc) => canEditCharacter({ accountId, role: isGm ? "gm" : "player" }, pc))
+            .map((pc) => ({ name: pc.name, checks: opposingChecks(pc, sheetDefinition) }))
+        );
+      })
+      .catch((cause) => {
+        if (active) setError((cause as Error).message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [opposedMode, roomId, characterRevision, accountId, isGm]);
+  const opposingSheetCheck = opposingSheets
+    .flatMap((pc) => pc.checks)
+    .find((check) => check.key === opposingKey)?.setup;
+  const excludedUses = diceRules.save?.push?.excludedUses;
+  const firstUses = excludedUses?.[initialSave?.source?.field ?? ""] ?? [];
+  const secondUses = excludedUses?.[opposingSheetCheck?.source?.field ?? ""] ?? [];
   const [damagePosition, setDamagePosition] = useState<DamagePosition>("normal");
   // Visibility is one mutually exclusive choice; "public" is labeled Standard in the UI.
   const [visibility, setVisibility] = useState<RollVisibility>(
@@ -515,7 +564,10 @@ export function DiceModal({
   const resultSelection = count === 1 && (selection === "dh1" || selection === "dl1") ? "" : selection;
   const rollSelection = mode === "damage" && rollCount > 1 ? "kh1" : mode === "dice" ? resultSelection : "";
   const rollModifier = mode === "save" ? 0 : modifier;
-  const expression = `${rollCount}d${rollSides}${rollSelection === "separate" ? "" : rollSelection}${rollModifier ? `${rollModifier > 0 ? "+" : ""}${rollModifier}` : ""}`;
+  const expression =
+    mode === "save" && diceRules.save?.poolLabels
+      ? savePoolExpression(diceRules.save.success, favorable - unfavorable - (initialSave?.activeCondition ? 1 : 0))
+      : `${rollCount}d${rollSides}${rollSelection === "separate" ? "" : rollSelection}${rollModifier ? `${rollModifier > 0 ? "+" : ""}${rollModifier}` : ""}`;
   const matching = mode === "matching";
   const heroSource = supporting ? undefined : coreHero;
   const manualGmRoll = isGm && !heroSource && !supporting;
@@ -733,6 +785,10 @@ export function DiceModal({
   const gambleAllies = [...new Set([...meleeGamble, ...blastGamble])];
 
   async function roll(move?: MatchingRollMove, aim = false) {
+    if (mode === "save" && opposedMode && opposingKey && !opposingSheetCheck) {
+      setError("The opposing sheet rating is unavailable. Select another check.");
+      return;
+    }
     if (mode === "dice" && !selectedCustom && !sides) return;
     if (!move && !aim && needsDifficulty) return;
     const useAdrenaline = !coverOnly && !aim && !automaticCover && (bonusDice > 0 || clearOnRoll);
@@ -856,7 +912,32 @@ export function DiceModal({
             : undefined,
           private: !chase && !timeOutRoll && visibility !== "public",
           invisible: !chase && !timeOutRoll && visibility === "invisible",
-          save: mode === "save" ? { target, label: saveLabel, position: savePosition } : undefined,
+          save:
+            mode === "save"
+              ? {
+                  target,
+                  label: saveLabel,
+                  position: savePosition,
+                  source: initialSave?.source && {
+                    ...initialSave.source,
+                    use: firstUses.includes(firstUse) ? firstUse : undefined
+                  },
+                  opposition:
+                    diceRules.save?.opposedBest && opposedMode
+                      ? {
+                          mode: opposedMode,
+                          label: opposingSheetCheck?.label ?? opposingLabel,
+                          target: opposingSheetCheck?.target ?? opposingTarget,
+                          source: opposingSheetCheck?.source && {
+                            ...opposingSheetCheck.source,
+                            use: secondUses.includes(secondUse) ? secondUse : undefined
+                          },
+                          netDice: opposingNetDice
+                        }
+                      : undefined,
+                  pool: diceRules.save?.poolLabels ? { favorable, unfavorable } : undefined
+                }
+              : undefined,
           check: mode === "skill" ? { difficulty, label: diceRules.skillCheck?.label ?? "Skill check" } : undefined
         };
     setError("");
@@ -2071,7 +2152,11 @@ export function DiceModal({
             <div className="dice-field-row">
               <label>
                 Save
-                <select value={saveLabel} onChange={(event) => setSaveLabel(event.target.value)}>
+                <select
+                  value={saveLabel}
+                  disabled={Boolean(initialSave?.source)}
+                  onChange={(event) => setSaveLabel(event.target.value)}
+                >
                   {diceRules.save.types.map((type) => (
                     <option value={type.label} key={type.id}>
                       {type.label}
@@ -2086,10 +2171,147 @@ export function DiceModal({
                   min={1}
                   max={20}
                   value={target}
+                  readOnly={Boolean(initialSave?.source)}
                   onChange={(event) => setTarget(Number(event.target.value))}
                 />
               </label>
             </div>
+            {initialSave?.activeCondition && diceRules.save.poolLabels && (
+              <p className="system-dice-note">
+                {initialSave.activeCondition} adds 1 to {diceRules.save.poolLabels.unfavorable}. Enter other modifiers
+                below.
+              </p>
+            )}
+            {firstUses.length > 0 && (
+              <label>
+                Reason for check
+                <select value={firstUse} onChange={(e) => setFirstUse(e.target.value)}>
+                  <option value="">Ordinary check</option>
+                  {firstUses.map((use) => (
+                    <option key={use}>{use}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {diceRules.save.opposedBest && (
+              <>
+                <label>
+                  Check type
+                  <select
+                    value={opposedMode}
+                    onChange={(event) => setOpposedMode(event.target.value as typeof opposedMode)}
+                  >
+                    <option value="">Standard</option>
+                    <option value="active">Opposed (acting first)</option>
+                    <option value="open">Open opposed</option>
+                  </select>
+                </label>
+                {opposedMode && (
+                  <div className="dice-field-row">
+                    <label>
+                      Opposing roll
+                      <select
+                        value={opposingKey}
+                        onChange={(e) => {
+                          setOpposingKey(e.target.value);
+                          setSecondUse("");
+                        }}
+                      >
+                        <option value="">Enter a rating</option>
+                        {opposingKey && !opposingSheetCheck && (
+                          <option disabled value={opposingKey}>
+                            Rating unavailable
+                          </option>
+                        )}
+                        {opposingSheets
+                          .filter((pc) => pc.checks.length)
+                          .map((pc) => (
+                            <optgroup key={pc.checks[0].key} label={pc.name}>
+                              {pc.checks.map((check) => (
+                                <option key={check.key} value={check.key}>
+                                  {check.setup.label} {check.setup.target}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ))}
+                      </select>
+                    </label>
+                    {!opposingKey && (
+                      <>
+                        <label>
+                          Opposing check
+                          <input
+                            maxLength={40}
+                            value={opposingLabel}
+                            onChange={(event) => setOpposingLabel(event.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Opposing target
+                          <input
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={opposingTarget}
+                            onChange={(event) => setOpposingTarget(Number(event.target.value))}
+                          />
+                        </label>
+                      </>
+                    )}
+                    {opposingSheetCheck?.activeCondition && (
+                      <p>
+                        {opposingSheetCheck.activeCondition} adds one {diceRules.save.poolLabels?.unfavorable} die.
+                      </p>
+                    )}
+                    {secondUses.length > 0 && (
+                      <label>
+                        Reason for opposing check
+                        <select value={secondUse} onChange={(e) => setSecondUse(e.target.value)}>
+                          <option value="">Ordinary check</option>
+                          {secondUses.map((use) => (
+                            <option key={use}>{use}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      Opposing extra dice (+ favorable, − unfavorable)
+                      <input
+                        type="number"
+                        min={-19}
+                        max={19}
+                        value={opposingNetDice}
+                        onChange={(event) => setOpposingNetDice(Number(event.target.value))}
+                      />
+                    </label>
+                  </div>
+                )}
+              </>
+            )}
+            {diceRules.save.poolLabels && (
+              <div className="dice-field-row">
+                <label>
+                  {diceRules.save.poolLabels.favorable}
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={favorable}
+                    onChange={(event) => setFavorable(Number(event.target.value))}
+                  />
+                </label>
+                <label>
+                  {diceRules.save.poolLabels.unfavorable}
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={unfavorable}
+                    onChange={(event) => setUnfavorable(Number(event.target.value))}
+                  />
+                </label>
+              </div>
+            )}
             {(diceRules.save.outcomes.advantage || diceRules.save.outcomes.disadvantage) && (
               <>
                 <div className="dice-position-row" aria-label="Save position">

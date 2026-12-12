@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Eye } from "lucide-react";
 import {
   DEFAULT_DICE_PREFERENCES,
   THEME_IDS,
+  DICE_THEMES,
+  DICE_THEME_IDS,
   diceAppearance,
   builtInDiceForPresentation,
   type DicePresentationPolicy,
@@ -15,7 +17,31 @@ import { Modal } from "./Modal";
 import { ThemeInfo } from "./ThemeInfo";
 import { AppearanceDicePreview, type AppearancePreview } from "./AppearanceDicePreview";
 
+const desktopQuery = "(min-width: 760px)";
+function subscribeDesktop(update: () => void) {
+  const query = window.matchMedia(desktopQuery);
+  query.addEventListener("change", update);
+  return () => query.removeEventListener("change", update);
+}
+
+type Collection = DicePreferences["theme"];
 const themes = ["room", ...THEME_IDS] as const;
+const collections: Collection[] = [...new Set<Collection>([...themes, ...DICE_THEME_IDS])];
+
+function previewButton(label: string, active: boolean, onClick: () => void) {
+  return (
+    <button
+      type="button"
+      className={`appearance-preview-button${active ? " active" : ""}`}
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      <Eye size={18} aria-hidden="true" />
+    </button>
+  );
+}
 
 /**
  * A player's app theme is local to this room and browser. Their dice set is
@@ -47,15 +73,30 @@ export function AppearanceModal({
 }) {
   const [savingDice, setSavingDice] = useState(false);
   const [diceError, setDiceError] = useState("");
-  const [previewRoll, setPreviewRoll] = useState<AppearancePreview>();
+  const desktop = useSyncExternalStore(
+    subscribeDesktop,
+    () => window.matchMedia(desktopQuery).matches,
+    () => false
+  );
+  const [themePreview, setThemePreview] = useState<Collection>();
+  const [dicePreview, setDicePreview] = useState<{ id: Collection }>();
   const previewDice = useMemo(() => builtInDiceForPresentation(presentation), [presentation]);
-  const showRoll = Boolean(previewRoll && previewDice.length);
+  const canRoll = Boolean(dice && previewDice.length);
   const dicePreferences = dice?.preferences ?? DEFAULT_DICE_PREFERENCES;
-  const themes = ["room", ...THEME_IDS] as const;
+  const diceDefault = dice?.roomTheme ?? roomTheme;
+  const previewRoll = useMemo<AppearancePreview | undefined>(() => {
+    if (!canRoll || (!desktop && !dicePreview)) return;
+    const theme = dicePreview?.id ?? dicePreferences.theme;
+    return {
+      name: theme === "custom" ? "Custom colors" : DICE_THEMES[theme === "room" ? diceDefault : theme].name,
+      appearance: diceAppearance({ ...dicePreferences, theme }, diceDefault)
+    };
+  }, [canRoll, desktop, dicePreview, dicePreferences, diceDefault]);
+  const rows = !dice ? themes : dicePreferences.theme === "custom" ? [...collections, "custom" as const] : collections;
 
-  async function chooseDiceTheme(theme: (typeof themes)[number]) {
-    if (!dice || savingDice || theme === dice.preferences?.theme) return;
-    clearPreview();
+  async function chooseDiceTheme(theme: Collection) {
+    if (!dice || savingDice || theme === dicePreferences.theme) return;
+    setDicePreview(undefined);
     if (dice.preview) {
       dice.onChanged({ ...(dice.preferences ?? DEFAULT_DICE_PREFERENCES), theme });
       return;
@@ -75,62 +116,86 @@ export function AppearanceModal({
     }
   }
 
-  function clearPreview() {
-    if (!previewRoll) return;
-    setPreviewRoll(undefined);
-    onPreviewTheme(undefined);
-  }
-
   return (
     <Modal
       title="Your view"
       onClose={() => {
-        clearPreview();
+        onPreviewTheme(undefined);
         onClose();
       }}
-      wide={showRoll}
+      wide={Boolean(dice)}
     >
       <div className="appearance-settings">
-        <div className={`appearance-chooser${showRoll ? " has-preview" : ""}`}>
-          {showRoll && previewRoll && <AppearanceDicePreview preview={previewRoll} definitions={previewDice} />}
+        <div className={`appearance-chooser${previewRoll ? " has-preview" : ""}`}>
+          {previewRoll && <AppearanceDicePreview preview={previewRoll} definitions={previewDice} />}
           <table className="appearance-themes">
             <thead>
               <tr>
+                <th scope="col">Collection</th>
                 <th scope="col">Theme</th>
-                <th scope="col">Room</th>
+                <th scope="col" aria-label="Preview theme">
+                  <Eye size={16} aria-hidden="true" />
+                </th>
                 {dice && <th scope="col">Dice</th>}
-                <th scope="col">Preview</th>
+                {canRoll && (
+                  <th scope="col" aria-label="Preview dice">
+                    <Eye size={16} aria-hidden="true" />
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
-              {themes.map((theme) => {
-                const swatchTheme = theme === "room" ? roomTheme : theme;
-                const name = theme === "room" ? "Match the room" : themeNames[theme];
+              {rows.map((id) => {
+                const theme = id === "room" ? roomTheme : THEME_IDS.find((theme) => theme === id);
+                const name =
+                  id === "room"
+                    ? "Match the room"
+                    : theme
+                      ? themeNames[theme]
+                      : id === "custom"
+                        ? "Custom colors"
+                        : DICE_THEMES[id].name;
+                const diceLabel = id === "room" ? "Match theme" : id === "custom" ? name : DICE_THEMES[id].name;
                 return (
-                  <tr key={theme}>
+                  <tr key={id}>
                     <th scope="row">
                       <ThemeInfo
-                        theme={swatchTheme}
+                        theme={theme}
                         name={name}
-                        appearance={
-                          dice && diceAppearance({ ...dicePreferences, theme }, dice.roomTheme, previewDice.length > 0)
+                        appearance={dice && diceAppearance({ ...dicePreferences, theme: id }, diceDefault, canRoll)}
+                        detail={
+                          id === "room"
+                            ? `${themeNames[roomTheme]}, chosen by the GM`
+                            : !theme
+                              ? "Dice only"
+                              : undefined
                         }
-                        detail={theme === "room" ? `${themeNames[roomTheme]}, chosen by the GM` : undefined}
                       />
                     </th>
                     <td>
-                      <label className="appearance-theme-choice">
-                        <input
-                          type="radio"
-                          name="appearance-room-theme"
-                          aria-label={theme === "room" ? "Match the room appearance" : `${name} room theme`}
-                          checked={(personalTheme ?? "room") === theme}
-                          onChange={() => {
-                            clearPreview();
-                            onChoose(theme === "room" ? undefined : swatchTheme);
-                          }}
-                        />
-                      </label>
+                      {theme && (
+                        <label className="appearance-theme-choice">
+                          <input
+                            type="radio"
+                            name="appearance-room-theme"
+                            aria-label={id === "room" ? "Match the room appearance" : `${name} room theme`}
+                            checked={(personalTheme ?? "room") === id}
+                            onChange={() => {
+                              setThemePreview(undefined);
+                              onPreviewTheme(undefined);
+                              onChoose(id === "room" ? undefined : theme);
+                            }}
+                          />
+                        </label>
+                      )}
+                    </td>
+                    <td>
+                      {theme &&
+                        previewButton(`Preview ${name} theme`, themePreview === id, () => {
+                          const next = themePreview === id ? undefined : id;
+                          setThemePreview(next);
+                          onPreviewTheme(next ? theme : undefined);
+                        })}
                     </td>
                     {dice && (
                       <td>
@@ -138,35 +203,21 @@ export function AppearanceModal({
                           <input
                             type="radio"
                             name="appearance-dice-theme"
-                            aria-label={theme === "room" ? "Use the room dice theme" : `${name} dice theme`}
-                            checked={dicePreferences.theme === theme}
+                            aria-label={id === "room" ? diceLabel : `${diceLabel} dice`}
+                            checked={dicePreferences.theme === id}
                             disabled={savingDice}
-                            onChange={() => void chooseDiceTheme(theme)}
+                            onChange={() => void chooseDiceTheme(id)}
                           />
                         </label>
                       </td>
                     )}
-                    <td className="appearance-preview-cell">
-                      <button
-                        type="button"
-                        className={`appearance-preview-button${previewRoll?.name === name ? " active" : ""}`}
-                        aria-label={`Preview ${name}`}
-                        title={`Preview ${name}`}
-                        onClick={() => {
-                          onPreviewTheme(swatchTheme);
-                          setPreviewRoll({
-                            name,
-                            appearance: diceAppearance(
-                              { ...DEFAULT_DICE_PREFERENCES, theme },
-                              dice?.roomTheme ?? roomTheme,
-                              previewDice.length > 0
-                            )
-                          });
-                        }}
-                      >
-                        <Eye size={18} aria-hidden="true" />
-                      </button>
-                    </td>
+                    {canRoll && (
+                      <td>
+                        {previewButton(`Preview ${diceLabel} dice`, dicePreview?.id === id, () =>
+                          setDicePreview({ id })
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -176,8 +227,8 @@ export function AppearanceModal({
         {dice && (
           <p className="appearance-dice-note">
             {dice.preview
-              ? "Dice theme choices here apply only to this simulation."
-              : "Your dice theme is saved to your account. Other players see it when you roll."}
+              ? "Dice scheme choices here apply only to this simulation."
+              : "Your dice scheme is saved to your account. Match theme follows the room’s dice setting. Other players see it when you roll."}
           </p>
         )}
         {diceError && (

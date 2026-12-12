@@ -15,9 +15,10 @@ import { availableSets, findSet, tablesForSystem } from "./table-sets.js";
 import { rollDice, type DiceResult } from "./dice.js";
 import { presentDice, withRoomDice, type DiceAudience } from "./dice-3d.js";
 import { roomDisplayName } from "./display-name.js";
-import { rowForRoll, rowText } from "./roll-tables.js";
+import { encounterTableRow, rowForRoll, rowText } from "./roll-tables.js";
 import { broadcastRoom, sendToRoomGms, sendToRoomPlayers } from "./realtime.js";
 import { roomSystemConfiguration } from "./system-composition.js";
+import { systemOrThrow } from "./systems.js";
 
 /** Browsing and rolling on the catalogue from inside a room, for the room's GM. */
 export const tableRouter = express.Router();
@@ -31,6 +32,83 @@ function gmRoom(req: AuthedRequest, res: express.Response) {
   }
   return roomId;
 }
+
+const attackPath = "/rooms/:roomId/encounters/:encounterId/combatants/:combatantId/attack-table";
+
+function encounterAttackTable(req: AuthedRequest, res: express.Response) {
+  const roomId = gmRoom(req, res);
+  if (!roomId) return;
+  const id = Number(req.params.combatantId);
+  const actor = one<{ system: SystemId; statblock_json: string }>(
+    `SELECT r.system,c.statblock_json FROM encounter_combatants c
+     JOIN encounters e ON e.id=c.encounter_id JOIN rooms r ON r.id=e.room_id
+     WHERE c.id=? AND c.kind='npc' AND e.id=? AND r.id=?`,
+    id,
+    Number(req.params.encounterId),
+    roomId
+  );
+  const mapping = actor && systemOrThrow(actor.system).npcStatblock.attackTables;
+  const tableId = mapping && mapping.byValue[JSON.parse(actor!.statblock_json)[mapping.field]];
+  const table =
+    actor &&
+    tableId &&
+    tablesForSystem(actor.system, roomSystemConfiguration(roomId)?.resolved.configuration).find(
+      (entry) => entry.id === tableId
+    );
+  if (!table || !table.rows.length) {
+    res.status(404).json({ error: "No active attack table for this combatant." });
+    return;
+  }
+  const history = one<{ table_id: string; row_index: number; revision: number }>(
+    "SELECT table_id,row_index,revision FROM encounter_attack_history WHERE combatant_id=?",
+    id
+  );
+  return {
+    id,
+    table,
+    previous: history?.table_id === table.id ? history.row_index : null,
+    revision: history?.revision ?? 0
+  };
+}
+
+tableRouter.get(attackPath, requireAuth, (req: AuthedRequest, res) => {
+  const state = encounterAttackTable(req, res);
+  if (!state) return;
+  const { table, previous, revision } = state;
+  res.json({ name: table.name, rows: table.rows.map((row) => rowText(table, row)), previous, revision });
+});
+
+tableRouter.post(attackPath, requireAuth, (req: AuthedRequest, res) => {
+  const state = encounterAttackTable(req, res);
+  if (!state) return;
+  const { id, table, previous, revision } = state;
+  const input = z
+    .object({
+      revision: z.number().int().nonnegative(),
+      row: z
+        .number()
+        .int()
+        .min(0)
+        .max(table.rows.length - 1)
+        .optional()
+    })
+    .strict()
+    .safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Choose an attack or roll on the table." });
+  if (input.data.revision !== revision) return res.status(409).json({ error: "Refresh this monster’s last attack." });
+  const face = input.data.row === undefined ? rollDice(table.dice).total : null;
+  const rolledRow = face === null ? null : rowForRoll(table, face);
+  const selected = input.data.row ?? (rolledRow ? table.rows.indexOf(rolledRow) : -1);
+  if (selected < 0) return res.status(400).json({ error: "The die has no matching attack row." });
+  const { index, advanced } = encounterTableRow(selected, previous, face !== null, table.rows.length);
+  db.prepare(
+    `INSERT INTO encounter_attack_history(combatant_id,table_id,row_index,revision) VALUES(?,?,?,?)
+    ON CONFLICT(combatant_id) DO UPDATE SET table_id=excluded.table_id,row_index=excluded.row_index,revision=excluded.revision`
+  ).run(id, table.id, index, revision + 1);
+  return res
+    .status(201)
+    .json({ face, advanced, previous: index, text: rowText(table, table.rows[index]), revision: revision + 1 });
+});
 
 function rolledMessage(id: number) {
   return one<{

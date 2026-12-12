@@ -142,9 +142,10 @@ function ruleDocuments(
 export function systemMarkdown(
   system: SystemId,
   configuration?: SystemConfiguration,
-  contentModuleIds?: readonly string[]
+  contentModuleIds?: readonly string[],
+  role: "gm" | "player" = "gm"
 ) {
-  return ruleDocuments(system, configuration, "gm", contentModuleIds)
+  return ruleDocuments(system, configuration, role, contentModuleIds)
     .map((document) => document.markdown)
     .join("\n\n");
 }

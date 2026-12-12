@@ -247,6 +247,12 @@ describe("reading a campaign", () => {
     expect(campaign.warnings[0]).toMatch(/names the theme "ember", which this server does not have/);
   });
 
+  it("updates retired campaign themes without losing the dice switch", () => {
+    const room = JSON.stringify({ theme: "digital", dice3dEnabled: true, dice3dTheme: "heroic" });
+    const campaign = readCampaign(stage({ "room.json": room, "maps/a.png": "x" }));
+    expect(campaign.room).toMatchObject({ theme: "grim", dice3dEnabled: true, dice3dTheme: "room" });
+  });
+
   it("warns and omits an unknown dice theme while retaining the room switch", () => {
     const room = JSON.stringify({ dice3dEnabled: true, dice3dTheme: "future-theme" });
     const campaign = readCampaign(stage({ "room.json": room, "maps/a.png": "x" }));

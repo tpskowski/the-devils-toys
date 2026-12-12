@@ -13,13 +13,20 @@ import { characterLink } from "./character-links.js";
 import { hasActiveCharacterRoom } from "./character-rooms.js";
 
 // Used with c for the character and r for the room being viewed.
-export const roomCharacterScope = `((r.show_other_room_characters = 1 AND ${hasActiveCharacterRoom}) OR
-  COALESCE(c.pool_room_id, c.origin_room_id) = r.id OR (
+const localCharacter = `(COALESCE(c.pool_room_id, c.origin_room_id) = r.id OR (
     c.pool_room_id IS NULL AND c.origin_room_id IS NULL AND (
       EXISTS (SELECT 1 FROM legacy_character_rooms legacy WHERE legacy.character_id = c.id AND legacy.room_id = r.id)
       OR EXISTS (SELECT 1 FROM memberships active WHERE active.room_id = r.id AND active.active_character_id = c.id)
     )
   ))`;
+
+export const roomCharacterScope = `(${localCharacter} OR
+  (r.show_other_room_characters = 1 AND ${hasActiveCharacterRoom}))`;
+
+// Bind the viewer's account id. A GM can bring their own visiting sheets, but
+// another member's visiting sheet only becomes visible when played here.
+export const gmCharacterScope = `(${localCharacter} OR c.owner_account_id = ? OR
+  EXISTS (SELECT 1 FROM memberships seated WHERE seated.room_id = r.id AND seated.active_character_id = c.id))`;
 
 interface ContextRow {
   id: number;

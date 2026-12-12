@@ -98,6 +98,17 @@ export interface EncounterRecord {
   sides: { side: string; initiative: number | null }[];
   combatants: EncounterCombatant[];
   initiative: InitiativeRules;
+  cardRound?: {
+    round: number;
+    revision: number;
+    slots: {
+      rank: number;
+      combatantId: number;
+      combatantIds: number[];
+      used: "turn" | "reaction" | null;
+      waited: boolean;
+    }[];
+  };
   npcStatblock?: NpcStatblockDefinition;
   /** Present only for a system that spends attributes once hit points run out. */
   attributeDamage?: AttributeDamageDefinition;
@@ -139,8 +150,12 @@ export function EncounterPage({
   const [npcNotes, setNpcNotes] = useState("");
   const [npcFields, setNpcFields] = useState<Record<string, string>>({});
   const [candidateRevision, setCandidateRevision] = useState(0);
+  const [surpriseRanks, setSurpriseRanks] = useState<Record<number, number>>({});
+  const [groupEdits, setGroupEdits] = useState<Record<number, string>>({});
   useEffect(() => {
     setEditingNpc(undefined);
+    setSurpriseRanks({});
+    setGroupEdits({});
     setEditor(undefined);
     setError("");
   }, [encounter?.id]);
@@ -204,6 +219,56 @@ export function EncounterPage({
         body: JSON.stringify({ display })
       })
     );
+  }
+
+  const ordinaryNpcs =
+    encounter?.combatants.filter(
+      (actor) =>
+        actor.included &&
+        actor.kind === "npc" &&
+        !Number(actor.statblock?.[encounter.initiative.cards?.slotsFrom ?? ""])
+    ) ?? [];
+  function groupName(id: number) {
+    const slot = encounter?.cardRound?.slots.find(
+      (slot) => slot.combatantIds.length > 1 && slot.combatantIds.includes(id)
+    );
+    return groupEdits[id] ?? (slot ? `Group ${slot.combatantId}` : "");
+  }
+  function slotNames(ids: number[]) {
+    return ids.map((id) => encounter?.combatants.find((actor) => actor.id === id)?.name).join(", ");
+  }
+  function updateCards(
+    action:
+      | { action: "deal" }
+      | { action: "mark"; rank: number; used: "turn" | "reaction" | null }
+      | { action: "wait"; rank: number; target: number }
+  ) {
+    if (!encounter?.cardRound) return;
+    const picks =
+      action.action === "deal" && encounter.cardRound.round === 0
+        ? encounter.combatants
+            .filter((actor) => actor.included && surpriseRanks[actor.id])
+            .map((actor) => ({ combatantId: actor.id, rank: surpriseRanks[actor.id] }))
+        : undefined;
+    const byGroup = new Map<string, number[]>();
+    if (action.action === "deal" && encounter.initiative.cards?.npcGroups) {
+      for (const actor of ordinaryNpcs) {
+        const name = groupName(actor.id).trim();
+        if (!name) continue;
+        const key = JSON.stringify([actor.side, name]);
+        const members = byGroup.get(key) ?? [];
+        members.push(actor.id);
+        byGroup.set(key, members);
+      }
+    }
+    const groups = byGroup.size ? [...byGroup.values()].filter((members) => members.length > 1) : undefined;
+    return act(async () => {
+      await api(`/api/rooms/${roomId}/encounters/${encounter.id}/cards`, {
+        method: "POST",
+        body: JSON.stringify({ ...action, picks, groups, revision: encounter.cardRound!.revision })
+      });
+      if (action.action === "deal") setGroupEdits({});
+    });
   }
 
   /** The chosen map is shown here whether or not the Maps tab has revealed it. */
@@ -483,6 +548,127 @@ export function EncounterPage({
             </button>
           </div>
         </form>
+      )}
+      {encounter.cardRound && (
+        <section aria-label="Initiative cards">
+          <h3>{encounter.cardRound.round ? `Initiative · Round ${encounter.cardRound.round}` : "Initiative cards"}</h3>
+          {isGm && !readOnly && encounter.cardRound.round === 0 && encounter.initiative.cards?.firstRoundPicks && (
+            <details>
+              <summary>Surprise picks</summary>
+              {encounter.combatants
+                .filter((actor) => actor.included)
+                .map((actor) => (
+                  <label key={actor.id}>
+                    {actor.name}
+                    <select
+                      disabled={busy}
+                      value={surpriseRanks[actor.id] ?? 0}
+                      onChange={(event) =>
+                        setSurpriseRanks({ ...surpriseRanks, [actor.id]: Number(event.target.value) })
+                      }
+                    >
+                      <option value={0}>Draw randomly</option>
+                      {Array.from({ length: encounter.initiative.cards!.size }, (_, i) => i + 1).map((rank) => (
+                        <option
+                          key={rank}
+                          disabled={encounter.combatants.some(
+                            (other) => other.included && other.id !== actor.id && surpriseRanks[other.id] === rank
+                          )}
+                        >
+                          {rank}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+            </details>
+          )}
+          {isGm && !readOnly && encounter.initiative.cards?.npcGroups && ordinaryNpcs.length > 1 && (
+            <details>
+              <summary>NPC groups for next deal</summary>
+              <p>Enter the same group name for NPCs on one side to share a card. Leave blank to draw separately.</p>
+              {ordinaryNpcs.map((actor) => (
+                <label key={actor.id}>
+                  {actor.name} (#{actor.id}, {actor.side})
+                  <input
+                    value={groupName(actor.id)}
+                    disabled={busy}
+                    onChange={(event) => setGroupEdits({ ...groupEdits, [actor.id]: event.target.value })}
+                  />
+                </label>
+              ))}
+            </details>
+          )}
+          {isGm && !readOnly && (
+            <button className="secondary-button" disabled={busy} onClick={() => void updateCards({ action: "deal" })}>
+              {encounter.cardRound.round ? "Deal next round" : "Deal first round"}
+            </button>
+          )}
+          <ol>
+            {encounter.cardRound.slots.map((slot) => (
+              <li key={slot.rank} value={slot.rank}>
+                {slotNames(slot.combatantIds)} · {slot.used ?? "Ready"}
+                {slot.waited && " · Waited"}
+                {isGm &&
+                  !readOnly &&
+                  encounter.initiative.cards?.waiting &&
+                  encounter.cardRound!.slots.find((s) => !s.used)?.rank === slot.rank &&
+                  !Number(
+                    encounter.combatants.find((actor) => actor.id === slot.combatantId)?.statblock?.[
+                      encounter.initiative.cards.slotsFrom
+                    ]
+                  ) &&
+                  encounter.cardRound!.slots.some(
+                    (s) => s.rank > slot.rank && !s.used && !s.waited && s.combatantId !== slot.combatantId
+                  ) && (
+                    <select
+                      aria-label="Wait for a later card"
+                      value=""
+                      disabled={busy}
+                      onChange={(event) =>
+                        void updateCards({ action: "wait", rank: slot.rank, target: Number(event.target.value) })
+                      }
+                    >
+                      <option value="" disabled>
+                        Wait for…
+                      </option>
+                      {encounter
+                        .cardRound!.slots.filter(
+                          (s) => s.rank > slot.rank && !s.used && !s.waited && s.combatantId !== slot.combatantId
+                        )
+                        .map((s) => (
+                          <option key={s.rank} value={s.rank}>
+                            {s.rank} · {slotNames(s.combatantIds)}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                {isGm &&
+                  !readOnly &&
+                  (slot.used ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => void updateCards({ action: "mark", rank: slot.rank, used: null })}
+                    >
+                      Restore card
+                    </button>
+                  ) : (
+                    <>
+                      {(["turn", "reaction"] as const).map((used) => (
+                        <button
+                          key={used}
+                          disabled={busy}
+                          onClick={() => void updateCards({ action: "mark", rank: slot.rank, used })}
+                        >
+                          Use {used}
+                        </button>
+                      ))}
+                    </>
+                  ))}
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
       {isGm && (
         <div className="encounter-display" role="group" aria-label="What this encounter shows">

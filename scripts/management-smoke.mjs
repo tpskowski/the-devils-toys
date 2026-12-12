@@ -149,7 +149,9 @@ await runSmoke("Management planning smoke test", async ({ request, setup, login 
   await request("/api/me", { headers: { cookie: playerCookie } }, 401);
   await login("PreparedPlayer", "prepared-player-reset");
 
-  const adminLedger = await request("/api/management", { headers: adminHeaders });
+  const privateLedger = await request("/api/management", { headers: adminHeaders });
+  assert.equal(privateLedger.characters.length, 0);
+  const adminLedger = await request("/api/management?includePrivate=true", { headers: adminHeaders });
   assert.ok(adminLedger.rooms.some((room) => room.id === gmRoom.room.id));
   assert.ok(adminLedger.characters.some((item) => item.id === character.character.id));
   const gmRoomRecord = adminLedger.rooms.find((room) => room.id === gmRoom.room.id);
@@ -163,6 +165,30 @@ await runSmoke("Management planning smoke test", async ({ request, setup, login 
     !adminLedger.gmCandidates.some((candidate) => candidate.username === "PreparedPlayer"),
     "A player account must never be offered the GM chair."
   );
+
+  // Sharing a player never grants management access to their sheets at another table.
+  await request(
+    `/api/management/players/${player.player.id}/rooms/${adminRoom.room.id}`,
+    { method: "PUT", headers: adminHeaders },
+    204
+  );
+  const other = await request(
+    "/api/management/characters",
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: "Private",
+        system: "toybox",
+        ownerAccountId: player.player.id,
+        roomId: adminRoom.room.id
+      })
+    },
+    201
+  );
+  const scoped = await request("/api/management?includePrivate=true", { headers: gmHeaders });
+  assert.ok(!scoped.characters.some((item) => item.id === other.character.id));
+  await request(`/api/management/characters/${other.character.id}`, { method: "DELETE", headers: gmHeaders }, 404);
 
   // The Rooms section: made, handed over, and deleted.
   const gmMadeRoom = await request(

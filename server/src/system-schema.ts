@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { retiredThemes } from "./retired-themes.js";
 import { dccAdvancementSchema } from "./dcc-advancement-schema.js";
 import {
   DICE_SHAPES,
@@ -38,6 +39,7 @@ import {
  */
 
 const nonEmpty = z.string().min(1);
+const activeTheme = z.enum(THEME_IDS);
 const [firstDieShape, secondDieShape, ...otherDieShapes] = DICE_SHAPES;
 const dicePresentationShape = z.union([
   z.literal(firstDieShape),
@@ -55,6 +57,20 @@ const characterField = z
     kind: characterFieldKind,
     rulesQuery: z.string().optional(),
     placeholder: z.string().optional(),
+    spendOptions: z
+      .array(z.object({ label: nonEmpty, cost: z.number().int().positive().safe() }).strict())
+      .min(1)
+      .optional(),
+    entryMarking: z
+      .object({
+        label: nonEmpty,
+        action: nonEmpty,
+        categories: z.array(nonEmpty).min(1),
+        field: nonEmpty,
+        ladder: z.array(z.object({ atLeast: z.number().int(), value: z.number().int().nonnegative() }).strict()).min(1)
+      })
+      .strict()
+      .optional(),
     options: z.array(fieldOption).min(1).optional(),
     defaultValue: z.union([z.string(), z.number().finite(), z.boolean()]).optional(),
     inEncounter: z.boolean().optional(),
@@ -92,7 +108,7 @@ const characterField = z
       .strict()
       .optional(),
     roll: z
-      .object({ kind: z.literal("save"), label: z.string() })
+      .object({ kind: z.literal("save"), label: z.string(), unfavorableWhen: nonEmpty.optional() })
       .strict()
       .optional()
   })
@@ -100,12 +116,67 @@ const characterField = z
 
 const groupField = characterField.extend({ rulesQuery: z.string().optional() }).strict();
 
+const [firstSides, secondSides, ...otherSides] = SUPPORTED_DIE_SIDES;
+const sheetDieSides = z.union([
+  z.literal(firstSides),
+  z.literal(secondSides),
+  ...otherSides.map((sides) => z.literal(sides))
+]);
+
 const characterSection = z
   .object({
     id: nonEmpty,
     label: z.string(),
     layout: z.enum(["paired-current-max", "meters"]).optional(),
     hideHeader: z.boolean().optional(),
+    advancement: z
+      .object({
+        label: nonEmpty,
+        sides: sheetDieSides,
+        maximum: z.number().int().positive(),
+        ratings: z.array(nonEmpty).min(1),
+        markSuffix: nonEmpty,
+        reportField: nonEmpty,
+        rewardField: nonEmpty
+      })
+      .strict()
+      .optional(),
+    recovery: z
+      .object({
+        label: nonEmpty,
+        pools: z.array(z.object({ current: nonEmpty, maximum: nonEmpty }).strict()).min(1),
+        clear: z.array(nonEmpty),
+        partial: z
+          .object({
+            reportField: nonEmpty,
+            options: z
+              .array(
+                z
+                  .object({
+                    label: nonEmpty,
+                    usedField: nonEmpty,
+                    clearOne: z.boolean().optional(),
+                    rolls: z
+                      .array(
+                        z
+                          .object({
+                            current: nonEmpty,
+                            sides: sheetDieSides,
+                            bonusDice: z.array(nonEmpty).max(8).optional()
+                          })
+                          .strict()
+                      )
+                      .min(1)
+                  })
+                  .strict()
+              )
+              .min(1)
+          })
+          .strict()
+          .optional()
+      })
+      .strict()
+      .optional(),
     rulesQuery: z.string().optional(),
     fields: z.array(characterField)
   })
@@ -296,6 +367,17 @@ const dice = z
         success: z.enum(["equal-or-under", "equal-or-over"]),
         automaticSuccess: z.number().int(),
         automaticFailure: z.number().int(),
+        automaticLabels: saveOutcomes.optional(),
+        poolLabels: z.object({ favorable: nonEmpty, unfavorable: nonEmpty }).strict().optional(),
+        opposedBest: z.enum(["lower", "higher"]).optional(),
+        push: z
+          .object({
+            module: nonEmpty,
+            conditions: z.array(nonEmpty).min(1),
+            excludedUses: z.record(z.array(nonEmpty).min(1))
+          })
+          .strict()
+          .optional(),
         types: z.array(z.object({ id: nonEmpty, label: z.string() }).strict()),
         outcomes: z
           .object({
@@ -329,7 +411,17 @@ const dice = z
 
 const initiative = z
   .object({
-    model: z.enum(["none", "side", "individual"]),
+    model: z.enum(["none", "side", "individual", "cards"]),
+    cards: z
+      .object({
+        size: z.number().int().min(2).max(100),
+        slotsFrom: nonEmpty,
+        firstRoundPicks: z.boolean().optional(),
+        waiting: z.boolean().optional(),
+        npcGroups: z.boolean().optional()
+      })
+      .strict()
+      .optional(),
     sides: z.array(z.object({ id: nonEmpty, label: z.string() }).strict()).optional(),
     sideOrder: z.enum(["fixed", "roll"]).optional(),
     roll: z
@@ -358,6 +450,10 @@ const initiative = z
 const npcStatblock = z
   .object({
     hitPointsKey: nonEmpty,
+    attackTables: z
+      .object({ field: nonEmpty, byValue: z.record(nonEmpty, nonEmpty) })
+      .strict()
+      .optional(),
     armorKey: z.string().optional(),
     parser: z.enum(NPC_STATBLOCK_PARSERS).optional(),
     weaponKeys: z.array(z.string()).optional(),
@@ -458,6 +554,26 @@ const optionalRule = z
   });
 
 const warningRule = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("inventory-load"),
+      listKey: nonEmpty,
+      capacityField: nonEmpty,
+      capacityDivisor: z.number().int().positive(),
+      itemWeights: z.record(nonEmpty, z.number().int().nonnegative()),
+      capacityItem: z.object({ name: nonEmpty, bonus: z.number().int().positive() }).strict().optional(),
+      groups: z.array(
+        z
+          .object({
+            fields: z.array(nonEmpty).min(1),
+            perItem: z.number().int().positive(),
+            rounding: z.enum(["up", "down"])
+          })
+          .strict()
+      ),
+      message: nonEmpty
+    })
+    .strict(),
   z
     .object({
       kind: z.literal("range"),
@@ -589,7 +705,12 @@ const creationDerivation = z
     from: z.array(nonEmpty).optional(),
     pick: z.enum(["highest", "lowest", "total"]).optional(),
     value: z.number().optional(),
-    ladder: z.array(z.object({ atLeast: z.number(), value: z.number() }).strict()).optional()
+    ladder: z.array(z.object({ atLeast: z.number(), value: z.number() }).strict()).optional(),
+    offsetByChoice: z
+      .object({ field: nonEmpty, values: z.record(nonEmpty, z.number().finite()) })
+      .strict()
+      .optional(),
+    maximum: z.number().finite().optional()
   })
   .strict();
 
@@ -598,6 +719,7 @@ const creationRollScoresStep = z
     ...creationStepBase,
     kind: z.literal(kind["roll-scores"]),
     scores: z.array(creationScore).min(1),
+    sequential: z.boolean().optional(),
     rearrange: creationRearrange.optional(),
     array: creationScoreArray.optional()
   })
@@ -611,7 +733,15 @@ const creationRollTableStep = z
     tables: z.array(creationTableRoll).min(1),
     joinInto: creationJoin.optional(),
     entryInto: creationEntryDestination.optional(),
-    editable: z.object({ placeholder: z.string().optional(), multiline: z.boolean().optional() }).strict().optional()
+    editable: z
+      .object({
+        placeholder: z.string().optional(),
+        multiline: z.boolean().optional(),
+        stowInto: nonEmpty.optional(),
+        listSuggestions: z.boolean().optional()
+      })
+      .strict()
+      .optional()
   })
   .strict();
 
@@ -619,6 +749,8 @@ const creationPacketStep = z
   .object({
     ...creationStepBase,
     kind: z.literal(kind.packet),
+    additionalSections: z.array(nonEmpty).min(1).optional(),
+    drawTables: z.array(nonEmpty).min(1).optional(),
     under: nonEmpty,
     dice: nonEmpty.optional(),
     prose: nonEmpty.optional(),
@@ -635,6 +767,47 @@ const creationGrantStep = z
   .object({
     ...creationStepBase,
     kind: z.literal(kind.grant),
+    requiredEntriesFrom: z.record(z.union([z.number().int().nonnegative(), z.literal("all")])).optional(),
+    entryChoices: z
+      .object({
+        requires: z.object({ field: nonEmpty, value: nonEmpty }).strict(),
+        ratingStep: creationStepId,
+        common: z.array(nonEmpty),
+        byRating: z.record(z.array(nonEmpty)),
+        maximum: z.number().int().nonnegative(),
+        entryText: nonEmpty,
+        marking: z
+          .object({
+            label: nonEmpty,
+            field: nonEmpty,
+            ladder: z.array(z.object({ atLeast: z.number(), value: z.number().int().nonnegative() }).strict()).min(1)
+          })
+          .strict()
+          .optional()
+      })
+      .strict()
+      .optional(),
+    loadouts: z
+      .object({
+        field: nonEmpty,
+        dice: nonEmpty,
+        groups: z.record(
+          z
+            .object({
+              roll: z.array(z.object({ dice: nonEmpty, field: nonEmpty, label: nonEmpty }).strict()),
+              sets: z
+                .array(
+                  z
+                    .object({ name: nonEmpty, lists: z.record(z.array(z.union([nonEmpty, z.array(nonEmpty).min(1)]))) })
+                    .strict()
+                )
+                .min(1)
+            })
+            .strict()
+        )
+      })
+      .strict()
+      .optional(),
     listKey: nonEmpty.optional(),
     items: z.array(nonEmpty).optional(),
     roll: z.array(z.object({ dice: nonEmpty, field: nonEmpty, label: nonEmpty }).strict()).optional(),
@@ -649,6 +822,20 @@ const creationDeriveStep = z
     ...creationStepBase,
     kind: z.literal(kind.derive),
     derive: z.array(creationDerivation).min(1),
+    selection: z
+      .object({
+        multiplier: z.number().int().positive(),
+        countField: nonEmpty,
+        counts: z.record(z.number().int().positive()),
+        groupField: nonEmpty,
+        groupMinimum: z.number().int().nonnegative(),
+        groups: z.record(
+          z.object({ fields: z.array(nonEmpty), specialties: z.record(z.array(nonEmpty)).optional() }).strict()
+        )
+      })
+      .strict()
+      .optional(),
+    reviewChanges: z.boolean().optional(),
     automatic: z.boolean().optional()
   })
   .strict();
@@ -723,7 +910,12 @@ const creationStep = z.discriminatedUnion("kind", [
 const _everyKindDeclared: Record<SystemCreationStepKind, z.infer<typeof creationStep>["kind"]> = kind;
 
 const characterCreation = z
-  .object({ label: nonEmpty, rulesQuery: z.string().optional(), steps: z.array(creationStep).min(1) })
+  .object({
+    label: nonEmpty,
+    rulesQuery: z.string().optional(),
+    guidedFinish: z.boolean().optional(),
+    steps: z.array(creationStep).min(1)
+  })
   .strict()
   .refine(
     (creation) => {
@@ -820,6 +1012,7 @@ export const characterRuleContextSchema = z
 
 const composition = z
   .object({
+    offerSupplements: z.boolean().optional(),
     defaultBase: nonEmpty,
     modes: z
       .array(
@@ -1048,7 +1241,10 @@ export const gameSystemSchema = z
     name: nonEmpty,
     shortName: nonEmpty,
     glyph: nonEmpty,
-    defaultTheme: z.enum(THEME_IDS),
+    // Publish every accepted input, then normalize legacy defaults for the running room.
+    defaultTheme: z
+      .enum([...THEME_IDS, ...retiredThemes.keys()])
+      .transform((id) => activeTheme.parse(retiredThemes.get(id) ?? id)),
     tagline: z.string(),
     rollRulesQuery: z.string(),
     sounds: z

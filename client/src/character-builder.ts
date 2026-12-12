@@ -69,8 +69,13 @@ export function currentStepIndex(steps: readonly ResolvedCreationStep[], draft: 
 }
 
 /** Whether a step has run, been passed over, or is still waiting. */
-export function stepState(record: CreationStepRecord | undefined): "done" | "skipped" | "waiting" {
+export function stepState(
+  record: CreationStepRecord | undefined,
+  step?: ResolvedCreationStep["step"]
+): "done" | "skipped" | "waiting" {
   if (record?.skipped) return "skipped";
+  if (step?.kind === "roll-scores" && step.sequential && record?.scores?.length !== step.scores.length)
+    return "waiting";
   return record?.runs || record?.chosen !== undefined || record?.applied ? "done" : "waiting";
 }
 
@@ -86,7 +91,7 @@ export function unfinishedSteps(
   steps: readonly ResolvedCreationStep[],
   draft: CreationDraft | null | undefined
 ): ResolvedCreationStep[] {
-  return steps.filter((entry) => stepState(draft?.steps[entry.step.id]) === "waiting");
+  return steps.filter((entry) => stepState(draft?.steps[entry.step.id], entry.step) === "waiting");
 }
 
 function values(write: CreationWrite | undefined) {
@@ -149,6 +154,23 @@ export function stepDecision(
 
 /** Names in a book are matched however they were cased or spaced, as the engine matches them. */
 const folded = (value: string | undefined) => (value ?? "").trim().toLocaleLowerCase();
+
+export function listedSuggestions(
+  step: CreationRollTableStep,
+  definition: ResolvedCreationDefinition,
+  draft: CreationDraft | null | undefined,
+  chosenTable?: string
+) {
+  if (!step.editable?.listSuggestions || step.tables.length !== 1) return [];
+  const ref = step.tables[0];
+  const packet = definition.steps.find((entry) => entry.step.id === ref.fromPacket);
+  const owner = ref.fromPacket && draft?.steps[ref.fromPacket]?.chosen;
+  const name = ref.fromPacket
+    ? packet?.options?.find((option) => folded(option.name) === folded(owner))?.tables[(ref.position ?? 1) - 1]?.name
+    : (ref.table ?? chosenTable);
+  if (!name) return [];
+  return definition.suggestionTables?.[JSON.stringify([step.id, name])] ?? [];
+}
 
 /**
  * What a `roll-table` step is about to roll, as one line per table.
@@ -302,6 +324,10 @@ export function seedArrangement(
   sheet: Readonly<Record<string, unknown>>,
   source: CreationScoreSource
 ): number[] {
+  if (step.sequential && record?.applied?.set) {
+    const saved = step.scores.map((score) => record.applied?.set?.[score.currentKey]);
+    if (saved.every((value): value is number => typeof value === "number")) return saved;
+  }
   if (source !== "array") return (record?.scores ?? []).map((score) => score.total);
   const printed = [...(step.array?.values ?? [])];
   const onSheet = step.scores.map((score) => Number(sheet[score.currentKey]));

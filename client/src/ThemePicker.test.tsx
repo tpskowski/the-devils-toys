@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_DICE_PREFERENCES, DICE_THEMES, THEME_IDS, type ThemeId } from "@devils-toys/shared";
+import { DEFAULT_DICE_PREFERENCES, DICE_THEMES, DICE_THEME_IDS, THEME_IDS, type ThemeId } from "@devils-toys/shared";
 import { AppearanceModal } from "./AppearanceModal";
 import { AppearanceDicePreview } from "./AppearanceDicePreview";
 import { DicePreferencesPanel } from "./DicePreferencesPanel";
@@ -30,7 +30,7 @@ function contrast(first: string, second: string) {
 
 describe("ThemePicker", () => {
   it("renders a named row with a matching die for the selected theme and every option", () => {
-    const html = renderToStaticMarkup(createElement(ThemePicker, { value: "heroic", names, onChange() {} }));
+    const html = renderToStaticMarkup(createElement(ThemePicker, { value: "used", names, onChange() {} }));
 
     expect(html.match(/class="appearance-die[ "]/g)).toHaveLength(THEME_IDS.length + 1);
     for (const theme of THEME_IDS) {
@@ -42,7 +42,7 @@ describe("ThemePicker", () => {
 
 describe("dice themes", () => {
   it("only shows a d6 close-up when the room permits a d6", () => {
-    const preview = { name: "Heroic Tales", appearance: DICE_THEMES.heroic };
+    const preview = { name: "Used Universe", appearance: DICE_THEMES.used };
     const withoutD6 = renderToStaticMarkup(createElement(AppearanceDicePreview, { preview, definitions: ["d10"] }));
     const withD6 = renderToStaticMarkup(createElement(AppearanceDicePreview, { preview, definitions: ["d6"] }));
     expect(withoutD6).not.toContain("d6 close-up");
@@ -54,7 +54,7 @@ describe("dice themes", () => {
       createElement(DicePreferencesPanel, {
         preferences: DEFAULT_DICE_PREFERENCES,
         onChanged() {},
-        theme: "heroic",
+        theme: "used",
         roomEnabled: true,
         presentation: { shapes: [], customDice: false }
       })
@@ -85,9 +85,9 @@ describe("dice themes", () => {
     expect(contrast(body, accent)).toBeGreaterThanOrEqual(2);
   });
 
-  it("offers personal dice sets alongside app themes when the room enables 3D dice", () => {
+  it("pairs independent theme and dice controls when the room enables 3D dice", () => {
     const props = {
-      roomTheme: "heroic" as const,
+      roomTheme: "used" as const,
       themeNames: names,
       personalTheme: undefined,
       onChoose() {},
@@ -98,28 +98,33 @@ describe("dice themes", () => {
     expect(roomOnly).toContain('aria-label="Match the room appearance"');
     expect(roomOnly).not.toContain('name="appearance-dice-theme"');
     expect(roomOnly).toContain('aria-label="Chinese Cigarettes room theme"');
-    expect(roomOnly).toContain('aria-label="Preview Match the room"');
+    expect(roomOnly).toContain('aria-label="Preview Match the room theme"');
 
     const html = renderToStaticMarkup(
       createElement(AppearanceModal, {
         ...props,
         personalTheme: "used",
-        dice: { preferences: DEFAULT_DICE_PREFERENCES, roomTheme: "digital", onChanged() {} }
+        dice: { preferences: DEFAULT_DICE_PREFERENCES, roomTheme: "grim", onChanged() {} }
       })
     );
-    expect(html).toMatch(/aria-label="Use the room dice theme"[^>]*checked=""/);
+    expect(html).toMatch(/aria-label="Match theme"[^>]*checked=""/);
     expect(html).toMatch(/aria-label="Name for used room theme"[^>]*checked=""/);
-    const roomRow = html.split("<tr>").find((row) => row.includes("Match the room"));
-    expect(roomRow).toContain(`--die-body:${DICE_THEMES.digital.body};--die-ink:${DICE_THEMES.digital.ink}`);
-    expect(html).not.toContain("Custom colors");
-    expect(html).toContain('aria-label="Chinese Cigarettes dice theme"');
-    expect(html).toContain('aria-label="Preview Chinese Cigarettes"');
-    expect(html.match(/aria-label="Preview Chinese Cigarettes"/g)).toHaveLength(1);
-    expect(html).not.toContain("All themes are free");
+    expect(html).toContain('scope="col">Collection</th>');
+    expect(html).toContain('aria-label="Preview theme"');
+    expect(html).toContain('aria-label="Preview dice"');
+    expect(html).toContain(`--die-body:${DICE_THEMES.grim.body};--die-ink:${DICE_THEMES.grim.ink}`);
     for (const theme of THEME_IDS) {
       expect(html).toContain(`aria-label="${names[theme]} room theme"`);
-      expect(html).toContain(`aria-label="${names[theme]} dice theme"`);
+      expect(html).toContain(`aria-label="Preview ${names[theme]} theme"`);
     }
+    for (const id of DICE_THEME_IDS) {
+      expect(html).toContain(`aria-label="${DICE_THEMES[id].name} dice"`);
+      expect(html).toContain(`aria-label="Preview ${DICE_THEMES[id].name} dice"`);
+    }
+    expect(html).not.toContain("First Edition room theme");
+    expect(html).not.toContain("Preview First Edition theme");
+    expect(html).not.toContain("Midnight Gold");
+    expect(html).not.toContain("Sea Glass");
 
     const solidOnly = renderToStaticMarkup(
       createElement(AppearanceModal, {
@@ -130,16 +135,17 @@ describe("dice themes", () => {
     );
     expect(solidOnly).toContain('aria-label="Chinese Cigarettes room theme"');
     expect(solidOnly).not.toContain("appearance-die-textured");
+    expect(solidOnly).not.toContain("Preview First Edition dice");
 
     for (const preview of [false, true]) {
       const withoutPreferences = renderToStaticMarkup(
         createElement(AppearanceModal, {
           ...props,
-          dice: { roomTheme: "digital", preview, onChanged() {} }
+          dice: { roomTheme: "grim", preview, onChanged() {} }
         })
       );
-      expect(withoutPreferences).toMatch(/aria-label="Use the room dice theme"[^>]*checked=""/);
-      if (preview) expect(withoutPreferences).toContain("Dice theme choices here apply only to this simulation.");
+      expect(withoutPreferences).toMatch(/aria-label="Match theme"[^>]*checked=""/);
+      if (preview) expect(withoutPreferences).toContain("Dice scheme choices here apply only to this simulation.");
     }
   });
 });

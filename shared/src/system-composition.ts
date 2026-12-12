@@ -71,6 +71,8 @@ export interface SystemBaseProfile {
 }
 
 export interface SystemComposition {
+  /** Offer this system's optional books in the room editor. */
+  offerSupplements?: boolean;
   defaultBase: string;
   bases: SystemBaseProfile[];
   modules: SystemCompositionModule[];

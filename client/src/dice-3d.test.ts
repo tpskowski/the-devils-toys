@@ -20,6 +20,7 @@ import { DiceInbox, takeNextDiceAnimation } from "./dice-events";
 import { rollAppearanceDice } from "./appearance-dice-roll";
 import { cigaretteFaceUvs } from "./chinese-cigarettes-atlas";
 import { buildDie } from "./dice-renderer";
+import { firstEditionColors } from "./dice-texture-assets";
 import {
   CIGARETTE_COLUMNS,
   CIGARETTE_CORNERS,
@@ -100,7 +101,8 @@ describe.each([
   "shinji",
   "production-type",
   "classic-dungeons",
-  "christmas-town"
+  "christmas-town",
+  "first-edition"
 ] as const)("%s rendered textures", (theme) => {
   it.each(DICE_SHAPES)("textures the complete d%s mesh and numbers", (shape) => {
     const die: PresentedDie = { definition: `d${shape}`, shape, face: 0, value: 1, kept: true, group: 0 };
@@ -120,7 +122,12 @@ describe.each([
     };
     expect(body.material).toBeInstanceOf(MeshStandardMaterial);
     expect((body.material as MeshStandardMaterial).map).toBe(atlas);
-    if (shape === 24) {
+    if (theme === "first-edition") {
+      expect(body.material.color.getHexString()).toBe(firstEditionColors[`d${shape}`].slice(1));
+      expect(body.material.roughness).toBeLessThan(0.3);
+      expect(body.material.metalness).toBe(0);
+      expect(body.geometry.getAttribute("normal").count).toBe(body.geometry.getAttribute("position").count);
+    } else if (shape === 24) {
       expect(body.geometry.getAttribute("position").count).toBe(24 * 3);
       expect((body.material as MeshStandardMaterial).flatShading).toBe(true);
     }
@@ -128,7 +135,8 @@ describe.each([
       theme === "shinji" ||
       theme === "production-type" ||
       theme === "classic-dungeons" ||
-      theme === "christmas-town"
+      theme === "christmas-town" ||
+      theme === "first-edition"
     ) {
       expect((body.material as MeshStandardMaterial).customProgramCacheKey()).toBe(DICE_THEMES[theme].texture);
       expect(group.children.some((child) => child.type === "LineSegments")).toBe(false);
@@ -147,6 +155,31 @@ describe.each([
       });
     }
   });
+});
+
+it("gives First Edition percentile tens their own plastic and double-digit markings", () => {
+  expect(new Set(Object.values(firstEditionColors)).size).toBe(BUILT_IN_DICE.length);
+  const die: PresentedDie = {
+    definition: "d00",
+    shape: 10,
+    role: "tens",
+    labels: Array.from({ length: 10 }, (_, i) => i * 10),
+    face: 0,
+    value: 0,
+    kept: true,
+    group: 0
+  };
+  const [body] = buildDie(die, DICE_THEMES["first-edition"], new Texture()).children as Mesh[];
+  expect((body.material as MeshStandardMaterial).color.getHexString()).toBe(firstEditionColors.d00.slice(1));
+  const uv = body.geometry.getAttribute("uv");
+  const tiles = new Set(
+    Array.from(
+      { length: uv.count },
+      (_, i) => Math.floor(uv.getY(i) * CIGARETTE_ROWS) * CIGARETTE_COLUMNS + Math.floor(uv.getX(i) * CIGARETTE_COLUMNS)
+    )
+  );
+  for (const value of die.labels!)
+    expect(tiles).toContain(CIGARETTE_D10_OFFSET + CIGARETTE_D10_NUMERALS.indexOf(String(value).padStart(2, "0")));
 });
 
 describe("numeric dice geometry and landing", () => {

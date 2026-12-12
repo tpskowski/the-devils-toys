@@ -3,7 +3,7 @@
   "name": "Toybox",
   "shortName": "TOYBOX",
   "glyph": "T",
-  "defaultTheme": "heroic",
+  "defaultTheme": "used",
   "tagline": "A system that exists so the application can be tested without one.",
   "rollRulesQuery": "Saves",
   "dice3d": {

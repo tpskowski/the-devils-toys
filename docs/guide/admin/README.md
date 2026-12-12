@@ -16,7 +16,7 @@ different places.
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | **Player**       | Play. Nothing about the server or other accounts.                                                                                         |
 | **Game master**  | Everything a player can, plus create rooms, run the rooms they are GM of, create **player-level accounts only**, and write random tables. |
-| **Server admin** | Everything, on every room, without joining any of them.                                                                                   |
+| **Server admin** | Manage the server and rooms except those where they play.                                                                                 |
 
 The distinction that catches people out: **a GM is a role you hold at a table;
 an admin is a role you hold over the server.** A GM who is not an admin cannot
@@ -28,7 +28,7 @@ a room at all.
 - Create accounts above player level, and change any account's role
   ([Accounts](accounts.md)).
 - Reset any password, including another admin's ([Accounts](accounts.md)).
-- Open **Room Config** for every room on the server, without being a member
+- Open **Room Config** for rooms they run or have not joined
   ([Rooms](rooms.md)).
 - Open a room for another GM to run, and hand a room from one GM to another
   ([Rooms](rooms.md)).
@@ -48,7 +48,7 @@ one with the shell.
    first account.
 2. **[Accounts](accounts.md)** — roles, invitations, passwords, and handing a
    room over.
-3. **[Rooms](rooms.md)** — reaching every room, and deleting one.
+3. **[Rooms](rooms.md)** — room access, and deleting one.
 4. **[Game systems](systems.md)** — installing, updating, exporting, retiring,
    and removing runtime system bundles.
 5. **[Operating the server](operating.md)** — configuration, storage, backups,

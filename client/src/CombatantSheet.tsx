@@ -7,6 +7,77 @@ import { api } from "./api";
 import { ReadOnlyCharacterSheet, type ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
 import type { EncounterCombatant } from "./EncounterPage";
 
+type AttackTableState = { name: string; rows: string[]; previous: number | null; revision: number };
+
+function EncounterAttackTable({ path }: { path: string }) {
+  const [state, setState] = useState<AttackTableState>();
+  const [choice, setChoice] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    api<AttackTableState>(path)
+      .then((value) => {
+        if (active) setState(value);
+      })
+      .catch((error) => {
+        if (active) setNotice(error.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [path]);
+  async function resolve() {
+    if (!state || busy) return;
+    setBusy(true);
+    try {
+      const result = await api<{ previous: number; revision: number; face: number | null; advanced: boolean }>(path, {
+        method: "POST",
+        body: JSON.stringify({ revision: state.revision, row: choice === "" ? undefined : Number(choice) })
+      });
+      setState({ ...state, previous: result.previous, revision: result.revision });
+      setNotice(
+        result.face === null
+          ? "Attack chosen."
+          : `Rolled ${result.face}.${result.advanced ? " Repeated attack advanced one row." : ""}`
+      );
+    } catch (error) {
+      setNotice((error as Error).message);
+      try {
+        setState(await api<AttackTableState>(path));
+      } catch {
+        setState(undefined);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section>
+      {state && (
+        <>
+          <label>
+            {state.name}
+            <select value={choice} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
+              <option value="">Roll randomly</option>
+              {state.rows.map((text, index) => (
+                <option key={index} value={index}>
+                  {index + 1}. {text}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" disabled={busy} onClick={() => void resolve()}>
+            {choice === "" ? "Roll attack" : "Use attack"}
+          </button>
+          {state.previous !== null && <p>Last attack · {state.rows[state.previous]}</p>}
+        </>
+      )}
+      {notice && <p role="status">{notice}</p>}
+    </section>
+  );
+}
+
 /**
  * A hireling shaped for `ReadOnlyCharacterSheet`. Hirelings carry a string id and
  * flat fields, so they are adapted here rather than widening `ReadOnlyCharacter`
@@ -155,6 +226,15 @@ export function CombatantSheet({
             <X />
           </button>
         </header>
+        {isGm &&
+          encounterId &&
+          combatant.kind === "npc" &&
+          npcStatblock?.attackTables?.byValue[String(combatant.statblock?.[npcStatblock.attackTables.field])] && (
+            <EncounterAttackTable
+              key={combatant.id}
+              path={`/api/rooms/${roomId}/encounters/${encounterId}/combatants/${combatant.id}/attack-table`}
+            />
+          )}
 
         <div className="combatant-sheet-body">
           {fullEditor ? (

@@ -117,8 +117,7 @@ Top right, next to the room's name:
 ![Choosing your own theme](images/appearance.png)
 
 The GM picks a theme for the room. If it is not to your taste, **Your view**
-lets you override it for yourself: _Heroic Tales_, _Digital Future_, _Used
-Universe_, _Grim Adventure_, _Get in the VTT Shinji_, and _Production Type_.
+lets you pick a different theme for yourself. You can choose a dice scheme separately.
 
 This changes your screen only. The GM's choice stays the room's for everyone
 else, and your other tables keep their own look. **Match the room** puts it

@@ -83,7 +83,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
   }, [filtered, loadError, loading, query]);
   // Until the room answers there is no theme to use, and the default palette is
   // what an unstyled page already falls back to.
-  const theme = room?.theme ?? "heroic";
+  const theme = room?.theme ?? "used";
 
   return (
     <main className={`standalone-rules theme-${theme}`}>

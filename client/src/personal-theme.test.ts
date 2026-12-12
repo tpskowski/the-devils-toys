@@ -37,19 +37,24 @@ describe("a player's own theme for a room", () => {
   it("keeps every room's choice apart", () => {
     const storage = fakeStorage();
     writePersonalTheme(storage, 1, "grim");
-    writePersonalTheme(storage, 2, "digital");
+    writePersonalTheme(storage, 2, "used");
     expect(readPersonalTheme(storage, 1)).toBe("grim");
-    expect(readPersonalTheme(storage, 2)).toBe("digital");
+    expect(readPersonalTheme(storage, 2)).toBe("used");
     expect(readPersonalTheme(storage, 3)).toBeUndefined();
   });
 
   it("clears one room without disturbing another", () => {
     const storage = fakeStorage();
     writePersonalTheme(storage, 1, "grim");
-    writePersonalTheme(storage, 2, "digital");
+    writePersonalTheme(storage, 2, "used");
     writePersonalTheme(storage, 1, undefined);
     expect(storage.values.has(personalThemeKey(1))).toBe(false);
-    expect(readPersonalTheme(storage, 2)).toBe("digital");
+    expect(readPersonalTheme(storage, 2)).toBe("used");
+  });
+
+  it.each(["heroic", "digital"])("follows the room when a saved %s override has retired", (id) => {
+    const storage = fakeStorage({ [personalThemeKey(1)]: id });
+    expect(effectiveTheme("shinji", readPersonalTheme(storage, 1))).toBe("shinji");
   });
 
   it("treats nothing stored as no preference", () => {
@@ -63,7 +68,7 @@ describe("a player's own theme for a room", () => {
 
   it("survives a browser that refuses storage", () => {
     expect(readPersonalTheme(refusing, 1)).toBeUndefined();
-    expect(() => writePersonalTheme(refusing, 1, "digital")).not.toThrow();
+    expect(() => writePersonalTheme(refusing, 1, "used")).not.toThrow();
   });
 
   it("does not let an old player preference override the shared theme for a room GM", () => {
@@ -83,6 +88,6 @@ describe("which theme a room is shown in", () => {
   });
 
   it("falls back to the default theme outside a room", () => {
-    expect(effectiveTheme(undefined, undefined)).toBe("heroic");
+    expect(effectiveTheme(undefined, undefined)).toBe("used");
   });
 });

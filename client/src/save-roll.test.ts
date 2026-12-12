@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { saveSetupForField } from "./save-roll";
+import { opposingChecks, saveSetupForField } from "./save-roll";
 
 const physicalSave = {
   key: "physicalSave",
@@ -9,6 +9,19 @@ const physicalSave = {
 };
 
 describe("character save setup", () => {
+  it("uses the room sheet for opposing rolls unless the character has a specific sheet", () => {
+    const fields = [
+      { ...physicalSave, roll: { ...physicalSave.roll, unfavorableWhen: "tired" } },
+      { key: "tired", kind: "checkbox" as const, label: "Tired" }
+    ];
+    const room = { sections: [{ id: "checks", label: "Checks", fields }], lists: [] };
+    const character = { id: 4, sheet: { physicalSave: 11, tired: true } };
+    expect(opposingChecks(character, room)).toMatchObject([
+      { setup: { target: 11, activeCondition: "Tired", source: { characterId: 4, field: "physicalSave" } } }
+    ]);
+    expect(opposingChecks({ ...character, sheetDefinition: { sections: [], lists: [] } }, room)).toEqual([]);
+  });
+
   it("uses field metadata and the recorded target", () => {
     expect(saveSetupForField(physicalSave, 12)).toEqual({ label: "Physical", target: 12 });
     expect(saveSetupForField(physicalSave, "9")).toEqual({ label: "Physical", target: 9 });

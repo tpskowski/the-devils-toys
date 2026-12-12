@@ -35,17 +35,16 @@ export interface DiceAppearance {
     | "shinji-swirl-v1"
     | "production-blocks-v1"
     | "dungeon-stone-v1"
-    | "christmas-wrap-v1";
+    | "christmas-wrap-v1"
+    | "first-edition-v1";
 }
-export type DiceThemeId = ThemeId;
+export type DiceThemeId = ThemeId | "first-edition";
 export interface DicePreferences {
   enabled: boolean;
   theme: DiceThemeId | "room" | "custom";
   custom: Omit<DiceAppearance, "texture">;
 }
 export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }> = {
-  heroic: { name: "Heroic Tales", body: "#4a251e", ink: "#f3ead0", accent: "#b63e2e", finish: "satin" },
-  digital: { name: "Digital Future", body: "#285b73", ink: "#e9f9ff", accent: "#18e1d1", finish: "gloss" },
   used: { name: "Used Universe", body: "#5e5340", ink: "#fff1d2", accent: "#c47751", finish: "matte" },
   grim: { name: "Grim Adventure", body: "#a9ada6", ink: "#202020", accent: "#9f2634", finish: "matte" },
   shinji: {
@@ -95,6 +94,14 @@ export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }>
     accent: "#a13b30",
     finish: "matte",
     texture: "chinese-cigarettes-v1"
+  },
+  "first-edition": {
+    name: "First Edition",
+    body: "#f1ead5",
+    ink: "#2b201b",
+    accent: "#b4a583",
+    finish: "gloss",
+    texture: "first-edition-v1"
   }
 };
 export const DICE_THEME_IDS = Object.keys(DICE_THEMES) as DiceThemeId[];

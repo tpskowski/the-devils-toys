@@ -653,6 +653,10 @@ it("uses the same admission-aware identity on every table-roll visibility route"
 
 it("permits a compatible actor in encounters and rejects the same actor in a room missing its rules", async () => {
   const id = legacy({ power: 2, role: "role/armored" });
+  db.prepare("UPDATE memberships SET active_character_id = ? WHERE account_id = 822 AND room_id = ?").run(
+    id,
+    expandedRoom
+  );
   for (const [room, expected] of [
     [coreRoom, 404],
     [expandedRoom, 201]

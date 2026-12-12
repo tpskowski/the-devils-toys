@@ -116,9 +116,9 @@ function publishPresence(roomId: number) {
   const members = roomMembers(roomId);
   for (const client of clients) {
     if (client.roomId !== roomId) continue;
-    const viewerRole = roomRole(client.accountId, roomId);
+    const viewerRole = roomRole(client.accountId, roomId, client.sessionId);
     const visible = viewerRole === "gm" ? members : members.filter((member) => member.role === "player");
-    send(client, { type: "presence", members: visible });
+    send(client, { type: "presence", role: viewerRole, members: visible });
   }
 }
 
@@ -136,7 +136,11 @@ function publishPresenceNotice(roomId: number, accountId: number, username: stri
     createdAt
   };
   for (const viewer of clients) {
-    if (viewer.roomId === roomId && viewer.accountId !== accountId && roomRole(viewer.accountId, roomId) === "gm")
+    if (
+      viewer.roomId === roomId &&
+      viewer.accountId !== accountId &&
+      roomRole(viewer.accountId, roomId, viewer.sessionId) === "gm"
+    )
       send(viewer, { type: "presence-notice", message });
   }
 }
@@ -167,7 +171,7 @@ export function sendToRoomAccount(roomId: number, accountId: number, event: unkn
 export function broadcastRoomByRole(roomId: number, build: (role: "gm" | "player") => unknown) {
   for (const client of clients) {
     if (client.roomId === roomId) {
-      send(client, build(roomRole(client.accountId, roomId) === "gm" ? "gm" : "player"));
+      send(client, build(roomRole(client.accountId, roomId, client.sessionId) === "gm" ? "gm" : "player"));
     } else if (client.watchingRoomId === roomId) {
       const event = build("gm");
       if (watcherMayReceive(event)) send(client, event);
@@ -181,13 +185,14 @@ export function broadcastRoomByRole(roomId: number, build: (role: "gm" | "player
  */
 export function sendToRoomGms(roomId: number, event: unknown) {
   for (const client of clients)
-    if (client.roomId === roomId && roomRole(client.accountId, roomId) === "gm") send(client, event);
+    if (client.roomId === roomId && roomRole(client.accountId, roomId, client.sessionId) === "gm") send(client, event);
 }
 
 /** Sends an event to players without exposing it to the room's GMs. */
 export function sendToRoomPlayers(roomId: number, event: unknown) {
   for (const client of clients)
-    if (client.roomId === roomId && roomRole(client.accountId, roomId) === "player") send(client, event);
+    if (client.roomId === roomId && roomRole(client.accountId, roomId, client.sessionId) === "player")
+      send(client, event);
 }
 
 export function refreshCharacterRosters(system: string) {
@@ -211,13 +216,13 @@ export function disconnectAccount(accountId: number) {
 
 export function refreshRoomAccess(roomId: number) {
   for (const client of clients) {
-    if (client.watchingRoomId === roomId && !roomConfigAccess(client.account, roomId)) {
+    if (client.watchingRoomId === roomId && !roomConfigAccess(client.account, roomId, client.sessionId)) {
       send(client, { type: "room-access-removed", roomId });
       client.watchingRoomId = undefined;
       continue;
     }
     if (client.roomId !== roomId) continue;
-    if (!roomRole(client.accountId, roomId)) {
+    if (!roomRole(client.accountId, roomId, client.sessionId)) {
       send(client, { type: "room-access-removed", roomId });
       client.roomId = undefined;
     } else {
@@ -329,20 +334,19 @@ export function attachRealtime(server: Server) {
           // are separate tabs and so separate sockets; refusing the mixture is
           // what keeps "watching never touches presence" true.
           if (client.roomId !== undefined) return;
-          if (!Number.isInteger(message.roomId) || !roomConfigAccess(account, message.roomId!)) return;
+          if (!Number.isInteger(message.roomId) || !roomConfigAccess(client.account, message.roomId!, client.sessionId))
+            return;
           client.watchingRoomId = Number(message.roomId);
           logger.info("WebSocket watching room", connectionDetails(client));
           return;
         }
 
-        if (
-          message.type !== "join" ||
-          client.watchingRoomId !== undefined ||
-          !Number.isInteger(message.roomId) ||
-          !roomRole(account.id, message.roomId!)
-        )
-          return;
+        if (message.type !== "join" || client.watchingRoomId !== undefined || !Number.isInteger(message.roomId)) return;
         const roomId = Number(message.roomId);
+        if (!roomRole(account.id, roomId, client.sessionId)) {
+          send(client, { type: "room-access-removed", roomId });
+          return;
+        }
         const previous = client.roomId;
         if (previous === roomId) return;
         client.roomId = roomId;
@@ -393,7 +397,7 @@ export function attachRealtime(server: Server) {
           const timer = setTimeout(() => {
             departures.delete(key);
             // The room or membership may have been removed while waiting.
-            if (!hasOtherRoomConnection(roomId, account.id, client) && roomRole(account.id, roomId)) {
+            if (!hasOtherRoomConnection(roomId, account.id, client) && roomRole(account.id, roomId, client.sessionId)) {
               publishPresenceNotice(roomId, account.id, account.username, false);
               logger.info("Room departure confirmed", {
                 connectionId: client.connectionId,

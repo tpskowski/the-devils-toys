@@ -13,7 +13,7 @@ import { roomRules } from "./system-rules.js";
  * - a **player** configures nothing, in any room, ever;
  * - a **GM** configures the rooms their membership makes them GM of, and no
  *   others — being a GM-level account is not on its own enough;
- * - an **admin** configures every room on the server, member or not.
+ * - an **admin** seated as a player must assume access for this session first.
  *
  * The admin case is the reason this module exists. `roomRole` answers from
  * `memberships` alone, so an admin who never joined a room has no role in it and
@@ -39,6 +39,7 @@ export interface ConfigurableRoom {
   /** Where the room stands on its system's optional rules, already resolved. */
   rules: RoomRuleSettings;
   access: RoomConfigAccess;
+  requiresPrivacyScreen?: boolean;
 }
 
 interface RoomRow {
@@ -81,36 +82,22 @@ function publicRoom(row: RoomRow, access: RoomConfigAccess): ConfigurableRoom {
  * undefined for a room that does not exist as well as for one the account may
  * not reach, so a caller cannot accidentally tell the two apart.
  */
-export function roomConfigAccess(account: AuthAccount, roomId: number): RoomConfigAccess | undefined {
+export function roomConfigAccess(
+  account: AuthAccount,
+  roomId: number,
+  sessionId?: string
+): RoomConfigAccess | undefined {
   if (!Number.isInteger(roomId) || roomId <= 0) return;
-  if (account.role === "player") return;
+  const membership = roomRole(account.id, roomId, sessionId);
+  if (account.role === "player" || membership === "player") return;
   // `is_admin` is written from `account_role` at the single site that changes a
   // role, so the two cannot disagree; this reads the same field the rest of the
   // server's admin checks read.
   if (account.isAdmin) return one<{ id: number }>("SELECT id FROM rooms WHERE id = ?", roomId) ? "admin" : undefined;
-  return roomRole(account.id, roomId) === "gm" ? "gm" : undefined;
+  return membership === "gm" ? "gm" : undefined;
 }
 
-/**
- * The role a room's own routes should treat this account as having.
- *
- * Anyone who may configure the room sees it as its GM: that is what configuring
- * it means, and a Library the admin cannot list is not a Library they can
- * manage. Everyone else is whatever their membership says.
- *
- * Two consequences worth being explicit about:
- *
- * - **Nothing here touches membership.** Presence, chat, private rolls, and the
- *   room list all keep reading `memberships`, so an admin holding this is still
- *   not at the table.
- * - **An admin who plays in a room sees it as its GM**, in the game as well as
- *   in the panel. That follows from admins reaching every room, and one answer
- *   that holds everywhere is worth more than a narrower one that disagrees with
- *   itself depending on which screen asked.
- *
- * Room routes call this instead of `roomRole` where the panel needs them; it is
- * the same check in both places rather than a second one bolted alongside.
- */
+/** A player membership takes precedence over server administration. */
 export function roomAccessRole(account: AuthAccount, roomId: number): "gm" | "player" | undefined {
   if (roomConfigAccess(account, roomId)) return "gm";
   return roomRole(account.id, roomId);
@@ -123,9 +110,14 @@ export function roomAccessRole(account: AuthAccount, roomId: number): "gm" | "pl
 export function configurableRooms(account: AuthAccount): ConfigurableRoom[] {
   if (account.role === "player") return [];
   if (account.isAdmin)
-    return all<RoomRow>(`SELECT ${roomColumns} FROM rooms ORDER BY archived, name`).map((row) =>
-      publicRoom(row, "admin")
-    );
+    return all<RoomRow & { role: "gm" | "player" | null }>(
+      `SELECT ${prefixedRoomColumns}, m.role FROM rooms r
+       LEFT JOIN memberships m ON m.room_id = r.id AND m.account_id = ?
+       ORDER BY r.archived, r.name`,
+      account.id
+    )
+      .filter((row) => row.role !== "player" || roomRole(account.id, row.id) === "gm")
+      .map((row) => ({ ...publicRoom(row, "admin"), requiresPrivacyScreen: row.role === null }));
   return all<RoomRow>(
     `SELECT ${prefixedRoomColumns} FROM rooms r
        JOIN memberships m ON m.room_id = r.id

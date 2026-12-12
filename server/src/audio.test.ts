@@ -11,7 +11,7 @@ function seedRoom(id: number, enabled: boolean) {
     `gm-${id}`
   );
   db.prepare(
-    "INSERT INTO rooms (id, name, system, theme, music_enabled, created_by) VALUES (?, ?, 'toybox', 'heroic', ?, ?)"
+    "INSERT INTO rooms (id, name, system, theme, music_enabled, created_by) VALUES (?, ?, 'toybox', 'used', ?, ?)"
   ).run(id, `Room ${id}`, enabled ? 1 : 0, id);
   db.prepare("INSERT INTO room_state (room_id) VALUES (?)").run(id);
 }

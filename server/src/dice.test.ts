@@ -60,8 +60,33 @@ import {
   matchingRollMoves,
   parseRollCommand,
   resolveMatchingRoll,
-  rollDice
+  rollDice,
+  opposedWinner
 } from "./dice.js";
+import { advanceRating } from "./dice.js";
+
+it("improves a rating only on a higher face and rewards crossing the cap once", () => {
+  expect(advanceRating(16, 17, 18)).toEqual({ after: 17, earned: false });
+  expect(advanceRating(17, 17, 18)).toEqual({ after: 17, earned: false });
+  expect(advanceRating(18, 17, 18)).toEqual({ after: 18, earned: true });
+  expect(advanceRating(20, 18, 18)).toEqual({ after: 18, earned: false });
+});
+
+describe("opposed checks", () => {
+  it.each([
+    [8, 8, true, true, "first", "reroll"],
+    [8, 7, true, true, "second", "second"],
+    [7, 8, true, true, "first", "first"],
+    [14, 13, false, false, "second", "reroll"],
+    [2, 18, false, true, "second", "second"],
+    [18, 2, true, false, "first", "first"]
+  ] as const)("resolves kept faces %i and %i", (a, b, passedA, passedB, active, open) => {
+    const first = { total: a, passed: passedA },
+      second = { total: b, passed: passedB };
+    expect(opposedWinner(first, second, "active", "lower")).toBe(active);
+    expect(opposedWinner(first, second, "open", "lower")).toBe(open);
+  });
+});
 
 describe("evaluateMatchingPool", () => {
   it("counts separate success sets and counts ones even when they match", () => {
@@ -457,6 +482,19 @@ describe("dice expressions", () => {
 });
 
 describe("system saves", () => {
+  it("labels the kept automatic face, including when a discarded die shows the opposite extreme", () => {
+    const rules = { save: { ...rollUnder.save!, automaticLabels: { success: "Best", failure: "Worst" } } };
+    for (const [selector, expected] of [
+      ["kl1", "Best"],
+      ["kh1", "Worst"]
+    ] as const) {
+      const faces = [0, 0.99, 0.5];
+      const result = rollDice(`3d20${selector}`, () => faces.shift()!);
+      expect(evaluateSave(result.total, 20, "normal", rules).label).toBe(expected);
+    }
+    expect(evaluateSave(12, 12, "normal", rules).label).toBe("Success");
+    expect(evaluateSave(13, 12, "normal", rules).label).toBe("Failure");
+  });
   it("applies roll-under saves and automatic 1/20 outcomes", () => {
     expect(evaluateSave(12, 12, "normal", rollUnder).passed).toBe(true);
     expect(evaluateSave(1, 1, "normal", rollUnder).passed).toBe(true);

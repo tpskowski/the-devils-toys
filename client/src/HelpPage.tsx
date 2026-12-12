@@ -88,7 +88,7 @@ export function HelpPage() {
 
   if (signedOut)
     return (
-      <main className="help-page theme-heroic">
+      <main className="help-page theme-used">
         <div className="help-empty">
           <h1>Help</h1>
           <p>Sign in to The Devil’s Toys first, then open this page again.</p>
@@ -100,7 +100,7 @@ export function HelpPage() {
     );
 
   return (
-    <main className="help-page theme-heroic">
+    <main className="help-page theme-used">
       <header className="help-header">
         <h1>
           <LifeBuoy size={22} aria-hidden="true" />
