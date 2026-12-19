@@ -21,7 +21,10 @@ export function criticalTableExcerpt(markdown: string, numeral: string) {
 export function fumbleTableExcerpt(markdown: string) {
   const heading = /^#### Table 4-2: Fumbles[ \t]*\r?$/im.exec(markdown);
   if (!heading) return "";
-  const rows = markdown.slice(heading.index + heading[0].length).split(/^#{1,6} /m, 1)[0].trim();
+  const rows = markdown
+    .slice(heading.index + heading[0].length)
+    .split(/^#{1,6} /m, 1)[0]
+    .trim();
   return /^\*\*Roll\*\* Result\s+\*\*0 or less\*\*/.test(rows) && /^\*\*16\+\*\*/m.test(rows) ? rows : "";
 }
 
@@ -58,7 +61,11 @@ export function DccCombatTableBook({
   ...source
 }: TableSource & { field: "criticalTable" | "fumbleDie"; value: unknown }) {
   const fumble = field === "fumbleDie";
-  const table = fumble ? "Fumbles" : String(value ?? "").trim().toUpperCase();
+  const table = fumble
+    ? "Fumbles"
+    : String(value ?? "")
+        .trim()
+        .toUpperCase();
   if (!fumble && !/^(I|II|III|IV|V)$/.test(table)) return null;
   return (
     <DccRuleBook label={fumble ? "Table 4-2: Fumbles" : `Critical table ${table}`}>

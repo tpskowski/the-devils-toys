@@ -2135,7 +2135,12 @@ export function CharacterModal({
                           onChange={(event) => setField(field.key, event.target.value)}
                         />
                       )}
-                      <DccCombatTableBook field={field.key} value={sheet[field.key]} roomId={roomId} markdown={rulesMarkdown} />
+                      <DccCombatTableBook
+                        field={field.key}
+                        value={sheet[field.key]}
+                        roomId={roomId}
+                        markdown={rulesMarkdown}
+                      />
                     </span>
                   ) : gear && dccAdvancement && selected && ["equipment", "weapons", "armor"].includes(field.key) ? (
                     <DccGearList

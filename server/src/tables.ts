@@ -76,7 +76,13 @@ tableRouter.get(attackPath, requireAuth, (req: AuthedRequest, res) => {
   const state = encounterAttackTable(req, res);
   if (!state) return;
   const { table, previous, revision } = state;
-  res.json({ preventRepeat: state.preventRepeat, name: table.name, rows: table.rows.map((row) => rowText(table, row)), previous, revision });
+  res.json({
+    preventRepeat: state.preventRepeat,
+    name: table.name,
+    rows: table.rows.map((row) => rowText(table, row)),
+    previous,
+    revision
+  });
 });
 
 tableRouter.post(attackPath, requireAuth, (req: AuthedRequest, res) => {

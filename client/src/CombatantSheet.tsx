@@ -7,7 +7,13 @@ import { api } from "./api";
 import { ReadOnlyCharacterSheet, type ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
 import type { EncounterCombatant } from "./EncounterPage";
 
-type AttackTableState = { preventRepeat?: boolean; name: string; rows: string[]; previous: number | null; revision: number };
+type AttackTableState = {
+  preventRepeat?: boolean;
+  name: string;
+  rows: string[];
+  previous: number | null;
+  revision: number;
+};
 
 function EncounterAttackTable({ path }: { path: string }) {
   const [state, setState] = useState<AttackTableState>();

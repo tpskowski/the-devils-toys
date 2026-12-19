@@ -7,7 +7,9 @@ describe("DCC chat table results", () => {
     const detail = "[9] · modifier +1 · Crit Table III · **Stunned** · one round\nWeapon damage: 1d8 [3] +2 +4 (deed)";
     const html = renderToStaticMarkup(<RollDetail dccAttack detail={detail} />);
     expect(html).toContain("<span>[9] · modifier +1</span><strong>Crit Table III</strong>");
-    expect(html).toContain("<strong>Stunned</strong> · one round</span><span>Weapon damage: 1d8 [3] +2 +4 (deed)</span>");
+    expect(html).toContain(
+      "<strong>Stunned</strong> · one round</span><span>Weapon damage: 1d8 [3] +2 +4 (deed)</span>"
+    );
   });
 
   it("formats saved fumbles with no extra damage or follow-up metadata", () => {

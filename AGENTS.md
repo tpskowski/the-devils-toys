@@ -1,5 +1,12 @@
 # Project guidance
 
+## Before committing or pushing
+
+- Run `npm run format:check` from the repository root. For a failing file in scope, run `npm exec -- prettier --write path/to/file`. Use `npm run format` only when every affected file belongs to the task.
+- Run `npm run typecheck` and the tests relevant to the change. Fix failures before pushing. Leave unrelated edits alone and report any blockers.
+- Repeat these checks in the final worktree after cherry-picking, resolving conflicts or assembling a branch. Check the whole repository even when only a few files changed.
+- Enable the pre-push hook as described in the README. It checks formatting on the commits being pushed, so commit any formatting fixes before retrying.
+
 ## Game systems
 
 This repository is the tabletop and ships no game system. Each one lives in a

@@ -242,7 +242,8 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
     if (attempt) {
       if (characterRules(accessible.row, room, { ...sheet, ...advancement.patch }).missingModules.length)
         return res.status(409).json({ error: "This class is unavailable in the room." });
-      if (confirm || !level || !advancement.wizard) throw new Error("Study requires an advancing caster with spell study.");
+      if (confirm || !level || !advancement.wizard)
+        throw new Error("Study requires an advancing caster with spell study.");
       if (!checks.some((c) => c.name === attempt.name && c.rank === attempt.rank)) {
         if (!advancement.wizard.remaining || !advancement.wizard.options[attempt.rank - 1]?.includes(attempt.name))
           throw new Error("Choose an available spell within the character’s spell capacity.");
