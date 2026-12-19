@@ -1,5 +1,7 @@
+import { spellSettings } from "@devils-toys/shared";
+import { useAdvancement } from "./PlayRules";
 import { useState, type ReactNode } from "react";
-import { dccReverseForms, type DccWizardSelection } from "@devils-toys/shared";
+import { type DccWizardSelection } from "@devils-toys/shared";
 import { DccClericSpellList, type LearnedFormChoice } from "./DccClericSpellList";
 
 export function DccWizardSpellPicker({
@@ -37,8 +39,12 @@ export function DccWizardSpellPicker({
   const names = starting
     ? (data.options[0] ?? [])
     : ((mode === "random" ? data.candidates : data.options)[rank - 1] ?? []);
-  const maxSwaps = Math.floor(rolled.length / 2);
-  const dc = 10 + rank;
+  const spells = spellSettings(useAdvancement()?.play);
+  const dccReverseForms = spells?.reverseForms ?? {};
+  const maxSwaps = Math.floor(rolled.length / (spells?.swapDivisor ?? 2));
+  const base = spells?.studyBase ?? 10;
+  const weeks = rank * (spells?.studyWeeks ?? 1);
+  const dc = base + rank;
   return (
     <fieldset className="dcc-level-choices dcc-class-picker dcc-spell-step dcc-arcane-spells" disabled={busy}>
       <div className="dcc-spell-toolbar">
@@ -89,7 +95,7 @@ export function DccWizardSpellPicker({
             {dependent} requires {pair[0]}.
           </p>
           <DccClericSpellList
-            tradition="wizard"
+            tradition="arcane"
             markdown={markdown}
             names={names}
             selected={selected}
@@ -109,7 +115,7 @@ export function DccWizardSpellPicker({
                 establishes a bond with a supernatural patron. {pair[1]} calls on that patron for aid.
               </p>
               <DccClericSpellList
-                tradition="wizard"
+                tradition="arcane"
                 markdown={markdown}
                 names={pair}
                 granted
@@ -128,18 +134,18 @@ export function DccWizardSpellPicker({
             advance.
           </p>
           {data.checks.map((c) => {
-            const learned = c.die + c.modifier >= 10 + c.rank;
+            const learned = c.die + c.modifier >= base + c.rank;
             const chooseForm = learned && Boolean(dccReverseForms[c.name]);
             return (
               <section key={c.rank + c.name}>
                 <p>
                   <strong>{c.name}</strong> · {c.die} {c.modifier < 0 ? "−" : "+"} {Math.abs(c.modifier)} ={" "}
-                  {c.die + c.modifier} vs DC {10 + c.rank}
+                  {c.die + c.modifier} vs DC {base + c.rank}
                   {" · "}
                   {learned ? "Learned" : "Failed · retry after gaining another level"}
                 </p>
                 <DccClericSpellList
-                  tradition="wizard"
+                  tradition="arcane"
                   markdown={markdown}
                   level={c.rank}
                   names={[c.name]}
@@ -159,7 +165,7 @@ export function DccWizardSpellPicker({
                 {mode === "source"
                   ? "Choose a spell your character has discovered."
                   : "Choose one of the spells available to study."}{" "}
-                After studying for at least {rank} {rank === 1 ? "week" : "weeks"}, roll d20{" "}
+                After studying for at least {weeks} {weeks === 1 ? "week" : "weeks"}, roll d{spells?.studySides ?? 20}{" "}
                 {data.modifier < 0 ? "−" : "+"} {Math.abs(data.modifier)} against DC {dc}.
               </p>
               <button
@@ -177,7 +183,7 @@ export function DccWizardSpellPicker({
                 </p>
               )}
               <DccClericSpellList
-                tradition="wizard"
+                tradition="arcane"
                 level={rank}
                 markdown={markdown}
                 names={names}

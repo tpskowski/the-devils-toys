@@ -144,7 +144,7 @@ export function rollFunnelCharacter(
     tradeGood += " (contents: " + (manual?.pick("Cart contents", loads) ?? loads[die(loads.length) - 1]) + ")";
   }
   const ammunition = rules.ammunition.find((rule) => trainedWeapon.toLowerCase().includes(rule.contains));
-  let weapons = occupationWeaponLabel(weapon);
+  let weapons = occupationWeaponLabel(weapon, advancement.play?.occupationDamage);
   if (ammunition) {
     const count = manual?.number("Starting ammunition", 1, ammunition.sides) ?? die(ammunition.sides);
     weapons += ammunition.label ? "\n" + count + " " + ammunition.label : " × " + count;

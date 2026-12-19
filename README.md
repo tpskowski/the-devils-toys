@@ -29,6 +29,12 @@ npm run dev
 
 Open `http://localhost:10666`. Vite forwards API and WebSocket traffic to the Node server on port 4000.
 
+### Formatting and Git hooks
+
+Run `npm run hooks:install` once per clone to enable the versioned pre-push hook. This sets the clone's Git hooks directory to `.githooks` across its worktrees. If you already use custom hooks, keep your existing setup and call `.githooks/pre-push` from your pre-push hook with Git's input.
+
+The hook checks each outgoing branch tip in a temporary directory using the installed Prettier. Uncommitted edits stay out of the check. Run `npm run format:check` to check your working tree, then `npm exec -- prettier --write path/to/file` to fix individual files or `npm run format` to format the whole repository. Review and commit the fixes before pushing again.
+
 ## The Devil's Tables
 
 A second application in this repository, for writing and curating the random tables the games roll on. It runs on its own port against the same database, so it can be started, stopped, and updated without touching a game in progress.
@@ -116,6 +122,14 @@ unlike `systems:export`, it does not require the system to be installed first.
 Format-2 markers may also set `breaking: true` with plain-text `releaseNotes`.
 Replacing an installed release then requires an administrator to review and
 explicitly acknowledge those notes before any system content is changed.
+
+### Installed advancement rules
+
+Systems opt into the advancement tools through `dccAdvancement` in `system.json`. The field name is part of the saved package format. Availability follows the installed definition, including when a package uses a different system ID.
+
+The optional `play` section supplies check profiles, initiative tie breakers, class references and portraits, spell settings and effect actions. The client and server read the same settings. Each effect action uses a bounded list of validated operations with named numeric values. Packages cannot provide executable code. See `server/src/dcc-advancement-schema.ts` for the accepted fields and limits.
+
+Upgrade the host before installing packages with these fields. Upgrade the corresponding system package to enable its actions and references in existing rooms.
 
 ## Installing themes
 

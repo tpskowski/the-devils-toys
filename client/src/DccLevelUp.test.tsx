@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { dccStartingStock, type CharacterItem } from "@devils-toys/shared";
 import { DccLevelButton, DccXpTarget } from "./DccLevelUp";
 import { DccWizardSpellPicker } from "./DccWizardSpellPicker";
+import { RoomRules } from "./PlayRules";
 import { DccClericSpellList } from "./DccClericSpellList";
 import { DccAbilityTable } from "./DccAbilityTable";
 
@@ -90,7 +91,7 @@ it("shows the cleric version of a spell with its continued results and expands o
   const markdown = [
     "#### Darkness",
     "Arcane version.",
-    "#### LEVEL 1 CLERIC SPELLS",
+    "#### LEVEL 1 DIVINE SPELLS",
     "#### Darkness",
     "**General** Divine darkness.",
     "**Manifestation** Shadows.",
@@ -99,7 +100,7 @@ it("shows the cleric version of a spell with its continued results and expands o
     "**20+** A greater shadow.",
     "#### Blessing",
     "**General** Bless an ally.",
-    "#### LEVEL 2 CLERIC SPELLS",
+    "#### LEVEL 2 DIVINE SPELLS",
     "#### Banish",
     "Higher-level rules."
   ].join("\n\n");
@@ -135,10 +136,10 @@ it("shows the cleric version of a spell with its continued results and expands o
 
 it("offers higher-level cleric spells with their rules and excludes spells already known", () => {
   const markdown = [
-    "#### LEVEL 1 CLERIC SPELLS",
+    "#### LEVEL 1 DIVINE SPELLS",
     "#### Blessing",
     "First-level rules.",
-    "#### LEVEL 2 CLERIC SPELLS",
+    "#### LEVEL 2 DIVINE SPELLS",
     "#### Banish",
     "Banishment rules.",
     "#### Binding",
@@ -160,7 +161,7 @@ it("offers higher-level cleric spells with their rules and excludes spells alrea
 });
 
 it("shows the wizard shortlist and learning DC", () => {
-  const markdown = ["#### LEVEL 1 WIZARD SPELLS", "#### Sleep", "Slumber rules.", "#### Cantrip", "Trick rules."].join(
+  const markdown = ["#### LEVEL 1 ARCANE SPELLS", "#### Sleep", "Slumber rules.", "#### Cantrip", "Trick rules."].join(
     "\n\n"
   );
   const html = renderToStaticMarkup(
@@ -196,7 +197,7 @@ it("keeps the elf's free patron pair distinct from its starting spell choices", 
         data: { starting: ["Sleep"], remaining: 0, candidates: [], options: [["Sleep"]], checks: [], modifier: 1 },
         starting: true,
         markdown: [
-          "#### LEVEL 1 WIZARD SPELLS",
+          "#### LEVEL 1 ARCANE SPELLS",
           "#### Sleep",
           "Slumber rules.",
           "#### Patron Bond",
@@ -224,15 +225,25 @@ it("keeps the elf's free patron pair distinct from its starting spell choices", 
 it("puts rolled reversible spells first and shows two unmarked choices until a form is picked", () => {
   const render = (values: Record<string, string>) =>
     renderToStaticMarkup(
-      createElement(DccClericSpellList, {
-        markdown: "",
-        tradition: "wizard",
-        selected: ["Sleep", "Mending", "Read Magic"],
-        choosing: false,
-        limit: 3,
-        onChange() {},
-        forms: { values, choose() {} }
-      })
+      <RoomRules.Provider
+        value={{
+          system: "fixture",
+          advancement: {
+            creation: {},
+            play: { spells: { reverseForms: { Mending: "Tear", "Read Magic": "Obfuscate Magic" } } }
+          } as unknown as import("@devils-toys/shared").DccAdvancement
+        }}
+      >
+        {createElement(DccClericSpellList, {
+          markdown: "",
+          tradition: "arcane",
+          selected: ["Sleep", "Mending", "Read Magic"],
+          choosing: false,
+          limit: 3,
+          onChange() {},
+          forms: { values, choose() {} }
+        })}
+      </RoomRules.Provider>
     );
   const initial = render({});
   expect(initial).toMatch(

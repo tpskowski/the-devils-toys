@@ -247,6 +247,973 @@
     "dccAdvancement": {
       "type": "object",
       "properties": {
+        "play": {
+          "type": "object",
+          "properties": {
+            "initiativeTies": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "minItems": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "number",
+                      "diceCount"
+                    ]
+                  }
+                },
+                "required": [
+                  "fields",
+                  "kind"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 10
+            },
+            "powers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "heading": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "start": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "end": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "key",
+                  "heading",
+                  "name",
+                  "start",
+                  "end"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "abilitySections": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "equipmentRules": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "aliases": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "showAllDice": {
+              "type": "boolean"
+            },
+            "occupationDamage": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "citations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "heading": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "required": [
+                  "heading",
+                  "label"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "checks": {
+              "type": "object",
+              "properties": {
+                "base": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "untrained": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "partialBonus": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                },
+                "twoHanded": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "skillDice": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "skillClasses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "base",
+                "untrained",
+                "partialBonus",
+                "twoHanded",
+                "skillDice",
+                "skillClasses"
+              ],
+              "additionalProperties": false
+            },
+            "portraits": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 64000,
+                "pattern": "^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$"
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "captions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "abilityHeadings": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "abilityOverrides": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "propertyNames": {
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "abilityChapters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "abilityHelp": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "luckHelp": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "luckLinks": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "anchor": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    }
+                  },
+                  "required": [
+                    "anchor",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "spells": {
+              "type": "object",
+              "properties": {
+                "studyBase": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                },
+                "studySides": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "studyWeeks": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "swapDivisor": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "burnCritical": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "extraThreshold": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "extraHigh": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "extraDice": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": [
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    }
+                  ]
+                },
+                "extraRolls": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2
+                },
+                "burnHelp": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "maxItems": 12
+                },
+                "studyHelp": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 3000
+                },
+                "grantHelp": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 3000
+                },
+                "actions": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "op": {
+                                "type": "string",
+                                "enum": [
+                                  "roll",
+                                  "save",
+                                  "chance",
+                                  "entry",
+                                  "text",
+                                  "draw",
+                                  "set"
+                                ]
+                              },
+                              "when": {
+                                "anyOf": [
+                                  {
+                                    "type": "array",
+                                    "minItems": 4,
+                                    "maxItems": 4,
+                                    "items": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "eq",
+                                          "between",
+                                          "ge"
+                                        ]
+                                      },
+                                      {
+                                        "type": "integer",
+                                        "minimum": -100,
+                                        "maximum": 100
+                                      },
+                                      {
+                                        "anyOf": [
+                                          {
+                                            "not": {}
+                                          },
+                                          {
+                                            "type": "integer",
+                                            "minimum": -100,
+                                            "maximum": 100
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "array",
+                                    "minItems": 3,
+                                    "maxItems": 3,
+                                    "items": [
+                                      {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "eq",
+                                          "ge"
+                                        ]
+                                      },
+                                      {
+                                        "type": "integer",
+                                        "minimum": -100,
+                                        "maximum": 100
+                                      }
+                                    ]
+                                  }
+                                ]
+                              },
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              },
+                              "sides": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                              },
+                              "count": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 20
+                                  },
+                                  {
+                                    "type": "string",
+                                    "const": "rank"
+                                  }
+                                ]
+                              },
+                              "value": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -100,
+                                    "maximum": 100
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                ]
+                              },
+                              "bonus": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -100,
+                                    "maximum": 100
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                ]
+                              },
+                              "add": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -100,
+                                    "maximum": 100
+                                  },
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                ]
+                              },
+                              "divide": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 100
+                              },
+                              "multiply": {
+                                "type": "integer",
+                                "minimum": -100,
+                                "maximum": 100
+                              }
+                            },
+                            "required": [
+                              "op"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 1,
+                          "maxItems": 32
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "steps"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "propertyNames": {
+                    "pattern": "^[0-9]+$"
+                  }
+                },
+                "books": {
+                  "type": "object",
+                  "properties": {
+                    "divine": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "arcane": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    }
+                  },
+                  "required": [
+                    "divine",
+                    "arcane"
+                  ],
+                  "additionalProperties": false
+                },
+                "targets": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 160
+                    },
+                    "minItems": 1
+                  },
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "splitDie": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "karma": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "loss": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "persistentCondition": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "burst": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "variableDie": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "dispel": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "randomElement": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "reverseForms": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "descriptions": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "patrons": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "patron": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "spells": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "minItems": 1
+                      }
+                    },
+                    "required": [
+                      "patron",
+                      "spells"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "minimumBurn": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "borrowedPenalty": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                },
+                "borrowedLossMax": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                },
+                "borrowedFumble": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "minItems": 1
+                },
+                "fumbleTrigger": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "fumbleSides": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "fumbleHeadings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "minItems": 1
+                },
+                "failedBurn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "burstEnd": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "burstEndLabel": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "dieShifts": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "dispelledDice": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "reverseSteps": {
+                  "type": "integer",
+                  "minimum": -100,
+                  "maximum": 100
+                },
+                "disapprovalSides": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "criticalFace": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "fumbleFace": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "studyBase",
+                "studySides",
+                "studyWeeks",
+                "swapDivisor",
+                "burnCritical",
+                "extraThreshold",
+                "extraHigh",
+                "extraDice",
+                "extraRolls",
+                "burnHelp",
+                "studyHelp",
+                "grantHelp",
+                "actions",
+                "books",
+                "targets",
+                "splitDie",
+                "karma",
+                "loss",
+                "persistentCondition",
+                "burst",
+                "variableDie",
+                "dispel",
+                "randomElement",
+                "reverseForms",
+                "descriptions",
+                "patrons",
+                "minimumBurn",
+                "borrowedPenalty",
+                "borrowedLossMax",
+                "borrowedFumble",
+                "fumbleTrigger",
+                "fumbleSides",
+                "fumbleHeadings",
+                "failedBurn",
+                "burstEnd",
+                "burstEndLabel",
+                "dieShifts",
+                "dispelledDice",
+                "reverseSteps",
+                "disapprovalSides",
+                "criticalFace",
+                "fumbleFace"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "initiativeTies",
+            "powers",
+            "abilitySections",
+            "equipmentRules",
+            "aliases",
+            "showAllDice",
+            "occupationDamage",
+            "citations",
+            "checks",
+            "portraits",
+            "captions",
+            "abilityHeadings",
+            "abilityOverrides",
+            "abilityChapters",
+            "abilityHelp",
+            "luckHelp",
+            "luckLinks",
+            "spells"
+          ],
+          "additionalProperties": false
+        },
+        "inventory": {
+          "type": "object",
+          "properties": {
+            "unarmoredFumble": {
+              "type": "string",
+              "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+            },
+            "armor": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "ac": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "speed": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "penalty": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "fumble": {
+                    "type": "string",
+                    "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                  },
+                  "shield": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ac",
+                  "speed",
+                  "penalty",
+                  "fumble",
+                  "shield"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            }
+          },
+          "required": [
+            "unarmoredFumble",
+            "armor"
+          ],
+          "additionalProperties": false
+        },
         "combat": {
           "type": "object",
           "properties": {
@@ -308,6 +1275,107 @@
                 "maxLength": 160
               }
             },
+            "equipmentAttacks": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "requires": {
+                    "type": "string",
+                    "enum": [
+                      "shield",
+                      "armor"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "sides": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "damage": {
+                    "type": "string",
+                    "pattern": "^\\d*d\\d+(?:\\+\\d+)?$"
+                  },
+                  "oncePerRound": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "requires",
+                  "name",
+                  "sides",
+                  "damage",
+                  "oncePerRound"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "minLength": 1,
+                "maxLength": 160
+              }
+            },
+            "twoWeaponFighting": {
+              "type": "object",
+              "properties": {
+                "lightweightWeapons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "bands": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "minAgility": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "primarySteps": {
+                        "type": "integer",
+                        "minimum": -100,
+                        "maximum": 100
+                      },
+                      "offhandSteps": {
+                        "type": "integer",
+                        "minimum": -100,
+                        "maximum": 100
+                      },
+                      "critical": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "maximum",
+                          "normal"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "minAgility",
+                      "primarySteps",
+                      "offhandSteps",
+                      "critical"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "lightweightWeapons",
+                "bands"
+              ],
+              "additionalProperties": false
+            },
             "pairedAttacks": {
               "type": "object",
               "additionalProperties": {
@@ -352,6 +1420,80 @@
                 "minLength": 1,
                 "maxLength": 160
               }
+            },
+            "maneuver": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "minimum": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "help": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "maxItems": 8
+                }
+              },
+              "required": [
+                "title",
+                "label",
+                "minimum",
+                "help"
+              ],
+              "additionalProperties": false
+            },
+            "mightyDeeds": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "effects": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "minItems": 1,
+                    "maxItems": 32
+                  },
+                  "contextStart": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "maxItems": 32
+                  }
+                },
+                "required": [
+                  "name",
+                  "effects"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 32
             },
             "reuseDeedClasses": {
               "type": "array",
@@ -833,6 +1975,82 @@
               "propertyNames": {
                 "minLength": 1,
                 "maxLength": 160
+              }
+            },
+            "thiefChecks": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "help": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 600
+                  },
+                  "presets": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "dc": {
+                          "type": "integer",
+                          "minimum": -100,
+                          "maximum": 100
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        }
+                      },
+                      "required": [
+                        "dc",
+                        "label"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 20
+                  },
+                  "armor": {
+                    "type": "boolean"
+                  },
+                  "fixedDc": {
+                    "type": "integer",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
+                  "failure": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "naturalOne": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "required": [
+                  "help",
+                  "presets"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "enum": [
+                  "sneakSilently",
+                  "hideInShadows",
+                  "pickPocket",
+                  "climbSheerSurfaces",
+                  "pickLock",
+                  "findTrap",
+                  "disableTrap",
+                  "forgeDocument",
+                  "disguiseSelf",
+                  "readLanguages",
+                  "handlePoison"
+                ]
               }
             },
             "skillAbilities": {
@@ -22540,6 +23758,9 @@
         "attackTables": {
           "type": "object",
           "properties": {
+            "preventRepeat": {
+              "type": "boolean"
+            },
             "field": {
               "type": "string",
               "minLength": 1

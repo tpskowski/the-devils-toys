@@ -1,3 +1,5 @@
+import { spellSettings } from "@devils-toys/shared";
+import { useAdvancement } from "./PlayRules";
 import { useState } from "react";
 import { mercurialActions, spellCastingStats, spellKey, type ChatMessage } from "@devils-toys/shared";
 import { DccMercurialAction } from "./DccMercurialAction";
@@ -18,6 +20,7 @@ export function DccChatMercurial({
   casters: ChatCaster[];
   completed?: Set<string>;
 }) {
+  const advancement = useAdvancement();
   const [busy, setBusy] = useState(false);
   const reminder = message.detail
     ?.split("\n")
@@ -35,7 +38,9 @@ export function DccChatMercurial({
   });
   if (matches.length !== 1) return null;
   const { caster, spell } = matches[0];
-  const scores = spellCastingStats(caster.sheet, undefined, spell.title, spell.text).effects;
+  const magic = spellSettings(advancement?.play);
+  if (!magic) return null;
+  const scores = spellCastingStats(caster.sheet, undefined, spell.title, spell.text, advancement).effects;
   const descriptions = reminder.split(" · ");
   return (
     <>
@@ -45,11 +50,11 @@ export function DccChatMercurial({
         if (
           !text ||
           (cast && cast.effects[index] !== score) ||
-          !mercurialActions(score).length ||
-          [32, 38, 73].includes(score)
+          !mercurialActions(score, magic.actions).length ||
+          [magic.persistentCondition, magic.variableDie, magic.karma].includes(score)
         )
           return null;
-        if (score === 84 && !/ · (?:Success|Critical success)$/.test(message.body)) return null;
+        if (score === magic.burst && !/ · (?:Success|Critical success)$/.test(message.body)) return null;
         return (
           <DccMercurialAction
             key={index}

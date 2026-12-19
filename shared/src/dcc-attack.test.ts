@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   type DccCombatRules,
   pairedOutcome,
+  pairedAttackRule,
+  lightweightWeapon,
+  attackHandDice,
   shiftAttackDie,
   attackOutcome,
   combatAugur,
@@ -57,6 +60,58 @@ it("allows manual misses only for pending damage without AC, including older cha
   const threat = body + " · Critical threat";
   expect(canMarkDccMiss({ ...pending, targetAc: null, outcome: "Critical threat" }, detail, threat)).toBe(true);
   expect(canMarkDccMiss(pending, detail, threat)).toBe(true);
+});
+
+describe("Two-weapon fighting", () => {
+  const combat: DccCombatRules = {
+    ...rules,
+    twoWeaponFighting: {
+      lightweightWeapons: ["dagger"],
+      bands: [
+        { minAgility: 0, primarySteps: -3, offhandSteps: -4, critical: "none" },
+        { minAgility: 9, primarySteps: -2, offhandSteps: -3, critical: "none" },
+        { minAgility: 12, primarySteps: -1, offhandSteps: -2, critical: "none" },
+        { minAgility: 16, primarySteps: -1, offhandSteps: -1, critical: "maximum" },
+        { minAgility: 18, primarySteps: 0, offhandSteps: -1, critical: "normal" }
+      ]
+    }
+  };
+  const band = (agility: number) => pairedAttackRule(combat, { class: "warrior", agility })!;
+  it.each([
+    [8, 12, 10],
+    [9, 14, 12],
+    [12, 16, 14],
+    [16, 16, 16],
+    [18, 20, 16]
+  ])("sets both dice at Agility %i", (agi, p, o) => {
+    const rule = band(agi);
+    expect([rule.primarySteps, rule.offhandSteps].map((n) => shiftAttackDie(combat.dice, 20, n))).toEqual([p, o]);
+  });
+  it("preserves manual die steps when adding, switching or removing a second weapon", () => {
+    const attack = (secondary?: number) =>
+      attackHandDice(rules.dice, 20, -1, secondary ? { ...band(12), secondary } : undefined);
+    expect(attack().sides).toBe(16);
+    expect(attack(20)).toMatchObject({ sides: 14, offSides: 12 });
+    expect(attack(16)).toMatchObject({ sides: 14, offSides: 10 });
+    expect(attack().sides).toBe(16);
+  });
+  it("handles separate fumbles, conditional criticals and loss of expanded threat", () => {
+    const result = (agility: number, face: number, primary: boolean, ac?: number) =>
+      pairedOutcome(face, 7, primary, agility >= 18 && primary ? 20 : 16, face, ac, agility, band(agility), combat);
+    expect(result(15, 16, true, 10)).toBe("Hit");
+    expect(result(16, 16, true, 17)).toBe("Miss");
+    expect(result(17, 16, true)).toBe("Critical threat");
+    expect(result(16, 16, true, 16)).toBe("Critical hit");
+    expect(result(16, 16, false, 10)).toBe("Hit");
+    expect(result(18, 19, true, 10)).toBe("Hit");
+    expect(result(18, 20, true, 30)).toBe("Critical hit");
+    expect(result(18, 1, false)).toBe("Fumble");
+  });
+  it("allows custom lightweight overrides", () => {
+    expect(lightweightWeapon(combat, "Dagger (1d4)")).toBe(true);
+    expect(lightweightWeapon(combat, "Dagger", false)).toBe(false);
+    expect(lightweightWeapon(combat, "Hooves", true)).toBe(true);
+  });
 });
 
 describe("DCC attacks", () => {

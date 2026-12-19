@@ -1,6 +1,21 @@
 import { InlineMarkdown } from "./InlineMarkdown";
 
-export function RollDetail({ detail }: { detail: string }) {
+export function RollDetail({ detail, dccAttack = false }: { detail: string; dccAttack?: boolean }) {
+  // Older chat records have no follow-up metadata. Both formats carry the table in the detail.
+  const table = dccAttack && /^([^\n]*?) · (Crit Table [^·\n]+|Fumbles) · ([\s\S]+)$/.exec(detail);
+  if (table) {
+    const [, dice, heading, result] = table;
+    const damageAt = result.lastIndexOf("\nWeapon damage: ");
+    return (
+      <span className="dcc-table-result">
+        <span>{dice}</span>
+        <strong>{heading}</strong>
+        <InlineMarkdown>{damageAt < 0 ? result : result.slice(0, damageAt)}</InlineMarkdown>
+        {damageAt >= 0 && <span>{result.slice(damageAt + 1)}</span>}
+      </span>
+    );
+  }
+
   const [math, ...lines] = detail.split("\n");
   const roll =
     /^(\d*d\d+) \((\d+)\), spell check (-?\d+)(?:, (personality|intelligence) (-?\d+))?(?:, lucky spell (-?\d+))?(?:, spellburn (\d+))?, adjustment (-?\d+)(?:, critical \+(\d+))?$/.exec(

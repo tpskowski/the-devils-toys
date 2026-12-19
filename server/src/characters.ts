@@ -44,6 +44,11 @@ import { z } from "zod";
 import {
   CREATION_NAME_KEY,
   dccCopper,
+  catalogGear,
+  initializeDccInventory,
+  readGear,
+  gearPatch,
+  validInventory,
   dccStartingStock,
   dccPurse,
   dccWallet,
@@ -603,6 +608,8 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   }
   const definition = { ...systemForRoom(roomId), characterSheet: contextRules.sheetDefinition };
   const initialSheet = { ...characterSheetDefaults(definition.characterSheet), ...requestedSheet };
+  const gearError = initializeDccInventory(initialSheet, definition.dccAdvancement);
+  if (gearError) return res.status(400).json({ error: gearError });
   const choiceError = refuseSheetChoices(definition.characterSheet, initialSheet);
   if (choiceError) return res.status(400).json({ error: choiceError });
   const ownerId = parsed.data.unassigned ? null : req.account!.id;
@@ -679,7 +686,10 @@ characterRouter.post(
     const wallet = dccWallet(String(sheet.treasure ?? ""), rules);
     let copper = wallet.copper;
     const patch: Record<string, unknown> = shopping ? {} : { dccBuildLevel: undefined };
-    const catalog = dccStartingStock(characterItemsFor(access.row.system, roomId), rules);
+    const stock = characterItemsFor(access.row.system, roomId);
+    const catalog = dccStartingStock(stock, rules);
+    const advancement = systemOrThrow(access.row.system).dccAdvancement!;
+    const inventory = advancement.inventory ? [...readGear(sheet, stock.equipment ?? [], advancement)] : undefined;
     for (const [id, quantity] of Object.entries(input.data.purchases)) {
       const item = catalog.find((entry) => entry.id === id);
       const price = item && dccCopper(item.cost, rules);
@@ -689,10 +699,15 @@ characterRouter.post(
           return res.status(400).json({ error: "A purchase is unavailable or exceeds the character’s purse." });
         copper -= price * quantity;
       }
+      if (inventory) {
+        inventory.push(catalogGear(item, advancement, crypto.randomUUID(), quantity));
+        continue;
+      }
       const field = item.weapon ? "weapons" : "equipment";
       const entry = item.label + (quantity > 1 ? " × " + quantity : "");
       patch[field] = [patch[field] ?? sheet[field], entry].filter(Boolean).join("\n");
     }
+    if (inventory) patch.dccInventory = inventory;
     if (!adding && Object.keys(input.data.purchases).length && copper !== undefined)
       patch.treasure = [dccPurse(copper, rules), wallet.other].filter(Boolean).join(" + ");
     const result = updateCharacter(account, roomId, characterId, {
@@ -946,6 +961,7 @@ characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (re
     .object({
       name: z.string().trim().min(1).max(80).optional(),
       sheet: sheetSchema.optional(),
+      dccArmorTotalsApplied: z.boolean().optional(),
       startingAlignment: z.string().trim().min(1).max(160).optional(),
       expectedMeterCounts: sheetSchema.optional(),
       expectedEncounterValues: sheetSchema.optional(),
@@ -975,6 +991,7 @@ export function updateCharacter(
     name?: string;
     sheet?: Record<string, unknown>;
     sheetPatch?: Record<string, unknown>;
+    dccArmorTotalsApplied?: boolean;
     startingAlignment?: string;
     expectedSheetJson?: string;
     spendReceipt?: { requestId: string; requestJson: string };
@@ -983,7 +1000,9 @@ export function updateCharacter(
     expectedSharedFields?: Record<string, unknown>;
     ruleContext?: import("@devils-toys/shared").CharacterRuleContext;
     expectedRuleContext?: import("@devils-toys/shared").CharacterRuleContext;
-  }
+  },
+  // Synchronous writes that must commit with the sheet (for example, a Luck spend in chat).
+  beforeCommit?: () => boolean
 ): { character: ReturnType<typeof publicCharacter> } | { error: string; status: number } {
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
@@ -1009,6 +1028,36 @@ export function updateCharacter(
     return { error: "Invalid character data.", status: 400 };
   if (changes.sheet !== undefined) sheet = changes.sheet;
   if (changes.sheetPatch !== undefined) sheet = { ...characterSheet(accessible.row), ...changes.sheetPatch };
+  const gearRules = sheet && systemOrThrow(accessible.row.system).dccAdvancement;
+  if (sheet && gearRules?.inventory) {
+    const previous = characterSheet(accessible.row);
+    if (changes.sheet && previous.dccGearRevision !== sheet.dccGearRevision)
+      return {
+        error: "Inventory or treasure changed in another view. Reload the character before saving.",
+        status: 409
+      };
+    if (previous.dccInventory !== undefined && sheet.dccInventory === undefined)
+      return { error: "Reload this character before replacing its inventory.", status: 409 };
+    const gearChanged = JSON.stringify(previous.dccInventory) !== JSON.stringify(sheet.dccInventory);
+    if (gearChanged && sheet.dccInventory !== undefined) {
+      if (!validInventory(sheet.dccInventory))
+        return { error: "Check your inventory values and equipped armor.", status: 400 };
+      const before = readGear(previous, characterItemsFor(accessible.row.system, roomId).equipment ?? [], gearRules);
+      const patch = gearPatch(previous, before, sheet.dccInventory, gearRules);
+      // Older clients echo the previous totals when swapping gear. Preserve explicit
+      // edits independently, including an editor adjustment that exactly offsets the gear.
+      for (const key of ["armorClass", "speed"]) {
+        if (
+          changes.sheet &&
+          Object.hasOwn(changes.sheet, key) &&
+          (changes.dccArmorTotalsApplied || changes.sheet[key] !== previous[key])
+        )
+          delete patch[key];
+      }
+      sheet = { ...sheet, ...patch };
+    }
+    if (gearChanged || previous.treasure !== sheet.treasure) sheet.dccGearRevision = crypto.randomUUID();
+  }
   if (sheet !== undefined && !sheetSchema.safeParse(sheet).success)
     return { error: "Invalid character data.", status: 400 };
   let rules;
@@ -1125,6 +1174,7 @@ export function updateCharacter(
           ? stored.sheet_json !== changes.expectedSheetJson
           : JSON.stringify(saved?.dccLastAdvancement) !== JSON.stringify(sheet.dccLastAdvancement) ||
             JSON.stringify(saved?.dccPendingAlignment) !== JSON.stringify(sheet.dccPendingAlignment) ||
+            saved?.dccLastLuckBurn !== sheet.dccLastLuckBurn ||
             saved?.dccBuildLevel !== sheet.dccBuildLevel);
       if (stale) {
         db.exec("ROLLBACK");
@@ -1178,6 +1228,10 @@ export function updateCharacter(
       characterId
     )!;
     removeIncompatibleActivations(row);
+    if (beforeCommit && !beforeCommit()) {
+      db.exec("ROLLBACK");
+      return { error: "This roll has already been resolved.", status: 409 };
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

@@ -1,3 +1,5 @@
+import { spellSettings } from "@devils-toys/shared";
+import { useAdvancement } from "./PlayRules";
 import { useState } from "react";
 import {
   arcaneFumbleEffect,
@@ -38,7 +40,8 @@ export function DccMercurialAction({
   setBusy: (busy: boolean) => void;
   apply: (die?: number, adjustment?: number) => void;
 }) {
-  const [selectedOption, setOption] = useState(score === 73 && initial?.karmaDue === -1 ? 1 : 0);
+  const magic = spellSettings(useAdvancement()?.play);
+  const [selectedOption, setOption] = useState(score === magic?.karma && initial?.karmaDue === -1 ? 1 : 0);
   const [creature, setCreature] = useState("");
   const [bonuses, setBonuses] = useState<Record<string, string>>({});
   const [lacksSpell, setLacksSpell] = useState(false);
@@ -46,13 +49,15 @@ export function DccMercurialAction({
   const [result, setResult] = useState<ReturnType<typeof resolveMercurial>>();
   const [error, setError] = useState("");
   const [rolled, setRolled] = useState<string[]>([]);
-  const choices = mercurialActions(score);
-  const targeted = mercurialNeedsTarget(score);
+  const choices = mercurialActions(score, magic?.actions);
+  const targeted = mercurialNeedsTarget(score, magic?.actions);
   const step = (i: number) => mercurialStep(index, i, targeted ? creature : "");
   const done = (i: number) => completedSteps.includes(step(i)) || rolled.includes(step(i));
   const remaining = choices
     .map((_, i) => i)
-    .filter((i) => !done(i) && (score !== 19 || i === 0 || done(0)) && (score !== 73 || !done(1 - i)));
+    .filter(
+      (i) => !done(i) && (score !== magic?.loss || i === 0 || done(0)) && (score !== magic?.karma || !done(1 - i))
+    );
   const option = remaining.includes(selectedOption) ? selectedOption : remaining[0];
   const targetBonus = bonuses[step(option)] ?? "0";
   const targetField = targeted && (
@@ -78,9 +83,16 @@ export function DccMercurialAction({
       </div>
     );
   const state = result?.next ?? initial;
-  if (score === 32 && state?.condition) return <p>Casting condition · {arcaneFumbleEffect(text, state.condition)}</p>;
-  if (score === 30 && state?.dispelled) return <p>Hallucinations dispelled · d24 spell check</p>;
-  if (score === 84 && state?.burst === 4) return <p>Cloud of ash · {arcaneFumbleEffect(text, 4)}</p>;
+  if (score === magic?.persistentCondition && state?.condition)
+    return <p>Casting condition · {arcaneFumbleEffect(text, state.condition)}</p>;
+  if (score === magic?.dispel && state?.dispelled)
+    return <p>Effect dispelled · d{magic.dispelledDice[score]} spell check</p>;
+  if (score === magic?.burst && state?.burst === magic.burstEnd)
+    return (
+      <p>
+        {magic.burstEndLabel} · {arcaneFumbleEffect(text, magic.burstEnd)}
+      </p>
+    );
   if (!remaining.length) return null;
   async function roll() {
     setBusy(true);
@@ -106,7 +118,7 @@ export function DccMercurialAction({
       );
       if (response.completed || response.result) {
         const completed = [step(option)];
-        if (score === 19 && response.result?.spellLost === false) completed.push(step(1));
+        if (score === magic?.loss && response.result?.spellLost === false) completed.push(step(1));
         setRolled((previous) => [...previous, ...completed]);
         if (sourceId) return;
       }
@@ -122,7 +134,7 @@ export function DccMercurialAction({
   return (
     <div className="dcc-mercurial-action">
       {targetField}
-      {score === 19 && option === 1 && (
+      {score === magic?.loss && option === 1 && (
         <label>
           <input
             type="checkbox"
@@ -143,7 +155,7 @@ export function DccMercurialAction({
                 value={i}
                 disabled={
                   !remaining.includes(i) ||
-                  (score === 73 && Boolean(state?.karmaDue) && state?.karmaDue !== (i ? -1 : 1))
+                  (score === magic?.karma && Boolean(state?.karmaDue) && state?.karmaDue !== (i ? -1 : 1))
                 }
               >
                 {choice}
@@ -156,8 +168,7 @@ export function DccMercurialAction({
       )}
       {[29, 77, 88].includes(score) && (
         <label>
-          Target’s {score === 29 ? "morale" : score === 88 && !option ? "Reflex" : score === 88 ? "Fortitude" : "Will"}{" "}
-          modifier
+          Target’s {magic?.actions[score]?.[option]?.target} modifier
           <input
             type="number"
             min="-100"
@@ -168,18 +179,20 @@ export function DccMercurialAction({
           />
         </label>
       )}
-      {score === 93 && (
+      {score === magic?.randomElement && (
         <label>
           Dice for the spell element
           <input value={expression} onChange={(e) => setExpression(e.target.value)} />
         </label>
       )}
-      {(score !== 19 || option !== 1 || lacksSpell) && (
+      {(score !== magic?.loss || option !== 1 || lacksSpell) && (
         <button className="secondary-button" type="button" disabled={busy} onClick={() => void roll()}>
           Roll mercurial magic
         </button>
       )}
-      {score === 73 && state?.karmaDue && <small>The previous casting requires the opposite modifier this time.</small>}
+      {score === magic?.karma && state?.karmaDue && (
+        <small>The previous casting requires the opposite modifier this time.</small>
+      )}
       {result && <output aria-live="polite">{result.lines.join("\n")}</output>}
       {error && <p role="alert">{error}</p>}
     </div>

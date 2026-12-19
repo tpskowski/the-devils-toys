@@ -7,7 +7,13 @@ import { api } from "./api";
 import { ReadOnlyCharacterSheet, type ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
 import type { EncounterCombatant } from "./EncounterPage";
 
-type AttackTableState = { name: string; rows: string[]; previous: number | null; revision: number };
+type AttackTableState = {
+  preventRepeat?: boolean;
+  name: string;
+  rows: string[];
+  previous: number | null;
+  revision: number;
+};
 
 function EncounterAttackTable({ path }: { path: string }) {
   const [state, setState] = useState<AttackTableState>();
@@ -35,6 +41,7 @@ function EncounterAttackTable({ path }: { path: string }) {
         method: "POST",
         body: JSON.stringify({ revision: state.revision, row: choice === "" ? undefined : Number(choice) })
       });
+      if (state.preventRepeat) setChoice("");
       setState({ ...state, previous: result.previous, revision: result.revision });
       setNotice(
         result.face === null
@@ -44,6 +51,7 @@ function EncounterAttackTable({ path }: { path: string }) {
     } catch (error) {
       setNotice((error as Error).message);
       try {
+        setChoice("");
         setState(await api<AttackTableState>(path));
       } catch {
         setState(undefined);
@@ -61,7 +69,7 @@ function EncounterAttackTable({ path }: { path: string }) {
             <select value={choice} disabled={busy} onChange={(event) => setChoice(event.target.value)}>
               <option value="">Roll randomly</option>
               {state.rows.map((text, index) => (
-                <option key={index} value={index}>
+                <option key={index} value={index} disabled={state.preventRepeat && index === state.previous}>
                   {index + 1}. {text}
                 </option>
               ))}

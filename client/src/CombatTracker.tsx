@@ -22,11 +22,7 @@ import { useStatDrafts } from "./stat-drafts";
 
 const maxGritTrackBoxes = 24;
 
-/**
- * The initiative rail. Every shipped system is side-based, so combatants are
- * always grouped by side; what differs is how side order is decided — fixed for
- * Cairn and Monolith, rolled for CWN — and CWN alone offers an individual variant.
- */
+/** Individual systems and side-based systems with the individual variant share a ranked list. */
 export function CombatTracker({
   roomId,
   encounter,
@@ -103,7 +99,7 @@ export function CombatTracker({
   // An excluded combatant is one the GM has toggled out of this fight. It keeps
   // its hit points and its place in the roster, but it is not in the order.
   const present = encounter.combatants.filter((combatant) => combatant.included);
-  const individual = encounter.individualInitiative;
+  const individual = rules.model === "individual" || encounter.individualInitiative;
   // Looked up rather than stored, so an open dialog follows the room's data and
   // closes by itself if the combatant leaves the fight.
   const spent = encounter.combatants.find((combatant) => combatant.id === spending);
@@ -120,6 +116,14 @@ export function CombatTracker({
       setBusy(false);
     }
   }
+
+  const setInitiative = (combatant: EncounterCombatant, initiative: number | null) =>
+    act(() =>
+      api(`/api/rooms/${roomId}/encounters/${encounter.id}/combatants/${combatant.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ initiative })
+      })
+    );
 
   const rollInitiative = () =>
     act(() => api(`/api/rooms/${roomId}/encounters/${encounter.id}/roll-initiative`, { method: "POST" }));
@@ -228,7 +232,35 @@ export function CombatTracker({
         className={`combat-tracker-row${failed ? " combat-tracker-row-late" : ""}`}
         key={combatant.id}
       >
-        {individual && <span className="combat-tracker-position">{combatant.initiative ?? "—"}</span>}
+        {individual &&
+          (isGm ? (
+            <input
+              key={combatant.initiative ?? "unset"}
+              className="combat-tracker-position"
+              type="number"
+              aria-label={`Initiative for ${combatant.name}`}
+              title="Edit initiative. Clear to remove."
+              placeholder="—"
+              defaultValue={combatant.initiative ?? ""}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  event.currentTarget.value = String(combatant.initiative ?? "");
+                }
+                if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
+              }}
+              onBlur={(event) => {
+                const field = event.currentTarget;
+                const initiative = field.validity.badInput ? NaN : field.value === "" ? null : field.valueAsNumber;
+                field.value = String(combatant.initiative ?? "");
+                if (initiative === combatant.initiative || (initiative !== null && !Number.isSafeInteger(initiative)))
+                  return;
+                void setInitiative(combatant, initiative);
+              }}
+            />
+          ) : (
+            <span className="combat-tracker-position">{combatant.initiative ?? "—"}</span>
+          ))}
         <CombatantAvatar combatant={combatant} />
         <button
           className={`combat-tracker-name combat-side-${combatant.side === "party" ? "friendly" : "hostile"}`}
@@ -389,6 +421,27 @@ export function CombatTracker({
     <div data-combat={encounter.active ? "active" : "inactive"} className="combat-tracker">
       {!encounter.active && <p className="combat-tracker-note">This encounter is not active.</p>}
 
+      {encounter.active && encounter.dccRound !== undefined && (
+        <div className="combat-tracker-actions">
+          <strong>Round {encounter.dccRound}</strong>
+          {isGm && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void act(() =>
+                  api(`/api/rooms/${roomId}/encounters/${encounter.id}/dcc-next-round`, {
+                    method: "POST",
+                    body: JSON.stringify({ expectedRound: encounter.dccRound })
+                  })
+                )
+              }
+            >
+              Next round
+            </button>
+          )}
+        </div>
+      )}
+
       {isGm && (rules.sideOrder === "roll" || rules.entrySave) && (
         <div className="combat-tracker-actions">
           {rules.sideOrder === "roll" && (
@@ -412,7 +465,11 @@ export function CombatTracker({
       ) : individual ? (
         <div className="combat-tracker-list">
           {[...present]
-            .sort((left, right) => (right.initiative ?? -Infinity) - (left.initiative ?? -Infinity))
+            .sort(
+              (left, right) =>
+                (right.initiative ?? -Infinity) - (left.initiative ?? -Infinity) ||
+                (left.dccTieRank ?? 0) - (right.dccTieRank ?? 0)
+            )
             .map(row)}
         </div>
       ) : (

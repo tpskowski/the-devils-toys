@@ -1,3 +1,4 @@
+import { spellSettings } from "@devils-toys/shared";
 import { DccMercurialTable } from "./DccMercurialTable";
 import { DccWizardSpellPicker } from "./DccWizardSpellPicker";
 import { DccCitedNote } from "./DccPageBook";
@@ -9,8 +10,6 @@ import {
   dccSheetModifier,
   dccNewDivineSlots,
   spellKey,
-  dccPatronGrants,
-  dccReverseForms,
   usesDccArcanePicker,
   dccInteger,
   occupationAncestry,
@@ -183,13 +182,15 @@ export function DccLevelUp({
   const incompleteGrants = spellLevels.some(({ count, i }) =>
     promotion ? !selectedAt(i).length : selectedAt(i).length !== count
   );
-  const wizardStep = usesDccArcanePicker(cls) && Boolean(canCast);
+  const dccReverseForms = spellSettings(rules.play).reverseForms ?? {};
+  const dccPatronGrants = spellSettings(rules.play).patrons ?? [];
+  const wizardStep = usesDccArcanePicker(cls, rules) && Boolean(canCast);
   const [wizard, setWizard] = useState<DccWizardSelection>();
   const [wizardPicks, setWizardPicks] = useState<string[]>();
   const [learnedForms, setLearnedForms] = useState<Record<string, string>>({});
   const learning = promotion
     ? (wizardPicks ?? wizard?.starting ?? []).map((name) => ({ name, rank: 1 }))
-    : (wizard?.checks ?? []).filter((c) => c.die + c.modifier >= 10 + c.rank);
+    : (wizard?.checks ?? []).filter((c) => c.die + c.modifier >= (spellSettings(rules.play).studyBase ?? 10) + c.rank);
   const patronSlot = (name: string, rank: number) =>
     name === rules.creation.dependentSpell || name === rules.creation.dependentSpell + " (level " + rank + ")";
   const missingGrant =
@@ -372,7 +373,7 @@ export function DccLevelUp({
           method: "POST",
           body: JSON.stringify({ choices: selection })
         });
-        if (!rolled.wizard) throw new Error("The server did not return wizard spell choices.");
+        if (!rolled.wizard) throw new Error("The server did not return spell choices.");
         if (JSON.stringify(wizard?.starting) !== JSON.stringify(rolled.wizard.starting)) setWizardPicks(undefined);
         setSpellOptions(rolled.spells);
         setWizard(rolled.wizard);
@@ -521,20 +522,11 @@ export function DccLevelUp({
         spellStep &&
         (wizardStep ? (
           <DccRuleBook label={title(String(cls)) + " spell selection"}>
-            <p>
-              A starting {cls} rolls spells using Table 5-8. The judge may allow up to half the rolls to be replaced. At
-              later levels choose an eligible spell level, then study a discovered spell or a random candidate. After at
-              least one week per spell level, roll d20 + caster level + Intelligence modifier against DC 10 + spell
-              level. A failed spell can be attempted again after gaining another level.
-            </p>
+            <p>{spellSettings(rules.play).studyHelp}</p>
           </DccRuleBook>
         ) : (
-          <DccRuleBook label="Cleric spell selection">
-            <p>
-              Your deity determines which spells you can receive. Table 1-5 gives the number of spells a cleric knows at
-              each spell level. You keep your existing spells and receive new grants where that number increases, up to
-              the spell level your Personality allows.
-            </p>
+          <DccRuleBook label={title(String(cls)) + " spell selection"}>
+            <p>{spellSettings(rules.play).grantHelp}</p>
           </DccRuleBook>
         ))
       }
@@ -549,7 +541,7 @@ export function DccLevelUp({
               : step === "spells" && wizardStep
                 ? (promotion ? "Starting spells · " : "Study spells · ") + title(String(cls))
                 : step === "spells"
-                  ? `${spellLevels.length === 1 ? "Level " + (spellLevels[0].i + 1) + " spells" : "Spell grants"} - ${deity || "Cleric"} (${title(alignment)})`
+                  ? `${spellLevels.length === 1 ? "Level " + (spellLevels[0].i + 1) + " spells" : "Spell grants"} - ${deity || "Divine"} (${title(alignment)})`
                   : (sheet.dccBuildLevel === 1 || sheet.dccBuildLevel === 2) && promotion
                     ? "Build your level 1 class"
                     : sheet.dccBuildLevel === 2
@@ -635,7 +627,11 @@ export function DccLevelUp({
                         }}
                       />
                       <strong>{title(key)}</strong>
-                      <DccClassPortrait classKey={key} />
+                      <DccClassPortrait
+                        illustration={rules.play?.portraits?.[key]}
+                        caption={rules.play?.captions[key]}
+                        classKey={key}
+                      />
                     </label>
                   ))}
                 </div>

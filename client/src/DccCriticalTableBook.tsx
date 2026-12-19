@@ -18,10 +18,19 @@ export function criticalTableExcerpt(markdown: string, numeral: string) {
   return /^\*\*Roll\*\* Result\s+\*\*0 or less\*\*/.test(rows) && !/^#/m.test(rows) ? rows : "";
 }
 
-function CriticalTableRules({ value, roomId, markdown }: { value: unknown; roomId?: number; markdown?: string }) {
-  const numeral = String(value ?? "")
-    .trim()
-    .toUpperCase();
+export function fumbleTableExcerpt(markdown: string) {
+  const heading = /^#### Table 4-2: Fumbles[ \t]*\r?$/im.exec(markdown);
+  if (!heading) return "";
+  const rows = markdown
+    .slice(heading.index + heading[0].length)
+    .split(/^#{1,6} /m, 1)[0]
+    .trim();
+  return /^\*\*Roll\*\* Result\s+\*\*0 or less\*\*/.test(rows) && /^\*\*16\+\*\*/m.test(rows) ? rows : "";
+}
+
+type TableSource = { roomId?: number; markdown?: string };
+
+function TableRules({ table, roomId, markdown }: TableSource & { table: string }) {
   const [loaded, setLoaded] = useState<string>();
   useEffect(() => {
     if (markdown || !roomId) return;
@@ -38,28 +47,29 @@ function CriticalTableRules({ value, roomId, markdown }: { value: unknown; roomI
       active = false;
     };
   }, [markdown, roomId]);
-  if (!/^(I|II|III|IV|V)$/.test(numeral)) return null;
   const rules = markdown || loaded;
-  const excerpt = rules && criticalTableExcerpt(rules, numeral);
-  return (
-    <>
-      {excerpt ? (
-        <RulesMarkdown markdown={excerpt} idPrefix={`critical-${numeral}`} />
-      ) : (
-        <p>{rules === undefined && roomId ? "Loading rules…" : "Critical table unavailable."}</p>
-      )}
-    </>
-  );
+  const fumble = table === "Fumbles";
+  const excerpt = rules && (fumble ? fumbleTableExcerpt(rules) : criticalTableExcerpt(rules, table));
+  if (excerpt) return <RulesMarkdown markdown={excerpt} idPrefix={fumble ? "fumbles" : `critical-${table}`} />;
+  if (rules === undefined && roomId) return <p>Loading rules…</p>;
+  return <p>{fumble ? "Fumble" : "Critical"} table unavailable.</p>;
 }
 
-export function DccCriticalTableBook(props: Parameters<typeof CriticalTableRules>[0]) {
-  const numeral = String(props.value ?? "")
-    .trim()
-    .toUpperCase();
-  if (!/^(I|II|III|IV|V)$/.test(numeral)) return null;
+export function DccCombatTableBook({
+  field,
+  value,
+  ...source
+}: TableSource & { field: "criticalTable" | "fumbleDie"; value: unknown }) {
+  const fumble = field === "fumbleDie";
+  const table = fumble
+    ? "Fumbles"
+    : String(value ?? "")
+        .trim()
+        .toUpperCase();
+  if (!fumble && !/^(I|II|III|IV|V)$/.test(table)) return null;
   return (
-    <DccRuleBook label={`Critical table ${numeral}`}>
-      <CriticalTableRules {...props} />
+    <DccRuleBook label={fumble ? "Table 4-2: Fumbles" : `Critical table ${table}`}>
+      <TableRules table={table} {...source} />
     </DccRuleBook>
   );
 }

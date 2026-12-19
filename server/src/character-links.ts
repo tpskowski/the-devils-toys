@@ -1,6 +1,15 @@
 import { updateOccupationWeapon } from "./dcc-occupation-weapon.js";
 import { db, one } from "./db.js";
-import type { CharacterSheetDefinition } from "@devils-toys/shared";
+import { characterItemsFor } from "./character-items.js";
+import { findSystem } from "./systems.js";
+import {
+  armorPatch,
+  normalizeLegacyGear,
+  readGear,
+  initializeDccInventory,
+  validInventory,
+  type CharacterSheetDefinition
+} from "@devils-toys/shared";
 
 export interface CharacterLinkRow {
   id: number;
@@ -44,7 +53,8 @@ export function linkedCharacterIds(characterId: number) {
 export function characterSheet(row: SheetRow) {
   const link = characterLink(row.id);
   const sheet = { ...object(row.sheet_json), ...(link ? object(link.shared_json) : {}) };
-  if (row.system === "dcc" && typeof sheet.tradeGood === "string" && !sheet.dccTradeGoodIssued) {
+  const rules = row.system ? findSystem(row.system)?.dccAdvancement : undefined;
+  if (rules && typeof sheet.tradeGood === "string" && !sheet.dccTradeGoodIssued) {
     // Older sheets can have the occupation good recorded only in their funnel history.
     const good = sheet.tradeGood.trim();
     const holdings = [sheet.equipment, sheet.armor, sheet.weapons].flatMap((value) =>
@@ -63,7 +73,35 @@ export function characterSheet(row: SheetRow) {
     }
     sheet.dccTradeGoodIssued = true;
   }
-  if (row.system === "dcc") updateOccupationWeapon(sheet);
+  if (rules && row.system) {
+    updateOccupationWeapon(sheet, rules.play?.occupationDamage);
+    if (rules.inventory && validInventory(sheet.dccInventory))
+      sheet.dccInventory = normalizeLegacyGear(sheet.dccInventory);
+    if (
+      sheet.dccInventory !== undefined &&
+      (sheet.dccArmorPenalty === undefined || !validInventory(sheet.dccInventory))
+    ) {
+      if (rules?.inventory) {
+        if (!validInventory(sheet.dccInventory)) {
+          // Older importers allowed arbitrary data here. Preserve it in an editable legacy note.
+          const raw = JSON.stringify(sheet.dccInventory);
+          const rows = readGear(sheet, characterItemsFor(row.system).equipment ?? [], rules);
+          sheet.dccInventory = [
+            ...rows,
+            { kind: "legacy", name: "equipment", notes: raw, id: "imported-inventory", quantity: 1 }
+          ];
+        }
+        initializeDccInventory(sheet, rules);
+      }
+    }
+    if (sheet.armor && sheet.dccInventory === undefined) {
+      if (rules?.inventory) {
+        const worn = readGear({ armor: sheet.armor }, characterItemsFor(row.system).equipment ?? [], rules);
+        if (worn.some((item) => item.kind === "armor" && item.equipped))
+          Object.assign(sheet, armorPatch(sheet, worn, worn, rules));
+      }
+    }
+  }
   return sheet;
 }
 export function missingSharedField(

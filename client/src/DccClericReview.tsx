@@ -1,28 +1,23 @@
-export const clericPowers = [
-  {
-    key: "layOnHands",
-    heading: "Cleric · page 30",
-    name: "Lay on hands",
-    entry: /^Lay on hands:[ \t]*([\s\S]*?)(?=^Divine aid:)/im
-  },
-  {
-    key: "turnUnholy",
-    heading: "Turning unholy",
-    name: "Turn unholy",
-    entry: /^#### TURNING UNHOLY[ \t]*\r?\n([\s\S]*?)(?=^### Combat · page 98|^#### SPELL DUELS)/im
-  },
-  {
-    key: "divineAid",
-    heading: "Cleric · page 31",
-    name: "Divine aid",
-    entry: /^Divine aid:[ \t]*([\s\S]*?)(?=^Luck:)/im
-  }
-];
-
+import type { PlayRules } from "@devils-toys/shared";
+import { useAdvancement } from "./PlayRules";
+export type PowerEntry = PlayRules["powers"][number];
+export function powerText(markdown: string, power: PowerEntry) {
+  const lines = markdown.split(/\r?\n/);
+  const matches = (s: string, prefix: string) => s.toLowerCase().startsWith(prefix.toLowerCase());
+  const start = lines.findIndex((line) => matches(line, power.start));
+  if (start < 0) return;
+  const end = lines.findIndex((line, i) => i > start && power.end.some((prefix) => matches(line, prefix)));
+  return lines
+    .slice(start, end < 0 ? undefined : end)
+    .join("\n")
+    .slice(power.start.length)
+    .trim();
+}
 export function DccClericReview({ weapons }: { weapons: string }) {
+  const powers = useAdvancement()?.play?.powers ?? [];
   return (
     <>
-      {clericPowers.map(({ name }) => (
+      {powers.map(({ name }) => (
         <li key={name}>{name}</li>
       ))}
       <li>Weapons training: {weapons}</li>

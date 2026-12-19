@@ -1,0 +1,117 @@
+.dcc-gear-list {
+  width: 100%;
+  min-width: 0;
+}
+.dcc-gear-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.dcc-gear-row > div:first-child {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dcc-gear-row small {
+  display: block;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.dcc-gear-row .gear-notes {
+  white-space: pre-wrap;
+  color: var(--text);
+}
+.dcc-gear-list .gear-action,
+.dcc-gear-list .secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  min-width: 2rem;
+  padding: 0.2rem 0.35rem;
+  font-size: 0.8rem;
+}
+.dcc-gear-list .gear-action {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+.dcc-gear-list .gear-action:hover,
+.dcc-gear-list [aria-pressed="true"] {
+  color: var(--accent);
+}
+.dcc-gear-editor {
+  background: var(--surface);
+  color: var(--text);
+  width: min(30rem, calc(100% - 1.5rem));
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 1.2rem;
+  border: 1px solid var(--line);
+}
+.dcc-gear-editor::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.dcc-gear-editor form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.dcc-gear-editor h3,
+.dcc-gear-editor .full {
+  grid-column: 1/-1;
+  margin: 0;
+}
+.dcc-gear-editor label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  min-width: 0;
+}
+.dcc-gear-editor .tick,
+.dcc-gear-editor footer {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.dcc-gear-editor footer {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.dcc-gear-editor .remove {
+  margin-right: auto;
+}
+.dcc-gear-editor small {
+  color: var(--muted);
+}
+.dcc-gear-editor :is(input:not([type="checkbox"]), select, option, textarea) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text);
+  padding: 0.35rem 0.5rem;
+  font:
+    0.9rem Inter,
+    sans-serif;
+  box-sizing: border-box;
+}
+.dcc-gear-editor :is(input:not([type="checkbox"]), select) {
+  height: 2.4rem;
+}
+.dcc-gear-editor input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+}
+@media (max-width: 380px) {
+  .dcc-gear-editor form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

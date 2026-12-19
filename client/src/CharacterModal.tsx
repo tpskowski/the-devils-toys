@@ -6,18 +6,23 @@ import { DccLuckySign } from "./DccLuckySign";
 import { trainedWeapons } from "./dcc-weapon-training";
 import { DccInstafunnel } from "./DccInstafunnel";
 import { sheetEntryLayout } from "./sheet-entry-layout";
-import { SheetRuleContext } from "./DccRuleBook";
+import { RuleBook, RuleTray, SheetRuleContext } from "./DccRuleBook";
 import { dccNameParts, dccSheetName } from "./dcc-sheet-name";
 import { DccSpellCast } from "./DccSpellCast";
 import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
-import { DccCriticalTableBook } from "./DccCriticalTableBook";
+import { DccCombatTableBook } from "./DccCriticalTableBook";
 import { CharacterDeleteDialog } from "./CharacterDeleteDialog";
 import { useDialogEscape } from "./useDialogEscape";
 import { dccInteger, dccLuckyWeaponTypes, fullRecoveryChanges, entryMarkLimit } from "@devils-toys/shared";
 import { EntryMarkPicker } from "./EntryMarkPicker";
-import { clericPowers } from "./DccClericReview";
+import { type PowerEntry, powerText } from "./DccClericReview";
+import { DieIcon } from "./DiceCountRow";
+import { DccCheckDialog } from "./DccCheckDialog";
+import { thiefSkill, dccDeedDie, dccSaves, dccCheckLabel, type DccCheck } from "@devils-toys/shared";
 import { DccAbilityTable } from "./DccAbilityTable";
 import { DccLevelButton, DccLevelUp, DccXpTarget } from "./DccLevelUp";
+import { DccGearList } from "./DccInventory";
+import { checkProfile, classProfile, readGear, gearLabel, gearPatch, equipmentAttack } from "@devils-toys/shared";
 import { DccWeaponAttack } from "./DccWeaponAttack";
 import { DccPossessionRules } from "./DccEquipmentRules";
 import { DccOccupationHelp } from "./DccOccupationHelp";
@@ -26,21 +31,9 @@ import { Modal } from "./Modal";
 import { DccStartingLevel, DccOutfitter } from "./DccBuildCharacter";
 import type { DccAdvancement } from "@devils-toys/shared";
 import { dccAbilityModifier, isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  ArrowUpRight,
-  BookOpen,
-  Check,
-  Dices,
-  ImagePlus,
-  Pencil,
-  Plus,
-  Trash2,
-  UserMinus,
-  UserRound,
-  X
-} from "lucide-react";
+import { Check, Dices, ImagePlus, Pencil, Plus, Trash2, UserMinus, UserRound, X } from "lucide-react";
 import type {
   CharacterEntry,
   CharacterEntryOption,
@@ -151,10 +144,28 @@ interface CharacterResponse {
   creationDefinition: ResolvedCreationDefinition | null;
 }
 
-interface ActiveRule {
-  id: string;
-  query: string;
-  pinned: boolean;
+function SheetRuleText({
+  heading,
+  power,
+  markdown,
+  loading,
+  error,
+  prefix
+}: {
+  heading: string;
+  power?: PowerEntry;
+  markdown: string;
+  loading: boolean;
+  error: string;
+  prefix: string;
+}) {
+  const excerpt = useMemo(
+    () => (power && powerText(markdown, power)) ?? findRuleExcerpt(markdown, heading),
+    [markdown, heading, power]
+  );
+  if (loading) return <p>Loading rules…</p>;
+  if (error) return <p className="form-error">Rules unavailable: {error}</p>;
+  return excerpt ? <RulesMarkdown markdown={excerpt} idPrefix={prefix} /> : <p>No matching rule section.</p>;
 }
 
 const portraitUploadLimitBytes = 5 * 1024 * 1024;
@@ -288,6 +299,7 @@ export function CharacterModal({
   readOnly = false,
   accountId,
   revision,
+  activeEncounter,
   initialCharacterId,
   initialCoreHeroCreation,
   onRollSave,
@@ -301,6 +313,7 @@ export function CharacterModal({
   readOnly?: boolean;
   accountId: number;
   revision: number;
+  activeEncounter?: import("./EncounterPage").EncounterRecord;
   initialCharacterId?: number;
   initialCoreHeroCreation?: CoreHeroCreation;
   onRollSave: (setup: SaveRollSetup) => void;
@@ -310,10 +323,14 @@ export function CharacterModal({
   traits: readonly ItemTrait[];
   onClose: () => void;
 }) {
-  const escapeRef = useDialogEscape(() => {
-    if (activeRule) setActiveRule(undefined);
-    else void keepAndClose();
-  });
+  function roundFor(character: number) {
+    return activeEncounter?.combatants.some(
+      (actor) => actor.included && actor.kind === "character" && actor.sourceId === character
+    )
+      ? activeEncounter.dccRound
+      : undefined;
+  }
+  const escapeRef = useDialogEscape(() => void keepAndClose());
   const slotEscapeRef = useDialogEscape(() => setSlotDialogKey(undefined));
   const [characters, setCharacters] = useState<Character[]>([]);
   const [roomDefinition, setRoomDefinition] = useState<CharacterSheetDefinition>();
@@ -378,17 +395,15 @@ export function CharacterModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // The sheet covers the room's log, so a roll made from it reports back here.
+  const [checkStat, setCheckStat] = useState<DccCheck>();
   const [rolled, setRolled] = useState("");
   const [rulesMarkdown, setRulesMarkdown] = useState("");
   const [requestedRulesRoom, setRequestedRulesRoom] = useState<number>();
   const [rulesLoading, setRulesLoading] = useState(true);
   const [rulesError, setRulesError] = useState("");
-  const [activeRule, setActiveRule] = useState<ActiveRule>();
   const [folioEdits, setFolioEdits] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setFolioEdits(new Set()), [selectedId]);
   const [editingMaximumSectionId, setEditingMaximumSectionId] = useState<string>();
-  const activeRuleRef = useRef<HTMLDivElement>(null);
-  const rulePopoverRef = useRef<HTMLDivElement>(null);
   const firstMaximumInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const autosaveTimerRef = useRef<number | undefined>(undefined);
@@ -529,13 +544,7 @@ export function CharacterModal({
   }, [revision]);
 
   const needsRules = Boolean(
-    manualLevel !== undefined ||
-    (activeRule && !activeRule.id.startsWith("inline-")) ||
-    building ||
-    coreBuildOpen ||
-    pendingAlignment ||
-    dccLevelOpen ||
-    buildClass
+    manualLevel !== undefined || building || coreBuildOpen || pendingAlignment || dccLevelOpen || buildClass
   );
   useEffect(() => {
     if (needsRules) setRequestedRulesRoom(roomId);
@@ -571,7 +580,6 @@ export function CharacterModal({
       setSheet((current) => rebaseCharacterDraft(baseline, { name: baseline.name, sheet: current }, selected).sheet);
       return;
     }
-    setActiveRule(undefined);
     setName(selected.name);
     setSheet(structuredClone(selected.sheet));
     // Never reset: an older refresh may still arrive after this save completes.
@@ -622,17 +630,6 @@ export function CharacterModal({
     },
     []
   );
-
-  useEffect(() => {
-    if (!activeRule) return;
-    const dismiss = (event: PointerEvent) => {
-      if (activeRuleRef.current && !activeRuleRef.current.contains(event.target as Node)) setActiveRule(undefined);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-    };
-  }, [activeRule?.id, activeRule?.pinned]);
 
   async function createCharacter(
     rollFunnel = false,
@@ -1207,6 +1204,7 @@ export function CharacterModal({
           method: "PATCH",
           body: JSON.stringify({
             ...write,
+            dccArmorTotalsApplied: write.sheet.dccInventory !== undefined || undefined,
             expectedRuleContext: baseline.ruleContext,
             expectedMeterCounts: definition ? meterCheckCounts(definition, baseline.sheet) : undefined,
             expectedEncounterValues:
@@ -1279,6 +1277,36 @@ export function CharacterModal({
   async function keepAndClose() {
     if (busy || !(await persistCurrent())) return;
     onClose();
+  }
+
+  function renderDccRoll(stat: DccCheck | undefined) {
+    if (!stat || !dccAdvancement || !canRoll || buildingDcc || pendingAlignment) return null;
+    if (
+      thiefSkill(stat) &&
+      (!checkProfile(dccAdvancement, sheet).skills || !dccAdvancement.creation.thiefChecks?.[stat])
+    )
+      return null;
+    const base = dccAdvancement.play?.checks.base ?? dccAdvancement.combat?.baseDie ?? 20;
+    const config = dccAdvancement.play?.checks;
+    const dice =
+      "d" +
+      base +
+      (thiefSkill(stat) || stat === "luck" || stat.endsWith("Save")
+        ? ""
+        : " or d" + (stat === "initiative" ? (config?.twoHanded ?? 16) : (config?.untrained ?? 10)));
+    const label = "Roll " + dccCheckLabel(stat) + " (" + dice + ")";
+    return (
+      <button
+        type="button"
+        className="dcc-check-die"
+        title={label}
+        aria-label={label}
+        disabled={busy}
+        onClick={() => setCheckStat(stat)}
+      >
+        <DieIcon sides={base} />
+      </button>
+    );
   }
 
   async function openSaveRoll(setup: SaveRollSetup, field: CharacterFieldDefinition) {
@@ -1387,59 +1415,6 @@ export function CharacterModal({
   const visibleElsewhere = showAllCharacters
     ? roster.elsewhere
     : roster.elsewhere.filter((character) => character.id === selectedId);
-  const ruleQuery = activeRule?.id.startsWith("inline-") ? undefined : activeRule?.query;
-  const activePower = dccAdvancement && clericPowers.find((power) => activeRule?.id === `field-${power.key}`);
-  const referenceHeading = activePower?.heading ?? ruleQuery;
-  const activeRuleExcerpt = useMemo(
-    () =>
-      activePower?.entry.exec(rulesMarkdown)?.[1].trim() ??
-      (referenceHeading ? findRuleExcerpt(rulesMarkdown, referenceHeading) : ""),
-    [activePower, rulesMarkdown, referenceHeading]
-  );
-  const activeRuleAnchorId = useMemo(
-    () => (referenceHeading ? findRuleAnchorId(rulesMarkdown, referenceHeading) : ""),
-    [rulesMarkdown, referenceHeading]
-  );
-
-  useLayoutEffect(() => {
-    const anchor = activeRuleRef.current;
-    const popover = rulePopoverRef.current;
-    const modal = anchor?.closest<HTMLElement>(".character-modal");
-    if (!anchor || !popover || !modal) return;
-    const header = modal.querySelector(":scope > header");
-
-    const positionPopover = () => {
-      const anchorBounds = anchor.getBoundingClientRect();
-      const modalBounds = modal.getBoundingClientRect();
-      const inset = 8;
-      const gap = 6;
-      const left = modalBounds.left + modal.clientLeft + inset;
-      const right = left + modal.clientWidth - 2 * inset;
-      const top = (header?.getBoundingClientRect().bottom ?? modalBounds.top) + inset;
-      const bottom = modalBounds.top + modal.clientTop + modal.clientHeight - inset;
-
-      popover.style.maxWidth = `${right - left}px`;
-      const width = popover.offsetWidth;
-      popover.style.left = `${Math.max(left, Math.min(anchorBounds.right - width, right - width)) - anchorBounds.left}px`;
-      popover.style.visibility = anchorBounds.bottom <= top || anchorBounds.top >= bottom ? "hidden" : "visible";
-
-      const below = Math.max(0, bottom - anchorBounds.bottom - gap);
-      const above = Math.max(0, anchorBounds.top - top - gap);
-      popover.style.maxHeight = "";
-      const openAbove = popover.offsetHeight > below && above > below;
-      popover.style.maxHeight = `${openAbove ? above : below}px`;
-      popover.style.top = `${openAbove ? -gap - popover.offsetHeight : anchorBounds.height + gap}px`;
-    };
-
-    positionPopover();
-    modal.addEventListener("scroll", positionPopover, { passive: true });
-    const observer = new ResizeObserver(positionPopover);
-    observer.observe(modal);
-    return () => {
-      modal.removeEventListener("scroll", positionPopover);
-      observer.disconnect();
-    };
-  }, [activeRule?.id, activeRule?.query, activeRule?.pinned, activeRuleExcerpt, rulesLoading, rulesError]);
   const compactDcc = dccAdvancement && definition?.layout?.kind === "rails";
   const { sections, fullWidthEntries } = sheetEntryLayout(definition, Boolean(compactDcc), sheet);
   /**
@@ -1554,7 +1529,7 @@ export function CharacterModal({
                       selected &&
                       canWrite &&
                       (canRoll || (role === "gm" && selected.ownerAccountId === null)) &&
-                      ["cleric", "wizard", "elf"].includes(String(sheet.class).toLowerCase()) && (
+                      classProfile(dccAdvancement, sheet.class)?.promotion.castingAbility && (
                         <DccSpellCast
                           markdown={rulesMarkdown}
                           requestRules={() => setRequestedRulesRoom(roomId)}
@@ -1652,71 +1627,34 @@ export function CharacterModal({
 
   /** The book icon and its popover, shared by rule-backed sections and slot lists. */
   function renderRuleHelp(id: string, query: string, body?: import("react").ReactNode) {
-    const tooltipId = `character-rule-${id}`;
-    const isActive = activeRule?.id === id;
+    const power = dccAdvancement ? dccAdvancement.play?.powers.find((entry) => id === `field-${entry.key}`) : undefined;
+    const heading = power?.heading ?? query;
     return (
-      <div
-        className="character-rule-help"
-        key={id}
-        ref={isActive ? activeRuleRef : undefined}
-        onMouseEnter={() => setActiveRule((current) => (current?.pinned ? current : { id, query, pinned: false }))}
-        onMouseLeave={() => setActiveRule((current) => (current?.id === id && !current.pinned ? undefined : current))}
-        onFocus={() => setActiveRule((current) => (current?.pinned ? current : { id, query, pinned: false }))}
-        onBlur={(event) => {
-          if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-          setActiveRule((current) => (current?.id === id && !current.pinned ? undefined : current));
-        }}
+      <RuleBook
+        key={`${selectedId}-${id}`}
+        label={query}
+        sheet
+        onPreview={body == null ? () => setRequestedRulesRoom(roomId) : undefined}
+        link={
+          body == null
+            ? () => {
+                const anchor = findRuleAnchorId(rulesMarkdown, heading);
+                return anchor ? rulesAnchorPath(system, roomId, anchor) : undefined;
+              }
+            : undefined
+        }
       >
-        <button
-          type="button"
-          aria-label={`Show ${query} rules`}
-          aria-expanded={isActive}
-          aria-controls={isActive ? tooltipId : undefined}
-          onClick={() => setActiveRule({ id, query, pinned: true })}
-        >
-          <BookOpen />
-        </button>
-        {isActive && (
-          <div
-            className={`character-rule-popover${activeRule.pinned ? " pinned" : ""}`}
-            ref={rulePopoverRef}
-            id={tooltipId}
-            role={activeRule.pinned ? "dialog" : "tooltip"}
-            aria-label={activeRule.pinned ? `${query} rules` : undefined}
-            aria-live="polite"
-          >
-            <header>
-              {!body && activeRule.pinned && activeRuleAnchorId ? (
-                <a
-                  className="character-rule-jump"
-                  href={rulesAnchorPath(system, roomId, activeRuleAnchorId)}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={`Open ${query} in the full ${system} rules`}
-                >
-                  {query}
-                  <ArrowUpRight aria-hidden="true" />
-                </a>
-              ) : (
-                <strong>{query}</strong>
-              )}
-              <span>{activeRule.pinned ? "Pinned · click outside to close" : "Click to keep open"}</span>
-            </header>
-            <div className="character-rule-content markdown">
-              {body ??
-                (rulesLoading ? (
-                  <p>Loading rules…</p>
-                ) : rulesError ? (
-                  <p className="form-error">Rules unavailable: {rulesError}</p>
-                ) : activeRuleExcerpt ? (
-                  <RulesMarkdown markdown={activeRuleExcerpt} idPrefix={tooltipId} />
-                ) : (
-                  <p>No matching rule section.</p>
-                ))}
-            </div>
-          </div>
+        {body ?? (
+          <SheetRuleText
+            heading={heading}
+            power={power}
+            markdown={rulesMarkdown}
+            loading={rulesLoading}
+            error={rulesError}
+            prefix={`character-rule-${id}`}
+          />
         )}
-      </div>
+      </RuleBook>
     );
   }
 
@@ -1731,7 +1669,6 @@ export function CharacterModal({
         aria-label={editing ? `Finish editing ${label}` : `Edit ${label}`}
         title={editing ? `Finish editing ${label}` : `Edit ${label}`}
         onClick={() => {
-          setActiveRule(undefined);
           setFolioEdits((current) => {
             const next = new Set(current);
             if (next.has(key)) next.delete(key);
@@ -1792,6 +1729,10 @@ export function CharacterModal({
         : undefined;
     const identitySection = folio?.identity === section.id;
     const possessions = Boolean(dccAdvancement && section.id === "gear");
+    const gear =
+      possessions && dccAdvancement?.inventory
+        ? readGear(sheet, itemCatalogue.equipment ?? [], dccAdvancement)
+        : undefined;
     const sectionEditing = !folio || folioEdits.has(sharedStatsEdit ? "stats" : `section:${section.id}`);
     const sectionCanEdit = canEdit && sectionEditing;
     const recovery = section.recovery && fullRecoveryChanges(section.recovery, sheet);
@@ -1906,6 +1847,7 @@ export function CharacterModal({
         )}
         {dccScores && (
           <DccAbilityTable
+            renderRoll={renderDccRoll}
             roomId={roomId}
             order={dccAdvancement?.creation.abilityOrder}
             modifiers={dccAdvancement?.modifiers}
@@ -2016,9 +1958,10 @@ export function CharacterModal({
                 (canEdit && (sectionEditing || (!identitySection && folioEdits.has(`field:${field.key}`))));
               if (dccAdvancement && field.key === "luckyRoll")
                 return <DccLuckySign key={field.key} sheet={sheet} onChange={fieldCanEdit ? setField : undefined} />;
-              if (dccAdvancement && !fieldCanEdit && isClassAbility(section.id, field.key)) {
+              if (dccAdvancement && !fieldCanEdit && isClassAbility(section.id, field.key, dccAdvancement)) {
                 return (
                   <DccClassAbility
+                    roll={thiefSkill(field.key) ? renderDccRoll(field.key) : undefined}
                     key={field.key}
                     section={section.id}
                     fieldKey={field.key}
@@ -2032,7 +1975,8 @@ export function CharacterModal({
               }
               const fieldId = `character-field-${section.id}-${field.key}`;
               const selectedOption = field.options?.find((option) => option.value === sheet[field.key]);
-              const clericPower = dccAdvancement && clericPowers.find((power) => power.key === field.key);
+              const clericPower =
+                dccAdvancement && dccAdvancement.play?.powers.find((power) => power.key === field.key);
               const fieldQuery =
                 selectedOption?.rulesQuery ?? selectedOption?.label ?? clericPower?.name ?? rulesQueryForField(field);
               if (dccAdvancement && section === rails?.header && ["occupation", "level", "xp"].includes(field.key)) {
@@ -2087,6 +2031,8 @@ export function CharacterModal({
                         descriptions={dccAdvancement?.creation.occupationDescriptions}
                       />
                     )}
+                    {dccAdvancement &&
+                      renderDccRoll(field.key === "initiative" ? field.key : dccSaves.find((key) => key === field.key))}
                     {!readOnly && field.roll && (
                       <button
                         type="button"
@@ -2165,7 +2111,7 @@ export function CharacterModal({
                           />
                         </label>
                       )}
-                      {fieldCanEdit && sheet.class === "cleric" && (
+                      {fieldCanEdit && classProfile(dccAdvancement, sheet.class)?.rows.some((r) => r.divineSpells) && (
                         <label>
                           Deity weapons
                           <input
@@ -2175,7 +2121,7 @@ export function CharacterModal({
                         </label>
                       )}
                     </>
-                  ) : dccAdvancement && field.key === "criticalTable" ? (
+                  ) : dccAdvancement && (field.key === "criticalTable" || field.key === "fumbleDie") ? (
                     <span className="dcc-critical-value">
                       {playFields && !fieldCanEdit ? (
                         <output id={fieldId} className="character-play-value">
@@ -2189,8 +2135,56 @@ export function CharacterModal({
                           onChange={(event) => setField(field.key, event.target.value)}
                         />
                       )}
-                      <DccCriticalTableBook value={sheet[field.key]} roomId={roomId} markdown={rulesMarkdown} />
+                      <DccCombatTableBook
+                        field={field.key}
+                        value={sheet[field.key]}
+                        roomId={roomId}
+                        markdown={rulesMarkdown}
+                      />
                     </span>
+                  ) : gear && dccAdvancement && selected && ["equipment", "weapons", "armor"].includes(field.key) ? (
+                    <DccGearList
+                      key={selected.id + field.key}
+                      field={field.key}
+                      rows={gear}
+                      stock={itemCatalogue.equipment}
+                      rules={dccAdvancement}
+                      onChange={
+                        canWrite && !busy && !pendingAlignment && !buildingDcc
+                          ? (rows) => setFields(gearPatch(sheet, gear, rows, dccAdvancement))
+                          : undefined
+                      }
+                      granted={
+                        field.key === "armor" && dccAdvancement.combat
+                          ? equipmentAttack(dccAdvancement.combat, sheet, gear)
+                          : undefined
+                      }
+                      attack={
+                        canRoll && dccAdvancement.combat && !pendingAlignment && !buildingDcc
+                          ? (item, grantedRule) => (
+                              <DccWeaponAttack
+                                grantedRule={grantedRule}
+                                item={item}
+                                inventory={gear}
+                                line={gearLabel(item)}
+                                combat={dccAdvancement.combat!}
+                                modifiers={dccAdvancement.modifiers}
+                                deedDie={dccDeedDie(sheet, dccAdvancement)}
+                                dccRound={roundFor(selected.id)}
+                                sheet={sheet}
+                                items={itemCatalogue.equipment ?? []}
+                                room={roomId}
+                                character={selected.id}
+                                saveSheet={persistCurrent}
+                                onThrow={(messages) => {
+                                  messages.forEach(onRolled);
+                                  onClose();
+                                }}
+                              />
+                            )
+                          : undefined
+                      }
+                    />
                   ) : dccAdvancement &&
                     section.id === "gear" &&
                     ["equipment", "weapons"].includes(field.key) &&
@@ -2209,6 +2203,8 @@ export function CharacterModal({
                             ? (line) => (
                                 <DccWeaponAttack
                                   combat={dccAdvancement.combat!}
+                                  deedDie={dccDeedDie(sheet, dccAdvancement)}
+                                  dccRound={roundFor(selected.id)}
                                   modifiers={dccAdvancement.modifiers}
                                   line={line}
                                   sheet={sheet}
@@ -2899,6 +2895,30 @@ export function CharacterModal({
     >
       <section className="modal modal-wide character-modal" role="dialog" aria-modal="true" aria-label="Characters">
         {error && <p className="form-error character-error">{error}</p>}
+        {checkStat && selected && dccAdvancement && canRoll && (
+          <DccCheckDialog
+            stat={checkStat}
+            rules={dccAdvancement}
+            stock={itemCatalogue.equipment}
+            profile={checkProfile(dccAdvancement, sheet)}
+            thiefChecks={dccAdvancement.creation.thiefChecks}
+            sheet={sheet}
+            modifiers={dccAdvancement.modifiers}
+            close={() => setCheckStat(undefined)}
+            roll={async (options) => {
+              if (!(await persistCurrent())) throw new Error("Save the character before rolling.");
+              const { message } = await api<{ message: ChatMessage }>(
+                `/api/rooms/${roomId}/characters/${selected.id}/check`,
+                {
+                  method: "POST",
+                  body: JSON.stringify(options)
+                }
+              );
+              setRolled(message.body);
+              onRolled(message);
+            }}
+          />
+        )}
         {rolled && <p className="character-rolled">{rolled}</p>}
         <div className="character-workspace">
           <aside className="character-index" aria-label="Available characters">
@@ -3276,6 +3296,7 @@ export function CharacterModal({
             </div>
           )}
         </div>
+        <RuleTray />
       </section>
       {canDelete && deleteTarget !== undefined && (deleteTarget === "drafts" || deleteTarget === selected?.id) && (
         <CharacterDeleteDialog
@@ -3363,7 +3384,7 @@ export function CharacterModal({
                     setDccStartingOpen("mode");
                   }}
                 >
-                  Build a character wizard (or thief)
+                  Build a character
                 </button>
                 <button
                   type="button"

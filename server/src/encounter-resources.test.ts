@@ -1,6 +1,9 @@
 import http from "node:http";
 import express from "express";
-import { beforeAll, beforeEach, afterAll, expect, it } from "vitest";
+import * as attackDice from "./dcc-attack-dice.js";
+import * as diceModule from "./dice.js";
+import { rollDice } from "./dice.js";
+import { vi, beforeAll, beforeEach, afterAll, expect, it } from "vitest";
 import type { CharacterFieldDefinition, CharacterSheetDefinition, CharacterRuleContext } from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
 import { db, one } from "./db.js";
@@ -9,8 +12,10 @@ import { readSystemRepoDirectory } from "./system-repo.js";
 import { writeSystemBundle } from "./system-install.js";
 import { registerSystem } from "./systems.js";
 import { createRoom } from "./rooms.js";
-import { encounterRouter } from "./encounters.js";
-import { characterRouter } from "./characters.js";
+import { dccAttackRouter } from "./dcc-attack-route.js";
+import { newGear } from "@devils-toys/shared";
+import { encounterRouter, visibleEncounter } from "./encounters.js";
+import { characterRouter, updateCharacter } from "./characters.js";
 
 installToybox();
 const bundle = readSystemRepoDirectory(toyboxRepo());
@@ -114,6 +119,7 @@ const server = http.createServer(
       };
       next();
     })
+    .use(dccAttackRouter)
     .use(encounterRouter)
     .use(characterRouter)
 );
@@ -182,11 +188,247 @@ async function request(path: string, method = "GET", body?: unknown, account = 8
     headers: { "Content-Type": "application/json", "test-account": String(account) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
-  return { status: response.status, data: await response.json() };
+  return { status: response.status, data: response.status === 204 ? undefined : await response.json() };
 }
 const path = (combatant?: number, roomId = room, encounterId = encounter) =>
   `/rooms/${roomId}/encounters/${encounterId}${combatant ? `/combatants/${combatant}` : ""}`;
 
+it("carries the scout focus into damage once, including a same-round critical", async () => {
+  const { id } = character();
+  const sheet = {
+    ...saved(id),
+    class: "scout",
+    level: 1,
+    weapons: "Club",
+    meleeDamage: 2,
+    criticalDie: "1d12",
+    criticalTable: "III"
+  };
+  db.prepare("UPDATE characters SET sheet_json=? WHERE id=?").run(JSON.stringify(sheet), id);
+  registerSystem({
+    ...bundle.system,
+    dccAdvancement: {
+      modifiers: [],
+      classes: { scout: { rows: [{ attack: "+d3" }] } },
+      combat: {
+        dice: [20],
+        baseDie: 20,
+        fumbleFace: 1,
+        reuseDeedClasses: ["scout"],
+        maneuver: { label: "Focus", title: "Focus", minimum: 2, help: ["Declare before rolling."] },
+        backstabClasses: [],
+        augurEffects: {},
+        tables: { III: [{ text: "Critical" }] }
+      }
+    } as unknown as import("@devils-toys/shared").DccAdvancement
+  });
+  const first = rollDice("1d20", () => 0.45);
+  const dice = vi
+    .spyOn(attackDice, "rollDccAttackDice")
+    .mockReturnValueOnce({ ...first, rolls: [10, 3], total: 13 })
+    .mockReturnValueOnce(rollDice("1d20", () => 0.99));
+  const attack = async (sameRound: boolean) => {
+    const response = await request(`/rooms/${room}/characters/${id}/weapon-attack`, "POST", {
+      weapon: "Club",
+      sides: 20,
+      mode: "melee",
+      damage: sameRound ? "4" : "1d10",
+      adjustment: 0,
+      sameRound
+    });
+    expect(response.status).toBe(200);
+    return response.data.message;
+  };
+  try {
+    const normal = await attack(false);
+    const critical = await attack(true);
+    expect(dice.mock.calls).toEqual([
+      [20, "d3"],
+      [20, ""]
+    ]);
+    for (const [source, action] of [
+      [normal, "damage"],
+      [critical, "critical"]
+    ]) {
+      expect(source.dccAttack.actions.damage.modifier).toBe(5);
+      const result = await request(`/rooms/${room}/dcc-attacks/${source.id}/${action}`, "POST", {});
+      expect(result.status).toBe(200);
+      const { body, detail } = result.data.message;
+      if (action === "damage") {
+        expect(detail).toMatch(/^\[\d+\] \+2 \+3 \(focus\)$/);
+        const base = Number(detail.slice(1, detail.indexOf("]")));
+        expect(body).toContain("damage → " + (base + 5));
+      } else {
+        expect(body).toContain("weapon damage → 9");
+        expect(detail).toContain("4 fixed damage +2 +3 (focus)");
+      }
+    }
+  } finally {
+    dice.mockRestore();
+    registerSystem(bundle.system);
+  }
+});
+
+it("advances rounds for equipment abilities without deed classes", async () => {
+  registerSystem({
+    ...bundle.system,
+    dccAdvancement: {
+      combat: { equipmentAttacks: { bash: { oncePerRound: true } } }
+    } as unknown as import("@devils-toys/shared").DccAdvancement
+  });
+  try {
+    expect(visibleEncounter(841, room, encounter)?.dccRound).toBe(1);
+    expect((await request(path() + "/dcc-next-round", "POST", { expectedRound: 1 }, 841)).status).toBe(204);
+    expect(visibleEncounter(841, room, encounter)?.dccRound).toBe(2);
+  } finally {
+    registerSystem(bundle.system);
+  }
+});
+
+it("keeps edited armor totals and applies inventory-only deltas on the server", () => {
+  const { id } = character();
+  const initial = { ...saved(id), dccInventory: [], armorClass: 10, speed: "30 ft", ancestry: "human" };
+  db.prepare("UPDATE characters SET sheet_json=? WHERE id=?").run(JSON.stringify(initial), id);
+  registerSystem({
+    ...bundle.system,
+    dccAdvancement: {
+      modifiers: [],
+      inventory: { unarmoredFumble: "1d4" },
+      creation: {
+        coinValues: {},
+        abilityOrder: [],
+        augurNames: {},
+        ancestries: { human: { prefixes: [], speed: 30 } },
+        baseArmorClass: 10
+      }
+    } as unknown as import("@devils-toys/shared").DccAdvancement
+  });
+  try {
+    const armor = { ...newGear("armor", "coat", "Coat"), equipped: true, ac: 4, speed: -5, penalty: -2 };
+    const sheet = { ...initial, dccInventory: [armor], armorClass: 16, speed: "35 ft" };
+    expect(updateCharacter(842, room, id, { sheet })).not.toHaveProperty("error");
+    expect(saved(id)).toMatchObject({ armorClass: 16, speed: "35 ft", dccArmorPenalty: -2 });
+    expect(updateCharacter(842, room, id, { sheetPatch: { dccInventory: [] } })).not.toHaveProperty("error");
+    expect(saved(id)).toMatchObject({ armorClass: 12, speed: "40 ft", dccArmorPenalty: 0 });
+    const echoed = { ...saved(id), dccInventory: [armor] };
+    expect(updateCharacter(842, room, id, { sheet: echoed })).not.toHaveProperty("error");
+    expect(saved(id)).toMatchObject({ armorClass: 16, speed: "35 ft", dccArmorPenalty: -2 });
+    const adjusted = { ...saved(id), dccInventory: [] };
+    expect(updateCharacter(842, room, id, { sheet: adjusted, dccArmorTotalsApplied: true })).not.toHaveProperty(
+      "error"
+    );
+    expect(saved(id)).toMatchObject({ armorClass: 16, speed: "35 ft", dccArmorPenalty: 0 });
+  } finally {
+    registerSystem(bundle.system);
+  }
+});
+
+it("rolls the individual variant with each participant's own dexterity", async () => {
+  const first = character(),
+    second = character();
+  for (const [id, dexModifier] of [
+    [first.id, -5],
+    [second.id, 5]
+  ]) {
+    db.prepare("UPDATE characters SET sheet_json=? WHERE id=?").run(JSON.stringify({ ...saved(id), dexModifier }), id);
+  }
+  db.prepare("UPDATE encounters SET individual_initiative=1 WHERE id=?").run(encounter);
+  registerSystem({
+    ...bundle.system,
+    initiative: {
+      ...bundle.system.initiative,
+      allowIndividualVariant: true,
+      sideOrder: "roll",
+      roll: { dice: "1d6", label: "Initiative", modifierFrom: "dex" }
+    }
+  });
+  try {
+    const result = await request(path() + "/roll-initiative", "POST", {}, 841);
+    expect(result.status).toBe(200);
+    const value = (id: number) =>
+      one<{ initiative: number }>("SELECT initiative FROM encounter_combatants WHERE id=?", id)!.initiative;
+    expect(value(first.combatant)).toBeLessThanOrEqual(1);
+    expect(value(second.combatant)).toBeGreaterThanOrEqual(6);
+  } finally {
+    registerSystem(bundle.system);
+  }
+});
+
+it("applies sheet initiative only to included characters in the active encounter and allows GM corrections", async () => {
+  const { id, combatant } = character();
+  character();
+  const sheet = { ...saved(id), class: "warrior", level: 2, agilityModifier: 1, weapons: "Battleaxe (1d10)" };
+  db.prepare("UPDATE characters SET sheet_json=? WHERE id=?").run(JSON.stringify(sheet), id);
+  const inactive = db
+    .prepare("INSERT INTO encounters (room_id,name,created_by) VALUES (?,'Later',841)")
+    .run(room).lastInsertRowid;
+  db.prepare(
+    "INSERT INTO encounter_combatants (encounter_id,kind,character_id,name,side) VALUES (?,'character',?,'Later','party')"
+  ).run(inactive, id);
+  registerSystem({
+    ...bundle.system,
+    initiative: {
+      ...bundle.system.initiative,
+      model: "individual",
+      sideOrder: "roll",
+      roll: { dice: "1d20", label: "Initiative" }
+    },
+    dccAdvancement: {
+      modifiers: [],
+      classes: { warrior: { promotion: { initiativePerLevel: true } } },
+      inventory: { armor: {}, unarmoredFumble: "1d4" },
+      combat: {
+        twoHandedWeapons: ["battleaxe"],
+        classWeapons: {},
+        backstabClasses: [],
+        missileWeapons: [],
+        closeStrengthWeapons: [],
+        backstabWeapons: {}
+      },
+      creation: { coinValues: {}, abilityOrder: [] }
+    } as unknown as import("@devils-toys/shared").DccAdvancement
+  });
+  const rollPath = `/rooms/${room}/characters/${id}/check`;
+  const roll = { key: "initiative", twoHanded: true };
+  const value = () =>
+    one<{ initiative: number | null }>("SELECT initiative FROM encounter_combatants WHERE id=?", combatant)!.initiative;
+  try {
+    expect((await request(rollPath, "POST", roll, 843)).status).toBe(404);
+    const result = await request(rollPath, "POST", roll);
+    expect(result.status).toBe(200);
+    expect(value()).toBeGreaterThanOrEqual(4);
+    expect(value()).toBeLessThanOrEqual(19);
+    expect(result.data.message.body).toContain("1d16+3 → " + value());
+    expect(
+      one("SELECT id FROM encounter_combatants WHERE id<>? AND initiative IS NOT NULL", combatant)
+    ).toBeUndefined();
+    expect((await request(path(combatant), "PATCH", { initiative: 40 })).status).toBe(403);
+    expect((await request(path(combatant), "PATCH", { initiative: -2 }, 841)).status).toBe(200);
+    expect(value()).toBe(-2);
+    const gmRoll = path() + "/roll-initiative";
+    const rolls = vi.spyOn(diceModule, "rollDice");
+    try {
+      expect((await request(gmRoll, "POST", {}, 841)).status).toBe(200);
+      expect(rolls).toHaveBeenCalledWith("1d16+3");
+    } finally {
+      rolls.mockRestore();
+    }
+    expect(value()).toBeGreaterThanOrEqual(4);
+    expect(value()).toBeLessThanOrEqual(19);
+    expect(
+      one("SELECT id FROM encounter_combatants WHERE encounter_id=? AND initiative IS NOT NULL", inactive)
+    ).toBeUndefined();
+    expect((await request(path(combatant), "PATCH", { initiative: -2 }, 841)).status).toBe(200);
+    db.prepare("UPDATE encounter_combatants SET included=0 WHERE id=?").run(combatant);
+    expect((await request(rollPath, "POST", roll)).status).toBe(200);
+    expect((await request(gmRoll, "POST", {}, 841)).status).toBe(200);
+    expect(value()).toBe(-2);
+    expect((await request(path(combatant), "PATCH", { initiative: null }, 841)).status).toBe(200);
+    expect(value()).toBeNull();
+  } finally {
+    registerSystem(bundle.system);
+  }
+});
 it("ignores a departed visitor when waiting, marking and dealing initiative cards", async () => {
   registerSystem({
     ...bundle.system,

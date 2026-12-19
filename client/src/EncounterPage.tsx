@@ -26,6 +26,7 @@ export interface EncounterCombatant {
   name: string;
   side: string;
   initiative: number | null;
+  dccTieRank?: number;
   actsFirstTurn: boolean | null;
   sortOrder: number;
   included: boolean;
@@ -89,6 +90,7 @@ export interface EncounterRecord {
   active: boolean;
   coreAdrenaline?: number;
   coreReactionRound?: number;
+  dccRound?: number;
   media: MediaAsset | null;
   notes?: string;
   /** What the tab shows above the roster: the chosen map, or the zone board. */

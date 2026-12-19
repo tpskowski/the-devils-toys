@@ -1,3 +1,4 @@
+import { useRoomSystem } from "./PlayRules";
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -49,6 +50,7 @@ export function isExternalMarkdownHref(href: string) {
   }
 }
 export function RulesMarkdown({
+  systemId,
   markdown,
   headings,
   idPrefix,
@@ -57,6 +59,7 @@ export function RulesMarkdown({
   onWikiMention,
   wikiMentions = false
 }: {
+  systemId?: string;
   markdown: string;
   headings?: readonly RuleHeading[];
   idPrefix: string;
@@ -68,6 +71,7 @@ export function RulesMarkdown({
   wikiMentions?: boolean;
 }) {
   const [tableLink, setTableLink] = useState<{ setId: string; tableId: string }>();
+  const system = useRoomSystem();
   const isWiki = Boolean(onWikiMention) || wikiMentions;
   // Search results already have metadata removed and headings mapped to their new lines.
   const visibleMarkdown = headings
@@ -144,7 +148,12 @@ export function RulesMarkdown({
                 const anchor = printedPage[1].replace("--page-", "-page-").replace(/^judges-rules-/, "judge-s-rules-");
                 if (!knownHeadingIds.has(anchor)) {
                   return (
-                    <a {...props} href={rulesAnchorPath("dcc", roomId, anchor)} target="_blank" rel="noreferrer">
+                    <a
+                      {...props}
+                      href={rulesAnchorPath(systemId ?? system, roomId, anchor)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
                       {children}
                     </a>
                   );

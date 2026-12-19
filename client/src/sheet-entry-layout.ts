@@ -33,7 +33,7 @@ export function sheetEntryLayout(
             }
           ];
         }
-        if (section.id === "cleric")
+        if (section.fields.some((field) => field.key === "weaponTraining") && section.id !== "gear")
           return [{ ...section, fields: section.fields.filter((field) => field.key !== "weaponTraining") }];
         return [section];
       })

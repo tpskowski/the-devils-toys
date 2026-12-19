@@ -418,6 +418,7 @@ export interface ChatMessage {
   private?: boolean;
   rollVisibility?: "private" | "invisible";
   mercurialSource?: { messageId: number; index: number; option: number; target?: string; noSpellLost?: boolean };
+  dccSkill?: import("./dcc-check.js").ThiefRoll;
   dccAttack?: import("./dcc-attack.js").DccAttackRecord;
   dccCast?: { characterId: number; spell: string; effects: number[]; rolledSteps?: string[] };
   meterCheck?: MeterCheckResult;
@@ -1194,7 +1195,7 @@ export type NpcStatblockParser = (typeof NPC_STATBLOCK_PARSERS)[number];
 
 export interface NpcStatblockDefinition {
   hitPointsKey: string;
-  attackTables?: { field: string; byValue: Record<string, string> };
+  attackTables?: { preventRepeat?: boolean; field: string; byValue: Record<string, string> };
   armorKey?: string;
   /** Defaults to `inline`, which is what most of these books write. */
   parser?: NpcStatblockParser;
@@ -1370,8 +1371,11 @@ export interface GameSystem {
 }
 
 export * from "./dcc-abilities.js";
+export * from "./dcc-check.js";
 export * from "./dcc-advancement.js";
+export * from "./attack-maneuver.js";
 export * from "./dcc-attack.js";
+export * from "./dcc-inventory.js";
 export * from "./dcc-spell-entries.js";
 export * from "./dcc-cleric-roll.js";
 export * from "./dcc-mercurial-actions.js";

@@ -68,7 +68,7 @@ export function dccStartingStock(
   const legacyCategories = ["Weapons", "Ammunition", "Armor", "Equipment", "Mounts and related gear"];
   return (catalogue.equipment ?? []).filter(
     (item) =>
-      (allowed ? allowed.has(item.id) : item.id.startsWith("dcc/") && legacyCategories.includes(item.category)) &&
+      (allowed ? allowed.has(item.id) : legacyCategories.includes(item.category)) &&
       (dccCopper(item.cost, rules) ?? 0) > 0
   );
 }
@@ -126,6 +126,7 @@ export interface FunnelRules {
   cart: string;
   ammunition: { contains: string; sides: number; label: string }[];
   augurNames: Record<string, string[]>;
+  thiefChecks?: Partial<Record<import("./dcc-check.js").ThiefSkill, import("./dcc-check.js").ThiefRule>>;
   skillAbilities: Record<string, (typeof import("./dcc-abilities.js").dccAbilities)[number]>;
   pairedSpells: [string, string];
   dependentSpell: string;
@@ -146,7 +147,79 @@ export interface FunnelRules {
   augurs: Record<string, number[]>;
 }
 
+export interface PlayRules {
+  showAllDice: boolean;
+  initiativeTies: { fields: string[]; kind: "number" | "diceCount" }[];
+  powers: { key: string; heading: string; name: string; start: string; end: string[] }[];
+  abilitySections: string[];
+  equipmentRules: Record<string, string>;
+  aliases: Record<string, string>;
+  occupationDamage: Record<string, string>;
+  citations: Record<string, { heading: string; label: string }>;
+  checks: {
+    base: number;
+    untrained: number;
+    partialBonus: number;
+    twoHanded: number;
+    skillDice: number[];
+    skillClasses: string[];
+  };
+  portraits: Record<string, string>;
+  captions: Record<string, string>;
+  abilityHeadings: Record<string, string>;
+  abilityOverrides: Record<string, Record<string, string>>;
+  abilityChapters: Record<string, string>;
+  abilityHelp: Record<string, string>;
+  luckHelp: Record<string, string>;
+  luckLinks: Record<string, { anchor: string; label: string }[]>;
+  spells: {
+    actions: import("./dcc-mercurial-actions.js").EffectActions;
+    reverseForms: Record<string, string>;
+    books: { divine: string; arcane: string };
+    targets: Record<string, string[]>;
+    studyBase: number;
+    studySides: number;
+    studyWeeks: number;
+    swapDivisor: number;
+    burnCritical: number;
+    extraThreshold: number;
+    extraHigh: number;
+    extraDice: [number, number];
+    extraRolls: number;
+    burnHelp: string[];
+    studyHelp: string;
+    grantHelp: string;
+    splitDie: number;
+    karma: number;
+    loss: number;
+    persistentCondition: number;
+    burst: number;
+    variableDie: number;
+    dispel: number;
+    randomElement: number;
+    descriptions: Record<string, string>;
+    patrons: { patron: string; spells: string[] }[];
+    minimumBurn: Record<string, number>;
+    borrowedPenalty: number;
+    borrowedLossMax: number;
+    borrowedFumble: string[];
+    fumbleTrigger: string;
+    fumbleSides: number;
+    fumbleHeadings: string[];
+    failedBurn: string;
+    burstEnd: number;
+    burstEndLabel: string;
+    dieShifts: Record<string, number>;
+    dispelledDice: Record<string, number>;
+    reverseSteps: number;
+    disapprovalSides: number;
+    criticalFace: number;
+    fumbleFace: number;
+  };
+}
 export interface DccAdvancement {
+  play?: PlayRules;
+  inventory?: import("./dcc-inventory.js").DccInventoryRules;
   combat?: import("./dcc-attack.js").DccCombatRules;
   creation: FunnelRules;
   modifiers: number[];
@@ -188,8 +261,13 @@ export interface DccAdvancement {
   clericSpells: string[];
 }
 
-export function usesDccArcanePicker(cls: unknown) {
-  return cls === "wizard" || cls === "elf";
+export function classProfile(rules: DccAdvancement | undefined, cls: unknown) {
+  const key = String(cls);
+  return rules?.classes && Object.hasOwn(rules.classes, key) ? rules.classes[key] : undefined;
+}
+export function usesDccArcanePicker(cls: unknown, rules?: DccAdvancement) {
+  const profile = classProfile(rules, cls);
+  return !!profile?.promotion?.castingAbility && profile.rows.some((row) => row.spellCapacity !== undefined);
 }
 
 export function dccNewDivineSlots(rows: DccClassRow[], current: number, maximum: number) {
@@ -260,26 +338,9 @@ export interface DccStudyCheck {
 export function dccTrainingWeaponName(label: string) {
   return label
     .trim()
-    .replace(/\s*\(\d+d\d+(?:\/\d+d\d+)?\)$/i, "")
-    .replace(/(\(as [^()]+),\s*\d+d\d+(?:\/\d+d\d+)?\)$/i, "$1)");
+    .replace(/\s*\((?:\d*d\d+(?:[+-]\d+)?|\d+)(?:\/\d*d\d+(?:[+-]\d+)?)?\)$/i, "")
+    .replace(/(\(as [^()]+),\s*(?:\d*d\d+(?:[+-]\d+)?|\d+)(?:\/\d*d\d+(?:[+-]\d+)?)?\)$/i, "$1)");
 }
-
-export const dccReverseForms: Readonly<Partial<Record<string, string>>> = {
-  Enlarge: "Reduce",
-  Mending: "Tear",
-  "Read Magic": "Obfuscate Magic",
-  "Turn to Stone": "Turn to Flesh",
-  "Detect Evil": "Detect Good",
-  "Protection from Evil": "Protection from Good"
-};
-
-export const dccPatronGrants = [
-  { patron: "Bobugbubilz", spells: ["Tadpole Transformation", "Glorious Mire", "Bottomfeeder Bond"] },
-  { patron: "Azi Dahaka", spells: ["Snake Trick", "Kith of the Hydra", "Reap the Whirlwind"] },
-  { patron: "Sezrekan", spells: ["Sequester", "Shield Maiden", "Phylactery of the Soul"] },
-  { patron: "The King of Elfland", spells: ["Forest Walk", "Warhorn of Elfland", "The Dreaming"] },
-  { patron: "The Three Fates", spells: ["Blade of Atropos", "Curse of Moirae", "Warp & Weft"] }
-];
 
 export interface DccWizardSelection {
   unresolvedPatron?: boolean;

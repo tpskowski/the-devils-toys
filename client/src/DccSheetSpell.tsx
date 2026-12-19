@@ -1,7 +1,10 @@
+import { spellSettings } from "@devils-toys/shared";
+import { inferSpellBooks } from "@devils-toys/shared";
+import { useAdvancement } from "./PlayRules";
 import { ChevronDown } from "lucide-react";
 import { createContext, useContext, type ReactNode, useId, useMemo, useState } from "react";
 import { RulesMarkdown } from "./RulesMarkdown";
-import { dccReverseForms, usesDccArcanePicker } from "@devils-toys/shared";
+import { classProfile, usesDccArcanePicker } from "@devils-toys/shared";
 import { dccSpellEntries, spellKey } from "./dcc-spell-entries";
 import "./DccSheetSpell.css";
 
@@ -110,17 +113,25 @@ export function DccSheetSpell({
   const [localOpen, setLocalOpen] = useState(false);
   const open = book ? book.open.has(index) : localOpen;
   const id = useId();
+  const rules = useAdvancement();
+  const dccReverseForms = spellSettings(rules?.play).reverseForms ?? {};
+  const books = useMemo(
+    () => rules?.play?.spells.books ?? inferSpellBooks(markdown ?? "", rules?.arcaneSpells),
+    [rules, markdown]
+  );
   const tradition =
-    /\bdivine spell\b/i.test(note) || String(characterClass).toLowerCase() === "cleric" ? "cleric" : "wizard";
+    /\bdivine spell\b/i.test(note) || classProfile(rules, characterClass)?.rows.some((r) => r.divineSpells)
+      ? books?.divine
+      : books?.arcane;
   const entry = useMemo(() => {
-    if (!open || !markdown) return undefined;
+    if (!open || !markdown || !books || !tradition) return undefined;
     const base = Object.entries(dccReverseForms).find(([, reverse]) => reverse && spellKey(reverse) === spellKey(name));
     const key = spellKey(base?.[0] ?? name);
     return (
       dccSpellEntries(markdown, tradition).get(key) ??
-      dccSpellEntries(markdown, tradition === "cleric" ? "wizard" : "cleric").get(key)
+      dccSpellEntries(markdown, tradition === books.divine ? books.arcane : books.divine).get(key)
     );
-  }, [open, markdown, tradition, name]);
+  }, [open, markdown, tradition, name, dccReverseForms, books]);
   return (
     <div className="dcc-sheet-spell">
       <div className="dcc-sheet-spell-heading">
@@ -138,7 +149,7 @@ export function DccSheetSpell({
           <ChevronDown size={16} aria-hidden="true" />
         </button>
         {castControl}
-        {usesDccArcanePicker(characterClass) && (
+        {usesDccArcanePicker(characterClass, rules) && (
           <label className="dcc-spell-loss">
             <input
               type="checkbox"

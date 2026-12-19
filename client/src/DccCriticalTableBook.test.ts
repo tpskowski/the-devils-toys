@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { criticalTableExcerpt } from "./DccCriticalTableBook";
+import { criticalTableExcerpt, fumbleTableExcerpt } from "./DccCriticalTableBook";
 
 it("reads only the rolls preceding each critical table caption", () => {
   const numerals = ["I", "II", "III", "IV", "V"];
@@ -15,4 +15,14 @@ it("reads only the rolls preceding each critical table caption", () => {
     )
   );
   expect(criticalTableExcerpt(markdown, "VI")).toBe("");
+});
+
+it("reads the full fumble table without the neighboring combat rules", () => {
+  const rows = "**Roll** Result\n\n**0 or less** Minimum.\n\n**16+** Maximum.";
+  const heading = "#### Table 4-2: Fumbles";
+  const markdown = `Before\n\n${heading}\n\n${rows}\n\n### Combat · page 81\n\nCritical hits`;
+  expect(fumbleTableExcerpt(markdown)).toBe(rows);
+  expect(fumbleTableExcerpt(markdown.replaceAll("\n", "\r\n"))).toBe(rows.replaceAll("\n", "\r\n"));
+  expect(fumbleTableExcerpt(rows)).toBe("");
+  expect(fumbleTableExcerpt(markdown.replace("16+", "15"))).toBe("");
 });

@@ -1,30 +1,52 @@
-import { dccSpellEntries, spellKey } from "./dcc-spell-entries.js";
-import { dccReverseForms, dccInteger, dccSheetModifier, usesDccArcanePicker } from "./dcc-advancement.js";
+import { spellSettings } from "./dcc-legacy-spells.js";
+export { spellSettings };
+import { inferSpellBooks, dccSpellEntries, spellKey } from "./dcc-spell-entries.js";
+import {
+  type DccAdvancement,
+  classProfile,
+  dccInteger,
+  dccSheetModifier,
+  usesDccArcanePicker
+} from "./dcc-advancement.js";
 
 export const clericDice = [3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30];
-export function spellCastingStats(sheet: Record<string, unknown>, modifiers?: readonly number[], name = "", note = "") {
+export function spellCastingStats(
+  sheet: Record<string, unknown>,
+  modifiers?: readonly number[],
+  name = "",
+  note = "",
+  rules?: DccAdvancement
+) {
   const level = dccInteger(sheet.casterLevel) ?? dccInteger(sheet.level) ?? 1;
-  const arcane = usesDccArcanePicker(sheet.class);
-  const ability = arcane ? "intelligence" : "personality";
+  const profile = classProfile(rules, sheet.class);
+  const settings = spellSettings(rules?.play);
+  const arcane = usesDccArcanePicker(sheet.class, rules);
+  const dice = rules?.combat?.dice ?? clericDice;
+  const normal = rules?.combat?.baseDie ?? 20;
+  const ability = profile?.promotion.castingAbility ?? (arcane ? "intelligence" : "personality");
   const abilityModifier = dccSheetModifier(sheet, ability, modifiers) ?? 0;
-  const bonus = dccInteger(arcane ? sheet.baseSpellCheck : sheet.spellCheck) ?? level + abilityModifier;
+  const bonus =
+    (dccInteger(arcane ? sheet.baseSpellCheck : sheet.spellCheck) ?? level + abilityModifier) +
+    (arcane ? (dccInteger(sheet.dccArmorPenalty) ?? 0) : 0);
   const luckySpell =
-    sheet.class === "elf" && name && String(sheet.luckyFirstLevelSpell).toLowerCase() === name.toLowerCase()
+    profile?.promotion.luckySpell && name && String(sheet.luckyFirstLevelSpell).toLowerCase() === name.toLowerCase()
       ? (dccInteger(sheet.birthAugurModifier) ??
         dccSheetModifier({ luck: sheet.startingLuck ?? sheet.luck }, "luck", modifiers) ??
         0)
       : 0;
-  const die = Number(/d(\d+)/i.exec(String(sheet.actionDice))?.[1]) || 20;
+  const die = Number(/d(\d+)/i.exec(String(sheet.actionDice))?.[1]) || normal;
   const range = Number(/^(?:1\s*[-–—]\s*)?(\d+)$/.exec(String(sheet.disapprovalRange || 1).trim())?.[1]);
   const mercurial = arcane ? Number(/mercurial magic[^:\n]*:\s*(-?\d+)/i.exec(note)?.[1]) : NaN;
   const extra = /Mercurial effects: ([-\d, ]+)\./i.exec(note);
   const effects = arcane && extra ? extra[1].split(",").map(Number) : [mercurial];
-  const shifts = { 2: -2, 5: -1, 96: 1, 98: 2 } as Record<number, number>;
+  const shifts = settings.dieShifts ?? {};
   const dieShift = effects.reduce((sum, score) => sum + (shifts[score] ?? 0), 0);
-  const dieIndex = clericDice.indexOf(clericDice.includes(die) ? die : 20);
+  const dieIndex = dice.indexOf(dice.includes(die) ? die : normal);
   const known =
     Array.isArray(sheet.spells) && sheet.spells.find((s) => spellKey(String(s?.title ?? s)) === spellKey(name));
-  const freed = effects.some((score, i) => score === 30 && known?.mercurialState?.[i + "-30"]?.dispelled);
+  const freed = effects.find(
+    (score, i) => settings.dispelledDice[score] && known?.mercurialState?.[i + "-" + score]?.dispelled
+  );
   return {
     level,
     bonus,
@@ -34,7 +56,10 @@ export function spellCastingStats(sheet: Record<string, unknown>, modifiers?: re
     abilityModifier,
     luckySpell,
     arcane,
-    die: freed ? 24 : clericDice[Math.min(clericDice.length - 1, Math.max(0, dieIndex + dieShift))],
+    die:
+      freed !== undefined
+        ? settings.dispelledDice[freed]
+        : dice[Math.min(dice.length - 1, Math.max(0, dieIndex + dieShift))],
     range,
     luck: dccSheetModifier(sheet, "luck", modifiers) ?? 0
   };
@@ -45,14 +70,17 @@ export function spellCastingRules(
   name: string,
   note: string,
   arcane: boolean,
-  catalogue: string[][]
+  catalogue: string[][],
+  settings?: DccAdvancement["play"]
 ) {
-  const forms = Object.entries(dccReverseForms).find((pair) =>
+  const spells = spellSettings(settings);
+  const forms = Object.entries(spells.reverseForms).find((pair) =>
     pair.some((form) => form && spellKey(form) === spellKey(name))
   );
   const key = spellKey(forms?.[0] ?? name);
-  const primary = dccSpellEntries(markdown, arcane ? "wizard" : "cleric").get(key);
-  const entry = primary ?? dccSpellEntries(markdown, arcane ? "cleric" : "wizard").get(key);
+  const books = settings?.spells.books ?? inferSpellBooks(markdown, catalogue);
+  const primary = dccSpellEntries(markdown, arcane ? books.arcane : books.divine).get(key);
+  const entry = primary ?? dccSpellEntries(markdown, arcane ? books.divine : books.arcane).get(key);
   const printed = Number(/Level:\s*([1-5])/i.exec(entry?.overview ?? "")?.[1]);
   const rank =
     Number(/^([1-5])(?:st|nd|rd|th)-level/i.exec(note)?.[1]) ||
@@ -60,17 +88,7 @@ export function spellCastingRules(
     printed ||
     1;
   const borrowed = arcane && !primary && !!entry;
-  const minimum =
-    (
-      {
-        "chill touch": 1,
-        "find familiar": 10,
-        "invoke patron": 1,
-        "ray of enfeeblement": 1,
-        "demon summoning": 1,
-        "eldritch hound": 1
-      } as Record<string, number>
-    )[key] ?? 0;
+  const minimum = spells.minimumBurn[key] ?? 0;
   return {
     forms,
     key,
@@ -78,7 +96,7 @@ export function spellCastingRules(
     rank,
     borrowed,
     minimum,
-    borrowedPenalty: borrowed && printed && printed !== rank ? -2 : 0
+    borrowedPenalty: borrowed && printed && printed !== rank ? spells.borrowedPenalty : 0
   };
 }
 
@@ -112,18 +130,7 @@ export function spellResult(text: string, total: number) {
   };
 }
 
-export function arcaneFumbleEffect(row: string, score: number) {
-  const choices = [...row.matchAll(/\((\d+)(?:[-–](\d+)|( or less)|(\+))?\)\s*/g)];
-  const i = choices.findIndex(
-    ([, low, high, below, above]) => (below || score >= Number(low)) && (above || score <= Number(high ?? low))
-  );
-  if (i < 0) return;
-  const start = choices[i];
-  return row
-    .slice(start.index! + start[0].length, choices[i + 1]?.index)
-    .trim()
-    .replace(/[.,;]+$/, "");
-}
+export { arcaneFumbleEffect } from "./dcc-spell-entries.js";
 
 export function mercurialReminder(markdown: string, scores: number[]) {
   return scores

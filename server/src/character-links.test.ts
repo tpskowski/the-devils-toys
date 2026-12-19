@@ -17,9 +17,15 @@ import { roomSystemConfiguration, setRoomSystemConfiguration } from "./system-co
 
 const system: GameSystem = structuredClone(installToybox());
 it("preserves a legacy trade-good stack and upgrades only the occupation dagger", () => {
+  const id = "occupation-fixture";
+  registerSystem({
+    ...system,
+    id,
+    dccAdvancement: { play: { occupationDamage: { dagger: "1d4/1d10" } } } as unknown as GameSystem["dccAdvancement"]
+  });
   const sheet = characterSheet({
     id: -1,
-    system: "dcc",
+    system: id,
     sheet_json: JSON.stringify({
       tradeGood: "Rope",
       equipment: "Rope × 2",

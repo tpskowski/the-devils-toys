@@ -1,3 +1,5 @@
+import { spellSettings } from "@devils-toys/shared";
+import { useAdvancement } from "./PlayRules";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DccMercurialAction } from "./DccMercurialAction";
 import {
@@ -36,7 +38,11 @@ export function DccSpellCast({
   onRolled: (message: ChatMessage) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const stats = useMemo(() => spellCastingStats(sheet, modifiers, name, note), [sheet, modifiers, name, note]);
+  const advancement = useAdvancement();
+  const stats = useMemo(
+    () => spellCastingStats(sheet, modifiers, name, note, advancement),
+    [sheet, modifiers, name, note, advancement]
+  );
   return (
     <span className="dcc-cast-control">
       <button
@@ -94,7 +100,7 @@ function CastDialog({
     sides: number;
     adjustment: number;
     karmic?: Record<number, number>;
-    target: string;
+    target?: string;
     reverse: boolean;
     burn?: Record<string, number>;
   }) => Promise<void>;
@@ -106,13 +112,17 @@ function CastDialog({
   );
   const [sides, setSides] = useState(stats.die);
   const [modifier, setModifier] = useState("0");
-  const [target, setTarget] = useState("self");
+  const [target, setTarget] = useState("");
   const [reverse, setReverse] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const advancement = useAdvancement();
+  const magic = spellSettings(advancement?.play);
+  const targets = magic?.targets[spellKey(name)];
+  const dice = advancement?.combat?.dice ?? clericDice;
   const { forms, rank, minimum, borrowedPenalty } = useMemo(
-    () => spellCastingRules(markdown, name, note, stats.arcane, catalogue),
-    [markdown, name, note, stats.arcane, catalogue]
+    () => spellCastingRules(markdown, name, note, stats.arcane, catalogue, advancement?.play),
+    [markdown, name, note, stats.arcane, catalogue, advancement]
   );
   const effects = useMemo(
     () => stats.effects.map((score) => mercurialEffect(markdown, score)),
@@ -123,17 +133,25 @@ function CastDialog({
   const [mercurialBusy, setMercurialBusy] = useState(false);
   const [karmic, setKarmic] = useState<Record<number, number>>({});
   const other = forms?.find((value) => value && spellKey(value) !== spellKey(name));
-  const actual = reverse ? clericDice[Math.max(0, clericDice.indexOf(sides) - 1)] : sides;
-  const checkDice = stats.effects.includes(35) && actual % 2 === 0 ? "2d" + actual / 2 : "d" + actual;
+  const actual = reverse
+    ? dice[
+        Math.max(
+          0,
+          Math.min(dice.length - 1, dice.indexOf(sides) + (spellSettings(advancement?.play).reverseSteps ?? -1))
+        )
+      ]
+    : sides;
+  const checkDice =
+    magic && stats.effects.includes(magic.splitDie) && actual % 2 === 0 ? "2d" + actual / 2 : "d" + actual;
   const adjustment = Number(modifier) + Object.values(karmic).reduce((sum, value) => sum + value, 0);
-  const dieIndex = clericDice.indexOf(sides);
+  const dieIndex = dice.indexOf(sides);
   const [burn, setBurn] = useState({ strength: 0, agility: 0, stamina: 0 });
   const points = burn.strength + burn.agility + burn.stamina;
   const cost = stats.arcane && lost ? rank : 0;
   const burnBonus = Math.max(0, points - cost);
   const totalModifier = stats.bonus + stats.luckySpell + borrowedPenalty + adjustment + burnBonus;
   const karmaReady = stats.effects.every(
-    (score, i) => score !== 73 || !known?.mercurialState?.[i + "-73"]?.karmaDue || karmic[i]
+    (score, i) => score !== magic?.karma || !known?.mercurialState?.[i + "-" + score]?.karmaDue || karmic[i]
   );
   const valid = karmaReady && Number.isInteger(adjustment) && Math.abs(adjustment) <= 100;
   const signedModifier = totalModifier > 0 ? "+" + totalModifier : String(totalModifier);
@@ -150,7 +168,7 @@ function CastDialog({
         sides,
         adjustment: Number(modifier),
         karmic: Object.keys(karmic).length ? karmic : undefined,
-        target,
+        target: target || targets?.[0],
         reverse,
         burn: stats.arcane ? burn : undefined
       });
@@ -174,6 +192,7 @@ function CastDialog({
       <p>
         Casting bonus {stats.bonus >= 0 ? "+" : ""}
         {stats.bonus}
+        {stats.arcane && !!sheet.dccArmorPenalty && " (includes armor " + String(sheet.dccArmorPenalty) + ")"}
         {stats.arcane
           ? stats.luckySpell
             ? " · Lucky spell " + (stats.luckySpell > 0 ? "+" : "") + stats.luckySpell
@@ -191,7 +210,7 @@ function CastDialog({
             className="secondary-button"
             aria-label="Decrease action die"
             disabled={busy || dieIndex === 0}
-            onClick={() => setSides(clericDice[dieIndex - 1])}
+            onClick={() => setSides(dice[dieIndex - 1])}
           >
             −
           </button>
@@ -199,8 +218,8 @@ function CastDialog({
             type="button"
             className="secondary-button"
             aria-label="Increase action die"
-            disabled={busy || dieIndex === clericDice.length - 1}
-            onClick={() => setSides(clericDice[dieIndex + 1])}
+            disabled={busy || dieIndex === dice.length - 1}
+            onClick={() => setSides(dice[dieIndex + 1])}
           >
             +
           </button>
@@ -239,7 +258,11 @@ function CastDialog({
           </button>
         </div>
       </div>
-      {borrowedPenalty !== 0 && <p>Shared cleric spell table {borrowedPenalty}</p>}
+      {borrowedPenalty !== 0 && (
+        <p>
+          Shared {magic?.books.divine} spell table {borrowedPenalty}
+        </p>
+      )}
       {effects.some(Boolean) && (
         <details>
           <summary>Mercurial magic</summary>
@@ -275,19 +298,9 @@ function CastDialog({
               Spellburn{points ? " · " + points : ""}{" "}
               <SheetRuleContext.Provider value={undefined}>
                 <DccRuleBook label="Spellburn">
-                  <p>
-                    Before rolling, spend Strength, Agility, or Stamina. Each point adds +1 to the spell check. Spending
-                    20 points on the check treats the die as a natural 20.
-                  </p>
-                  <p>
-                    To cast a spell lost for the day, first spend points equal to its level. Only additional points
-                    increase the check.
-                  </p>
-                  <p>
-                    Recover one ability point per day without spellburn. A natural 1 while using spellburn also costs
-                    one ability point permanently.
-                  </p>
-                  <p>DCC RPG, pp. 107–108.</p>
+                  {magic?.burnHelp.map((line, i) => (
+                    <p key={i}>{line}</p>
+                  ))}
                 </DccRuleBook>
               </SheetRuleContext.Provider>
             </span>
@@ -298,7 +311,10 @@ function CastDialog({
               This spell is lost. Spend {cost} point{cost === 1 ? "" : "s"} to cast it once.
             </p>
           )}
-          <p>Each additional point spent adds +1. Spending 20 points on the check treats the die as a natural 20.</p>
+          <p>
+            Each additional point spent adds +1. Spending {magic?.burnCritical ?? 20} points treats the die as a natural{" "}
+            {magic?.criticalFace ?? 20}.
+          </p>
           {(["strength", "agility", "stamina"] as const).map((key) => {
             const maximum = Math.max(0, Number(sheet[key]) || 0);
             return (
@@ -323,13 +339,15 @@ function CastDialog({
           })}
         </details>
       )}
-      {spellKey(name) === "blessing" && (
+      {Array.isArray(targets) && (
         <label>
           Target
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="self">Self</option>
-            <option value="ally">Ally</option>
-            <option value="object">Object</option>
+            {targets.map((t) => (
+              <option key={t} value={t}>
+                {t[0].toUpperCase() + t.slice(1)}
+              </option>
+            ))}
           </select>
         </label>
       )}
