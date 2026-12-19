@@ -84,6 +84,57 @@ const render = (role: "gm" | "player", accountId = 2, combatant = hero, readOnly
     />
   );
 
+it("shows the active DCC round to everyone and only lets the GM advance it", () => {
+  const tracker = (role: "gm" | "player", readOnly = false) =>
+    renderToStaticMarkup(
+      <CombatTracker
+        roomId={1}
+        encounter={{ ...encounter, dccRound: 3 }}
+        viewer={{ role, accountId: 2 }}
+        readOnly={readOnly}
+        onInspect={() => {}}
+        onRolled={() => {}}
+        traits={[]}
+        onChanged={() => {}}
+      />
+    );
+  expect(tracker("gm")).toContain("Next round");
+  expect(tracker("player")).toContain("Round 3");
+  expect(tracker("player")).not.toContain("Next round");
+  expect(tracker("gm", true)).not.toContain("Next round");
+  expect(render("gm")).not.toContain("Next round");
+});
+
+it("ranks individual totals ahead of unrolled combatants and restricts editing to the GM", () => {
+  const ranked = {
+    ...encounter,
+    initiative: { ...encounter.initiative, model: "individual" as const },
+    combatants: [null, -1, 14].map((initiative, id) => ({
+      ...hero,
+      id: id + 1,
+      name: ["Waiting", "Slow", "Quick"][id],
+      initiative
+    }))
+  };
+  const tracker = (role: "gm" | "player", readOnly = false) =>
+    renderToStaticMarkup(
+      <CombatTracker
+        roomId={1}
+        encounter={ranked}
+        viewer={{ role, accountId: 2 }}
+        readOnly={readOnly}
+        onInspect={() => {}}
+        onRolled={() => {}}
+        traits={[]}
+        onChanged={() => {}}
+      />
+    );
+  const gm = tracker("gm");
+  expect(gm).toMatch(/Initiative for Quick.*Initiative for Slow.*Initiative for Waiting/);
+  expect(tracker("player")).not.toContain("Initiative for");
+  expect(tracker("gm", true)).not.toContain("Initiative for");
+  expect(tracker("player")).toContain('class="combat-tracker-position">14');
+});
 it("renders the Hero's Grit and capacity without an HP control or automated rewards", () => {
   const html = render("player");
   expect(html).toContain("Grit lost");

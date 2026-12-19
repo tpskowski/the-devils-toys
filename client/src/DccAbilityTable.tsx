@@ -1,3 +1,4 @@
+import { useAdvancement } from "./PlayRules";
 import { Fragment, useId, useRef, useState } from "react";
 import { DccPageBook } from "./DccPageBook";
 import { DccRuleBook } from "./DccRuleBook";
@@ -10,8 +11,10 @@ export function DccAbilityTable({
   modifiers,
   order = dccAbilities,
   onChange,
+  renderRoll,
   onAdjustLuck
 }: {
+  renderRoll?: (key: (typeof dccAbilities)[number]) => React.ReactNode;
   roomId?: number;
   sheet: Record<string, unknown>;
   order?: readonly (typeof dccAbilities)[number][];
@@ -24,7 +27,10 @@ export function DccAbilityTable({
   const recoveryDialog = useRef<HTMLDialogElement>(null);
   const promptId = useId();
   const [amount, setAmount] = useState("1");
-  const naturalRecovery = sheet.class === "thief" || sheet.class === "halfling";
+  const advancement = useAdvancement();
+  const play = advancement?.play;
+  const naturalRecovery =
+    !!advancement?.classes[String(sheet.class)]?.promotion.nightlyLuck || (!!sheet.nightlyLuck && !advancement);
   const cls = String(sheet.class || "zero");
   const className = cls === "zero" ? "Level 0 character" : cls.charAt(0).toUpperCase() + cls.slice(1);
   const missing = (starting ?? 0) - (current ?? 0);
@@ -35,12 +41,8 @@ export function DccAbilityTable({
     onAdjustLuck(current + points, starting);
     recoveryDialog.current?.close();
   }
-  const rules =
-    sheet.class === "thief"
-      ? "Burn Luck once per roll, before or after rolling. For each point spent, roll your class’s Luck die and add the result. Each night, recover Luck equal to your thief level, up to your starting score."
-      : sheet.class === "halfling"
-        ? "Each point of Luck you burn gives +2. You can help yourself or a nearby ally you can see, even out of initiative order. Each night, recover Luck equal to your halfling level, up to your starting score."
-        : "Burn Luck once per roll, before or after rolling. Each point spent adds +1 to your own roll. The judge may restore Luck during play, including for deeds that serve your alignment.";
+  const rules = play?.luckHelp[cls] ?? play?.luckHelp.default;
+  const links = play?.luckLinks[cls] ?? play?.luckLinks.default;
   return (
     <>
       <table className="dcc-ability-table" aria-label="Ability scores">
@@ -59,7 +61,10 @@ export function DccAbilityTable({
             return (
               <Fragment key={key}>
                 <tr>
-                  <th scope="row">{label}</th>
+                  <th scope="row">
+                    {label}
+                    {renderRoll?.(key)}
+                  </th>
                   <td>
                     {onChange ? (
                       <input
@@ -126,16 +131,9 @@ export function DccAbilityTable({
                         <DccRuleBook label="Burning and recovering Luck">
                           <p>
                             {rules}{" "}
-                            {cls === "thief" ? (
-                              <DccPageBook roomId={roomId} anchor="thief-page-36" label="Luck and Wits" />
-                            ) : cls === "halfling" ? (
-                              <DccPageBook roomId={roomId} anchor="halfling-page-60" label="Good Luck Charm" />
-                            ) : (
-                              <>
-                                <DccPageBook roomId={roomId} anchor="characters-page-18" label="Luck" />{" "}
-                                <DccPageBook roomId={roomId} anchor="combat-page-95" label="Burning Luck" />
-                              </>
-                            )}
+                            {links?.map((link) => (
+                              <DccPageBook key={link.anchor} roomId={roomId} {...link} />
+                            ))}
                           </p>
                         </DccRuleBook>
                       </div>

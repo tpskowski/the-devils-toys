@@ -3,6 +3,10 @@ import { randomInt } from "node:crypto";
 import { z } from "zod";
 import {
   classifyItem,
+  checkProfile,
+  onlyTwoHandedWeapons,
+  prepareDccCheck,
+  dccInteger,
   coreStatblockDifficulty,
   encounterResources,
   itemDamage,
@@ -38,6 +42,14 @@ import { coreHeatStatus, readCoreMission } from "./core-heat.js";
 
 export const encounterRouter = express.Router();
 
+function tracksRounds(system: SystemId) {
+  const combat = systemOrThrow(system).dccAdvancement?.combat;
+  return (
+    !!combat?.reuseDeedClasses?.length ||
+    Object.values(combat?.equipmentAttacks ?? {}).some((attack) => attack.oncePerRound)
+  );
+}
+
 /** The room's gear as its pickers offer it, resolved once and passed along. */
 type RoomCatalogue = ReturnType<typeof characterItemsFor>;
 
@@ -51,6 +63,7 @@ interface EncounterRow {
   display: "map" | "zones";
   individual_initiative: number;
   core_adrenaline: number;
+  dcc_round: number;
   core_reaction_round: number;
   created_by: number;
   created_at: string;
@@ -384,8 +397,25 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
   type VisibleCombatant = Record<string, unknown> &
     Pick<CombatantRow, "id" | "kind" | "side"> & {
       included: boolean;
+      character?: ReturnType<typeof publicCharacter>;
+      hireling?: Record<string, unknown>;
       statblock?: ReturnType<typeof statblock>;
     };
+  const tieRules = system.dccAdvancement?.play?.initiativeTies ?? [];
+  const ties = new Map<number, number[]>();
+  function recordTie(id: number, stats: Record<string, unknown>) {
+    if (!tieRules.length) return;
+    ties.set(
+      id,
+      tieRules.map(({ fields, kind }) => {
+        const key = fields.find((k) => Object.hasOwn(stats, k) && stats[k] != null);
+        if (!key) return 0;
+        const value = stats[key];
+        if (kind === "number") return dccInteger(value) ?? 0;
+        return Number(/^(\d+)(?:d\d+.*)?$/i.exec(String(value).trim())?.[1] ?? 0);
+      })
+    );
+  }
   const combatants = rows.flatMap((row): VisibleCombatant[] => {
     const common = {
       id: row.id,
@@ -411,6 +441,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
       const visible = findVisibleCharacter(accountId, roomId, row.character_id);
       if (!visible) return [];
       const character = publicCharacter(visible.row as CharacterRow, roomId);
+      recordTie(row.id, character.sheet);
       const definition = character.sheetDefinition ?? system.characterSheet;
       const keys = hpKeys(context.system, false, definition);
       return [
@@ -436,6 +467,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
       // missing hireling should thin the roster rather than fail the request.
       if (!hireling) return [];
       const sheet = hireling.sheet;
+      recordTie(row.id, sheet);
       return [
         {
           ...common,
@@ -454,6 +486,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     // NPCs have no image store of their own yet, so they always fall back to the
     // initial the client draws in place of a portrait.
     const npcStats = statblock(row.statblock_json);
+    recordTie(row.id, npcStats);
     const showNpcTracker = outgunnedNpcTracker && (context.role === "gm" || common.included);
     const current = row.hp_current;
     const maximum = row.hp_max;
@@ -490,6 +523,32 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
       }
     ];
   });
+  // Send the relative order for actual ties only. Private stat blocks stay on the server.
+  if (tieRules.length) {
+    const groups = new Map<number, VisibleCombatant[]>();
+    for (const actor of combatants) {
+      if (!actor.included || typeof actor.initiative !== "number") continue;
+      const group = groups.get(actor.initiative) ?? [];
+      group.push(actor);
+      groups.set(actor.initiative, group);
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue;
+      group
+        .sort((a, b) => {
+          const left = ties.get(a.id)!,
+            right = ties.get(b.id)!;
+          for (let i = 0; i < tieRules.length; i++) {
+            const delta = (right?.[i] ?? 0) - (left?.[i] ?? 0);
+            if (delta) return delta;
+          }
+          return 0;
+        })
+        .forEach((actor, index) => {
+          actor.dccTieRank = index;
+        });
+    }
+  }
   const media = publicMedia(roomId, mediaFor(roomId, encounter.media_id) ?? null);
   const cardState =
     system.initiative.model === "cards"
@@ -504,6 +563,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
     name: encounter.name,
     active: Boolean(encounter.active),
     coreAdrenaline: coreDirector ? encounter.core_adrenaline : undefined,
+    dccRound: tracksRounds(context.system) ? encounter.dcc_round : undefined,
     coreReactionRound: coreDirector ? encounter.core_reaction_round : undefined,
     media,
     notes: context.role === "gm" ? encounter.notes : undefined,
@@ -886,6 +946,29 @@ encounterRouter.delete("/rooms/:roomId/encounters/:encounterId/activate", requir
   broadcastRoom(roomId, { type: "encounters-updated" });
   res.status(204).end();
 });
+
+encounterRouter.post(
+  "/rooms/:roomId/encounters/:encounterId/dcc-next-round",
+  requireAuth,
+  (req: AuthedRequest, res) => {
+    const roomId = gmRoom(req, res);
+    if (!roomId) return;
+    const existing = encounterForGm(req.account!.id, roomId, Number(req.params.encounterId));
+    if (!existing || !tracksRounds(existing.context.system))
+      return res.status(404).json({ error: "Round tracking is unavailable for this encounter." });
+    const input = z.object({ expectedRound: z.number().int().positive() }).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: "Choose the current round." });
+    const result = db
+      .prepare(
+        `UPDATE encounters SET dcc_round = dcc_round + 1, updated_at = CURRENT_TIMESTAMP
+     WHERE room_id = ? AND id = ? AND active = 1 AND dcc_round = ?`
+      )
+      .run(roomId, existing.encounter.id, input.data.expectedRound);
+    if (!result.changes) return res.status(409).json({ error: "The active encounter or round changed." });
+    broadcastRoom(roomId, { type: "encounters-updated" });
+    res.status(204).end();
+  }
+);
 
 encounterRouter.post(
   "/rooms/:roomId/encounters/:encounterId/core-reaction-turn",
@@ -1459,7 +1542,7 @@ encounterRouter.delete(
 );
 
 /**
- * Rolls each side's initiative with the die the system declares. The party's
+ * Rolls individual initiative or each side's initiative with the die the system declares. The party's
  * modifier is its best DEX modifier, as CWN 2.4.2 asks for; NPCs add nothing.
  */
 encounterRouter.post(
@@ -1473,6 +1556,52 @@ encounterRouter.post(
     const rules = systemOrThrow(existing.context.system).initiative;
     if (rules.sideOrder !== "roll" || !rules.roll)
       return res.status(400).json({ error: "This system does not roll for initiative." });
+
+    if (rules.model === "individual" || existing.encounter.individual_initiative) {
+      const account = req.account!.id;
+      const encounterId = existing.encounter.id;
+      const roll = rules.roll;
+      const roster = () => {
+        const current = visibleEncounter(account, roomId, encounterId);
+        if (!current || !(current.initiative.model === "individual" || current.individualInitiative)) return;
+        const advancement = systemOrThrow(existing.context.system).dccAdvancement;
+        const stock = advancement?.inventory ? characterItemsFor(existing.context.system, roomId).equipment : undefined;
+        return current.combatants
+          .filter((actor) => actor.included)
+          .map((actor) => {
+            const sheet: Record<string, unknown> = actor.character?.sheet ?? actor.hireling ?? actor.statblock ?? {};
+            const check =
+              advancement &&
+              actor.character &&
+              prepareDccCheck(
+                sheet,
+                advancement.modifiers,
+                { key: "initiative", twoHanded: onlyTwoHandedWeapons(sheet, advancement, stock) },
+                advancement.creation.thiefChecks,
+                checkProfile(advancement, sheet)
+              );
+            const modifier = dccInteger(roll.modifierFrom ? sheet.dexModifier : sheet.initiative) ?? 0;
+            const formula =
+              check?.formula ?? roll.dice + (modifier > 0 ? "+" + modifier : modifier ? String(modifier) : "");
+            return { id: actor.id, name: actor.name, previous: actor.initiative, formula };
+          });
+      };
+      const actors = roster();
+      if (!actors) return res.status(409).json({ error: "Encounter changed. Roll again." });
+      const results = await withRoomDice(roomId, account, () => actors.map((actor) => rollDice(actor.formula)));
+      if (!encounterForGm(account, roomId, encounterId) || JSON.stringify(actors) !== JSON.stringify(roster()))
+        return res.status(409).json({ error: "Initiative changed while the dice were rolling. Roll again." });
+      // Apply every roll in one statement so a partial round cannot be observed.
+      db.prepare(
+        `UPDATE encounter_combatants SET initiative = rolls.value, updated_at = CURRENT_TIMESTAMP
+        FROM json_each(?) AS rolls WHERE encounter_id = ? AND included = 1 AND encounter_combatants.id = CAST(rolls.key AS INTEGER)`
+      ).run(JSON.stringify(Object.fromEntries(actors.map((actor, i) => [actor.id, results[i].total]))), encounterId);
+      const diceAnimations = results.flatMap((result, i) =>
+        presentDice(roomId, account, result, "roller-and-gms", actors[i].name + " initiative")
+      );
+      broadcastRoom(roomId, { type: "encounters-updated" });
+      return res.json({ encounter: visibleEncounter(account, roomId, encounterId), diceAnimations });
+    }
 
     const partyModifier = () => {
       if (rules.roll?.modifierFrom !== "best-dex") return 0;

@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { groupAssetDefinitions, groupPageForConfiguration, type CharacterSheetDefinition } from "@devils-toys/shared";
+import {
+  initializeDccInventory,
+  groupAssetDefinitions,
+  groupPageForConfiguration,
+  type CharacterSheetDefinition
+} from "@devils-toys/shared";
 import { characterRules, newRoomCharacterRules } from "./character-context.js";
 import { characterSheetDefaults, refuseImportedSheet } from "./sheet-choices.js";
 import { config } from "./config.js";
@@ -565,6 +570,8 @@ function prepareCharacter(
   try {
     const rules = characterRules({ id: 0, system, sheet_json: "{}" }, roomId, pc.sheet, context);
     const sheet = { ...characterSheetDefaults(rules.sheetDefinition), ...pc.sheet };
+    const gearError = initializeDccInventory(sheet, systemForRoom(roomId).dccAdvancement);
+    if (gearError) throw new Error(gearError);
     const issue = rules.missingModules.length
       ? `requires unavailable modules: ${rules.missingModules.join(", ")}`
       : refuseImportedSheet(rules.sheetDefinition, sheet);

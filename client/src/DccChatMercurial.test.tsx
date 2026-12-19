@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { ChatMessage } from "@devils-toys/shared";
+import { RoomRules } from "./PlayRules";
 import { DccChatMercurial } from "./DccChatMercurial";
 
 it("asks for a creature even when another creature has completed both saves", () => {
@@ -24,8 +25,18 @@ it("asks for a creature even when another creature has completed both saves", ()
       sheet: { class: "elf", spells: [{ title: "Cantrip", text: "Mercurial magic: 88" }] }
     }
   ];
+  const save = { label: "Check", target: "Target", steps: [] };
+  const action = { label: "Choice", steps: [] };
+  const advancement = {
+    classes: { elf: { promotion: { castingAbility: "intelligence" }, rows: [{ spellCapacity: 2 }] } },
+    play: { spells: { actions: { 88: [save, save], 19: [action, action] }, loss: 19, dispelledDice: {} } }
+  } as unknown as import("@devils-toys/shared").DccAdvancement;
   const card = (steps: string[]) =>
-    renderToStaticMarkup(<DccChatMercurial message={message} casters={casters} completed={new Set(steps)} />);
+    renderToStaticMarkup(
+      <RoomRules.Provider value={{ system: "fixture", advancement }}>
+        <DccChatMercurial message={message} casters={casters} completed={new Set(steps)} />
+      </RoomRules.Provider>
+    );
   expect(card([])).toContain("Affected creature");
   expect(card(["0:1:imp"])).toContain("Affected creature");
   message.detail = "Mercurial magic: Siphon magic. Check for spell loss.";

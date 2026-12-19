@@ -66,6 +66,7 @@ function encounterAttackTable(req: AuthedRequest, res: express.Response) {
   return {
     id,
     table,
+    preventRepeat: mapping?.preventRepeat,
     previous: history?.table_id === table.id ? history.row_index : null,
     revision: history?.revision ?? 0
   };
@@ -75,7 +76,7 @@ tableRouter.get(attackPath, requireAuth, (req: AuthedRequest, res) => {
   const state = encounterAttackTable(req, res);
   if (!state) return;
   const { table, previous, revision } = state;
-  res.json({ name: table.name, rows: table.rows.map((row) => rowText(table, row)), previous, revision });
+  res.json({ preventRepeat: state.preventRepeat, name: table.name, rows: table.rows.map((row) => rowText(table, row)), previous, revision });
 });
 
 tableRouter.post(attackPath, requireAuth, (req: AuthedRequest, res) => {
@@ -96,6 +97,8 @@ tableRouter.post(attackPath, requireAuth, (req: AuthedRequest, res) => {
     .safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Choose an attack or roll on the table." });
   if (input.data.revision !== revision) return res.status(409).json({ error: "Refresh this monster’s last attack." });
+  if (state.preventRepeat && input.data.row !== undefined && input.data.row === previous)
+    return res.status(400).json({ error: "Choose a different attack from the previous one." });
   const face = input.data.row === undefined ? rollDice(table.dice).total : null;
   const rolledRow = face === null ? null : rowForRoll(table, face);
   const selected = input.data.row ?? (rolledRow ? table.rows.indexOf(rolledRow) : -1);

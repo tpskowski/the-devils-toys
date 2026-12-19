@@ -1,71 +1,28 @@
+import { useAdvancement } from "./PlayRules";
 import { useId } from "react";
-import { clericPowers } from "./DccClericReview";
+import { powerText } from "./DccClericReview";
 import { DccRuleBook } from "./DccRuleBook";
 import { RulesMarkdown } from "./RulesMarkdown";
 
-const sources: Record<string, string> = {
-  mightyDeedsOfArms: "Mighty Deed of Arms",
-  shieldBashActionDie: "Sword and board",
-  infravision: "Infravision",
-  undergroundSkills: "Underground Skills",
-  fixedLuck: "Luck",
-  luckyWeapon: "Luck",
-  deedDie: "Attack modifier",
-  initiativeBonus: "Initiative",
-  criticalThreatRange: "Critical hits",
-  luckyFirstLevelSpell: "Luck",
-  ironVulnerability: "Vulnerabilities",
-  heightenedSenses: "Heightened Senses",
-  invokePatronUses: "Supernatural patrons",
-  patrons: "Supernatural patrons",
-  familiar: "Familiars",
-  corruption: "CORRUPTION",
-  spellburn: "SPELLBURN",
-  patronTaint: "Supernatural patrons",
-  stealth: "Stealth",
-  lucky: "Good luck charm",
-  twoWeaponFighting: "Two-weapon Fighting",
-  nightlyLuck: "Good luck charm",
-  luckDie: "Luck and Wits",
-  backstab: "Backstab",
-  sneakSilently: "Sneak silently",
-  hideInShadows: "Hide in shadows",
-  pickPocket: "Pick pocket",
-  climbSheerSurfaces: "Climb sheer surfaces",
-  pickLock: "Pick lock",
-  findTrap: "Find trap and disable trap",
-  disableTrap: "Find trap and disable trap",
-  forgeDocument: "Forge document",
-  disguiseSelf: "Disguise self",
-  readLanguages: "Read languages",
-  handlePoison: "Handle poison",
-  castSpellFromScroll: "Cast spell from scroll",
-  scrollCheckModifier: "Cast spell from scroll",
-  layOnHands: "Lay on hands",
-  turnUnholy: "Turn unholy",
-  divineAid: "Divine aid"
-};
-
-export function isClassAbility(section: string, key: string) {
-  return (
-    ["cleric", "thief", "warrior", "wizard", "dwarf", "elf", "halfling"].includes(section) &&
-    Object.hasOwn(sources, key)
-  );
+import type { DccAdvancement, PlayRules } from "@devils-toys/shared";
+export function isClassAbility(section: string, key: string, rules?: DccAdvancement) {
+  return !!rules?.classes[section] && !!rules.play && Object.hasOwn(rules.play.abilityHeadings, key);
 }
 
-export function classAbilityRules(markdown: string, section: string, key: string) {
-  const power = clericPowers.find((power) => power.key === key);
-  if (power) return power.entry.exec(markdown)?.[1]?.trim();
-  if (key === "patronTaint")
-    return "When a spell result calls for patron taint, use the taint rules for the wizard’s patron. Follow the spell’s result for a caster without a patron.";
-  const source = section === "thief" && key === "nightlyLuck" ? "Luck and Wits" : sources[key];
-  if (key === "corruption" || key === "spellburn") {
+export function classAbilityRules(markdown: string, section: string, key: string, play?: PlayRules) {
+  const power = play?.powers.find((power) => power.key === key);
+  if (power) return powerText(markdown, power);
+  if (play?.abilityHelp[key]) return play.abilityHelp[key];
+  const heading = play?.abilityOverrides[section]?.[key] ?? play?.abilityHeadings[key];
+  if (!heading) return;
+  const source = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (play?.abilitySections.includes(key)) {
     return markdown
       .split(new RegExp("^#### " + source + "[ \\t]*\\r?$", "m"))[1]
       ?.split(/^#{1,4} /m)[0]
       .trim();
   }
-  const chapter = key === "familiar" ? "wizard" : section;
+  const chapter = play?.abilityChapters[key] ?? section;
   const pages = markdown.split(/^### (.+?) · page \d+[ \t]*\r?$/gm);
   let text = "";
   for (let i = 1; i < pages.length; i += 2) {
@@ -95,7 +52,7 @@ function AbilityText({
   loading: boolean;
 }) {
   const id = useId();
-  const rules = classAbilityRules(markdown, section, fieldKey);
+  const rules = classAbilityRules(markdown, section, fieldKey, useAdvancement()?.play);
   return rules ? (
     <RulesMarkdown markdown={rules} idPrefix={id} />
   ) : (
@@ -111,6 +68,7 @@ export function DccClassAbility({
   markdown,
   loading,
   requestRules,
+  roll,
   party
 }: {
   section: string;
@@ -120,6 +78,7 @@ export function DccClassAbility({
   markdown: string;
   loading: boolean;
   requestRules: () => void;
+  roll?: React.ReactNode;
   party?: boolean;
 }) {
   const Name = party ? "dt" : "span";
@@ -130,6 +89,7 @@ export function DccClassAbility({
       <Name className="dcc-class-ability-name">{label}</Name>
       <Detail className="dcc-class-ability-detail">
         {text && text !== "—" && text !== "-" && <span>{text}</span>}
+        {roll}
         <span onMouseEnter={requestRules} onFocus={requestRules} onClick={requestRules}>
           <DccRuleBook label={label}>
             <AbilityText markdown={markdown} section={section} fieldKey={fieldKey} loading={loading} />

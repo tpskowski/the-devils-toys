@@ -61,16 +61,21 @@ export function wizardSelection(
       chosen.length !== starting.length ||
       new Set(chosen).size !== chosen.length ||
       chosen.some((n) => !options[0]?.includes(n)) ||
-      chosen.filter((n) => !starting.includes(n)).length > Math.floor(starting.length / 2)
+      chosen.filter((n) => !starting.includes(n)).length >
+        Math.floor(starting.length / (rules.play?.spells.swapDivisor ?? 2))
     )
-      throw new Error("Keep at least half the rolled spells and fill each starting spell slot.");
+      throw new Error("Respect the allowed number of replacements and fill each starting spell slot.");
     if (chosen.includes(dependent) && !hasBond() && !chosen.includes(bond))
-      throw new Error("A patron spell requires Patron Bond.");
+      throw new Error(dependent + " requires " + bond + ".");
     chosen.forEach((name) => grant(name, 1));
     return { starting, remaining, options, candidates: [], checks, modifier };
   }
   for (const check of checks) {
-    if (check.die + check.modifier < 10 + check.rank || occupied.has(slot(check.name))) continue;
+    if (
+      check.die + check.modifier < (rules.play?.spells.studyBase ?? 10) + check.rank ||
+      occupied.has(slot(check.name))
+    )
+      continue;
     if (!remaining || !options[check.rank - 1]?.includes(check.name) || !allowed(check.name))
       throw new Error(
         "The saved study results exceed this sheet’s available spells. Review its level and Intelligence."

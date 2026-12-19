@@ -1,3 +1,4 @@
+import { spellSettings } from "@devils-toys/shared";
 import { roomThemeSchema, roomDiceSchema } from "./themes.js";
 import { meterCheckRouter } from "./meter-checks.js";
 import { dccAttackRouter } from "./dcc-attack-route.js";
@@ -887,7 +888,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   if (!role) return res.status(404).json({ error: "Room not found." });
   const publicMessages = all<any>(
     `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+            m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id
      LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
      LEFT JOIN characters c ON c.id = rm.active_character_id
@@ -1350,7 +1351,7 @@ function postRollMessage(
       options.pushSourceId ?? null
     );
   const row = one<Parameters<typeof publicMessage>[0]>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = ?`,
     Number(inserted.lastInsertRowid)
   )!;
@@ -1399,22 +1400,24 @@ app.post(
     const slot = spells.findIndex((spell) => spellKey(String(spell?.title ?? spell)) === spellKey(input.spell));
     const known = spells[slot];
     const rules = systemOrThrow(access.row.system).dccAdvancement;
-    if (!rules || !usesDccArcanePicker(sheet.class) || !known)
+    if (!rules || !usesDccArcanePicker(sheet.class, rules) || !known)
       return res.status(400).json({ error: "Choose a known arcane spell." });
-    const score = spellCastingStats(sheet, rules.modifiers, input.spell, known.text ?? "").effects[input.index];
-    if (!mercurialActions(score)[input.option]) return res.status(400).json({ error: "No such roll for this spell." });
+    const score = spellCastingStats(sheet, rules.modifiers, input.spell, known.text ?? "", rules).effects[input.index];
+    const magic = spellSettings(rules.play);
+    if (!magic || !mercurialActions(score, magic.actions)[input.option])
+      return res.status(400).json({ error: "No such roll for this spell." });
     const markdown = rulesMarkdown(access.row.system, "player", roomSystemConfiguration(room)?.resolved.configuration);
     const text = mercurialEffect(markdown, score);
     if (!text) return res.status(422).json({ error: "Mercurial magic table unavailable." });
-    const { rank } = spellCastingRules(markdown, input.spell, known.text, true, rules.arcaneSpells);
+    const { rank } = spellCastingRules(markdown, input.spell, known.text, true, rules.arcaneSpells, rules.play);
     if (input.expectedEffect && text.split(".")[0] !== input.expectedEffect)
       return res.status(409).json({ error: "The spell’s mercurial effect has changed since this casting." });
     const draftRoll =
       input.draftId && !input.sourceId
         ? { key: JSON.stringify([id, input.spell, input.draftId]), index: input.index, option: input.option }
         : undefined;
-    const target = mercurialNeedsTarget(score) ? (input.creature ?? "").toLowerCase() : "";
-    if (mercurialNeedsTarget(score) && !target)
+    const target = mercurialNeedsTarget(score, magic.actions) ? (input.creature ?? "").toLowerCase() : "";
+    if (mercurialNeedsTarget(score, magic.actions) && !target)
       return res.status(400).json({ error: "Enter the affected creature’s name." });
     const source = input.sourceId
       ? { messageId: input.sourceId, index: input.index, option: input.option, target }
@@ -1469,7 +1472,7 @@ app.post(
     }
     const existing = replay();
     if (existing) return res.json(existing);
-    if (score === 19 && input.option === 1) {
+    if (score === magic.loss && input.option === 1) {
       const trigger = prior(0);
       if (
         !input.lacksSpell ||
@@ -1485,9 +1488,9 @@ app.post(
     }
     const stateKey = input.index + "-" + score;
     const state: MercurialState = known.mercurialState?.[stateKey] ?? {};
-    if (score === 73 && state.karmaDue && state.karmaDue !== (input.option ? -1 : 1))
+    if (score === magic.karma && state.karmaDue && state.karmaDue !== (input.option ? -1 : 1))
       return res.status(400).json({ error: "Reverse the previous karmic modifier on this casting." });
-    if ((score === 30 && state.dispelled) || (score === 32 && state.condition))
+    if ((score === magic.dispel && state.dispelled) || (score === magic.persistentCondition && state.condition))
       return res.status(409).json({ error: "This effect has already been resolved for this spell." });
     try {
       const { rolls, result } = await withRoomDice(room, account, () => {
@@ -1505,7 +1508,8 @@ app.post(
             const die = rollDice(expr);
             rolls.push(die);
             return die.total;
-          }
+          },
+          magic.actions
         );
         return { rolls, result };
       });
@@ -1584,12 +1588,9 @@ app.post(
       z
         .object({
           spell: z.string().trim().min(1).max(200),
-          sides: z
-            .number()
-            .int()
-            .refine((n) => clericDice.includes(n)),
+          sides: z.number().int().positive(),
           adjustment: z.number().int().min(-100).max(100),
-          target: z.enum(["self", "ally", "object"]).default("self"),
+          target: z.string().trim().min(1).max(160).optional(),
           reverse: z.boolean().default(false),
           draftId: z
             .string()
@@ -1617,11 +1618,11 @@ app.post(
       (e) => spellKey(String(typeof e === "string" ? e : e?.title)) === spellKey(input.spell)
     );
     const known = spells[index];
-    const arcane = usesDccArcanePicker(sheet.class);
-    if (!rules || (!arcane && sheet.class !== "cleric") || index < 0)
+    const arcane = usesDccArcanePicker(sheet.class, rules);
+    if (!rules || (!arcane && !rules.classes[String(sheet.class)]?.rows.some((r) => r.divineSpells)) || index < 0)
       return res.status(400).json({ error: "Choose a known spell on a caster’s sheet." });
-    const stats = spellCastingStats(sheet, rules.modifiers, input.spell, known?.text ?? "");
-    if (!arcane && !(stats.range >= 1 && stats.range <= 20))
+    const stats = spellCastingStats(sheet, rules.modifiers, input.spell, known?.text ?? "", rules);
+    if (!arcane && !(stats.range >= 1 && stats.range <= (spellSettings(rules.play).criticalFace ?? 20)))
       return res.status(409).json({ error: "Correct the sheet’s disapproval range before casting." });
     const markdown = rulesMarkdown(access.row.system, "player", roomSystemConfiguration(room)?.resolved.configuration);
     const { forms, key, entry, rank, borrowed, borrowedPenalty, minimum } = spellCastingRules(
@@ -1629,7 +1630,8 @@ app.post(
       input.spell,
       known?.text ?? "",
       arcane,
-      rules.arcaneSpells
+      rules.arcaneSpells,
+      rules.play
     );
     if (input.reverse && !forms) return res.status(400).json({ error: "This spell has no reverse form." });
     const name =
@@ -1637,11 +1639,16 @@ app.post(
     const burn = input.burn ?? { strength: 0, agility: 0, stamina: 0 };
     const points = burn.strength + burn.agility + burn.stamina;
     const patch: Record<string, unknown> = {};
+    const casting = spellSettings(rules.play);
+    const targets = casting?.targets[key];
+    const selectedTarget = input.target ?? targets?.[0];
+    if (targets && (!Array.isArray(targets) || !selectedTarget || !targets.includes(selectedTarget)))
+      return res.status(400).json({ error: "Choose a listed spell target." });
     const karmicState = { ...known?.mercurialState };
     let karmicBonus = 0;
     for (const [i, score] of stats.effects.entries()) {
-      if (score !== 73) continue;
-      const key = i + "-73";
+      if (score !== casting?.karma) continue;
+      const key = i + "-" + score;
       const due = karmicState[key]?.karmaDue;
       const value = input.karmic?.[i] ?? 0;
       if (due && Math.sign(value) !== due)
@@ -1663,23 +1670,29 @@ app.post(
     if (points < cost)
       return res.status(409).json({ error: "Spend the lost spell’s level in spellburn to cast it once." });
     const burnBonus = points - cost;
-    const automaticCritical = burnBonus >= 20;
+    const automaticCritical = burnBonus >= (casting?.burnCritical ?? 20);
     if (arcane && burnBonus < minimum)
       return res.status(400).json({ error: "This spell requires at least " + minimum + " spellburn." });
     const text = entry && [entry.overview, entry.effects].join("\n\n");
     if ((!text && !arcane) || (text && !spellResult(text, 1)))
       return res.status(422).json({ error: "No casting table was found for this spell in the installed rules." });
-    const sides = input.reverse ? clericDice[Math.max(0, clericDice.indexOf(input.sides) - 1)] : input.sides;
-    const half = stats.effects.includes(35) && sides % 2 === 0 ? sides / 2 : 0;
+    const dice = rules.combat?.dice ?? clericDice;
+    if (!dice.includes(input.sides)) return res.status(400).json({ error: "Choose an available die." });
+    const sides = input.reverse
+      ? dice[Math.max(0, Math.min(dice.length - 1, dice.indexOf(input.sides) + (casting?.reverseSteps ?? -1)))]
+      : input.sides;
+    const half = casting && stats.effects.includes(casting.splitDie) && sides % 2 === 0 ? sides / 2 : 0;
     const convertHalf = half === 2 || half === 15;
     const checkDice = half ? "2d" + half : "d" + sides;
     const die = automaticCritical
       ? undefined
       : await withRoomDice(room, account, () => rollDice(half ? "2d" + (convertHalf ? sides : half) : "1d" + sides));
     const natural =
-      die && convertHalf ? die.rolls.reduce((sum, value) => sum + Math.ceil(value / 2), 0) : (die?.total ?? 20);
+      die && convertHalf
+        ? die.rolls.reduce((sum, value) => sum + Math.ceil(value / 2), 0)
+        : (die?.total ?? casting?.criticalFace ?? 20);
     const disapproval = !arcane && natural <= stats.range;
-    const critical = natural === 20 && !disapproval;
+    const critical = natural === (casting?.criticalFace ?? 20) && !disapproval;
     const total =
       natural +
       stats.bonus +
@@ -1689,7 +1702,7 @@ app.post(
       karmicBonus +
       borrowedPenalty +
       (critical ? stats.level : 0);
-    const fumble = arcane && natural === 1;
+    const fumble = arcane && natural === (casting?.fumbleFace ?? 1);
     const score = disapproval || fumble ? 1 : arcane ? Math.max(2, total) : total;
     const row = text
       ? spellResult(text, score)
@@ -1699,50 +1712,60 @@ app.post(
         };
     if (!row) return res.status(422).json({ error: "The installed spell table has no result for this check." });
     let effect = row.text;
-    if (key === "blessing" && !/^Failure\./i.test(effect)) {
-      effect = effect.split(/\n\s*\n/)[["self", "ally", "object"].indexOf(input.target ?? "self")] ?? effect;
+    if (targets && !/^Failure\./i.test(effect)) {
+      effect = effect.split(/\n\s*\n/)[targets.indexOf(selectedTarget!)] ?? effect;
     }
     const outcomeText = effect.replace(/^\d+ (?:rounds?|turns?|hours?|days?)\s+/i, "");
     const lost =
       arcane &&
-      (/^Lost\b/i.test(outcomeText) || /this spell is lost/i.test(effect) || (borrowed && (fumble || total <= 11)));
+      (/^Lost\b/i.test(outcomeText) ||
+        /this spell is lost/i.test(effect) ||
+        (borrowed && (fumble || total <= (casting?.borrowedLossMax ?? 0))));
     const failed =
       lost ||
       fumble ||
       disapproval ||
       /^(?:Failure\b|The affinity fails)/i.test(outcomeText) ||
       row.band.startsWith("1-");
-    const nextRange = Math.min(20, stats.range + 1);
-    const penalty = disapproval ? await withRoomDice(room, account, () => rollDice(natural + "d4")) : undefined;
+    const nextRange = Math.min(casting?.criticalFace ?? 20, stats.range + 1);
+    const penalty = disapproval
+      ? await withRoomDice(room, account, () => rollDice(natural + "d" + (casting?.disapprovalSides ?? 4)))
+      : undefined;
     const parts = [
       `${checkDice} (${natural}), spell check ${stats.bonus}, ${stats.ability} ${stats.abilityModifier}${stats.luckySpell ? ", lucky spell " + stats.luckySpell : ""}${burnBonus ? ", spellburn " + burnBonus : ""}, adjustment ${input.adjustment + karmicBonus + borrowedPenalty}` +
         (critical ? `, critical +${stats.level}` : ""),
       `${row.band}: ${effect}`
     ];
-    const fumbleDie =
-      fumble && (borrowed || /roll 1d6 modified by Luck/i.test(effect))
-        ? await withRoomDice(room, account, () => rollDice(borrowed ? "1d2" : "1d6"))
+    const fumbleSides = borrowed
+      ? casting?.borrowedFumble.length
+      : casting && effect.toLowerCase().includes(casting.fumbleTrigger.toLowerCase())
+        ? casting.fumbleSides
         : undefined;
-    if (fumbleDie) {
-      const score = fumbleDie.total + stats.luck;
-      const consequence = borrowed
-        ? fumbleDie.total === 1
-          ? "major corruption"
-          : "misfire"
-        : arcaneFumbleEffect(effect, score);
+    // A two-entry table uses two equally sized halves of a physical d4.
+    const fumbleDie =
+      fumble && fumbleSides
+        ? await withRoomDice(room, account, () => rollDice("1d" + (fumbleSides === 2 ? 4 : fumbleSides)))
+        : undefined;
+    if (fumbleDie && casting) {
+      const face = fumbleSides === 2 ? Math.ceil(fumbleDie.total / 2) : fumbleDie.total;
+      const score = face + stats.luck;
+      const consequence = borrowed ? casting.borrowedFumble[face - 1] : arcaneFumbleEffect(effect, score);
       if (consequence) {
         parts.push(
           "Fumble: " +
             (borrowed
-              ? "d2 (" + fumbleDie.total + ")"
-              : "d6 (" + fumbleDie.total + ") + Luck (" + stats.luck + ") = " + score) +
+              ? "d" + fumbleSides + " (" + face + ")"
+              : "d" + fumbleSides + " (" + face + ") + Luck (" + stats.luck + ") = " + score) +
             " · " +
             consequence +
             "."
         );
         if (!borrowed && entry) {
-          for (const heading of ["Corruption", "Misfire"]) {
-            const instructions = new RegExp("^\\*\\*" + heading + "\\*\\*\\s+([^\\n]+)", "im").exec(entry.effects);
+          for (const heading of casting.fumbleHeadings) {
+            const instructions = new RegExp(
+              "^\\*\\*" + heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\*\\*\\s+([^\\n]+)",
+              "im"
+            ).exec(entry.effects);
             if (instructions && consequence.toLowerCase().includes(heading.toLowerCase()))
               parts.push(heading + ": " + instructions[1]);
           }
@@ -1760,20 +1783,24 @@ app.post(
             .join(", ") +
           "." +
           (cost ? " " + cost + " spent to recast the lost spell." : "") +
-          (automaticCritical ? " Treated as a natural 20." : "")
+          (automaticCritical ? " Treated as a natural " + (casting?.criticalFace ?? 20) + "." : "")
       );
-    if (fumble && points)
+    if (fumble && points && casting) parts.push(casting.failedBurn);
+    if (borrowedPenalty)
       parts.push(
-        "Failed spellburn: also lose one ability point permanently. Resolve the permanent loss with the judge."
+        "The adjustment includes " +
+          borrowedPenalty +
+          " for using a " +
+          casting?.books.divine +
+          " table of a different spell level."
       );
-    if (borrowedPenalty) parts.push("The adjustment includes −2 for using a cleric table of a different spell level.");
     if (lost && !known?.lostForDay) {
       patch.spells = spells.map((e, i) =>
         i !== index ? e : { ...(typeof e === "string" ? { title: e, text: "" } : e), lostForDay: true }
       );
       parts.push("Marked lost on the spell sheet.");
     }
-    if (input.karmic && stats.effects.includes(73)) {
+    if (input.karmic && casting && stats.effects.includes(casting.karma)) {
       const updated = Array.isArray(patch.spells) ? patch.spells : spells;
       patch.spells = updated.map((spell, i) => (i === index ? { ...spell, mercurialState: karmicState } : spell));
       parts.push("Karmic modifier included in adjustment: " + karmicBonus + ".");
@@ -1786,7 +1813,7 @@ app.post(
         ?.replace(/^### Magic · page \d+\s*$|^#### Table 5-7: Disapproval, continued\s*$/gim, "");
       const consequence = table ? spellResult(table, score) : undefined;
       parts.push(
-        `Disapproval: ${natural}d4 (${penalty.total}) minus Luck modifier (${stats.luck}) = ${score}. ${consequence?.text ?? "Consult Table 5-7."}`
+        `Disapproval: ${natural}d${casting?.disapprovalSides ?? 4} (${penalty.total}) minus Luck modifier (${stats.luck}) = ${score}. ${consequence?.text ?? "Consult Table 5-7."}`
       );
     }
     if (!arcane && failed) patch.disapprovalRange = "1–" + nextRange;
@@ -1798,7 +1825,7 @@ app.post(
       latest.row.sheet_json !== access.row.sheet_json
     )
       return res.status(409).json({ error: "The caster changed during the roll. Review the sheet and roll again." });
-    const label = `${access.row.name} casts ${name}${key === "blessing" ? " (" + input.target + ")" : ""}`;
+    const label = `${access.row.name} casts ${name}${targets ? " (" + selectedTarget + ")" : ""}`;
     db.exec("BEGIN IMMEDIATE");
     let message;
     try {
@@ -1817,7 +1844,8 @@ app.post(
       const rolledSteps = draftRows.flatMap((row) => {
         const index = Number(row.mercurial_effect_index);
         const step = mercurialStep(index, Number(row.mercurial_option), String(row.mercurial_target));
-        return stats.effects[index] === 19 &&
+        return casting &&
+          stats.effects[index] === casting.loss &&
           (row.loss === 0 || (row.loss == null && String(row.detail).endsWith("\nNo spell lost.")))
           ? [step, mercurialStep(index, 1)]
           : [step];

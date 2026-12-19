@@ -607,6 +607,57 @@
     inset 3px 0 var(--accent);
 }
 
+.character-rule-tray:empty {
+  display: none;
+}
+
+.character-rule-tray {
+  position: sticky;
+  bottom: 0;
+  z-index: 9;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.character-rule-tray > .character-rule-popover {
+  position: relative;
+  flex: 1 0 min(320px, 95%);
+  min-width: 0;
+  max-width: 480px;
+  max-height: 36svh;
+  scroll-snap-align: start;
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.character-rule-popover.pinned > header {
+  flex-direction: row;
+  align-items: center;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+}
+
+.character-rule-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+.character-rule-close:hover {
+  color: var(--accent);
+  border-color: currentColor;
+}
+
 @keyframes character-rule-in {
   from {
     opacity: 0;

@@ -85,6 +85,8 @@ import { shouldSubmitChatOnEnter } from "./chat";
 import { mercurialStep } from "@devils-toys/shared";
 import { DccChatMercurial, type ChatCaster } from "./DccChatMercurial";
 import { PushCheck } from "./PushCheck";
+import { DccThiefLuck } from "./DccThiefLuck";
+import { ManeuverResult } from "./AttackManeuver";
 import { RollDetail } from "./RollDetail";
 import { InlineMarkdown } from "./InlineMarkdown";
 import type { AudioPlaybackState, RoomAudioState } from "@devils-toys/shared";
@@ -131,7 +133,10 @@ import { DEFAULT_DICE_PREFERENCES, supportsDiceTextures, type DicePreferences } 
 import { DiceOverlay } from "./DiceOverlay";
 import { receiveDice } from "./dice-events";
 import { KeptMatchingRollCard, SharedMatchingRollCard } from "./MatchingRollCard";
+import { RoomRules } from "./PlayRules";
 interface SystemStatus {
+  advancement?: boolean;
+  showAllDice?: boolean;
   baseProfiles?: { id: string; label: string }[];
   defaultBase?: string;
   id: SystemId;
@@ -1035,7 +1040,8 @@ function TableRoom({
       : [];
   const canPromptForHero = room.role === "player" && !preview;
   const [chatRoster, setChatRoster] = useState<{ room: number; casters: ChatCaster[] }>();
-  const dccChat = systemDefinition.id === "dcc";
+  const dccChat = !!systemDefinition.advancement;
+  const [advancement, setAdvancement] = useState<import("@devils-toys/shared").DccAdvancement>();
   const rosterRevision = canPromptForHero || dccChat ? charactersRevision : 0;
   const [previewPlayer, setPreviewPlayer] = useState(preview?.player ?? "generic");
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -1054,11 +1060,23 @@ function TableRoom({
     setMessages((current) => {
       if (current.some((entry) => entry.id === message.id && Boolean(entry.private) === Boolean(message.private)))
         return [...current];
+      const burn = message.dccSkill;
+      if (burn?.sourceId) {
+        return [
+          ...current.map((entry) =>
+            !entry.private && entry.id === burn.sourceId && entry.dccSkill
+              ? { ...entry, dccSkill: { ...entry.dccSkill, spent: burn.spent, revisedTotal: burn.total } }
+              : entry
+          ),
+          message
+        ];
+      }
       const followUp = message.dccAttack?.followUp;
       const updated = followUp
         ? current.map((entry) => {
             if (entry.private || entry.id !== followUp.attackId || !entry.dccAttack) return entry;
-            if (followUp.action === "miss") return { ...entry, dccAttack: { ...entry.dccAttack, actions: {} } };
+            if (followUp.action === "miss" || followUp.criticalMiss)
+              return { ...entry, dccAttack: { ...entry.dccAttack, outcome: "Miss" as const, actions: {} } };
             const actions = { ...entry.dccAttack.actions };
             delete actions[followUp.action];
             if (
@@ -1171,6 +1189,7 @@ function TableRoom({
     let current = true;
     api<{
       sheetDefinition?: CharacterSheetDefinition;
+      dccAdvancement?: import("@devils-toys/shared").DccAdvancement;
       coreHeroCreation?: CoreHeroCreation;
       activeCharacterId: number | null;
       characters: {
@@ -1188,6 +1207,7 @@ function TableRoom({
           character: result.sheetDefinition,
           coreHero: Boolean(result.coreHeroCreation)
         }));
+        setAdvancement(result.dccAdvancement);
         if (dccChat)
           setChatRoster({
             room: room.id,
@@ -1481,7 +1501,7 @@ function TableRoom({
   const hasAudioDock = detail.room.musicEnabled && audio.tracks.length > 0;
   const roomDiceTheme =
     detail.room.dice3dTheme && detail.room.dice3dTheme !== "room" ? detail.room.dice3dTheme : detail.room.theme;
-  return (
+  const table = (
     <section className={`table-shell${hasAudioDock ? " has-audio-dock" : ""}`}>
       <DiceOverlay
         roomId={room.id}
@@ -1938,6 +1958,7 @@ function TableRoom({
           readOnly={Boolean(preview)}
           accountId={accountId}
           revision={charactersRevision}
+          activeEncounter={encounters.find((entry) => entry.active)}
           initialCharacterId={characterToOpen}
           initialCoreHeroCreation={startingHero?.roomId === room.id ? startingHero.definition : undefined}
           onRollSave={(setup) => {
@@ -2070,7 +2091,7 @@ function TableRoom({
         <SystemDiceModal
           roomId={room.id}
           accountId={accountId}
-          alwaysShowAllDice={room.system === "dcc"}
+          alwaysShowAllDice={!!systemDefinition.showAllDice}
           room3dEnabled={detail.room.dice3dEnabled}
           preferences={dicePreferences ?? DEFAULT_DICE_PREFERENCES}
           onPreferences={setDicePreferences}
@@ -2137,6 +2158,7 @@ function TableRoom({
       )}
     </section>
   );
+  return <RoomRules.Provider value={{ system: room.system, advancement }}>{table}</RoomRules.Provider>;
 }
 
 /** A roll's bracketed words, with what this system says each of them means. */
@@ -2312,8 +2334,16 @@ function Chat({
             )}
             {message.detail && !message.keptMatchingResult && (
               <small>
-                <RollDetail detail={message.detail} />
+                <RollDetail detail={message.detail} dccAttack={!!message.dccAttack} />
               </small>
+            )}
+            {message.dccAttack?.mightyDeed && message.dccAttack.deed && (
+              <ManeuverResult
+                maneuver={message.dccAttack.mightyDeed}
+                outcome={message.dccAttack.outcome}
+                pendingDamage={!!message.dccAttack.actions.damage}
+                total={message.dccAttack.deed.total}
+              />
             )}
             {!readOnly && message.pushReview && <PushCheck message={message} onRolled={onRolled} />}
             {message.pushSourceId &&
@@ -2322,6 +2352,9 @@ function Chat({
               ) && (
                 <a href={`#chat-${message.private ? "private" : "public"}-${message.pushSourceId}`}>Original check</a>
               )}
+            {!readOnly && message.dccSkill && message.accountId === accountId && (
+              <DccThiefLuck message={message} onRolled={onRolled} />
+            )}
             {!readOnly && message.dccAttack && message.accountId === accountId && (
               <DccAttackActions message={message} onRolled={onRolled} />
             )}

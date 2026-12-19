@@ -1,29 +1,17 @@
+import { spellSettings } from "@devils-toys/shared";
+import { useAdvancement } from "./PlayRules";
 import { useId, useMemo, useState } from "react";
 import { Check } from "lucide-react";
-import { dccReverseForms } from "@devils-toys/shared";
+
 import { RulesMarkdown } from "./RulesMarkdown";
 
+import { inferSpellBooks } from "@devils-toys/shared";
 import { dccSpellEntries, spellKey } from "./dcc-spell-entries";
 
 export type LearnedFormChoice = { values: Record<string, string>; choose: (spell: string, form: string) => void };
-const formDescriptions: Record<string, string> = {
-  Mending: "Repair a damaged object.",
-  Tear: "Cause minor defects in an object. It gets a Fortitude save.",
-  Enlarge: "Increase a creature’s or object’s size.",
-  Reduce: "Shrink a creature or object.",
-  "Read Magic": "Decipher magical writing.",
-  "Obfuscate Magic": "Make magical writing illegible.",
-  "Turn to Stone": "Turn a living being to stone.",
-  "Turn to Flesh": "Restore a petrified being to flesh.",
-  "Detect Evil": "Sense emanations of evil.",
-  "Detect Good": "Sense emanations of good.",
-  "Protection from Evil": "Ward against evil.",
-  "Protection from Good": "Ward against good."
-};
-
 export function DccClericSpellList({
   markdown,
-  tradition = "cleric",
+  tradition = "divine",
   unavailable,
   single,
   level = 1,
@@ -36,7 +24,7 @@ export function DccClericSpellList({
   granted,
   forms
 }: {
-  tradition?: "cleric" | "wizard";
+  tradition?: "divine" | "arcane";
   unavailable?: (name: string) => boolean;
   single?: boolean;
   markdown: string;
@@ -50,10 +38,20 @@ export function DccClericSpellList({
   granted?: boolean;
   forms?: LearnedFormChoice;
 }) {
-  const entries = useMemo(() => dccSpellEntries(markdown, tradition, level), [markdown, tradition, level]);
+  const advancement = useAdvancement();
+  const spells = spellSettings(advancement?.play);
+  const books = useMemo(
+    () => advancement?.play?.spells.books ?? inferSpellBooks(markdown, advancement?.arcaneSpells),
+    [spells, markdown, advancement]
+  );
+  const book = books[tradition];
+  const divine = books.divine;
+  const formDescriptions = spells?.descriptions ?? {};
+  const dccReverseForms = spells?.reverseForms ?? {};
+  const entries = useMemo(() => dccSpellEntries(markdown, book, level), [markdown, book, level]);
   const sharedSpells = useMemo(
-    () => (tradition === "wizard" ? dccSpellEntries(markdown, "cleric") : undefined),
-    [markdown, tradition]
+    () => (tradition === "arcane" ? dccSpellEntries(markdown, divine) : undefined),
+    [markdown, tradition, divine]
   );
   const [reading, setReading] = useState<Record<string, boolean>>({});
   const id = useId();
@@ -170,7 +168,9 @@ export function DccClericSpellList({
                 </>
               ) : (
                 <p>
-                  {tradition === "wizard" && name.startsWith("Patron Spell")
+                  {tradition === "arcane" &&
+                  advancement?.creation.dependentSpell &&
+                  name.startsWith(advancement.creation.dependentSpell)
                     ? "Consult your judge for the spell granted by your patron."
                     : "Spell rules unavailable."}
                 </p>

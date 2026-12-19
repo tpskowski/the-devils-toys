@@ -24,6 +24,17 @@ describe("rebaseCharacterDraft", () => {
     });
   });
 
+  it("keeps a conflicting inventory draft stale but lets unrelated edits adopt a purchase", () => {
+    const base = { name: "Hero", sheet: { dccGearRevision: "a", dccInventory: [], treasure: "50 gp" } };
+    const shop = { name: "Hero", sheet: { dccGearRevision: "b", dccInventory: [{ id: "lamp" }], treasure: "48 gp" } };
+    const draft = (change: Record<string, unknown>) =>
+      rebaseCharacterDraft(base, { name: "Hero", sheet: { ...base.sheet, ...change } }, shop).sheet;
+    expect(draft({ dccInventory: [{ id: "custom" }] }).dccGearRevision).toBe("a");
+    expect(draft({ treasure: "15 gp" }).dccGearRevision).toBe("a");
+    expect(draft({ characterNotes: "Ready" })).toEqual({ ...shop.sheet, characterNotes: "Ready" });
+    expect(draft({ dccInventory: shop.sheet.dccInventory }).dccGearRevision).toBe("b");
+  });
+
   it("accepts the server snapshot when the view has no pending edits", () => {
     const baseline = { name: "Hero", sheet: { lethalBullets: 1, gritLost: 0 } };
     const saved = { name: "Renamed Hero", sheet: { lethalBullets: 2, gritLost: 0 } };

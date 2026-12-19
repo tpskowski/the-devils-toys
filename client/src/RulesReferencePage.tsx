@@ -153,6 +153,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
               </div>
             ) : filtered ? (
               <RulesMarkdown
+                systemId={system}
                 markdown={filtered}
                 headings={headings}
                 idPrefix={standaloneRuleIdPrefix}

@@ -47,6 +47,7 @@ export function publicAccount(row: { id: number; username: string; is_admin: num
 }
 
 const systemStatus = ({
+  dccAdvancement,
   id,
   name,
   shortName,
@@ -68,6 +69,10 @@ const systemStatus = ({
   rollRulesQuery,
   dice,
   groupPage: Boolean(groupPage),
+  ...(dccAdvancement && {
+    advancement: true,
+    showAllDice: dccAdvancement.play?.showAllDice ?? !!dccAdvancement.combat
+  }),
   ...(composition
     ? { baseProfiles: composition.bases.map(({ id, label }) => ({ id, label })), defaultBase: composition.defaultBase }
     : {}),

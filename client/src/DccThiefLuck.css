@@ -1,0 +1,38 @@
+.dcc-thief-luck,
+.dcc-thief-luck form {
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+  margin-top: 0.4rem;
+}
+.dcc-thief-luck footer,
+.dcc-thief-luck label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.dcc-thief-luck input {
+  width: 4.5rem;
+}
+.dcc-thief-luck button {
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+}
+.dcc-check .dcc-dc-presets {
+  display: grid;
+  gap: 0.3rem;
+}
+.dcc-dc-presets button {
+  text-align: left;
+  white-space: normal;
+  padding: 0.4rem;
+}
+.dcc-dc-presets b {
+  display: inline-block;
+  width: 3.5rem;
+}
+.dcc-dc-presets button[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--accent);
+  border-color: var(--accent);
+}

@@ -451,7 +451,7 @@ const npcStatblock = z
   .object({
     hitPointsKey: nonEmpty,
     attackTables: z
-      .object({ field: nonEmpty, byValue: z.record(nonEmpty, nonEmpty) })
+      .object({ preventRepeat: z.boolean().optional(), field: nonEmpty, byValue: z.record(nonEmpty, nonEmpty) })
       .strict()
       .optional(),
     armorKey: z.string().optional(),

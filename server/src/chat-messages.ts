@@ -18,6 +18,7 @@ export function publicMessage(row: {
   mercurial_target?: string;
   mercurial_option?: number;
   mercurial_effect_index?: number | null;
+  dcc_skill_json?: string | null;
   dcc_attack_json?: string | null;
   dcc_cast_json?: string | null;
   push_review?: number;
@@ -46,6 +47,7 @@ export function publicMessage(row: {
               undefined
           }
         : undefined,
+    dccSkill: row.dcc_skill_json ? (JSON.parse(row.dcc_skill_json) as ChatMessage["dccSkill"]) : undefined,
     dccAttack: row.dcc_attack_json ? (JSON.parse(row.dcc_attack_json) as ChatMessage["dccAttack"]) : undefined,
     dccCast: row.dcc_cast_json ? (JSON.parse(row.dcc_cast_json) as ChatMessage["dccCast"]) : undefined,
     meterCheck: meterCheckForMessage(row.id),

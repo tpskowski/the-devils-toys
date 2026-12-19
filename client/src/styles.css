@@ -1210,6 +1210,14 @@ button:disabled {
 .encounter-roster-row > span:first-of-type {
   flex: 1 1 auto;
 }
+input.combat-tracker-position {
+  width: 3.6rem;
+  min-height: 2rem;
+  padding: 0.2rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-align: center;
+}
 .combat-tracker-position {
   flex: 0 0 auto;
   min-width: 22px;
@@ -2366,6 +2374,15 @@ button:disabled {
   font:
     400 11px "DM Mono",
     monospace;
+}
+.dcc-table-result {
+  display: grid;
+  gap: 0.2rem;
+  line-height: 1.45;
+}
+.dcc-table-result > strong {
+  margin-top: 0.25rem;
+  color: var(--text);
 }
 /* What a weapon does, beside what it rolled. Set apart from the die because it
    is the book's own wording, and carries its definitions in a tooltip. */

@@ -1,4 +1,5 @@
 import { useDialogEscape } from "./useDialogEscape";
+import { RuleTray } from "./DccRuleBook";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 
@@ -55,6 +56,7 @@ export function Modal({
         )}
       </header>
       {children}
+      <RuleTray />
     </section>
   );
   return (

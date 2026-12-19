@@ -1,8 +1,22 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { RoomRules } from "./PlayRules";
+import { renderToStaticMarkup as render } from "react-dom/server";
 import { expect, it } from "vitest";
 import { DccEquipmentBook, DccPossessionRules } from "./DccEquipmentRules";
 
-it.each([
+function renderToStaticMarkup(element: React.ReactNode) {
+  const equipmentRules = Object.fromEntries(items.map(([id]) => [id, "Fixture item rule"]));
+  return render(
+    <RoomRules.Provider
+      value={{
+        system: "fixture",
+        advancement: { play: { equipmentRules } } as unknown as import("@devils-toys/shared").DccAdvancement
+      }}
+    >
+      {element}
+    </RoomRules.Provider>
+  );
+}
+const items = [
   ["backpack", "Backpack"],
   ["crowbar", "Crowbar"],
   ["holy-symbol", "Holy symbol"],
@@ -15,7 +29,8 @@ it.each([
   ["pony", "Pony"],
   ["horse-regular", "Horse, regular"],
   ["horse-warhorse", "Horse, warhorse"]
-])("shows a rules icon for %s in the shop and on the sheet", (id, label) => {
+];
+it.each(items)("shows a rules icon for %s in the shop and on the sheet", (id, label) => {
   const shop = renderToStaticMarkup(<DccEquipmentBook itemId={"dcc/" + id} label={label} />);
   const sheet = renderToStaticMarkup(<DccPossessionRules value={label + " × 2"} />);
   expect(shop).toContain(`aria-label="Show ${label} rules"`);

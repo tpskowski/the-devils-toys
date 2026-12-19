@@ -117,6 +117,14 @@ Format-2 markers may also set `breaking: true` with plain-text `releaseNotes`.
 Replacing an installed release then requires an administrator to review and
 explicitly acknowledge those notes before any system content is changed.
 
+### Installed advancement rules
+
+Systems opt into the advancement tools through `dccAdvancement` in `system.json`. The field name is part of the saved package format. Availability follows the installed definition, including when a package uses a different system ID.
+
+The optional `play` section supplies check profiles, initiative tie breakers, class references and portraits, spell settings and effect actions. The client and server read the same settings. Each effect action uses a bounded list of validated operations with named numeric values. Packages cannot provide executable code. See `server/src/dcc-advancement-schema.ts` for the accepted fields and limits.
+
+Upgrade the host before installing packages with these fields. Upgrade the corresponding system package to enable its actions and references in existing rooms.
+
 ## Installing themes
 
 Open **Management → Themes** as an administrator. Browse the catalogue, paste an HTTPS URL, or upload a JSON file or `.devilstheme.zip` package. Preview a theme and select **Install**. Choose **Replace** to update a theme across the instance. If another administrator changes it first, review the current version before trying again. Connected rooms refresh automatically. Other windows check on focus and once a minute while visible. A room using a palette blocks removal of that palette, including during replacement.

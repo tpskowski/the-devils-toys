@@ -76,3 +76,54 @@
   justify-content: flex-end;
   margin-top: 1rem;
 }
+
+.dcc-check-die {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0.3rem;
+  color: inherit;
+  cursor: pointer;
+}
+.dcc-check-die:is(:hover, :focus-visible) {
+  background: var(--surface);
+  color: var(--accent);
+}
+.dcc-check-die:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dcc-check .primary-button svg {
+  vertical-align: middle;
+}
+.dcc-check form {
+  display: grid;
+  gap: 1rem;
+}
+.dcc-check fieldset {
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.dcc-check label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+}
+.dcc-check input[type="number"] {
+  width: 6rem;
+  margin-left: auto;
+}
+.dcc-check input:is([type="radio"], [type="checkbox"]) {
+  width: auto;
+}
+.dcc-check .dcc-luck-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}

@@ -1,3 +1,4 @@
+import { useAdvancement } from "./PlayRules";
 import { displayDccTreasure } from "./DccTreasureFields";
 import { DccClassAbility, isClassAbility } from "./DccClassAbility";
 import { DccLuckySign } from "./DccLuckySign";
@@ -5,10 +6,12 @@ import { trainedWeapons } from "./dcc-weapon-training";
 import { sheetEntryLayout } from "./sheet-entry-layout";
 import { dccSheetName } from "./dcc-sheet-name";
 import { useEffect, useState } from "react";
+import { DccGearList } from "./DccInventory";
+import { validInventory } from "@devils-toys/shared";
 import { DccPossessionRules } from "./DccEquipmentRules";
 import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
 import { api } from "./api";
-import { DccCriticalTableBook } from "./DccCriticalTableBook";
+import { DccCombatTableBook } from "./DccCriticalTableBook";
 import { DccAbilityTable } from "./DccAbilityTable";
 import { isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
 import { UserRound } from "lucide-react";
@@ -97,7 +100,8 @@ export function ReadOnlyCharacterSheet({
       active = false;
     };
   }, [requestedRoom, roomId, rulesMarkdown]);
-  const isDcc = system === "dcc" || Boolean(character.abilityTable);
+  const advancement = useAdvancement();
+  const isDcc = Boolean(character.abilityTable || advancement);
   const definition = character.sheetDefinition ?? roomDefinition;
   const { sections: sheetSections, fullWidthEntries } = sheetEntryLayout(definition, isDcc, character.sheet);
   const headerId = definition.layout?.kind === "rails" ? definition.layout.headerSection : undefined;
@@ -137,7 +141,7 @@ export function ReadOnlyCharacterSheet({
               if (isDcc && (field.key === "title" || field.key === "birthAugurModifier")) return null;
               if (isDcc && field.key === "luckyRoll")
                 return <DccLuckySign key={field.key} sheet={character.sheet} party />;
-              if (isDcc && isClassAbility(section.id, field.key)) {
+              if (isDcc && isClassAbility(section.id, field.key, advancement)) {
                 return (
                   <DccClassAbility
                     key={field.key}
@@ -168,7 +172,7 @@ export function ReadOnlyCharacterSheet({
                         <div className="party-sheet-entries">
                           {entries.map((entry, index) => (
                             <article key={index}>
-                              {field.key === "spells" && (system === "dcc" || character.abilityTable) ? (
+                              {field.key === "spells" && isDcc ? (
                                 <DccSheetSpell
                                   index={index}
                                   key={entry.title}
@@ -226,10 +230,11 @@ export function ReadOnlyCharacterSheet({
                 <div className={field.kind === "textarea" ? "wide" : ""} key={field.key}>
                   <dt>{field.label}</dt>
                   <dd className={field.kind === "textarea" ? "multiline" : ""}>
-                    {field.key === "criticalTable" && (system === "dcc" || character.abilityTable) ? (
+                    {(field.key === "criticalTable" || field.key === "fumbleDie") && isDcc ? (
                       <span className="dcc-critical-value">
                         {fixedValue(character.sheet[field.key])}
-                        <DccCriticalTableBook
+                        <DccCombatTableBook
+                          field={field.key}
                           value={character.sheet[field.key]}
                           roomId={roomId}
                           markdown={rulesMarkdown}
@@ -239,6 +244,11 @@ export function ReadOnlyCharacterSheet({
                       <InlineMarkdown>
                         {fixedValue(displayDccTreasure(character.sheet.treasure, character.coinUnits))}
                       </InlineMarkdown>
+                    ) : isDcc &&
+                      section.id === "gear" &&
+                      ["equipment", "weapons", "armor"].includes(field.key) &&
+                      validInventory(character.sheet.dccInventory) ? (
+                      <DccGearList rows={character.sheet.dccInventory} field={field.key} />
                     ) : isDcc && section.id === "gear" && ["equipment", "weapons"].includes(field.key) ? (
                       <div className="dcc-possession-rules">
                         <DccPossessionRules

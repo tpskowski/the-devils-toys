@@ -1,13 +1,13 @@
+import { spellSettings } from "@devils-toys/shared";
 import type { ManualDccChoices } from "./dcc-manual-choices.js";
 import { wizardSelection } from "./dcc-wizard-spells.js";
 import {
   dccAbilities,
-  dccPatronGrants,
-  dccReverseForms,
   dccAbilityModifier,
   dccCurrentLevel,
   dccInteger,
   dccNewDivineSlots,
+  inferSpellBooks,
   dccSpellEntries,
   spellKey,
   usesDccArcanePicker,
@@ -53,6 +53,8 @@ export function advanceDcc(
   wizardRoll: (key: string) => (sides: number) => number = () => roll,
   manual?: ManualDccChoices
 ) {
+  const dccReverseForms = spellSettings(rules.play).reverseForms ?? {};
+  const dccPatronGrants = spellSettings(rules.play).patrons ?? [];
   const cls = choice.class;
   const promotion = rules.classes[cls].promotion;
   const level = dccCurrentLevel(sheet) ?? (blank(sheet.level) ? choice.currentLevel : undefined);
@@ -297,7 +299,7 @@ export function advanceDcc(
     if (!Array.isArray(existing)) {
       if (
         !level ||
-        usesDccArcanePicker(cls) ||
+        usesDccArcanePicker(cls, rules) ||
         (divine && dccNewDivineSlots(definition.rows, level, limits.maximum).some(Boolean))
       )
         throw new Error("Review the handwritten spell list in the pencil editor before advancing.");
@@ -310,7 +312,7 @@ export function advanceDcc(
       const add = (title: string, rank = 1) => {
         if (slotNames.some((name) => sameText(name, title))) return;
         let learned = title;
-        if (usesDccArcanePicker(cls)) {
+        if (usesDccArcanePicker(cls, rules)) {
           const form = choice.learnedForms?.[title]?.trim();
           const reverse = dccReverseForms[title];
           if (
@@ -336,26 +338,28 @@ export function advanceDcc(
           const { sides, luckMultiplier } = rules.creation.mercurial;
           const die =
             manual?.number("Mercurial magic: " + title, 1, sides) ??
-            (usesDccArcanePicker(cls) ? wizardRoll("mercurial:" + rank + ":" + title) : roll)(sides);
+            (usesDccArcanePicker(cls, rules) ? wizardRoll("mercurial:" + rank + ":" + title) : roll)(sides);
           const adjustment = luckMultiplier * ability("luck");
           const total = die + adjustment;
           const result: DccMercurialRoll = { name: learned, source: title, roll: die, adjustment, total };
           // Table 5-2 ends in two instructions to roll twice. Save the terminal effects with the spell.
-          if (total >= 99) {
+          const tables = spellSettings(rules.play);
+          if (tables && total >= tables.extraThreshold) {
             const extra: NonNullable<DccMercurialRoll["extra"]> = [];
             const follow = (parent: number, path: string) => {
-              const sides = parent >= 100 ? 20 : 100;
-              for (let child = 1; child <= 2; child++) {
+              const [count, sides] =
+                parent >= tables.extraHigh ? tables.extraDice : [1, rules.creation.mercurial.sides];
+              for (let child = 1; child <= tables.extraRolls; child++) {
                 const branch = path + child;
                 const draw = wizardRoll("mercurial-extra:" + rank + ":" + title + ":" + branch);
                 const dice = Array.from(
-                  { length: sides === 20 ? 4 : 1 },
+                  { length: count },
                   (_, i) =>
                     manual?.number("Mercurial extra: " + title + " " + branch + " d" + sides + "." + i, 1, sides) ??
                     draw(sides)
                 );
                 const score = dice.reduce((sum, value) => sum + value, adjustment);
-                if (score >= 99 && branch.length < 6) follow(score, branch);
+                if (score >= tables.extraThreshold && branch.length < 6) follow(score, branch);
                 else extra.push({ dice, total: score });
               }
             };
@@ -385,7 +389,7 @@ export function advanceDcc(
         add(bond);
         add(invoke);
       }
-      if (usesDccArcanePicker(cls)) {
+      if (usesDccArcanePicker(cls, rules)) {
         wizard = wizardSelection(
           rules,
           level === 0,
@@ -440,7 +444,13 @@ export function advanceDcc(
         const catalog = slots.map((_, i) =>
           i === 0
             ? rules.clericSpells
-            : [...dccSpellEntries(markdown, "cleric", i + 1).values()].map((entry) => entry.name)
+            : [
+                ...dccSpellEntries(
+                  markdown,
+                  rules.play?.spells.books.divine ?? inferSpellBooks(markdown, rules.arcaneSpells).divine,
+                  i + 1
+                ).values()
+              ].map((entry) => entry.name)
         );
         const supplied = choice.divineGrantsByLevel;
         const used = new Set(names.map(spellKey));
@@ -458,7 +468,7 @@ export function advanceDcc(
                 : undefined;
             const name = supplied ? picks[j] : pool.splice(index ?? roll(pool.length) - 1, 1)[0];
             const key = spellKey(name);
-            if (used.has(key)) throw new Error("Choose a spell the cleric does not already know.");
+            if (used.has(key)) throw new Error("Choose a spell the caster does not already know.");
             if (
               !catalog[i].some((n) => spellKey(n) === key) &&
               catalog.some((group) => group.some((n) => spellKey(n) === key))

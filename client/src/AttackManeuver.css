@@ -1,0 +1,48 @@
+.dcc-attack-settings:not([hidden]) {
+  display: contents;
+}
+.attack-maneuver-choice,
+.attack-maneuver-choice label,
+.attack-maneuver-result {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.attack-maneuver-choice p,
+.attack-maneuver-result p {
+  margin: 0;
+}
+.attack-maneuver-choice p,
+.attack-maneuver-choice details {
+  font-size: 0.94rem;
+}
+.attack-maneuver-choice :is(select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  padding: 0.45rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.attack-maneuver-choice details[open] {
+  max-height: 12rem;
+  overflow: auto;
+}
+.attack-maneuver-choice details p,
+.attack-maneuver-result details p {
+  margin-top: 0.5rem;
+}
+.attack-maneuver-choice summary,
+.attack-maneuver-result summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+.attack-maneuver-result {
+  border-left: 2px solid var(--accent);
+  padding-left: 0.65rem;
+  margin-block: 0.45rem;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}

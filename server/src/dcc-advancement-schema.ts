@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dccAbilities, SUPPORTED_DIE_SIDES } from "@devils-toys/shared";
+import { thiefSkills, dccAbilities, SUPPORTED_DIE_SIDES } from "@devils-toys/shared";
 
 function keyed<K extends string, V extends z.ZodTypeAny>(keys: readonly K[], value: V) {
   return z.object(Object.fromEntries(keys.map((key) => [key, value])) as Record<K, V>).strict();
@@ -26,8 +26,141 @@ const row = z
     maxSpellLevel: positive.max(5).optional()
   })
   .strict();
+const sides = positive.refine((n) => SUPPORTED_DIE_SIDES.some((s) => s === n));
+const descriptions = z.record(label, z.string().trim().min(1).max(4000));
+const operand = z.union([integer, label]);
+const effectStep = z
+  .object({
+    op: z.enum(["roll", "save", "chance", "entry", "text", "draw", "set"]),
+    when: z
+      .tuple([label, z.enum(["eq", "between", "ge"]), integer, integer.optional()])
+      .or(z.tuple([label, z.enum(["eq", "ge"]), integer]))
+      .optional(),
+    key: label.optional(),
+    label: label.optional(),
+    sides: sides.optional(),
+    count: z.union([positive.max(20), z.literal("rank")]).optional(),
+    value: operand.optional(),
+    bonus: operand.optional(),
+    add: operand.optional(),
+    divide: positive.optional(),
+    multiply: integer.optional()
+  })
+  .strict()
+  .refine((s) => !["roll", "save"].includes(s.op) || !!s.sides, "A roll requires a supported die.")
+  .refine((s) => s.when?.[1] !== "between" || s.when[3] !== undefined, "A range needs two bounds.");
+const effectActions = z.record(
+  z.string().regex(/^[0-9]+$/),
+  z
+    .array(
+      z
+        .object({
+          label,
+          target: label.optional(),
+          steps: z.array(effectStep).min(1).max(32)
+        })
+        .strict()
+    )
+    .min(1)
+    .max(8)
+);
+const playSchema = z
+  .object({
+    initiativeTies: z.array(z.object({ fields: names, kind: z.enum(["number", "diceCount"]) }).strict()).max(10),
+    powers: z.array(z.object({ key: label, heading: label, name: label, start: label, end: names }).strict()),
+    abilitySections: z.array(label),
+    equipmentRules: descriptions,
+    aliases: z.record(label, label),
+    showAllDice: z.boolean(),
+    occupationDamage: z.record(label, label),
+    citations: z.record(label, z.object({ heading: label, label }).strict()),
+    checks: z
+      .object({
+        base: sides,
+        untrained: sides,
+        partialBonus: integer,
+        twoHanded: sides,
+        skillDice: z.array(sides),
+        skillClasses: names
+      })
+      .strict(),
+    portraits: z.record(
+      label,
+      z
+        .string()
+        .max(64000)
+        .regex(/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/)
+    ),
+    captions: descriptions,
+    abilityHeadings: descriptions,
+    abilityOverrides: z.record(label, descriptions),
+    abilityChapters: descriptions,
+    abilityHelp: descriptions,
+    luckHelp: descriptions,
+    luckLinks: z.record(label, z.array(z.object({ anchor: label, label }).strict())),
+    spells: z
+      .object({
+        studyBase: integer,
+        studySides: sides,
+        studyWeeks: positive,
+        swapDivisor: positive,
+        burnCritical: positive,
+        extraThreshold: positive,
+        extraHigh: positive,
+        extraDice: z.tuple([positive.max(20), sides]),
+        extraRolls: positive.max(2),
+        burnHelp: z.array(z.string().min(1).max(2000)).max(12),
+        studyHelp: z.string().min(1).max(3000),
+        grantHelp: z.string().min(1).max(3000),
+        actions: effectActions,
+        books: z.object({ divine: label, arcane: label }).strict(),
+        targets: z.record(label, names),
+        splitDie: positive,
+        karma: positive,
+        loss: positive,
+        persistentCondition: positive,
+        burst: positive,
+        variableDie: positive,
+        dispel: positive,
+        randomElement: positive,
+        reverseForms: z.record(label, label),
+        descriptions,
+        patrons: z.array(z.object({ patron: label, spells: names }).strict()),
+        minimumBurn: z.record(label, integer.nonnegative()),
+        borrowedPenalty: integer,
+        borrowedLossMax: integer,
+        borrowedFumble: names.refine(
+          (a) => a.length === 2 || SUPPORTED_DIE_SIDES.some((n) => n === a.length && n !== 44 && n !== 66)
+        ),
+        fumbleTrigger: label,
+        fumbleSides: sides,
+        fumbleHeadings: names,
+        failedBurn: label,
+        burstEnd: positive,
+        burstEndLabel: label,
+        dieShifts: z.record(label, integer),
+        dispelledDice: z.record(label, sides),
+        reverseSteps: integer,
+        disapprovalSides: sides,
+        criticalFace: positive,
+        fumbleFace: positive
+      })
+      .strict()
+  })
+  .strict();
 export const dccAdvancementSchema = z
   .object({
+    play: playSchema.optional(),
+    inventory: z
+      .object({
+        unarmoredFumble: die,
+        armor: z.record(
+          label,
+          z.object({ ac: integer, speed: integer, penalty: integer, fumble: die, shield: z.boolean() }).strict()
+        )
+      })
+      .strict()
+      .optional(),
     combat: z
       .object({
         dice: z
@@ -40,6 +173,42 @@ export const dccAdvancementSchema = z
         weaponFamilies: z.record(label, z.array(label)),
         backstabWeapons: z.record(label, die),
         twoHandedWeapons: z.array(label).optional(),
+        equipmentAttacks: z
+          .record(
+            label,
+            z
+              .object({
+                requires: z.enum(["shield", "armor"]),
+                name: label,
+                sides: positive.refine((n) => SUPPORTED_DIE_SIDES.some((s) => s === n)),
+                damage: die,
+                oncePerRound: z.boolean()
+              })
+              .strict()
+          )
+          .optional(),
+        twoWeaponFighting: z
+          .object({
+            lightweightWeapons: z.array(label),
+            bands: z
+              .array(
+                z
+                  .object({
+                    minAgility: integer.nonnegative(),
+                    primarySteps: integer,
+                    offhandSteps: integer,
+                    critical: z.enum(["none", "maximum", "normal"])
+                  })
+                  .strict()
+              )
+              .nonempty()
+              .refine(
+                (rows) => rows.every((row, i) => (i ? row.minAgility > rows[i - 1].minAgility : row.minAgility === 0)),
+                "Start at zero and increase Agility thresholds."
+              )
+          })
+          .strict()
+          .optional(),
         pairedAttacks: z
           .record(
             label,
@@ -53,6 +222,33 @@ export const dccAdvancementSchema = z
               })
               .strict()
           )
+          .optional(),
+        maneuver: z
+          .object({
+            title: label,
+            label,
+            minimum: positive,
+            help: z.array(z.string().trim().min(1).max(2000)).max(8)
+          })
+          .strict()
+          .optional(),
+        mightyDeeds: z
+          .array(
+            z
+              .object({
+                name: label,
+                effects: z.array(z.string().trim().min(1).max(4000)).min(1).max(32),
+                contextStart: z.array(integer.nonnegative()).max(32).optional()
+              })
+              .strict()
+              .refine(
+                ({ contextStart, effects }) =>
+                  !contextStart ||
+                  (contextStart.length === effects.length && contextStart.every((start, i) => start <= i)),
+                "Each effect must reference itself or an earlier tier."
+              )
+          )
+          .max(32)
           .optional(),
         reuseDeedClasses: z.array(label).optional(),
         backstabClasses: z.array(label),
@@ -129,6 +325,24 @@ export const dccAdvancementSchema = z
         cart: label,
         ammunition: z.array(z.object({ contains: label, sides: positive, label: z.string().max(160) }).strict()),
         augurNames: z.record(label, names),
+        thiefChecks: z
+          .record(
+            z.enum(thiefSkills),
+            z
+              .object({
+                help: z.string().trim().min(1).max(600),
+                presets: z
+                  .array(z.object({ dc: integer, label }).strict())
+                  .min(1)
+                  .max(20),
+                armor: z.boolean().optional(),
+                fixedDc: integer.optional(),
+                failure: label.optional(),
+                naturalOne: label.optional()
+              })
+              .strict()
+          )
+          .optional(),
         skillAbilities: z.record(label, z.enum(dccAbilities)),
         pairedSpells: z.tuple([label, label]),
         dependentSpell: label,
@@ -243,6 +457,14 @@ export const dccAdvancementSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
+    for (const cls of data.play?.checks.skillClasses ?? []) {
+      if (!Object.hasOwn(data.classes, cls))
+        ctx.addIssue({
+          code: "custom",
+          path: ["play", "checks", "skillClasses"],
+          message: "Unknown skill class: " + cls
+        });
+    }
     if (data.combat) {
       const tables = data.combat.tables;
       const references = [
