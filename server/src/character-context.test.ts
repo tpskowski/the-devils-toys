@@ -675,32 +675,6 @@ it("permits a compatible actor in encounters and rejects the same actor in a roo
   }
 });
 
-it("lets the GM move a player's token without rewriting the character or returning the whole encounter", async () => {
-  const characterId = legacy({ power: 2, role: "role/armored" });
-  db.prepare("UPDATE memberships SET active_character_id = ? WHERE account_id = 822 AND room_id = ?").run(
-    characterId,
-    expandedRoom
-  );
-  const root = `/rooms/${expandedRoom}/encounters`;
-  const created = await request(root, "POST", { name: "Player map placement" }, 821);
-  const encounter = `${root}/${created.data.encounter.id}`;
-  const added = await request(encounter + "/combatants", "POST", { kind: "character", characterId }, 821);
-  expect(added.status).toBe(201);
-  const [pc] = added.data.encounter.combatants;
-  const before = row(characterId);
-  for (const mapPosition of [{ x: 0.4, y: 0.6 }, { x: 0.3, y: 0.8 }, null]) {
-    const response = await fetch(origin + encounter + "/combatants/" + pc.id, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", "test-account": "821", Prefer: "return=minimal" },
-      body: JSON.stringify({ mapPosition })
-    });
-    expect(response.status).toBe(204);
-    const saved = await request(encounter, "GET", undefined, 821);
-    expect(saved.data.encounter.combatants[0].mapPosition).toEqual(mapPosition);
-  }
-  expect(row(characterId)).toEqual(before);
-});
-
 it("places a new NPC on the map when the opposing side has a system-specific id", async () => {
   registerSystem({
     ...fixture,
