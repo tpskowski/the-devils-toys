@@ -32,24 +32,14 @@ pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> 
             "Only the room GM can create an unassigned character.",
         ));
     }
-    let initial = if data["coreHero"].is_object() {
-        let mut response = g.invoke(
-            "startingSheet",
-            &json!({"room":g.room(),"context":{"system":world.def["id"],"role":role},"data":data}),
-        )?;
-        if let Some(error) = response["error"].as_str() {
-            return Err(reject(
-                response["status"].as_u64().unwrap_or(400) as u16,
-                error,
-            ));
-        }
-        response["sheet"].take()
-    } else if data["dccFunnel"] == true
+    let initial = if data["dccFunnel"] == true
         || ["dccManual", "dccAlignment", "dccBuildLevel"]
             .iter()
             .any(|k| data.get(k).is_some())
     {
         funnel::start(g, world, role, &data)?
+    } else if data["coreHero"].is_object() {
+        core::new_sheet(g, world, &data)?
     } else {
         data["sheet"].clone()
     };

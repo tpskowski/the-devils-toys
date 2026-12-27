@@ -10,7 +10,7 @@ mod ownership;
 mod read;
 mod save;
 pub(super) use context::World;
-pub(super) use save::update;
+pub(super) use save::{clear_incompatible, update};
 
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()

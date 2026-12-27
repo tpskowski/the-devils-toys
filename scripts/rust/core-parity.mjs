@@ -1,0 +1,167 @@
+import { compareRule, end, summary, inputs } from "./rule-comparisons.mjs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { choices } from "./core-choices.mjs";
+import * as api from "../../shared/src/index.ts";
+const check = (op, args, fn) => compareRule("core." + op, args, fn);
+const read = async (root, file) => JSON.parse(await readFile(path.join(root, file), "utf8"));
+function weapons(def, sheet, catalogue) {
+  const layout = def.lists.find((l) => l.key === "inventory");
+  return sheet.inventory.slice(0, layout?.slots.length ?? 0).flatMap((label, index) => {
+    if (!label?.trim()) return [];
+    const detail = api.slotWeapon(sheet, "inventory", index);
+    const item =
+      catalogue.find((v) => v.label === label) ??
+      catalogue.find((v) => v.name.toLowerCase() === label.trim().toLowerCase());
+    const weapon = item ? api.mergeWeaponDetail(item, detail) : api.slotIsWeapon(label, detail, layout);
+    const shooting = api.coreShootingTraits(label, weapon, item);
+    if (!shooting) return [];
+    const { startingShots, ...traits } = shooting;
+    return [
+      {
+        index,
+        label,
+        ...traits,
+        bulky: traits.bulky || !!item?.bulky,
+        ammo: api.coreWeaponAmmo(detail, traits.singleShot, startingShots)
+      }
+    ];
+  });
+}
+async function run(root) {
+  const system = await read(root, "system.json"),
+    d = system.coreHeroCreation;
+  if (!d) return;
+  const def = system.characterSheet;
+  const items = (await read(root, "items.json")).lists.inventory ?? [];
+  for (const item of items)
+    await check("shooting", [item.label, item, item], () => api.coreShootingTraits(item.label, item, item));
+  const size = def.lists.find((l) => l.key === "inventory").slots.length;
+  for (let i = 0; i < items.length; i += size) {
+    const list = items.slice(i, i + size);
+    for (const mode of ["label", "name", "custom"]) {
+      const sheet = { inventory: list.map((v) => (mode === "name" ? v.name.toUpperCase() : v.label)) };
+      if (mode === "custom")
+        sheet.inventoryWeapons = list.map((_, j) =>
+          j % 2
+            ? { traits: ["Accurate", "Jam", "Single Shot"], weapon: true, coreAmmo: { shots: 7 } }
+            : { weapon: false }
+        );
+      await check("weapons", [def, sheet, list], () => weapons(def, sheet, list));
+    }
+  }
+  const available = system.entryCatalogues.find((c) => c.fieldKey === "feats").options;
+  const catalogue = d.feats
+    .map((f) => available.find((v) => v.id === f.catalogueId))
+    .filter(Boolean)
+    .map((f) => ({ catalogueId: f.id, title: f.title, text: f.text }));
+  const start = async (c) => {
+    const role = d.roles.find((v) => v.id === c.role);
+    const names = c.gear.map(({ choice, name }, i) => role?.gear[i]?.choices[choice]?.label ?? name);
+    const filtered = items.filter((v) => names.some((n) => n === v.label || n?.toLowerCase() === v.name.toLowerCase()));
+    return check("start", [d, c, def, filtered], () =>
+      api.coreStartingSheet(
+        d,
+        c,
+        (inventory) =>
+          new Set(
+            weapons(def, { inventory }, filtered)
+              .filter((w) => !w.singleShot)
+              .map((w) => w.index)
+          )
+      )
+    );
+  };
+  let i = 0;
+  for (const c of choices(d)) {
+    await check("scores", [d, c], () => api.coreStartingScores(d, c.role, c.trope, c.tropeAttribute));
+    const sheet = await start(c);
+    if (!sheet) throw new Error("Generated allocation was invalid at " + i);
+    if (i % 6 === 0) {
+      await check("resources", [def, sheet], () => api.coreResourceCounts(def, sheet));
+      const sheet2 = { ...sheet, advancements: i % 4 };
+      const feat = catalogue.find(
+        (f) => f.catalogueId !== d.youngFeat && !sheet.feats.some((v) => v.catalogueId === f.catalogueId)
+      ).catalogueId;
+      const skills = d.skills
+        .map((f) => f.key)
+        .filter((k) => sheet[k] < 3)
+        .slice(0, 2);
+      const swap = { index: 0, expected: sheet.feats[0].catalogueId, feat };
+      for (const [milestone, choice, s] of [
+        ["turning-point", { type: "advance", skills, feat }, sheet2],
+        ["showdown", { type: "refine", remove: [], add: [], swap }, { ...sheet, advancements: 3 }],
+        [
+          "between-campaigns",
+          { type: "campaign-change", identity: { field: "role", value: d.roles[0].id }, swap },
+          sheet2
+        ],
+        [
+          "showdown",
+          { type: "refine", remove: [], add: [], swap: { ...swap, expected: "outdated" } },
+          { ...sheet, advancements: 3 }
+        ]
+      ]) {
+        const args = [d, s, milestone, choice, catalogue.filter((f) => f.catalogueId === feat)];
+        await check("advance", args, () => api.coreAdvancementChange(...args));
+      }
+    }
+    if (i % 15 === 0)
+      for (const bad of [
+        { role: "missing" },
+        { freeSkills: ["missing", "missing"] },
+        { roleFeats: [] },
+        { tropeFeat: "missing" },
+        { gear: [{ choice: 99 }] },
+        { tropeAttribute: "missing" }
+      ])
+        await start({ ...c, ...bad });
+    i++;
+  }
+  await check("conditions", [def], () => api.coreConditionFields(def));
+}
+try {
+  for (const root of inputs) await run(root);
+  for (const feat of [
+    "cash-flow",
+    "always-prepared",
+    "ill-make-a-phone-call",
+    "full-throttle",
+    "combo",
+    "punch-reload"
+  ]) {
+    for (const v of [
+      null,
+      "I’ll MAKE a phone call",
+      "Full Throttle!",
+      "id/core/feat/" + feat,
+      { title: "Cash flow" },
+      { title: "Combo", catalogueId: "other" }
+    ]) {
+      const sheet = { feats: [v] };
+      await check("feat", [sheet, feat], () => api.hasCoreHeroFeat(sheet, feat));
+    }
+  }
+  for (const range of [
+    "Melee +1G Close X Medium −3 Long +0",
+    "melee 0 g close x",
+    "Medium 11G",
+    "Melee +0 Long 2 G",
+    "Close +2G",
+    "Unspecified"
+  ]) {
+    for (const traits of [
+      [],
+      ["single shot"],
+      ["Short Range", "Accurate", "Two-handed"],
+      ["rapid fire", "Bulky", "Precision Shot", "Explosive"]
+    ]) {
+      const w = { weapon: true, traits, range };
+      const label = "Example";
+      await check("shooting", [label, w], () => api.coreShootingTraits(label, w));
+    }
+  }
+} finally {
+  end();
+}
+await summary("Core creation, advancement, gear and resources");

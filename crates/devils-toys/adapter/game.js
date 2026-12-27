@@ -90,7 +90,7 @@ globalThis.readRollInput = (input) => {
     result.success ? { data: result.data } : { error: result.error.issues[0]?.message ?? "Invalid request." }
   );
 };
-import { newCharacterInput, prepareCharacterSheet } from "../../../server/src/characters.js";
+import { newCharacterInput } from "../../../server/src/characters.js";
 import { linkedCharacterInput } from "../../../server/src/character-link-routes.js";
 import { creationRollSchema, creationChangeSchema, finishCreationSchema } from "../../../server/src/characters.js";
 globalThis.readCreation = ({ action, body }) => {
@@ -122,7 +122,6 @@ globalThis.readNewCharacter = ({ body, link }) => {
         }
   );
 };
-globalThis.startingSheet = ({ room, context, data }) => JSON.stringify(prepareCharacterSheet(room, context, data));
 
 import { editCharacterInput, manualCharacterInput } from "../../../server/src/characters.js";
 import { z } from "zod";
@@ -154,7 +153,13 @@ import {
 } from "../../../server/src/group.js";
 import { planBInput, savedCampaign } from "../../../server/src/core-plan-b.js";
 import { coreSupportingInput, supportingSchema } from "../../../server/src/core-supporting.js";
+import { advancementSchema, milestoneSchema } from "../../../server/src/core-advancement.js";
+import { coreFeatInput, stateSchema as coreFeatState } from "../../../server/src/core-hero-feats.js";
 const coreSchemas = {
+  feats: coreFeatInput,
+  featState: coreFeatState,
+  advancement: advancementSchema,
+  milestone: milestoneSchema,
   plan: planBInput,
   ledger: z.array(savedCampaign),
   supporting: coreSupportingInput,

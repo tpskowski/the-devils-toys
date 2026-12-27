@@ -5,7 +5,10 @@ use characters::World;
 use devils_rules::composition::sheets::fields;
 use devils_rules::core as rules;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
+mod feats;
 mod heat;
+mod progression;
+pub(super) use progression::new_sheet;
 mod meter;
 pub(super) mod plan;
 mod roulette;
@@ -20,7 +23,10 @@ pub(super) fn supports(path: &str) -> bool {
             | "/api/rooms/:roomId/characters/:characterId/back-from-the-dead"
             | "/api/rooms/:roomId/roulette"
             | "/api/rooms/:roomId/roulette/:checkId"
+            | "/api/rooms/:roomId/characters/:characterId/advancement/grant"
+            | "/api/rooms/:roomId/characters/:characterId/advancement"
             | "/api/rooms/:roomId/group/core-heat"
+            | "/api/rooms/:roomId/group/core-feats"
             | "/api/rooms/:roomId/group/core-supporting"
             | "/api/rooms/:roomId/group/core-recovery"
             | "/api/rooms/:roomId/group/core-plan-b"
@@ -34,6 +40,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         "roulette" => roulette::list_pending(g),
         ":checkId" => roulette::resolve(g),
         "core-heat" => heat::apply(g),
+        "core-feats" => feats::handle(g),
+        "advancement" => progression::advance(g),
+        "grant" => progression::grant(g),
         "core-supporting" => supporting::handle(g),
         "core-recovery" => supporting::recover(g),
         "core-plan-b" => plan::handle(g),
@@ -108,13 +117,14 @@ impl Hero {
             && self.core()
             && self.uses("end-of-hero", "death-roulette")
     }
-    fn save(&self, g: &Game) -> Result<()> {
+    fn save(&mut self, g: &Game) -> Result<()> {
         let changed=g.db.execute("UPDATE characters SET sheet_json=?, updated_at=strftime('%Y-%m-%d %H:%M:%f','now') WHERE id=? AND sheet_json=? AND owner_account_id IS ?",params![self.sheet.to_string(),self.id(),self.row["sheet_json"].as_str(),self.row["owner_account_id"].as_i64()])?;
         if changed == 0 {
             return Err(conflict(
                 "The Hero’s sheet changed. Review it and try again.",
             ));
         }
+        self.row["sheet_json"] = json!(self.sheet.to_string());
         Ok(())
     }
 }

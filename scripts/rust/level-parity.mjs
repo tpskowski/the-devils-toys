@@ -2,7 +2,7 @@
 // deliberately emits only indexes and public field names, never book content.
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { inputs, check, end, summary } from "./dcc-comparisons.mjs";
+import { inputs, check, end, summary } from "./rule-comparisons.mjs";
 import { advanceDcc } from "../../server/src/dcc-level.ts";
 import { manualDccBuild } from "../../server/src/dcc-manual-build.ts";
 import { dccLuckyWeaponTypes, dccSpellEntries, spellSettings } from "../../shared/src/index.ts";

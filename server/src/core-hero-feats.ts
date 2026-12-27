@@ -18,7 +18,7 @@ const request = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("favor"), detail: description, contact }).strict(),
   z.object({ kind: z.literal("ride"), detail: description, contact }).strict()
 ]);
-const stateSchema = z.object({
+export const stateSchema = z.object({
   sessionKeys: z.array(z.string()),
   session: z.object({ name: z.string(), grants: z.array(z.object({ hero: z.string(), cash: z.number() })) }).optional(),
   contacts: z.array(z.object({ id: z.string().uuid(), heroId: id, hero: z.string(), request }))

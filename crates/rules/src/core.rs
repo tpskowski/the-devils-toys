@@ -3,7 +3,10 @@
 use crate::composition::sheets::fields;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
+pub mod advancement;
+pub mod equipment;
 pub mod heat;
+pub mod hero;
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
@@ -55,6 +58,19 @@ pub fn party_member(rules: &Value, sheet: &Value) -> bool {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     ensure!(args.is_array(), "Expected arguments");
     Ok(match op {
+        "core.scores" => hero::scores(&args[0], &args[1]),
+        "core.start" => hero::start(&args[0], &args[1], &args[2], &args[3])?,
+        "core.feat" => json!(hero::has(&args[0], text(&args[1]))),
+        "core.advance" => {
+            advancement::change(&args[0], &args[1], text(&args[2]), &args[3], &args[4])?
+        }
+        "core.shooting" => equipment::shooting(text(&args[0]), &args[1], &args[2]),
+        "core.weapons" => Value::Array(equipment::weapons(&args[0], &args[1], &args[2])?),
+        "core.stow" => {
+            let mut s = args[1].clone();
+            equipment::stow(&args[0], &mut s, text(&args[2]), list(&args[3]))?;
+            s
+        }
         "core.heat" => heat::status(&args[0], args[1] != false),
         "core.resources" => {
             let mut out = json!({});

@@ -29,13 +29,14 @@ function diff(a, b, i = 0) {
   }
   return "";
 }
-export async function check(op, args, fn) {
+export const check = (op, args, fn) => compareRule("dcc." + op, args, fn);
+export async function compareRule(op, args, fn) {
   const expected = call(fn);
-  child.stdin.write(JSON.stringify(["dcc." + op, args]) + "\n");
+  child.stdin.write(JSON.stringify([op, args]) + "\n");
   const line = await lines.next();
   if (line.done) throw new Error("Rules process stopped early");
   const native = JSON.parse(line.value);
-  const web = wasm ? call(() => JSON.parse(wasm("dcc." + op, JSON.stringify(args)))) : expected;
+  const web = wasm ? call(() => JSON.parse(wasm(op, JSON.stringify(args)))) : expected;
   checks++;
   if (expected.error) errors++;
   if (!isDeepStrictEqual(native, expected) || !isDeepStrictEqual(web, expected)) {

@@ -10,14 +10,14 @@ import { broadcastRoom } from "./realtime.js";
 import { roomSystemConfiguration } from "./system-composition.js";
 import { systemOrThrow } from "./systems.js";
 
-const milestoneSchema = z
+export const milestoneSchema = z
   .object({ milestone: z.enum(CORE_MILESTONES), label: z.string().trim().min(1).max(120) })
   .strict();
 const id = z.string().min(1).max(160);
 const swap = z
   .object({ index: z.number().int().nonnegative(), expected: z.string().min(1).max(4096), feat: id })
   .strict();
-const advancementSchema = z
+export const advancementSchema = z
   .object({
     grantId: z.number().int().positive(),
     choice: z.discriminatedUnion("type", [
