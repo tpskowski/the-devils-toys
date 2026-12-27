@@ -4,6 +4,7 @@ import type { AuthAccount, AuthedRequest } from "./auth.js";
 import { roomRole } from "./auth.js";
 import { all, one } from "./db.js";
 import { roomRules } from "./system-rules.js";
+import { characterWizardOnEntry } from "./systems.js";
 
 /**
  * Who may open a room's configuration, in one place because Room Config is a
@@ -36,6 +37,7 @@ export interface ConfigurableRoom {
   mapNotationEnabled: boolean;
   musicEnabled: boolean;
   wikiEnabled: boolean;
+  characterWizardOnEntry?: boolean;
   /** Where the room stands on its system's optional rules, already resolved. */
   rules: RoomRuleSettings;
   access: RoomConfigAccess;
@@ -52,10 +54,11 @@ interface RoomRow {
   map_notation_enabled: number;
   music_enabled: number;
   wiki_enabled: number;
+  character_wizard_on_entry: number | null;
 }
 
 const roomColumns =
-  "id, name, system, theme, archived, calendar_enabled, map_notation_enabled, music_enabled, wiki_enabled";
+  "id, name, system, theme, archived, calendar_enabled, map_notation_enabled, music_enabled, wiki_enabled, character_wizard_on_entry";
 const prefixedRoomColumns = roomColumns
   .split(", ")
   .map((column) => `r.${column}`)
@@ -72,6 +75,7 @@ function publicRoom(row: RoomRow, access: RoomConfigAccess): ConfigurableRoom {
     mapNotationEnabled: Boolean(row.map_notation_enabled),
     musicEnabled: Boolean(row.music_enabled),
     wikiEnabled: Boolean(row.wiki_enabled),
+    characterWizardOnEntry: characterWizardOnEntry(row.system, row.character_wizard_on_entry),
     rules: roomRules(row.id, row.system),
     access
   };

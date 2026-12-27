@@ -95,6 +95,42 @@ function run(id: string, context: Partial<CreationRunContext> = {}) {
 /* -------------------------------------------------------------------------- */
 
 describe("performing each kind of creation step", () => {
+  it("names only the Leader's accessory without changing the original role offer", () => {
+    const kit: CreationStep = { id: "kit", kind: "grant", label: "Gear", reviewFrom: ["role"], listKey: "gear" };
+    const offer = { text: "Something cool (your choice)", itemId: "boy-problems/something-cool", listKey: "gear" };
+    const context = {
+      system: "boy-problems",
+      sheet: { role: "The Leader" },
+      records: { role: { candidates: [offer] } }
+    };
+    for (const choice of ["Cigar", "Sunglasses", "Lighter", "Disco ball earrings"]) {
+      const result = performCreationStep(kit, { ...context, choice });
+      expect(result.chosen).toBe(choice);
+      expect(result.candidates).toEqual([{ ...offer, label: choice }]);
+    }
+    expect(performCreationStep(kit, context).candidates).toEqual([offer]);
+    expect(() => performCreationStep(kit, { ...context, choice: "  " })).toThrow("accessory");
+    expect(() => performCreationStep(kit, { ...context, sheet: { role: "The Grifter" }, choice: "Cigar" })).toThrow(
+      "pocketknife"
+    );
+  });
+
+  it("limits the Grifter's bonus to one of the two pocketknives", () => {
+    const kit: CreationStep = { id: "kit", kind: "grant", label: "Gear", reviewFrom: ["role"], listKey: "gear" };
+    const offer = { text: "Pocketknife (optional laser)", itemId: "boy-problems/pocketknife", listKey: "gear" };
+    const context = {
+      system: "boy-problems",
+      sheet: { role: "The Grifter" },
+      records: { role: { candidates: [offer] } }
+    };
+    for (const choice of ["Pocketknife", "Laser pocketknife"]) {
+      const result = performCreationStep(kit, { ...context, choice });
+      expect(result.chosen).toBe(choice);
+      expect(result.candidates).toEqual([{ ...offer, label: choice }]);
+    }
+    expect(() => performCreationStep(kit, { ...context, choice: "Lighter" })).toThrow("pocketknife");
+  });
+
   it("rolls scores and leaves them unplaced where the step lets a player rearrange", () => {
     const outcome = run("abilities", { random: faces([6, 6]) });
     expect(outcome.scores).toEqual([

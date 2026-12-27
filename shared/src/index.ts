@@ -81,7 +81,8 @@ export const THEME_IDS = [
   "roanapur-1995",
   "chinese-cigarettes",
   "classic-dungeons",
-  "christmas-town"
+  "christmas-town",
+  "paper"
 ] as const;
 
 export type BuiltinSystemId = (typeof BUILTIN_SYSTEM_IDS)[number];
@@ -136,6 +137,8 @@ export interface RoomSummary {
   wikiEnabled: boolean;
   affectedCharacterCount?: number;
   showOtherRoomCharacters?: boolean;
+  /** Absent when the system has no character wizard. */
+  characterWizardOnEntry?: boolean;
   dice3dEnabled?: boolean;
   /** Default set used when a person follows the room dice theme. */
   dice3dTheme?: import("./dice-3d.js").DiceThemeId | "room";
@@ -202,6 +205,7 @@ export interface RoomConfigRoom {
   mapNotationEnabled: boolean;
   musicEnabled: boolean;
   wikiEnabled: boolean;
+  characterWizardOnEntry?: boolean;
   rules: RoomRuleSettings;
   access: RoomConfigAccess;
   requiresPrivacyScreen?: boolean;
@@ -434,6 +438,7 @@ export interface PrivateRollClearPreview {
 export interface ChatMessage {
   pushReview?: boolean;
   pushSourceId?: number;
+  rollClass?: "crit";
   id: number;
   roomId: number;
   accountId: number;
@@ -1342,6 +1347,8 @@ export interface GameSystem {
   shortName: string;
   glyph: string;
   defaultTheme: ThemeId;
+  /** Invite players without an active character to use the wizard on room entry. */
+  defaultCharacterWizardOnEntry?: boolean;
   tagline: string;
   /** Heading to focus when the dice builder links to this system's rolling rules. */
   rollRulesQuery: string;

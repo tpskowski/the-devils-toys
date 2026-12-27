@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 142 462" fill="white">
+  <defs>
+<g id="H"><path d="M0 0H20V40H79V0H99V100H79V60H20V100H0Z"/></g>
+<g id="E"><path d="M95 0H19Q0 0 0 19V81Q0 100 19 100H95V80H20V60H90V40H20V20H95Z"/></g>
+<g id="I"><path d="M0 0H21V100H0Z"/></g>
+<g id="S"><path d="M96 26V19Q96 0 77 0H19Q0 0 0 19V29Q0 40 13 47L76 78V80H20V72H0V81Q0 100 19 100H77Q96 100 96 81V70Q96 60 83 53L20 22V20H76V26Z"/></g>
+<g id="T"><path d="M0 0H99V20H60V100H39V20H0Z"/></g>
+  </defs>
+  <g transform="translate(4,454) rotate(-90)">
+    <use href="#H" x="0"/><use href="#E" x="104"/><use href="#I" x="204"/><use href="#S" x="230"/><use href="#T" x="331"/>
+    <path d="M57 122H381" stroke="white" opacity=".8"/>
+    <g font-family="monospace" font-weight="bold" letter-spacing="3" font-size="14">
+      <text y="127">NYC</text>
+      <text x="396" y="127">2046</text>
+    </g>
+  </g>
+</svg>

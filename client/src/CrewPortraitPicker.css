@@ -1,0 +1,167 @@
+.crew-gallery {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(948px, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  border: 1.5px solid;
+  background: var(--crew-base);
+  color: var(--crew-ink);
+  color-scheme: light;
+  padding: 0;
+  box-shadow: 5px 6px var(--crew-ink);
+  overscroll-behavior: contain;
+}
+.crew-gallery[open] {
+  display: flex;
+  flex-direction: column;
+}
+.crew-gallery::backdrop {
+  background: #1d0b34b8;
+  backdrop-filter: blur(5px);
+}
+.crew-gallery > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background:
+    url("./assets/paper-orbits.svg") no-repeat 87% center / 28% auto,
+    var(--crew-wash);
+  background-blend-mode: normal, overlay, normal, normal, normal;
+  padding: 16px 24px;
+  border-bottom: 1.5px solid;
+}
+.crew-gallery header span {
+  display: inline-block;
+  font: var(--crew-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.crew-gallery h2 {
+  margin: 3px 0 0;
+  color: inherit;
+  font: var(--crew-type);
+  font-size: clamp(21px, 3vw, 29px);
+  letter-spacing: -0.04em;
+}
+.crew-gallery > header button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 38px;
+  height: 38px;
+  color: var(--crew-ink);
+  background: var(--crew-base);
+  border: 1.5px solid;
+  border-radius: 50%;
+}
+.crew-gallery > header button:hover {
+  background: #ffc8dc;
+}
+.crew-gallery > p {
+  margin: 0;
+  padding: 10px 20px;
+  background: #ffcbde;
+}
+.crew-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+  padding: 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.crew-gallery .crew-gallery-grid button {
+  position: relative;
+  padding: 0;
+  border: 1.5px solid;
+  background: #fffef8;
+  font: var(--crew-type);
+  font-size: 12px;
+  border-radius: 5px;
+  color: var(--crew-ink);
+}
+.crew-gallery-grid button img {
+  width: 100%;
+  height: auto;
+  display: block;
+  aspect-ratio: 1;
+  border-bottom: 1px solid;
+  border-radius: 4px 4px 0 0;
+}
+.crew-gallery-grid button span {
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  padding: 4px;
+}
+.crew-gallery .crew-gallery-grid button:hover:enabled {
+  box-shadow: 3px 3px currentColor;
+}
+.crew-gallery .crew-gallery-grid button[aria-pressed="true"] {
+  background: #ffe2ec;
+  box-shadow: 3px 3px var(--crew-pink);
+  border-color: var(--crew-pink);
+  outline: 2px solid var(--crew-pink);
+  outline-offset: 1px;
+}
+.crew-gallery .crew-gallery-grid button:focus-visible,
+.crew-gallery header button:focus-visible {
+  outline: 3px solid #893ad0;
+  outline-offset: 3px;
+}
+.crew-gallery-grid button svg {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 24px;
+  height: 24px;
+  color: white;
+  background: var(--crew-pink);
+  border-radius: 50%;
+  padding: 3px;
+  border: 1.5px solid;
+}
+@media (max-width: 820px) {
+  .crew-gallery-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 655px) {
+  .crew-gallery-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
+  }
+  .crew-gallery > header {
+    padding: 12px 14px;
+  }
+}
+@media (max-width: 505px) {
+  .crew-gallery-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .crew-gallery .crew-gallery-grid button {
+    font-size: 11px;
+  }
+  .crew-gallery-grid button span {
+    min-height: 36px;
+  }
+  .crew-gallery > header {
+    background-size: 0, auto, auto, auto, auto;
+  }
+  .crew-gallery header span {
+    font-size: 10px;
+    letter-spacing: 0.05em;
+  }
+}
+@media (max-height: 480px) {
+  .crew-gallery > header {
+    padding: 6px 14px;
+  }
+  .crew-gallery header span {
+    display: none;
+  }
+}

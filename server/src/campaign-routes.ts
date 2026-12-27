@@ -10,7 +10,7 @@ import type { AuthedRequest } from "./auth.js";
 import { requireAuth } from "./auth.js";
 import { config } from "./config.js";
 import { all, db } from "./db.js";
-import { hasSystem, systemOrThrow } from "./systems.js";
+import { characterWizardOnEntry, hasSystem, systemOrThrow } from "./systems.js";
 import { isSystemOffered } from "./system-registry.js";
 import { logger } from "./logger.js";
 import { ANY_SYSTEM, type Campaign } from "./campaign-bundles.js";
@@ -361,6 +361,7 @@ campaignRouter.post(
           calendarEnabled: Boolean(campaign.calendar),
           mapNotationEnabled: Boolean(campaign.room.mapNotationEnabled),
           musicEnabled: Boolean(campaign.room.musicEnabled),
+          characterWizardOnEntry: characterWizardOnEntry(system, campaign.room.characterWizardOnEntry),
           dice3dEnabled: campaign.room.dice3dEnabled ?? true,
           dice3dTheme: campaign.room.dice3dTheme ?? "room"
         },

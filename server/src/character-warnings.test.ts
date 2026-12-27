@@ -4,6 +4,18 @@ import { evaluateCharacterWarnings, type CharacterWarningRule } from "@devils-to
 const check = (rules: CharacterWarningRule[], sheet: Record<string, unknown>) =>
   evaluateCharacterWarnings(rules, sheet);
 
+it("limits the spent Auto-Hack warning to Boy Problems Hackers without erasing the flag", () => {
+  const rules: CharacterWarningRule[] = [
+    { kind: "flag", key: "autoHackSpent", equals: true, message: "Auto-Hack" },
+    { kind: "flag", key: "taserSpent", equals: true, message: "Taser" }
+  ];
+  const sheet = { role: "The Driver", autoHackSpent: true, taserSpent: true };
+  expect(evaluateCharacterWarnings(rules, sheet, "boy-problems")).toEqual(["Taser"]);
+  expect(evaluateCharacterWarnings(rules, sheet, "toybox")).toEqual(["Auto-Hack", "Taser"]);
+  sheet.role = "The Hacker";
+  expect(evaluateCharacterWarnings(rules, sheet, "boy-problems")).toEqual(["Auto-Hack", "Taser"]);
+});
+
 describe("a blank field", () => {
   const rules: CharacterWarningRule[] = [
     { kind: "range", key: "score", min: 3, max: 18, message: "out of range" },

@@ -1,5 +1,11 @@
 # Changelog
 
+- GMs can offer the character wizard to players who enter a room without an active character. Each game system can set the default. Boy Problems opens with **Join the crew**.
+
+- Closing a character wizard offers **Keep draft**, **Discard draft** and **Continue editing**. You can resume an interrupted character from its sheet. Builders that have yet to create a sheet keep their answers in the same browser.
+
+- **Paper** brings grainy gradients, warm white panels and a rooftop gallery to the tabletop. Choose the matching **Play** dice with Paper or on their own, including percentile and uncommon dice.
+
 - **Management → Themes** lets admins preview and install room designs, dice sets, or both from the catalogue, an HTTPS URL or a local file. Alongside JSON palettes, `.devilstheme.zip` packages support scoped styles, local graphics, fonts, dice textures and selectable variants. Personal display settings and `?safeTheme=1` let each browser control custom styling. Designs load on demand and new ZIP installs can be recompiled locally after an upgrade. Safe mode preserves player simulation. Campaign imports and player invitations use protected styling.
 
 - **Room Config → Import** lets GMs import a full campaign ZIP or choose categories and individual entries, including player characters. Partial imports keep the room's books by default. The preview shows linked content, flags matching room items and updates storage estimates as you choose how to handle conflicts.

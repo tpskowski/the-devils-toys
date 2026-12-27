@@ -31,6 +31,10 @@ import {
   creationMarkLimit
 } from "@devils-toys/shared";
 import { api } from "./api";
+import { CrewBuilder, crewSteps } from "./CrewBuilder";
+import { clearWizardDraft, forgetWizardFields, useWizardExit, useWizardField } from "./WizardExit";
+import { syncCrewPortrait } from "./CrewPortraitPicker";
+import { CrewPronouns } from "./CrewPronouns";
 import { InlineMarkdown } from "./InlineMarkdown";
 import { ReadOnlyCharacterSheet, type ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
 import { RulesMarkdown } from "./RulesMarkdown";
@@ -74,6 +78,7 @@ import "./CharacterBuilder.css";
  */
 
 export type BuilderCharacter = ReadOnlyCharacter & {
+  portraitFilename?: string | null;
   creation: CreationDraft | null;
   creationRevision?: string;
   creationIssues?: Record<string, string>;
@@ -259,17 +264,9 @@ function EntryChoices({
   );
 }
 
-export function CharacterBuilder<C extends BuilderCharacter>({
-  roomId,
-  system,
-  character,
-  definition,
-  sheetDefinition,
-  itemCatalogue,
-  rulesMarkdown,
-  onCharacter,
-  onClose
-}: {
+interface BuilderProps<C extends BuilderCharacter> {
+  draftKey: string;
+  onDiscard?: () => Promise<void>;
   roomId: number;
   system: SystemId;
   character: C;
@@ -281,25 +278,60 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   rulesMarkdown: string;
   onCharacter: (character: C) => void;
   onClose: () => void;
-}) {
+}
+
+export function CharacterBuilder<C extends BuilderCharacter>(props: BuilderProps<C>) {
+  const [standard, setStandard] = useWizardField(props.draftKey, "standard", false);
+  const crew = !standard && props.system === "boy-problems" && crewSteps(props.definition);
+  return crew ? (
+    <CrewBuilder {...props} steps={crew} onStandard={() => setStandard(true)} />
+  ) : (
+    <StandardBuilder {...props} />
+  );
+}
+
+function StandardBuilder<C extends BuilderCharacter>({
+  draftKey,
+  onDiscard,
+  roomId,
+  system,
+  character,
+  definition,
+  sheetDefinition,
+  itemCatalogue,
+  rulesMarkdown,
+  onCharacter,
+  onClose
+}: BuilderProps<C>) {
   const [busy, setBusy] = useState(false);
   const escapeRef = useDialogEscape(() => {
-    if (!busy) onClose();
+    if (!busy) requestExit();
   });
   const [error, setError] = useState("");
   /** Narrow screens show one of the two panes at a time; wide ones show both. */
   const [showingSheet, setShowingSheet] = useState(false);
-  const [placing, setPlacing] = useState<Placing>();
-  const [filing, setFiling] = useState<{
-    stepId: string;
-    runs: number;
-    inventory: string[];
-    description: string[];
-    entries: string[];
-  }>();
-  const [typing, setTyping] = useState<{ stepId: string; runs: number; value: string }>();
+  const [placing, setPlacing] = useWizardField<Placing | undefined>(draftKey, "placing", undefined);
+  const [filing, setFiling] = useWizardField<
+    | {
+        stepId: string;
+        runs: number;
+        inventory: string[];
+        description: string[];
+        entries: string[];
+      }
+    | undefined
+  >(draftKey, "filing", undefined);
+  const [typing, setTyping] = useWizardField<{ stepId: string; runs: number; value: string } | undefined>(
+    draftKey,
+    "typing",
+    undefined
+  );
   /** Which of a `choose` roll's tables the player has picked, before the die is thrown. */
-  const [picking, setPicking] = useState<{ stepId: string; table: string }>();
+  const [picking, setPicking] = useWizardField<{ stepId: string; table: string } | undefined>(
+    draftKey,
+    "picking",
+    undefined
+  );
   const [portalHost] = useState<HTMLElement | null>(() =>
     typeof document === "undefined" ? null : (document.querySelector<HTMLElement>("main.workspace") ?? document.body)
   );
@@ -375,7 +407,12 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     setBusy(true);
     setError("");
     try {
-      onCharacter((await work()).character);
+      const updated = (await work()).character;
+      onCharacter(updated);
+      if (system === "boy-problems") {
+        const synced = await syncCrewPortrait(roomId, updated);
+        if (synced !== updated) onCharacter(synced);
+      }
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -408,7 +445,11 @@ export function CharacterBuilder<C extends BuilderCharacter>({
 
   const move = (to: number) => {
     const target = steps[Math.max(0, Math.min(steps.length - 1, to))];
-    return target && change({ stepId: target.step.id });
+    if (!target || target.step.id === step.id) return;
+    return act(async () => {
+      const latest = await savePending(true);
+      return requestChange({ stepId: target.step.id }, latest?.creationRevision);
+    });
   };
 
   function pendingChange() {
@@ -431,15 +472,35 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     return Object.keys(body).length > 1 ? body : undefined;
   }
 
+  async function savePending(onlyEdited = false) {
+    const fields: string[] = [];
+    if (placed) fields.push("placing");
+    if (filed) fields.push("filing");
+    if (typing?.stepId === step.id && typing.runs === runs) fields.push("typing");
+    const pending = pendingChange();
+    if (!pending || (onlyEdited && !fields.length)) return;
+    const result = await requestChange(pending);
+    if (fields.length) forgetWizardFields(draftKey, fields);
+    return result.character;
+  }
+
   function advance(to: number) {
     const target = steps[Math.max(0, Math.min(steps.length - 1, to))];
     if (!target) return;
     return act(async () => {
-      const pending = pendingChange();
-      const latest = pending ? (await requestChange(pending)).character : character;
-      return requestChange({ stepId: target.step.id }, latest.creationRevision);
+      const latest = await savePending();
+      return requestChange({ stepId: target.step.id }, latest?.creationRevision);
     });
   }
+
+  const { requestExit, exitDialog } = useWizardExit({
+    onKeep: async () => {
+      const saved = await savePending(true);
+      if (saved) onCharacter(saved);
+      onClose();
+    },
+    onDiscard
+  });
 
   async function finish(manual = false) {
     if (busy) return;
@@ -462,6 +523,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
         body: definition.guidedFinish ? JSON.stringify({ manual, revision: latest.creationRevision }) : undefined
       });
       onCharacter(result.character);
+      clearWizardDraft(draftKey);
       onClose();
     } catch (cause) {
       setError((cause as Error).message);
@@ -1190,11 +1252,19 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   }
 
   function renderText(textStep: CreationTextStep) {
+    const isCrewPronouns = system === "boy-problems" && textStep.field === "pronouns";
+    const Wrapper = isCrewPronouns ? "div" : "label";
     return (
       <>
-        <label className="cb-text">
+        <Wrapper className="cb-text">
           <span>{labelFor(textStep.field)}</span>
-          {textStep.multiline ? (
+          {isCrewPronouns ? (
+            <CrewPronouns
+              value={typed}
+              disabled={busy}
+              onChange={(value) => setTyping({ stepId: step.id, runs, value })}
+            />
+          ) : textStep.multiline ? (
             <textarea
               value={typed}
               placeholder={textStep.placeholder}
@@ -1209,7 +1279,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
               onChange={(event) => setTyping({ stepId: step.id, runs, value: event.target.value })}
             />
           )}
-        </label>
+        </Wrapper>
         <p className="cb-hint">Next writes this onto the sheet.</p>
       </>
     );
@@ -1261,9 +1331,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => {
-        // Closing loses nothing: the draft is the server's, and the sheet the
-        // wizard opened from offers to carry on with it.
-        if (event.target === event.currentTarget && !busy) onClose();
+        if (event.target === event.currentTarget && !busy) requestExit();
       }}
     >
       <section
@@ -1275,7 +1343,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
         <header>
           <p className="eyebrow">{character.name}</p>
           <h2>{definition.label}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" disabled={busy}>
+          <button type="button" onClick={requestExit} aria-label="Close" disabled={busy}>
             <X />
           </button>
         </header>
@@ -1393,6 +1461,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
           </aside>
         </div>
       </section>
+      {exitDialog}
     </div>,
     portalHost ?? document.body
   );

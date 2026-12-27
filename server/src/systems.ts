@@ -38,6 +38,16 @@ export function findSystem(system: SystemId): GameSystem | undefined {
   return registry.get(system);
 }
 
+/** A null room preference follows the installed system, including after updates.
+ * Preserve the existing invitation in systems with the Core Hero builder. */
+export function characterWizardOnEntry(system: SystemId, override?: boolean | number | null): boolean | undefined {
+  const definition = findSystem(system);
+  if (!definition?.characterCreation && !definition?.coreHeroCreation && !definition?.dccAdvancement) return undefined;
+  return override == null
+    ? (definition.defaultCharacterWizardOnEntry ?? Boolean(definition.coreHeroCreation))
+    : Boolean(override);
+}
+
 /** The definition, or a message naming what was asked for. */
 export function systemOrThrow(system: SystemId): GameSystem {
   const definition = findSystem(system);
@@ -70,7 +80,7 @@ export const systemIdSchema = z.string().refine(
 
 /** The advisory notes a sheet earns under its system's declared rules. */
 export function characterWarningsFor(system: SystemId, sheet: Record<string, unknown>) {
-  return evaluateCharacterWarnings(systemOrThrow(system).warningRules, sheet);
+  return evaluateCharacterWarnings(systemOrThrow(system).warningRules, sheet, system);
 }
 
 export function filterPlayerRules(markdown: string, gmOnlyHeadings: readonly string[]) {

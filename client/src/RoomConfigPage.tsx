@@ -41,6 +41,7 @@ import { RoomConfigPlaylists } from "./RoomConfigPlaylists";
 import { RoomConfigRoster } from "./RoomConfigRoster";
 import { RoomConfigWiki } from "./RoomConfigWiki";
 import { BooksConfiguration } from "./BooksConfiguration";
+import { characterWizardLabel } from "./CharacterWizardToggle";
 import "./room-config.css";
 
 const sectionIcons: Record<RoomConfigSectionId, typeof Images> = {
@@ -227,7 +228,7 @@ export function RoomConfigPage() {
     }
   }
 
-  async function setToggle(toggle: RoomConfigToggle, value: boolean) {
+  async function setToggle(toggle: RoomConfigToggle | "characterWizardOnEntry", value: boolean) {
     if (!config) return;
     setBusy(true);
     setError("");
@@ -370,9 +371,21 @@ export function RoomConfigPage() {
             );
           })}
         </nav>
-        {switchableRules(config.system.optionalRules).length > 0 && (
+        {(config.room.characterWizardOnEntry !== undefined ||
+          switchableRules(config.system.optionalRules).length > 0) && (
           <div className="room-config-rules">
             <p className="room-config-rules-heading">{config.system.name} options</p>
+            {config.room.characterWizardOnEntry !== undefined && (
+              <label title="Invite players who enter without an active character.">
+                <input
+                  type="checkbox"
+                  checked={config.room.characterWizardOnEntry}
+                  disabled={busy}
+                  onChange={(event) => setToggle("characterWizardOnEntry", event.target.checked)}
+                />
+                <span>{characterWizardLabel}</span>
+              </label>
+            )}
             {switchableRules(config.system.optionalRules).map((rule) => (
               <label key={rule.id} title={rule.hint}>
                 <input

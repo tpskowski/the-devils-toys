@@ -242,4 +242,42 @@ await runSmoke("Character ownership smoke test", async ({ base, request, setup, 
     403
   );
   assert.match(forbiddenActivation.error, /own compatible/i);
+
+  const characters = `/api/rooms/${room.room.id}/characters`;
+  const start = async () => {
+    const { character } = await request(
+      characters,
+      {
+        method: "POST",
+        headers: playerHeaders,
+        body: JSON.stringify({ name: "New character", startCreation: true })
+      },
+      201
+    );
+    assert.equal(character.creation.stepId, "how-it-works");
+    return `${characters}/${character.id}/creation`;
+  };
+  const discard = (path, headers, status, confirm = true) =>
+    request(
+      path,
+      {
+        method: "DELETE",
+        headers,
+        body: JSON.stringify({ discard: confirm })
+      },
+      status
+    );
+  const draft = await start();
+  await discard(draft, playerHeaders, 400, false);
+  await discard(draft, gmHeaders, 403);
+  await discard(draft, playerHeaders, 204);
+  assert.equal((await request(characters, { headers: playerHeaders })).activeCharacterId, null);
+  const finished = await start();
+  assert.notEqual(finished, draft, "a stale discard must never target a replacement draft");
+  await discard(draft, playerHeaders, 404);
+  await request(finished + "/finish", { method: "POST", headers: playerHeaders });
+  await discard(finished, playerHeaders, 409);
+  // Even a stale wizard tab that keeps sending edits cannot authorize deletion.
+  await request(finished, { method: "PATCH", headers: playerHeaders, body: JSON.stringify({ stepId: "name" }) });
+  await discard(finished, playerHeaders, 409);
 });

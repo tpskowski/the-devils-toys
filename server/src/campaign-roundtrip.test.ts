@@ -435,6 +435,20 @@ describe("a room exported and imported again", () => {
 });
 
 describe("a room made out of a campaign", () => {
+  it("round-trips an explicit wizard preference and leaves inherited defaults unset", () => {
+    const roomId = makeRoom("Invitations");
+    const roomSettings = () =>
+      JSON.parse(Buffer.from(unzipSync(exportRoomCampaign(roomId).archive)["room.json"]).toString("utf8"));
+    expect(roomSettings()).not.toHaveProperty("characterWizardOnEntry");
+    db.prepare("UPDATE rooms SET character_wizard_on_entry = 0 WHERE id = ?").run(roomId);
+    expect(roomSettings().characterWizardOnEntry).toBe(false);
+    const destination = makeRoom("Destination");
+    importInto(destination, unzipSync(exportRoomCampaign(roomId).archive));
+    expect(one("SELECT character_wizard_on_entry FROM rooms WHERE id = ?", destination)).toMatchObject({
+      character_wizard_on_entry: 0
+    });
+  });
+
   /**
    * The create-from-bundle path has no room to preview against — everything in a
    * room made this second is new — so it is one act: read the bundle, make the

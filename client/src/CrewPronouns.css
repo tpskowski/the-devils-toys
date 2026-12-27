@@ -1,0 +1,100 @@
+.crew-pronouns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+.crew-pronouns > button[type="button"] {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 42px;
+  padding: 6px 8px;
+  border: 1.5px solid #2b133d;
+  border-radius: 5px;
+  color: #2b133d;
+  background: #fffaf1;
+  box-shadow: 2px 2px #2b133d;
+  font:
+    650 15px Inter,
+    sans-serif;
+  text-transform: none;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.crew-pronouns > button[type="button"][aria-pressed="false"]:hover:enabled {
+  background: #a3f2dc;
+}
+.crew-pronouns > button[type="button"][aria-pressed="true"] {
+  background: #cc0060;
+  color: white;
+}
+.crew-name-editor .crew-pronouns > button {
+  min-height: 34px;
+  font-size: 13px;
+}
+.crew-pronoun-dialog {
+  color-scheme: light;
+  color: var(--crew-ink);
+  background: var(--crew-base);
+  padding: 0;
+  width: min(410px, 92vw);
+  margin: auto;
+  border: 2px solid;
+  box-shadow: 5px 6px var(--crew-ink);
+  font:
+    500 14px/1.5 Inter,
+    sans-serif;
+}
+.crew-pronoun-dialog::backdrop {
+  background: #1d0b349e;
+}
+.crew-pronoun-dialog h2 {
+  font: var(--crew-type);
+  font-size: 20px;
+  margin: 0;
+  padding: 20px;
+  border-bottom: 1px solid;
+  background: var(--crew-wash);
+  background-blend-mode: overlay, normal, normal, normal;
+}
+.crew-pronoun-dialog label {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+}
+.crew-pronoun-dialog input {
+  min-width: 0;
+  background: white;
+  color: inherit;
+  border: 1px solid;
+  padding: 10px;
+  font:
+    500 16px Inter,
+    sans-serif;
+}
+.crew-pronoun-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 0 20px 20px;
+}
+.crew-pronoun-dialog button {
+  background: var(--crew-base);
+  color: var(--crew-ink);
+  font: var(--crew-type);
+  font-size: 13px;
+  padding: 10px 16px;
+  border: 1px solid var(--crew-ink);
+  border-radius: 4px;
+}
+.crew-pronoun-dialog button:last-child {
+  background: var(--crew-pink);
+  color: white;
+  box-shadow: 2px 3px var(--crew-ink);
+}
+.crew-pronoun-dialog button:disabled {
+  opacity: 0.5;
+}

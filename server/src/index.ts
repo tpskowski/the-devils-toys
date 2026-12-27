@@ -129,7 +129,8 @@ import {
 } from "./dice.js";
 import { dice3dRouter, keepDiceOnTray, presentDice, withRoomDice, type DiceContinuation } from "./dice-3d.js";
 import { DicePhysicsError } from "./dice-physics.js";
-import { broadcastCharacterChange, characterRouter, findAccessibleCharacter } from "./characters.js";
+import { broadcastCharacterChange, characterRouter, findAccessibleCharacter, crewRollSource } from "./characters.js";
+import { crewRollHelp, crewRollLabel } from "./crew-roll.js";
 import { roomAdminRouter } from "./room-admin.js";
 import { roomCharacterImpact } from "./character-rooms.js";
 import { createRoom } from "./rooms.js";
@@ -171,7 +172,14 @@ import { helpRouter } from "./help.js";
 import { wikiRouter } from "./wiki.js";
 import { roomAccessRole } from "./room-config-permissions.js";
 import { projectFile } from "./paths.js";
-import { allSystems, findSystem, rulesMarkdown, systemIdSchema, systemOrThrow } from "./systems.js";
+import {
+  allSystems,
+  characterWizardOnEntry,
+  findSystem,
+  rulesMarkdown,
+  systemIdSchema,
+  systemOrThrow
+} from "./systems.js";
 import { roomHasFeature, roomRules, setRoomRules, systemRules } from "./system-rules.js";
 import {
   calendarForRole,
@@ -459,18 +467,27 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     map_notation_enabled: number;
     music_enabled: number;
     show_other_room_characters: number;
+    character_wizard_on_entry: number | null;
     wiki_enabled: number;
   }>(
     // The system's display name comes from the registry rather than from its
     // definition, so a room on a system that is retired — or whose bundle will
     // not load — still says what it is rather than showing a bare id.
     `SELECT r.id, r.name, r.slug, r.system, s.name AS systemName, r.theme, m.role, r.archived, r.calendar_enabled,
-            r.map_notation_enabled, r.music_enabled, r.show_other_room_characters, r.wiki_enabled, r.dice_3d_enabled AS dice3dEnabled, r.dice_3d_theme AS dice3dTheme FROM rooms r
+            r.map_notation_enabled, r.music_enabled, r.show_other_room_characters, r.character_wizard_on_entry, r.wiki_enabled, r.dice_3d_enabled AS dice3dEnabled, r.dice_3d_theme AS dice3dTheme FROM rooms r
      JOIN memberships m ON m.room_id = r.id
      JOIN systems s ON s.id = r.system WHERE m.account_id = ? ORDER BY r.archived, r.name`,
     req.account!.id
   ).map(
-    ({ calendar_enabled, map_notation_enabled, music_enabled, show_other_room_characters, wiki_enabled, ...room }) => ({
+    ({
+      calendar_enabled,
+      map_notation_enabled,
+      music_enabled,
+      show_other_room_characters,
+      character_wizard_on_entry,
+      wiki_enabled,
+      ...room
+    }) => ({
       ...room,
       ...(room.role === "player" && roomRole(req.account!.id, room.id) === "gm"
         ? { role: "gm", assumedAdmin: true }
@@ -481,6 +498,7 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
       mapNotationEnabled: Boolean(map_notation_enabled),
       musicEnabled: Boolean(music_enabled),
       showOtherRoomCharacters: Boolean(show_other_room_characters),
+      characterWizardOnEntry: characterWizardOnEntry(room.system, character_wizard_on_entry),
       wikiEnabled: Boolean(wiki_enabled),
       rules: roomRules(room.id, room.system)
     })
@@ -495,6 +513,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
       name: z.string().trim().min(2).max(80),
       system: systemIdSchema,
       configuration: systemConfigurationSchema.optional(),
+      characterWizardOnEntry: z.boolean().optional(),
       theme: roomThemeSchema.optional()
     }),
     req.body,
@@ -506,6 +525,9 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
   if (!isSystemOffered(body.system))
     return res.status(409).json({ error: `${systemOrThrow(body.system).name} is retired and cannot take new rooms.` });
   const theme = body.theme ?? systemOrThrow(body.system).defaultTheme;
+  const wizard = characterWizardOnEntry(body.system, body.characterWizardOnEntry);
+  if (body.characterWizardOnEntry !== undefined && wizard === undefined)
+    return res.status(400).json({ error: "This system has no character wizard." });
   if (body.configuration) {
     const composition = systemOrThrow(body.system).composition;
     if (!composition) return res.status(400).json({ error: "This system does not offer book configuration." });
@@ -520,6 +542,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     system: body.system,
     theme,
     gmAccountId: req.account!.id,
+    characterWizardOnEntry: body.characterWizardOnEntry,
     configuration: body.configuration
   });
   res.status(201).json({
@@ -536,6 +559,7 @@ app.post("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
       mapNotationEnabled: false,
       musicEnabled: false,
       showOtherRoomCharacters: false,
+      characterWizardOnEntry: wizard,
       wikiEnabled: true,
       dice3dEnabled: true,
       dice3dTheme: "room",
@@ -564,9 +588,10 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     map_notation_enabled: number;
     music_enabled: number;
     show_other_room_characters: number;
+    character_wizard_on_entry: number | null;
     wiki_enabled: number;
   }>(
-    `SELECT id, name, slug, system, theme, archived, calendar_enabled, calendar_json, map_notation_enabled, music_enabled, show_other_room_characters, wiki_enabled, dice_3d_enabled AS dice3dEnabled, dice_3d_theme AS dice3dTheme
+    `SELECT id, name, slug, system, theme, archived, calendar_enabled, calendar_json, map_notation_enabled, music_enabled, show_other_room_characters, character_wizard_on_entry, wiki_enabled, dice_3d_enabled AS dice3dEnabled, dice_3d_theme AS dice3dTheme
      FROM rooms WHERE id = ?`,
     roomId
   )!;
@@ -605,6 +630,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     map_notation_enabled,
     music_enabled,
     show_other_room_characters,
+    character_wizard_on_entry,
     wiki_enabled,
     ...roomFields
   } = room;
@@ -621,6 +647,7 @@ app.get("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
       mapNotationEnabled: Boolean(map_notation_enabled),
       musicEnabled: Boolean(music_enabled),
       showOtherRoomCharacters: Boolean(show_other_room_characters),
+      characterWizardOnEntry: characterWizardOnEntry(room.system, character_wizard_on_entry),
       wikiEnabled: Boolean(wiki_enabled),
       ...(role === "gm" ? { affectedCharacterCount: roomCharacterImpact(roomId) } : {}),
       rules: roomRules(roomId, room.system)
@@ -649,6 +676,7 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
         musicEnabled: z.boolean().optional(),
         expectedCharacterCount: z.number().int().nonnegative().optional(),
         showOtherRoomCharacters: z.boolean().optional(),
+        characterWizardOnEntry: z.boolean().nullable().optional(),
         wikiEnabled: z.boolean().optional(),
         dice3dEnabled: z.boolean().optional(),
         dice3dTheme: roomDiceSchema.optional(),
@@ -663,6 +691,7 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
           value.mapNotationEnabled !== undefined ||
           value.musicEnabled !== undefined ||
           value.showOtherRoomCharacters !== undefined ||
+          value.characterWizardOnEntry !== undefined ||
           value.wikiEnabled !== undefined ||
           value.dice3dEnabled !== undefined ||
           value.dice3dTheme !== undefined ||
@@ -679,6 +708,8 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     music_enabled: number;
   }>("SELECT system, calendar_enabled, map_notation_enabled, music_enabled FROM rooms WHERE id = ?", roomId);
   if (!currentRoom) return res.status(404).json({ error: "Room not found." });
+  if (body.characterWizardOnEntry != null && characterWizardOnEntry(currentRoom.system) === undefined)
+    return res.status(400).json({ error: "This system has no character wizard." });
   if (
     body.archived &&
     body.expectedCharacterCount !== undefined &&
@@ -718,6 +749,11 @@ app.patch("/api/rooms/:roomId", requireAuth, (req: AuthedRequest, res) => {
     broadcastRoom(roomId, { type: "characters-updated" });
     refreshRoomPresence(roomId);
   }
+  if (body.characterWizardOnEntry !== undefined)
+    db.prepare("UPDATE rooms SET character_wizard_on_entry = ? WHERE id = ?").run(
+      body.characterWizardOnEntry === null ? null : Number(body.characterWizardOnEntry),
+      roomId
+    );
   if (body.wikiEnabled !== undefined)
     db.prepare("UPDATE rooms SET wiki_enabled = ? WHERE id = ?").run(body.wikiEnabled ? 1 : 0, roomId);
   if (body.dice3dEnabled !== undefined)
@@ -1338,6 +1374,7 @@ function postRollMessage(
     saveCheck?: RecordedCheck;
     pushSourceId?: number;
     privateRecipientId?: number;
+    rollClass?: ChatMessage["rollClass"];
     broadcast?: boolean;
   }
 ) {
@@ -1359,7 +1396,7 @@ function postRollMessage(
   const text = `${label} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
   const inserted = db
     .prepare(
-      "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json, dcc_cast_json, mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_draft, mercurial_target, mercurial_result_json,save_check_json,push_source_id) VALUES (?, ?, 'roll', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)"
+      "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json, dcc_cast_json, mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_draft, mercurial_target, mercurial_result_json,save_check_json,push_source_id,roll_class) VALUES (?, ?, 'roll', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?)"
     )
     .run(
       roomId,
@@ -1375,10 +1412,11 @@ function postRollMessage(
       options.rollTarget ?? "",
       options.rollResult ? JSON.stringify(options.rollResult) : null,
       options.saveCheck ? JSON.stringify(options.saveCheck) : null,
-      options.pushSourceId ?? null
+      options.pushSourceId ?? null,
+      options.rollClass ?? null
     );
   const row = one<Parameters<typeof publicMessage>[0]>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.roll_class, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = ?`,
     Number(inserted.lastInsertRowid)
   )!;
@@ -2491,6 +2529,8 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   const body = parse(
     z.object({
       expression: z.string().min(1).max(24).optional(),
+      crewCharacterId: z.number().int().positive().optional(),
+      crewApproach: z.enum(["emotions", "swords"]).optional(),
       resultMode: z.enum(["separate", "kh1", "kl1", "dh1", "dl1"]).optional(),
       customDie: z
         .string()
@@ -2671,6 +2711,28 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   );
   if (!body) return;
   const followUp = body.matchingFollowUp;
+  const modes = [body.check, body.attack, body.save, body.matchingPool, followUp];
+  let crew: ReturnType<typeof crewRollSource>;
+  if (body.crewCharacterId !== undefined) {
+    if (
+      body.expression !== "1d6" ||
+      modes.some(Boolean) ||
+      body.resultMode ||
+      body.customDie ||
+      body.count ||
+      body.private ||
+      body.invisible
+    )
+      return res.status(400).json({ error: "A crew sheet roll is one public d6." });
+    crew = crewRollSource(callerId, roomId, body.crewCharacterId);
+    if (!crew) return res.status(403).json({ error: "Choose your own crew member in this room." });
+    if (![2, 3, 4, 5].includes(crew.target))
+      return res.status(400).json({ error: "Choose a personality number before rolling." });
+  }
+  if (modes.filter(Boolean).length > 1 || (body.resultMode && modes.some(Boolean)))
+    return res.status(400).json({ error: "Choose one roll type. Result modes apply only to free rolls." });
+  if (body.resultMode && body.resultMode !== "separate" && !body.customDie)
+    return res.status(400).json({ error: "For standard dice, put keep or drop in the dice expression." });
   const accountId = followUp?.rollerId ?? callerId;
   if (accountId !== callerId && callerRole !== "gm")
     return res.status(403).json({ error: "Only the roller or Director can continue this roll." });
@@ -3486,7 +3548,9 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
                 ? body.check.label
                 : body.attack
                   ? body.attack.label
-                  : rolled.expression;
+                  : crew
+                    ? crewRollLabel(crew.name, body.crewApproach)
+                    : rolled.expression;
   const verifyAim = () => {
     if (followUp || aimWeapon || !encounterAttack || encounterReaction) return;
     const current = coreAimAction(
@@ -3634,7 +3698,10 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   const message = postRollMessage(roomId, accountId, role, rollLabel, rolled, {
     private: hidden,
     invisible,
-    outcomeLabel: opposedLabel ?? saveOutcome?.label ?? checkOutcome?.label,
+    rollClass: crew && rolled.total === crew.target ? "crit" : undefined,
+    outcomeLabel: crew
+      ? crewRollHelp(rolled.total, crew.target, body.crewApproach)
+      : (opposedLabel ?? saveOutcome?.label ?? checkOutcome?.label),
     saveCheck: recordedCheck
   });
   if (hidden && accountId !== callerId) sendToRoomAccount(roomId, accountId, { type: "message", message });

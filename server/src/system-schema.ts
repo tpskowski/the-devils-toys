@@ -1261,6 +1261,7 @@ export const gameSystemSchema = z
     defaultTheme: z
       .enum([...THEME_IDS, ...retiredThemes.keys()])
       .transform((id) => activeTheme.parse(retiredThemes.get(id) ?? id)),
+    defaultCharacterWizardOnEntry: z.boolean().optional(),
     tagline: z.string(),
     rollRulesQuery: z.string(),
     sounds: z

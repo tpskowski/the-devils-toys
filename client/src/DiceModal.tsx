@@ -1486,7 +1486,7 @@ export function DiceModal({
       triggerLabel="Dice settings"
       value={preferences.theme === "custom" ? undefined : preferences.theme}
       roomTheme={theme}
-      texturesSupported={supportsDiceTextures(presentation)}
+      presentation={presentation}
       saving={savingDiceTheme}
       onChange={async (theme) => {
         if (savingDiceTheme || preferences.theme === theme) return;

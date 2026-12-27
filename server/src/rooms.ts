@@ -27,6 +27,7 @@ import { availableRoomSlug } from "./room-slug.js";
 
 /** A room's GM chair is a membership, so handing it over rewrites memberships. */
 export interface RoomCreation {
+  characterWizardOnEntry?: boolean;
   configuration?: SystemConfiguration;
   name: string;
   system: SystemId;
@@ -40,7 +41,14 @@ export interface RoomCreation {
  * through. One transaction, because a room missing any of the three is not a
  * half-made room — it is a broken one.
  */
-export function createRoom({ name, system, theme, gmAccountId, configuration }: RoomCreation): number {
+export function createRoom({
+  name,
+  system,
+  theme,
+  gmAccountId,
+  configuration,
+  characterWizardOnEntry
+}: RoomCreation): number {
   const composition = systemOrThrow(system).composition;
   if (configuration && !composition) throw new Error("This system does not offer book configuration.");
   const resolved = composition ? resolveSystemConfiguration(composition, configuration) : undefined;
@@ -49,8 +57,17 @@ export function createRoom({ name, system, theme, gmAccountId, configuration }: 
   try {
     const roomId = Number(
       db
-        .prepare("INSERT INTO rooms (name, slug, system, theme, created_by, dice_3d_enabled) VALUES (?, ?, ?, ?, ?, 1)")
-        .run(name, availableRoomSlug(db, name), system, theme, gmAccountId).lastInsertRowid
+        .prepare(
+          "INSERT INTO rooms (name, slug, system, theme, created_by, dice_3d_enabled, character_wizard_on_entry) VALUES (?, ?, ?, ?, ?, 1, ?)"
+        )
+        .run(
+          name,
+          availableRoomSlug(db, name),
+          system,
+          theme,
+          gmAccountId,
+          characterWizardOnEntry == null ? null : Number(characterWizardOnEntry)
+        ).lastInsertRowid
     );
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'gm')").run(roomId, gmAccountId);
     db.prepare("INSERT INTO room_state (room_id) VALUES (?)").run(roomId);
