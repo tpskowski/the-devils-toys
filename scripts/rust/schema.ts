@@ -1,4 +1,5 @@
 import { renderSystemJsonSchema } from "../../server/src/system-schema-json.js";
+import { compileContracts } from "./inputs.js";
 import * as eggs from "../../server/src/easter-egg-messages.js";
 import * as schema from "../../server/src/schema-sql.js";
 import { retiredThemes, retiredDiceThemes } from "../../server/src/retired-themes.js";
@@ -27,6 +28,7 @@ import {
 // Only immutable schema inputs are exported. Keep the DB-opening module out
 // of the build, even if a developer sets DEVILS_TOYS_DATA_DIR.
 export const resources = {
+  CONTRACTS: compileContracts(),
   ROOM_MESSAGES: [
     [eggs.CALENDAR_STRICT_TIME_EGG_ID, eggs.CALENDAR_STRICT_TIME_EGG_MESSAGE],
     [eggs.MAP_NOTATION_ROAD_EGG_ID, eggs.MAP_NOTATION_ROAD_EGG_MESSAGE]

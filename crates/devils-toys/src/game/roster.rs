@@ -39,7 +39,7 @@ pub(crate) fn members(
     room: i64,
     presence: bool,
 ) -> Result<Value> {
-    let db = engine.host.borrow().store.connection();
+    let db = &engine.db;
     let mut stmt=db.prepare_cached("SELECT m.account_id,a.username,m.active_character_id,c.name,m.role,a.is_admin
         FROM memberships m JOIN accounts a ON a.id=m.account_id LEFT JOIN characters c ON c.id=m.active_character_id
         WHERE m.room_id=? ORDER BY m.role,a.username")?;
@@ -56,9 +56,9 @@ pub(crate) fn members(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let ids = rows.iter().filter_map(|s| s.character).collect::<Vec<_>>();
-    let admitted = characters::admitted(&db, registry, room, &ids)?;
-    let host = engine.host.borrow();
-    let online = host.online.get(&room);
+    let admitted = characters::admitted(db, registry, room, &ids)?;
+    let users = engine.online.borrow();
+    let online = users.get(&room);
     Ok(Value::Array(rows.into_iter().map(|seat|{
         let active=seat.character.filter(|id|admitted.contains(id));
         let display=display(&seat.name,active.and(seat.label.as_deref()));

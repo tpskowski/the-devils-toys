@@ -122,10 +122,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if g.resource().ends_with("/hp-roll") {
         return hp(g, &pc);
     }
-    let body = g.invoke("levelInput", g.body())?;
-    if !body.is_object() {
-        return Err(bad("Invalid level-up choices."));
-    }
+    let body = input::parse("level", g.body()).map_err(|_| bad("Invalid level-up choices."))?;
     let b = &body["choices"];
     let r = pc.rules();
     let class = r["classes"]

@@ -9,10 +9,7 @@ use devils_rules::{
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 
 pub(super) fn patch(g: &mut Game) -> Result<Output> {
-    let mut parsed = g.invoke("readEdit", g.body())?;
-    if let Some(e) = parsed["error"].as_str() {
-        return Err(bad(e));
-    }
+    let parsed = input::parse("edit", g.body())?;
     let role = g
         .role(g.room())?
         .ok_or_else(|| missing("Character not found."))?;
@@ -22,7 +19,7 @@ pub(super) fn patch(g: &mut Game) -> Result<Output> {
         &world,
         &role,
         g.id("characterId"),
-        parsed["data"].take(),
+        parsed,
         |_| Ok(()),
     )?))
 }

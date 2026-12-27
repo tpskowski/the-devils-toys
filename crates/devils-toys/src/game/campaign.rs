@@ -88,14 +88,10 @@ pub(crate) fn finish(
     data: &Value,
     work: Result<Job>,
 ) -> Result<Output> {
-    let (config, db) = {
-        let host = engine.host.borrow();
-        (host.config.clone(), host.store.connection())
-    };
     api::finish((|| {
         let r = Request {
-            config: &config,
-            db: &db,
+            config: &engine.config,
+            db: &engine.db,
             data,
         };
         let user = r.account()?;

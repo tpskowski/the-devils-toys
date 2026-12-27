@@ -1,4 +1,6 @@
-import { z } from "zod";
+import { groupSheetSchema, groupStateSchema } from "./input/group.js";
+export { groupSheetSchema, groupStateSchema } from "./input/group.js";
+
 import { all, db, one } from "./db.js";
 
 /**
@@ -43,14 +45,6 @@ export interface ObligationRow extends BaseRow {
   amount: string;
   details: string;
 }
-
-export const groupSheetSchema = z.record(z.unknown()).refine((value) => JSON.stringify(value).length <= 100_000, {
-  message: "That sheet is too large."
-});
-
-export const groupStateSchema = z.record(z.unknown()).refine((value) => JSON.stringify(value).length <= 250_000, {
-  message: "Group data is too large."
-});
 
 function parseSheet(json: string | null | undefined) {
   try {

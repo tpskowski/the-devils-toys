@@ -155,7 +155,6 @@ const manifestSchema = z.union([manifestV1Schema, manifestV2Schema]).transform((
 }));
 
 const MAX_SYSTEM_BUNDLE_ENTRIES = 100;
-const MAX_SYSTEM_BUNDLE_BYTES = config.systemUploadLimitMb * 1024 * 1024;
 
 /**
  * Five things in a system are namespaced by its id, and all five move together
@@ -622,6 +621,7 @@ export function systemContentFromFiles(files: Record<string, Uint8Array>, source
  * bundle in memory or an error naming what is wrong with it.
  */
 export function readSystemBundle(archive: Uint8Array): SystemBundle {
+  const MAX_SYSTEM_BUNDLE_BYTES = config.systemUploadLimitMb * 1024 * 1024;
   if (archive.byteLength > MAX_SYSTEM_BUNDLE_BYTES)
     throw new Error("That system bundle is larger than this server accepts.");
   const files = unzipBounded(archive, MAX_SYSTEM_BUNDLE_BYTES, MAX_SYSTEM_BUNDLE_ENTRIES, refuseUnsafeEntries);

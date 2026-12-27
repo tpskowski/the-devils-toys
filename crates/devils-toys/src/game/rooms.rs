@@ -221,8 +221,8 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
     }
     let mut members = roster::members(g.engine, g.registry, id, false)?;
     if g.preview.is_some() {
-        let host = g.engine.host.borrow();
-        let users = host.online.get(&id);
+        let online = g.engine.online.borrow();
+        let users = online.get(&id);
         let mut present = Vec::new();
         for m in members
             .as_array_mut()

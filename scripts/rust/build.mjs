@@ -8,42 +8,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const outdir = path.resolve(process.argv[2]);
 const adapter = path.join(root, "crates/devils-toys/adapter");
 const outputs = {
-  game: "crates/devils-toys/adapter/game.js",
   validators: "crates/devils-toys/adapter/validators.js",
   physics: "crates/devils-toys/adapter/physics.js"
 };
-const shims = new Map(
-  Object.entries({
-    "node:fs": "fs",
-    "node:path": "path",
-    "node:sqlite": "sqlite",
-    "node:crypto": "crypto",
-    "node:async_hooks": "context",
-    "node:http": "server",
-    "node:util": "equality",
-    "node:zlib": "gzip",
-    "cookie-parser": "cookie",
-    express: "router",
-    multer: "upload",
-    bcryptjs: "bcrypt",
-    sharp: "image"
-  })
-);
-const replacements = new Set([
-  "paths",
-  "realtime",
-  "native-campaign",
-  "zip-safety",
-  "zip-memory",
-  "dice-worker",
-  "dice",
-  "download",
-  "system-tar",
-  "logger",
-  "mp3-metadata",
-  "file-digest",
-  "db"
-]);
 const result = await build({
   absWorkingDir: root,
   entryPoints: outputs,
@@ -58,35 +25,48 @@ const result = await build({
   charset: "utf8",
   minifySyntax: true,
   metafile: true,
+  // Only reach pure exports of server modules. Everything else must shake
+  // out completely, including imports of Node and third-party services.
   plugins: [
     {
       name: "native",
       setup(builder) {
         builder.onResolve({ filter: /.*/ }, ({ path: request, importer }) => {
-          if (
-            importer.startsWith(path.join(root, "shared", "src") + path.sep) &&
-            ["./table-csv.js", "./table-markdown.js", "./roll-tables.js", "./character-warnings.js"].includes(request)
-          ) {
-            return { path: path.join(adapter, path.basename(request)) };
-          }
-          const shim = shims.get(request);
-          if (shim) return { path: path.join(adapter, shim + ".js") };
-          if (request === "decode-named-character-reference") {
+          if (request === "decode-named-character-reference")
             return { path: path.join(root, "node_modules", request, "index.js") };
+          if (
+            request === "./paths.js" ||
+            request.startsWith("node:") ||
+            ["sharp", "express", "multer", "bcryptjs", "cookie-parser"].includes(request)
+          ) {
+            return { path: request, external: true, sideEffects: false };
           }
           if (
             importer.startsWith(path.join(root, "server", "src") + path.sep) &&
             request.startsWith("./") &&
-            replacements.has(request.slice(2, -3))
+            request.endsWith(".js")
           ) {
-            return { path: path.join(adapter, path.basename(request)) };
+            if (request === "./dice.js" && path.basename(importer) === "system-install.ts")
+              return { path: path.join(adapter, "dice.js"), sideEffects: false };
+            return { path: path.resolve(path.dirname(importer), request.slice(0, -3) + ".ts"), sideEffects: false };
           }
         });
       }
     }
   ]
 });
-const manifest = Object.keys(result.metafile.inputs).filter((file) => !file.startsWith("node_modules/"));
+for (const [file, output] of Object.entries(result.metafile.outputs)) {
+  if (output.imports.length) throw Error(file + " requires runtime imports: " + JSON.stringify(output.imports));
+}
+const manifest = [
+  ...new Set(
+    Object.values(result.metafile.outputs).flatMap((output) =>
+      Object.entries(output.inputs)
+        .filter(([file, contribution]) => contribution.bytesInOutput > 0 && !file.startsWith("node_modules/"))
+        .map(([file]) => file)
+    )
+  )
+].sort();
 fs.writeFileSync(path.join(outdir, "dependencies.txt"), manifest.join("\n"));
 
 const schemaModule = path.join(outdir, "schema.mjs");

@@ -48,11 +48,16 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         .rsplit('/')
         .next()
         .unwrap_or_default();
-    let mut parsed = g.invoke("readCreation", &json!({"action":action,"body":g.body()}))?;
-    if let Some(e) = parsed["error"].as_str() {
-        return Err(bad(e));
-    }
-    let input = parsed["data"].take();
+    let empty = json!({});
+    let input = input::parse(
+        &format!("creation.{action}"),
+        if g.body().is_null() { &empty } else { g.body() },
+    )
+    .map_err(|e| match action {
+        "roll" => bad("Invalid creation step."),
+        "finish" => bad("Invalid finish request."),
+        _ => e,
+    })?;
     let id = g.id("characterId");
     let access = || missing("Character not found.");
     let role = g.role(g.room())?.ok_or_else(access)?;
@@ -293,7 +298,7 @@ fn perform(
             }
             Ok(result.value)
         } else {
-            devils_rules::dice::parse(expr)?.roll(|n| Ok(bridge::random(n as u64)? as i64))
+            devils_rules::dice::parse(expr)?.roll(|n| Ok(random::random(n as u64)? as i64))
         }
     };
     let mut choose = dice::choices(g);

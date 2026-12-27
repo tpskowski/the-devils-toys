@@ -39,6 +39,7 @@ fn main() {
         "package-lock.json",
         "scripts/rust/build.mjs",
         "scripts/rust/schema.ts",
+        "scripts/rust/inputs.ts",
         "crates/devils-toys/adapter",
         "shared/src",
         "server/src",

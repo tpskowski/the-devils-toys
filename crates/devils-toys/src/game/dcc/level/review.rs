@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 type Rolls = BTreeMap<String, i64>;
 type Mac256 = Hmac<Sha256>;
 static SECRET: LazyLock<Vec<u8>> =
-    LazyLock::new(|| bridge::random_bytes(32).expect("OS random source required"));
+    LazyLock::new(|| random::random_bytes(32).expect("OS random source required"));
 fn invalid(e: anyhow::Error) -> anyhow::Error {
     bad(e.to_string())
 }

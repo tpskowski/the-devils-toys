@@ -25,7 +25,7 @@ fn numeric(v: &Value) -> Option<i64> {
     (n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.).then_some(n as i64)
 }
 fn roll(count: usize, sides: &Value) -> Result<Value> {
-    dice_rules::parse(&format!("{count}d{sides}"))?.roll(|n| Ok(bridge::random(n as u64)? as i64))
+    dice_rules::parse(&format!("{count}d{sides}"))?.roll(|n| Ok(random::random(n as u64)? as i64))
 }
 fn label(def: &Value, key: &str) -> String {
     sheets::fields(def)
@@ -35,11 +35,7 @@ fn label(def: &Value, key: &str) -> String {
         .to_owned()
 }
 fn input(g: &Game, action: &str, error: &str) -> Result<Value> {
-    let parsed = g.invoke("readSheetAction", &json!({"action":action,"body":g.body()}))?;
-    if parsed.is_null() {
-        return Err(bad(error));
-    }
-    Ok(parsed)
+    input::parse(&format!("sheet.{action}"), g.body()).map_err(|_| bad(error))
 }
 pub(super) fn handle(g: &mut Game, world: &World, role: &str, action: &str) -> Result<Output> {
     let id = g.id("characterId");

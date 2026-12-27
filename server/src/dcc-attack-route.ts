@@ -1,3 +1,5 @@
+import { die, damageValue, attackRequest, checkRequest } from "./input/dcc.js";
+export { attackRequest, checkRequest } from "./input/dcc.js";
 import { Router } from "express";
 import { z } from "zod";
 import {
@@ -5,14 +7,12 @@ import {
   equipmentAttack,
   gearLabel,
   dccDeedDie,
-  dccChecks,
   dccInteger,
   dccAbilityModifier,
   thiefSkill,
   thiefResult,
   dccCheckLabel,
   type ThiefRoll,
-  trainingOptions,
   checkProfile,
   prepareDccCheck,
   canMarkDccMiss,
@@ -36,6 +36,7 @@ import {
   weaponProfile,
   type DccAttackRecord
 } from "@devils-toys/shared";
+
 import { requireAuth, roomRole, type AuthedRequest } from "./auth.js";
 import { characterItemsFor } from "./character-items.js";
 import { characterSheet } from "./character-links.js";
@@ -49,35 +50,7 @@ import { broadcastRoom } from "./realtime.js";
 import { systemOrThrow } from "./systems.js";
 
 export const dccAttackRouter = Router();
-const die = z.string().regex(new RegExp(`^(?:[1-9]|1[0-9]|20)?d(?:${DIE_SIDES_PATTERN})(?:[+-]\\d{1,2})?$`, "i"));
-const damageValue = z.union([die, z.string().regex(/^\d{1,3}$/)]);
-export const attackRequest = z.object({
-  itemId: z.string().min(1).max(100).optional(),
-  weapon: z.string().trim().min(1).max(500),
-  sides: z.number().int(),
-  mode: z.enum(["melee", "missile"]),
-  adjustment: z.number().int().min(-100).max(100),
-  damage: damageValue,
-  backstab: z.boolean().default(false),
-  mightyDeed: z
-    .object({
-      name: z.string().trim().min(1).max(160),
-      description: z.string().trim().min(1).max(300).optional()
-    })
-    .strict()
-    .optional(),
-  sameRound: z.boolean().default(false),
-  offhand: z
-    .object({
-      itemId: z.string().min(1).max(100).optional(),
-      weapon: z.string().trim().min(1).max(500),
-      sides: z.number().int(),
-      damage: damageValue
-    })
-    .optional(),
-  closeRange: z.boolean().default(false),
-  ac: z.number().int().min(-100).max(100).optional()
-});
+
 function saveMessage(
   room: number,
   account: number,
@@ -97,15 +70,7 @@ function saveMessage(
   )!;
   return publicMessage(row);
 }
-export const checkRequest = z.object({
-  key: z.enum(dccChecks),
-  actionSides: z.number().int().optional(),
-  twoHanded: z.boolean().optional(),
-  applyArmor: z.boolean().optional(),
-  training: z.enum(trainingOptions).optional(),
-  adjustment: z.number().int().min(-100).max(100).optional(),
-  dc: z.number().int().min(-100).max(100).optional()
-});
+
 dccAttackRouter.post("/rooms/:roomId/characters/:characterId/check", requireAuth, async (req: AuthedRequest, res) => {
   const room = Number(req.params.roomId);
   const account = req.account!.id;

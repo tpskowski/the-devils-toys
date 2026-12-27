@@ -79,7 +79,7 @@ pub(super) fn roll(g: &mut Game) -> Result<Output> {
             "The bullet count changed. Review it before rolling again.",
         ));
     }
-    let roll = bridge::random(n(&check["sides"]) as u64)? as i64 + 1;
+    let roll = random::random(n(&check["sides"]) as u64)? as i64 + 1;
     let passed = roll > before;
     let after = if passed || !roulette {
         max.min(before + 1)

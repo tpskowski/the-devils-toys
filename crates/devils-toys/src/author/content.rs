@@ -216,7 +216,7 @@ impl Content {
     }
     fn from_files(mut files: Files, header: &Value, bundle: bool) -> Result<Self> {
         let release = metadata::parse(header, bundle)?;
-        let mut checker = Registry::default();
+        let checker = Registry::default();
         let system = checker.validate("checkDefinition", &file_json(&files, "system.json")?)?;
         let id = text(&system, "id")?;
         ensure!(

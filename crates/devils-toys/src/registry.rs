@@ -17,7 +17,7 @@ use std::{collections::HashSet, fs, path::PathBuf, sync::LazyLock, time::SystemT
 pub struct Registry {
     pub previews: crate::theme::Cache,
     pub rolls: crate::game::PendingRolls,
-    validators: Option<rquickjs::Context>,
+    validators: std::cell::OnceCell<rquickjs::Context>,
     installed: Vec<System>,
     loaded: bool,
 }
@@ -68,11 +68,11 @@ impl Registry {
     }
     // Lazily load the existing Zod definition validator and CSS compiler only
     // when content requires them. Reusing them preserves their cross-field checks.
-    pub fn validate(&mut self, op: &str, value: &Value) -> Result<Value> {
-        if self.validators.is_none() {
-            self.validators = Some(bridge::validators()?);
+    pub fn validate(&self, op: &str, value: &Value) -> Result<Value> {
+        if self.validators.get().is_none() {
+            let _ = self.validators.set(bridge::validators()?);
         }
-        bridge::invoke(self.validators.as_ref().context("No validator")?, op, value)
+        bridge::invoke(self.validators.get().context("No validator")?, op, value)
     }
     pub fn systems(&mut self, r: &Request<'_>) -> Result<&[System]> {
         // At startup both services load in id order. A running game appends

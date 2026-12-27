@@ -5,7 +5,7 @@ use crate::{
     api::{self, Request, bad, missing, reject},
     app::{App, Output, Task},
     auth::{self, Account},
-    bridge::random_bytes,
+    random::random_bytes,
 };
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};

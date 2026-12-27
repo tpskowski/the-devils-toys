@@ -200,7 +200,7 @@ fn advance(s: &mut Value, b: &Value, heroes: &[Hero]) -> Result<()> {
                 remove(s, "minimumRoll");
                 v
             } else {
-                let v = bridge::random(6)? as i64 + 1;
+                let v = random::random(6)? as i64 + 1;
                 s["minimumRoll"] = json!(v);
                 v
             };

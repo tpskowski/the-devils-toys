@@ -107,11 +107,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if !pc.row["owner_account_id"].is_null() && pc.row["owner_account_id"] != g.user.id {
         return Err(missing("Caster unavailable."));
     }
-    let parsed = g.invoke("magicInput", &json!({"effect":effect,"body":g.body()}))?;
-    if let Some(msg) = parsed["error"].as_str() {
-        return Err(bad(msg));
-    }
-    let b = &parsed["data"];
+    let b = &input::parse(if effect { "mercurial" } else { "cast" }, g.body())?;
     let r = pc.rules();
     let class = &r["classes"][text(&pc.sheet["class"])];
     let arcane = rules::level::arcane(class);

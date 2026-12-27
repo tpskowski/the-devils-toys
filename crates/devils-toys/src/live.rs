@@ -1,8 +1,8 @@
 //! A room socket is either seated or watching. The audience is checked again
 //! on delivery, using the recipient's session (including per-tab elevation).
 use crate::{
+    app::Engine,
     auth::{Account, can_configure, lookup, role},
-    bridge::Engine,
 };
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -127,7 +127,7 @@ impl Hub {
         registry: &crate::registry::Registry,
         room: i64,
     ) -> Result<Value> {
-        engine.host.borrow_mut().online = self.online();
+        *engine.online.borrow_mut() = self.online();
         crate::game::members(engine, registry, room, true)
     }
     fn display(members: &Value, user: i64, default: &str) -> String {
@@ -201,8 +201,7 @@ impl Hub {
             return Ok(());
         };
         let (user, action) = {
-            let host = engine.host.borrow();
-            let db = host.store.main()?;
+            let db = &engine.db;
             if !client.valid(db)? {
                 return Ok(());
             }
@@ -216,9 +215,7 @@ impl Hub {
             };
             if !(0.0..=1.0).contains(&x)
                 || !(0.0..=1.0).contains(&y)
-                || client
-                    .seat(engine.host.borrow().store.main()?, room)?
-                    .is_none()
+                || client.seat(&engine.db, room)?.is_none()
             {
                 return Ok(());
             }
@@ -228,7 +225,7 @@ impl Hub {
             let ping =
                 json!({"id":self.ping,"x":x,"y":y,"username":user.username,"displayName":display});
             return self.publish(
-                engine.host.borrow().store.main()?,
+                &engine.db,
                 &json!({"target":"room","roomId":room,"event":{"type":"scene-ping","ping":ping}}),
             );
         }
@@ -237,8 +234,7 @@ impl Hub {
         };
         let previous = client.state;
         {
-            let host = engine.host.borrow();
-            let db = host.store.main()?;
+            let db = &engine.db;
             if action == "watch" {
                 if !matches!(previous, State::Joined(_))
                     && can_configure(db, &user, room, &client.session)?
@@ -262,16 +258,16 @@ impl Hub {
         self.clients.get_mut(&id).context("Missing client")?.state = State::Joined(room);
         if let State::Joined(old) = previous {
             let members = self.members(engine, registry, old)?;
-            let host = engine.host.borrow();
-            let db = host.store.main()?;
+
+            let db = &engine.db;
             if !self.seated(old, user.id) {
                 self.notice(db, old, (user.id, &user.username), false, &members)?;
             }
             self.presence(db, old, &members)?;
         }
         let members = self.members(engine, registry, room)?;
-        let host = engine.host.borrow();
-        let db = host.store.main()?;
+
+        let db = &engine.db;
         if self.departures.remove(&(room, user.id)).is_none() && first {
             self.notice(db, room, (user.id, &user.username), true, &members)?;
         }
@@ -291,7 +287,7 @@ impl Hub {
         };
         let user = client.user;
         let members = self.members(engine, registry, room)?;
-        self.presence(engine.host.borrow().store.main()?, room, &members)?;
+        self.presence(&engine.db, room, &members)?;
         if self.seated(room, user.id) {
             return Ok(None);
         }
@@ -320,8 +316,8 @@ impl Hub {
         }
         self.departures.remove(&(room, account));
         let members = self.members(engine, registry, room)?;
-        let host = engine.host.borrow();
-        let db = host.store.main()?;
+
+        let db = &engine.db;
         if !self.seated(room, account) && role(db, account, room, "")?.is_some() {
             self.notice(db, room, (account, &name), false, &members)?;
         }

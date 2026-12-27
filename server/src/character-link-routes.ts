@@ -1,26 +1,17 @@
+import { linkedCharacterInput } from "./input/characters.js";
+export { linkedCharacterInput } from "./input/characters.js";
 import express from "express";
-import { z } from "zod";
+
 import { requireAuth, type AuthedRequest } from "./auth.js";
 import { db, one } from "./db.js";
 import { characterLink, characterSheet, missingSharedField } from "./character-links.js";
 import { broadcastCharacterChange, findAccessibleCharacter, publicCharacter, type CharacterRow } from "./characters.js";
 import { characterRules, newRoomCharacterRules } from "./character-context.js";
 import { roomSystemConfiguration } from "./system-composition.js";
-import { characterRuleContextSchema } from "./system-schema.js";
+
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemOrThrow } from "./systems.js";
 
-export const linkedCharacterInput = z
-  .object({
-    modeId: z.string().min(1),
-    name: z.string().trim().min(1).max(80),
-    ruleContext: characterRuleContextSchema.optional(),
-    sheet: z
-      .record(z.unknown())
-      .refine((value) => JSON.stringify(value).length <= 250_000)
-      .default({})
-  })
-  .strict();
 export const characterLinkRouter = express.Router();
 characterLinkRouter.post(
   "/rooms/:roomId/characters/:characterId/linked-character",

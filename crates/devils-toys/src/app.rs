@@ -3,7 +3,6 @@
 //! backpressure before another upload or socket can consume unbounded memory.
 use crate::{
     auth,
-    bridge::Engine,
     config::Config,
     exports::Snapshot,
     live::{Departure, Hub, Sender},
@@ -14,6 +13,27 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
+
+use std::cell::RefCell;
+
+/// The application thread owns its connection for the lifetime of the game.
+/// Queue broadcasts until the request has completed the transaction.
+pub struct Engine {
+    pub config: Config,
+    pub db: rusqlite::Connection,
+    pub events: RefCell<Vec<Value>>,
+    pub online: RefCell<BTreeMap<i64, Vec<i64>>>,
+}
+impl Engine {
+    fn open(config: Config) -> Result<Self> {
+        Ok(Self {
+            db: crate::migrations::open(&config.paths)?,
+            config,
+            events: RefCell::default(),
+            online: RefCell::default(),
+        })
+    }
+}
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -104,10 +124,9 @@ impl App {
                 // Presence and visibility can be the first actions after a restart.
                 // They must resolve installed rules even before a room has been read.
                 let routes = (|| {
-                    let host = engine.host.borrow();
                     let r = crate::api::Request {
                         config: &config,
-                        db: host.store.main()?,
+                        db: &engine.db,
                         data: &Value::Null,
                     };
                     registry.systems(&r)?;
@@ -138,11 +157,8 @@ impl App {
                     for alarm in registry.rolls.alarms.drain(..) {
                         schedule(alarm.delay(), Task::AutoKeep(alarm));
                     }
-                    let mut host = engine.host.borrow_mut();
-                    for delivery in std::mem::take(&mut host.events) {
-                        if let Ok(db) = host.store.main()
-                            && let Err(error) = hub.publish(db, &delivery)
-                        {
+                    for delivery in engine.events.take() {
+                        if let Err(error) = hub.publish(&engine.db, &delivery) {
                             config.log(
                                 "error",
                                 "Room event failed",
@@ -177,15 +193,14 @@ fn process(
                 return Ok(());
             }
             if data["preview"] == true || crate::game::supports(&data) {
-                engine.host.borrow_mut().online = hub.online();
+                *engine.online.borrow_mut() = hub.online();
                 let _ = send.send(crate::game::handle(engine, registry, &data));
                 return Ok(());
             }
             if crate::editor::shared(&data) {
-                let host = engine.host.borrow();
                 let _ = send.send(crate::editor::handle(
-                    &host.config,
-                    host.store.main()?,
+                    &engine.config,
+                    &engine.db,
                     registry,
                     &data,
                 ));
@@ -202,10 +217,9 @@ fn process(
         }
         Task::PreviewTheme(data, prepared, send) => {
             if !send.is_closed() {
-                let host = engine.host.borrow();
                 let r = crate::api::Request {
-                    config: &host.config,
-                    db: host.store.main()?,
+                    config: &engine.config,
+                    db: &engine.db,
                     data: &data,
                 };
                 let _ = send.send(crate::api::finish(crate::theme::stage(
@@ -215,12 +229,11 @@ fn process(
         }
         Task::Identity(data, hash, send) => {
             if !send.is_closed() {
-                let host = engine.host.borrow();
-                let db = host.store.main()?;
+                let db = &engine.db;
                 let r = crate::api::Request {
                     data: &data,
                     db,
-                    config: &host.config,
+                    config: &engine.config,
                 };
                 let mut events = Vec::new();
                 let result = crate::identity::handle(&r, hash.as_deref(), &mut events);
@@ -236,9 +249,9 @@ fn process(
             }
         }
         Task::Connect(id, session, tx, reply) => {
-            let _ = reply.send(hub.connect(engine.host.borrow().store.main()?, id, session, tx));
+            let _ = reply.send(hub.connect(&engine.db, id, session, tx));
         }
-        Task::Check(id) => hub.check(engine.host.borrow().store.main()?, id)?,
+        Task::Check(id) => hub.check(&engine.db, id)?,
         Task::Message(id, data) => hub.on_message(engine, registry, id, data)?,
         Task::Close(id) => {
             if let Some(item) = hub.close(engine, registry, id)? {
@@ -247,12 +260,11 @@ fn process(
         }
         Task::Departure(item) => hub.confirm(engine, registry, item)?,
         Task::AutoKeep(alarm) => {
-            engine.host.borrow_mut().online = hub.online();
+            *engine.online.borrow_mut() = hub.online();
             crate::game::auto_keep(engine, registry, alarm)?;
         }
         Task::Logout(session, send) => {
-            let host = engine.host.borrow();
-            let db = host.store.main()?;
+            let db = &engine.db;
             let response = auth::logout(db, &session)?;
             hub.publish(db, &json!({"target":"session","event":session}))?;
             let _ = send.send(Ok(response));

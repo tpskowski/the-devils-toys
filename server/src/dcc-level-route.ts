@@ -1,3 +1,5 @@
+import { levelRequest } from "./input/dcc.js";
+export { levelRequest } from "./input/dcc.js";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
@@ -15,36 +17,6 @@ import { roomSystemConfiguration } from "./system-composition.js";
 import { throwMercurialDice } from "./dcc-mercurial-dice.js";
 import { rollDice, type DiceResult } from "./dice.js";
 
-const choices = z
-  .object({
-    class: z.string().min(1).max(160),
-    alignment: z.string().min(1).max(160),
-    ancestry: z.string().min(1).max(160).optional(),
-    currentLevel: z.number().int().min(1).max(100).optional(),
-    survivor: z.boolean().optional(),
-    hpRoll: z.number().int().positive().optional(),
-    luckyWeapon: z.string().trim().max(100).optional(),
-    title: z.string().trim().max(160).optional(),
-    luckySpell: z.string().trim().max(160).optional(),
-    deity: z.string().max(160).optional(),
-    learnedForms: z.record(z.string().max(160), z.string().trim().max(160)).optional(),
-    wizardStarting: z.array(z.string().min(1).max(160)).max(20).optional(),
-    divineGrants: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
-    divineGrantsByLevel: z
-      .array(z.array(z.string().trim().min(1).max(160)).max(20))
-      .max(5)
-      .optional(),
-    seed: z.string().regex(/^[a-f0-9]{32}$/)
-  })
-  .strict();
-export const levelRequest = z
-  .object({
-    choices,
-    rollMercurial: z.boolean().optional(),
-    studySpell: z.object({ name: z.string().min(1).max(160), rank: z.number().int().min(1).max(5) }).optional(),
-    confirm: z.string().length(64).optional()
-  })
-  .strict();
 const secret = randomBytes(32);
 
 // Recalculate exactly the dice shown in the review, including spells and languages.

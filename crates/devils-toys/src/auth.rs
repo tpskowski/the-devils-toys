@@ -1,8 +1,8 @@
 //! The cookie is scoped to the host, so the game and editor can exchange
 //! sessions even when one of them is still running the Node implementation.
 use crate::{
-    bridge::random_bytes,
     config::Config,
+    random::random_bytes,
     store::{DB, connect},
 };
 use anyhow::{Context, Result};

@@ -186,12 +186,8 @@ fn heat_status(g: &mut Game) -> Result<Value> {
     ))
 }
 
-fn validate(g: &Game, kind: &str, value: &Value) -> Result<Value> {
-    let result = g.invoke("coreValidate", &json!({"kind":kind,"value":value}))?;
-    result
-        .get("data")
-        .cloned()
-        .ok_or_else(|| bad(result["error"].as_str().unwrap_or("Invalid request.")))
+fn validate(_g: &Game, kind: &str, value: &Value) -> Result<Value> {
+    input::parse(kind, value)
 }
 fn input(g: &Game, kind: &str, msg: &str) -> Result<Value> {
     validate(g, kind, g.body()).map_err(|e| if api::is_rejection(&e) { bad(msg) } else { e })

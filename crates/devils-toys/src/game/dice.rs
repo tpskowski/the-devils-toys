@@ -171,7 +171,7 @@ pub(super) enum Source<'a> {
 impl Source<'_> {
     pub fn standard(&self, expr: &str, offset: usize) -> Result<Value> {
         match self {
-            Self::Random => rules::parse(expr)?.roll(|n| Ok(bridge::random(n as u64)? as i64)),
+            Self::Random => rules::parse(expr)?.roll(|n| Ok(random::random(n as u64)? as i64)),
             Self::Template => rules::parse(expr)?.roll(|_| Ok(0)),
             Self::Faces(values) => rules::evaluate(
                 "dice.faces",
@@ -259,7 +259,7 @@ impl Roller {
                     &system,
                     die,
                     count,
-                    |n| Ok(bridge::random(n as u64)? as i64),
+                    |n| Ok(random::random(n as u64)? as i64),
                 )
             }
             Source::Template => rules::custom(&system, die, count, |_| Ok(0)),
@@ -351,7 +351,7 @@ impl Roller {
         let mut animation = api::select(&roll.value, &["total", "separateValues", "modifier"]);
         let mut event = json!({"version":1,"id":uuid::Uuid::new_v4().to_string(),"roomId":g.room(),"accountId":g.user.id,
             "createdAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64,
-            "seed":bridge::random(1u64<<32)?,"label":label.or_else(||roll.value["expression"].as_str()),"appearance":self.appearance(g)?,
+            "seed":random::random(1u64<<32)?,"label":label.or_else(||roll.value["expression"].as_str()),"appearance":self.appearance(g)?,
             "dice":keep.iter().map(|&i|&dice[i]).collect::<Vec<_>>()});
         if !roll.replay.is_null() {
             let mut replay = roll.replay.clone();

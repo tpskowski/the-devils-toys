@@ -120,7 +120,7 @@ fn rescue(
         .count("spotlight", 3)
         .ok_or_else(|| conflict("Correct the failed Hero’s Spotlight track before the rescue."))?;
     let showdown = heat_status(g)?["locked"] == true;
-    let tails = !showdown && bridge::random(2)? == 1;
+    let tails = !showdown && random::random(2)? == 1;
     friend.sheet["spotlight"] =
         json!(friend.count("spotlight", 3).context("Spotlight missing")? - 1);
     let next = 6.min(current + 1);

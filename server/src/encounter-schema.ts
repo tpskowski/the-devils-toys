@@ -46,6 +46,7 @@ export const combatantPatch = z
     resourceValues: z
       .record(z.string(), z.number().finite())
       .refine((value) => Object.keys(value).length > 0)
+      .describe("native:nonempty")
       .optional(),
     /** Scores spent past 0 HP, keyed by the system's attribute ids. */
     attributes: z.record(z.string(), z.number().int().min(0)).optional(),
@@ -60,7 +61,8 @@ export const combatantPatch = z
     criticalDamage: z.boolean().optional()
   })
   .strict()
-  .refine((value) => Object.keys(value).length > 0);
+  .refine((value) => Object.keys(value).length > 0)
+  .describe("native:nonempty");
 export const initiativeCards = (size: number) =>
   z.discriminatedUnion("action", [
     z
@@ -113,4 +115,5 @@ export const encounterEdit = z
     individualInitiative: z.boolean().optional(),
     coreAdrenalineDelta: z.union([z.literal(-1), z.literal(1)]).optional()
   })
-  .refine((value) => Object.keys(value).length > 0);
+  .refine((value) => Object.keys(value).length > 0)
+  .describe("native:nonempty");

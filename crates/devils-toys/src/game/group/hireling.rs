@@ -7,7 +7,7 @@ use devils_rules::creation::{
     run::{Draws, Source, Step},
 };
 fn roll(expr: &str) -> Result<Value> {
-    devils_rules::dice::parse(expr)?.roll(|n| Ok(bridge::random(n as u64)? as i64))
+    devils_rules::dice::parse(expr)?.roll(|n| Ok(random::random(n as u64)? as i64))
 }
 pub(super) fn generate(system: &System, section: &Value) -> Result<Value> {
     let rule = &section["creationRoll"];
@@ -68,7 +68,7 @@ pub(super) fn generate(system: &System, section: &Value) -> Result<Value> {
         }
         .perform(&mut Draws {
             roll: &mut roll,
-            choose: &mut |n| Ok(bridge::random(n as u64)? as usize),
+            choose: &mut |n| Ok(random::random(n as u64)? as usize),
         })?;
         ledger::apply(&mut output, &result["applied"], &Value::Null)?;
     }

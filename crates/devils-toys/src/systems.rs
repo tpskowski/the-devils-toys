@@ -7,10 +7,10 @@ pub mod swap;
 mod upgrade;
 use crate::{
     api::{self, Request, bad, missing, reject},
+    app::Engine,
     app::Output,
     auth::Account,
     author::{content::Content, metadata::Release},
-    bridge::Engine,
     registry::Registry,
 };
 use anyhow::{Context, Result, ensure};
@@ -98,13 +98,9 @@ pub fn handle(
     data: &Value,
     task: Result<Prepared>,
 ) -> Result<Output> {
-    let (config, db) = {
-        let host = engine.host.borrow();
-        (host.config.clone(), host.store.connection())
-    };
     let r = Request {
-        config: &config,
-        db: &db,
+        config: &engine.config,
+        db: &engine.db,
         data,
     };
     api::finish(dispatch(registry, &r, task))

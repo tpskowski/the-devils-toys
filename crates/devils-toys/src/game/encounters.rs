@@ -34,14 +34,7 @@ fn missing_encounter() -> anyhow::Error {
     missing("Encounter not found.")
 }
 fn parse(g: &Game, kind: &str, size: Option<u64>, message: &str) -> Result<Value> {
-    let v = g.invoke(
-        "encounterInput",
-        &json!({"kind":kind,"size":size,"body":g.body()}),
-    )?;
-    if v.is_null() {
-        return Err(bad(message));
-    }
-    Ok(v)
+    input::contract::parse(kind, g.body(), size).map_err(|_| bad(message))
 }
 struct ContextRoom {
     world: World,

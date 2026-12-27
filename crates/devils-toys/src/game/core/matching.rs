@@ -291,19 +291,15 @@ pub(crate) fn auto_keep(engine: &Engine, registry: &mut Registry, alarm: Alarm) 
     if roll["token"] != alarm.token {
         return Ok(());
     }
-    let (config, db) = {
-        let host = engine.host.borrow();
-        (host.config.clone(), host.store.connection())
-    };
     let data = json!({"params":{"roomId":alarm.room.to_string()}});
-    let Some(user) = account(&db, alarm.account)? else {
+    let Some(user) = account(&engine.db, alarm.account)? else {
         registry.rolls.close(alarm.room, &roll["token"]);
         return Ok(());
     };
     let mut g = Game {
         r: Request {
-            config: &config,
-            db: &db,
+            config: &engine.config,
+            db: &engine.db,
             data: &data,
         },
         user,

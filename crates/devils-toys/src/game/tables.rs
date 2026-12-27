@@ -104,7 +104,7 @@ fn attack(g: &mut Game, system: &str) -> Result<Output> {
         (i, None)
     } else {
         let value =
-            devils_rules::dice::parse(&t.dice)?.roll(|n| Ok(bridge::random(n as u64)? as i64))?;
+            devils_rules::dice::parse(&t.dice)?.roll(|n| Ok(random::random(n as u64)? as i64))?;
         let total = value["total"].as_i64().context("Invalid total")?;
         let i = t
             .rows

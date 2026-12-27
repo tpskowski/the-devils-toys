@@ -78,7 +78,7 @@ pub(super) fn apply(g: &mut Game) -> Result<Output> {
             "spent a Spotlight for an Extreme Success".to_owned()
         };
         if heat_status(g)?["locked"] != true {
-            coin = Some(if bridge::random(2)? == 0 {
+            coin = Some(if random::random(2)? == 0 {
                 "Heads"
             } else {
                 "Tails"

@@ -88,7 +88,7 @@ fn deal(g: &Game, id: i64, config: &Value, view: &Value, b: &Value, round: i64) 
         let rank = if let Some(n) = reserved.remove(&actor) {
             n
         } else {
-            ranks.remove(bridge::random(ranks.len() as u64)? as usize)
+            ranks.remove(random::random(ranks.len() as u64)? as usize)
         };
         insert.execute([id, rank])?;
         let slot = g.db.last_insert_rowid();

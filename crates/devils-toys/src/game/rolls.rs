@@ -124,11 +124,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         return push(g);
     }
     let role = g.member()?;
-    let mut input = g.invoke("readRollInput", g.body())?;
-    if let Some(error) = input["error"].as_str() {
-        return Err(bad(error));
-    }
-    let body = input["data"].take();
+    let body = input::parse("roll", g.body())?;
     if body["matchingPool"].is_object() || body["matchingFollowUp"].is_object() {
         return core::matching::begin(g, &role, &body);
     }
@@ -597,7 +593,7 @@ fn push(g: &mut Game) -> Result<Output> {
     let mut actor = choice.actor;
     let side = &p.original[choice.key];
     let mut roll =
-        rules::parse(text(side, "expression"))?.roll(|n| Ok(bridge::random(n as u64)? as i64))?;
+        rules::parse(text(side, "expression"))?.roll(|n| Ok(random::random(n as u64)? as i64))?;
     let outcome = rules::save(
         &roll["total"],
         &side["target"],

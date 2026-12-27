@@ -36,9 +36,10 @@ pub(crate) use roster::members;
 
 use crate::{
     api::{self, Request, bad, missing, reject},
+    app::Engine,
     app::Output,
     auth::{self, Account},
-    bridge::{self, Engine},
+    random,
     registry::{Registry, System},
 };
 use anyhow::{Context, Result};
@@ -94,13 +95,9 @@ pub fn supports(data: &Value) -> bool {
         || rooms::supports(method, path)
 }
 pub fn handle(engine: &Engine, registry: &mut Registry, data: &Value) -> Result<Output> {
-    let (config, db) = {
-        let host = engine.host.borrow();
-        (host.config.clone(), host.store.connection())
-    };
     let r = Request {
-        config: &config,
-        db: &db,
+        config: &engine.config,
+        db: &engine.db,
         data,
     };
     api::finish((|| {
@@ -283,20 +280,18 @@ impl Game<'_> {
         self.registry.systems(&self.r)
     }
     fn invoke(&self, name: &str, arg: &Value) -> Result<Value> {
-        bridge::invoke(&self.engine.ctx, name, arg)
+        self.registry.validate(name, arg)
     }
     fn send_to(&self, account: i64, room: i64, event: Value) {
         self.engine
-            .host
-            .borrow_mut()
             .events
+            .borrow_mut()
             .push(json!({"target":"account","roomId":room,"accountId":account,"event":event}));
     }
     fn send(&self, target: &str, room: i64, event: Value) {
         self.engine
-            .host
-            .borrow_mut()
             .events
+            .borrow_mut()
             .push(json!({"target":target,"roomId":room,"event":event}));
     }
 }

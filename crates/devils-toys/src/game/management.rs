@@ -301,9 +301,8 @@ fn change_role(g: &Game) -> Result<Output> {
     }
     tx.commit()?;
     g.engine
-        .host
-        .borrow_mut()
         .events
+        .borrow_mut()
         .push(json!({"target":"disconnect","accountId":account}));
     for room in rooms {
         roster::refresh(g, number(&room, "id")?, true)?;

@@ -8,14 +8,26 @@ const PRIVATE: [&str; 4] = [
     "$director.core.hero-feats",
 ];
 fn parse(g: &Game, kind: &str) -> Result<Value> {
-    let mut parsed = g.invoke(
-        "groupWrite",
-        &json!({"kind":kind,"create":g.method()=="POST","body":g.body()}),
-    )?;
-    if let Some(msg) = parsed["error"].as_str() {
-        return Err(bad(msg));
-    }
-    Ok(parsed["data"].take())
+    let create = g.method() == "POST";
+    let schema = match kind {
+        "hirelings" => "sheet",
+        "assets" if !create => "sheet",
+        _ => kind,
+    };
+    let empty = json!({});
+    let body = if create && g.body().is_null() {
+        &empty
+    } else {
+        g.body()
+    };
+    input::parse(schema, body).map_err(|e| match kind {
+        "order" => bad("Say what to reorder, and in what order."),
+        "obligations" => bad("Invalid obligation."),
+        "assets" if create => bad("Invalid group asset."),
+        "hirelings" if create => bad("Invalid hireling."),
+        "group" if create => bad("Invalid group data."),
+        _ => e,
+    })
 }
 fn document(g: &Game, ctx: &Page) -> Result<Output> {
     let mut input = parse(g, "group")?;

@@ -328,11 +328,7 @@ fn write(g: &mut Game, def: &Value, state: &Value, id: &str) -> Result<Output> {
     } else {
         Value::Null
     };
-    let parsed = g.invoke("readRoomItemInput", g.body())?;
-    if let Some(message) = parsed["error"].as_str() {
-        return Err(bad(message));
-    }
-    let input = &parsed["data"];
+    let input = &input::parse("item", g.body())?;
     let key = text(&input["listKey"]);
     if !list(&def["characterSheet"]["lists"])
         .iter()

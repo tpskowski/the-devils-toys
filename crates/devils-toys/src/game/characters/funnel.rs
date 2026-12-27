@@ -41,7 +41,7 @@ fn tables<'a>(g: &'a mut Game, world: &World, role: &str) -> Result<Vec<&'a Tabl
     Ok(available(world, sys, role == "gm"))
 }
 fn die(sides: i64) -> Result<i64> {
-    Ok(bridge::random(u64::try_from(sides)?)? as i64 + 1)
+    Ok(random::random(u64::try_from(sides)?)? as i64 + 1)
 }
 pub(super) fn start(g: &mut Game, world: &World, role: &str, data: &Value) -> Result<Value> {
     let d = &world.def["dccAdvancement"];
@@ -124,10 +124,8 @@ fn manual(g: &mut Game, world: &World, role: &str, target: i64, answers: &Value)
     builder.build(target, answers).map_err(invalid)
 }
 pub(super) fn preview(g: &mut Game, world: &World, role: &str) -> Result<Output> {
-    let mut parsed = g.invoke("readManual", g.body())?;
-    if parsed.is_null() {
-        return Err(bad("Invalid manual choices."));
-    }
+    let mut parsed =
+        input::parse("manual", g.body()).map_err(|_| bad("Invalid manual choices."))?;
     let target = parsed["level"].as_i64().context("Missing level.")?;
     let mut answers = parsed["answers"].take();
     let mut build = manual(g, world, role, target, &answers)?;
@@ -179,10 +177,13 @@ pub(super) fn insta(g: &mut Game, world: &World, role: &str) -> Result<Output> {
     }
     let target = raw["body"].get("level").map_or(Some(1), Value::as_i64);
     let Some(level @ (1 | 2)) = target else {
-        return Err(bad(g
-            .invoke("badStartLevel", &raw["body"]["level"])?
-            .as_str()
-            .unwrap_or("Invalid starting level.")));
+        // This legacy endpoint exposes the complete two-literal validation error.
+        let errors=[1,2].map(|n|json!({"issues":[{"received":raw["body"]["level"],"code":"invalid_literal",
+            "expected":n,"path":[],"message":format!("Invalid literal value, expected {n}")}],"name":"ZodError"}));
+        let message = devils_archives::wire::pretty(
+            &json!([{"code":"invalid_union","unionErrors":errors,"path":[],"message":"Invalid input"}]),
+        );
+        return Err(bad(message.trim_end()));
     };
     let options = c["alignmentDescriptions"]
         .as_object()

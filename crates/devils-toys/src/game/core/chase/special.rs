@@ -48,7 +48,7 @@ pub(super) fn apply(s: &mut Value, heroes: &[Hero], b: &Value) -> Result<()> {
                 let mut lowest = 6;
                 let mut tied = vec![];
                 for h in candidates {
-                    let roll = bridge::random(6)?;
+                    let roll = random::random(6)?;
                     if roll < lowest {
                         lowest = roll;
                         tied.clear()
@@ -216,7 +216,7 @@ pub(super) fn feat(g: &Game, s: &mut Value, heroes: &mut [Hero], b: &Value) -> R
     let mut rows = vec![h.row.clone()];
     s["rolled"].as_array_mut().unwrap().push(json!(h.id()));
     if kind == "crazy-stunt" {
-        let tails = bridge::random(2)? == 1;
+        let tails = random::random(2)? == 1;
         let before = n(&s["filled"]);
         track::fill(s, if tails { 5 } else { 1 });
         let filled = n(&s["filled"]) - before;

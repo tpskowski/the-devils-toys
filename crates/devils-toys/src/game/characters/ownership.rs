@@ -5,11 +5,12 @@ use devils_rules::composition::sheets;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 
 fn input(g: &Game, link: bool) -> Result<Value> {
-    let mut parsed = g.invoke("readNewCharacter", &json!({"body":g.body(),"link":link}))?;
-    if let Some(error) = parsed["error"].as_str() {
-        return Err(bad(error));
+    if link {
+        input::parse("linked", g.body())
+            .map_err(|_| bad("Choose a name and enabled linked-character mode."))
+    } else {
+        input::parse("character", g.body())
     }
-    Ok(parsed["data"].take())
 }
 fn insert(
     g: &Game,

@@ -17,6 +17,7 @@ mod live;
 mod migrations;
 mod multipart;
 mod physics;
+mod random;
 mod receipts;
 mod registry;
 mod routes;
@@ -115,7 +116,13 @@ fn main() -> Result<()> {
             let mut out = std::io::stdout().lock();
             for line in std::io::stdin().lock().lines() {
                 let (op, args): (String, serde_json::Value) = serde_json::from_str(&line?)?;
-                let reply = match devils_rules::evaluate(&op, &args) {
+                let response = if let Some(contract) = op.strip_prefix("input.") {
+                    game::input::contract::parse(contract, &args[0], args[1].as_u64())
+                        .map_err(anyhow::Error::msg)
+                } else {
+                    devils_rules::evaluate(&op, &args)
+                };
+                let reply = match response {
                     Ok(value) => serde_json::json!({"value":value}),
                     Err(error) => serde_json::json!({"error":error.to_string()}),
                 };

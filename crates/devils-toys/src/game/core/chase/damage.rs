@@ -106,7 +106,7 @@ pub(super) fn decision(
             .filter(|v| b["expectedSpotlight"] == *v)
             .ok_or_else(|| conflict("Spotlight changed. Review the Hero’s sheet."))?;
         let showdown = heat_status(g)?["locked"] == true;
-        let refund = !showdown && bridge::random(2)? == 1;
+        let refund = !showdown && random::random(2)? == 1;
         h.sheet["spotlight"] = json!(points - i64::from(!refund));
         h.save(g)?;
         let result = if showdown {

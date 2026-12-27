@@ -20,19 +20,20 @@ globalThis.checkDefinition = (value) => {
 globalThis.recompileDesign = ({ source, hash, notices }) => JSON.stringify(compileThemeDesign(source, hash, notices));
 globalThis.compilerRevision = () => JSON.stringify(themeCompilerRevision);
 
-// Keep validation of declarative mechanics and namespace rewrites in lockstep
-// with the editor while the catalog reader and storage are ported.
-import {
-  refuseUninstallableBundle,
-  refuseUninstallableCreation,
-  verifySystemTables
-} from "../../../server/src/system-install.js";
+// Use the same reference checks and namespace rewriting as the editor.
+import { refuseUninstallableBundle, refuseUninstallableCreation } from "../../../server/src/system-install.js";
+import { parseSetJson } from "../../../server/src/table-json.js";
 import { renameSystem } from "../../../server/src/system-bundles.js";
 import { resolveSystemConfiguration, classifyItem } from "@devils-toys/shared";
 globalThis.checkReferences = (content) => {
   refuseUninstallableBundle(content);
   refuseUninstallableCreation(content);
-  verifySystemTables(content.system.id, content.system, content.tables);
+  for (const source of content.system.sourceDocuments) {
+    if (!source.tablesFile) continue;
+    const table = content.tables[source.tablesFile];
+    if (table === undefined) throw Error("The bundle is missing a declared table file.");
+    parseSetJson(table, source.tablesFile);
+  }
   return "true";
 };
 globalThis.renameSystem = ({ content, id, name }) => JSON.stringify(renameSystem(content, id, name ?? undefined));
@@ -45,3 +46,22 @@ globalThis.checkManifest = (value) => JSON.stringify(manifestSchema.parse(value)
 globalThis.checkListing = (value) => JSON.stringify(listingSchema.parse(value));
 globalThis.renderPreview = ({ theme, variant }) =>
   JSON.stringify(themeSample(theme, { variant: variant ?? undefined }));
+
+// Source offsets must agree with the rich-text client, even after escaping.
+import { wikiMentionSpans, plainWikiDirectives } from "@devils-toys/shared";
+import { campaignHeading, campaignWikiDirectives } from "../../../server/src/campaign-wiki-mentions.js";
+globalThis.campaignHeading = (markdown) => JSON.stringify(campaignHeading(markdown));
+globalThis.campaignSpans = ({ markdown, attribute }) => JSON.stringify(campaignWikiDirectives(markdown, attribute));
+globalThis.wikiSpans = (markdown) => JSON.stringify(wikiMentionSpans(markdown));
+globalThis.wikiSearchText = (markdown) => JSON.stringify(plainWikiDirectives(markdown));
+
+import { weaponsInHand, itemRange, classifyItem as classifyWeapon, splitItemLabel } from "@devils-toys/shared";
+globalThis.encounterHeld = ({ list, sheet }) => JSON.stringify(weaponsInHand(sheet, list));
+globalThis.encounterAttack = ({ attacks, bare, weaponRange }) => {
+  const { name, spec, trailing } = splitItemLabel(attacks);
+  return JSON.stringify(
+    spec
+      ? classifyWeapon({ name, spec, detail: trailing, weaponRange })
+      : { range: itemRange({ name: bare }, weaponRange) }
+  );
+};

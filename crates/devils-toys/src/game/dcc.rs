@@ -38,10 +38,8 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         path => {
             let is_check = path.ends_with("/check");
             let pc = Pc::owned(g, g.id("characterId"))?;
-            let b = g.invoke(
-                "dccInput",
-                &json!({"kind":if is_check{"check"}else{"attack"},"body":g.body()}),
-            )?;
+            let b = input::parse(if is_check { "check" } else { "attack" }, g.body())
+                .unwrap_or_default();
             if is_check {
                 checks::roll(g, pc, &b)
             } else {

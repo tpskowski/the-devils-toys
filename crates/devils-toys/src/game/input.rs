@@ -1,6 +1,15 @@
 //! Declarative request fields. Preserve JavaScript string limits, strict
 //! keys and field order, including canonical order for ledger digests.
+pub(crate) mod contract;
 use anyhow::Result;
+
+fn space(c: char) -> bool {
+    c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'
+}
+pub(super) fn parse(name: &str, input: &Value) -> Result<Value> {
+    contract::parse(name, input, None).map_err(super::bad)
+}
+
 use serde_json::{Value, json};
 pub(super) type RowFn = fn(Value, &str) -> Result<Value>;
 pub(super) enum Rule {
@@ -84,13 +93,7 @@ impl Rule {
                 let raw = value
                     .as_str()
                     .ok_or_else(|| wrong(path, "string", &value))?;
-                let s = if *trim {
-                    raw.trim_matches(|c: char| {
-                        c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'
-                    })
-                } else {
-                    raw
-                };
+                let s = if *trim { raw.trim_matches(space) } else { raw };
                 let len = s.encode_utf16().count();
                 if len < *min {
                     return Err(error(
