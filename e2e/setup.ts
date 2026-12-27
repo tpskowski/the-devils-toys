@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { DEFAULT_DICE_PREFERENCES } from "../shared/src/dice-3d";
 import { FIXTURE_SYSTEM, bundleSystemRepo } from "../scripts/harness.mjs";
 
@@ -19,4 +19,15 @@ export async function prepareTable(request: APIRequestContext) {
   });
   expect([200, 201]).toContain(installed.status());
   return system;
+}
+
+// Navigation closes automatically five seconds after opening a room. Wait
+// for both column transitions before measuring any absolute coordinates.
+export async function waitForRoomLayout(page: Page) {
+  const workspace = page.locator(".workspace.rail-collapsed");
+  await expect(workspace).toBeVisible({ timeout: 10_000 });
+  await workspace.evaluate(async (root) => {
+    const layout = [root, ...root.querySelectorAll(".table-grid")];
+    await Promise.all(layout.flatMap((el) => el.getAnimations().map((animation) => animation.finished)));
+  });
 }
