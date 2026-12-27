@@ -39,3 +39,7 @@ matchit="0.8"
 hex="0.4"
 icu_collator = "2"
 same-file = "1"
+rapier3d-f64 = { version = "0.36.1", features = ["enhanced-determinism"], optional = true }
+
+[features]
+native-physics = ["dep:rapier3d-f64"]

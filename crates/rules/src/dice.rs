@@ -1,0 +1,227 @@
+//! Rule evaluation is deterministic. Live services inject bounded random
+//! indexes, fixtures inject draws, and physical throws supply face indexes.
+pub mod matching;
+mod standard;
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+pub use standard::{Expression, parse};
+
+const COUNT: &str = "Roll between 1 and 20 dice.";
+const DROP: &str = "A drop must leave at least one die.";
+
+pub fn custom(
+    system: &str,
+    die: &Value,
+    count: i64,
+    mut draw: impl FnMut(i64) -> Result<i64>,
+) -> Result<Value> {
+    ensure!((1..=20).contains(&count), "{COUNT}");
+    let values = die["values"]
+        .as_array()
+        .filter(|v| (2..=64).contains(&v.len()))
+        .context("Invalid custom die.")?;
+    let definition = format!("{system}:{}", die["id"].as_str().context("Missing die ID")?);
+    let mut dice = vec![];
+    let mut rolls = vec![];
+    for group in 0..count {
+        let face = draw(values.len() as i64)?;
+        let value = values
+            .get(face as usize)
+            .and_then(Value::as_i64)
+            .filter(|v| (-999..=999).contains(v))
+            .context("Invalid custom die face.")?;
+        rolls.push(value);
+        dice.push(json!({"definition":definition,"shape":die["shape"].as_i64().unwrap_or(6),"face":face,"value":value,
+            "kept":true,"group":group,"labels":values,"custom":die}))
+    }
+    let expression = format!(
+        "{count} × {}",
+        die["name"].as_str().context("Missing die name")?
+    );
+    Ok(
+        json!({"expression":expression,"rolls":rolls,"keptRolls":rolls,"droppedRolls":[],"modifier":0,
+        "total":rolls.iter().sum::<i64>(),"detail":format!("{rolls:?}"),"dice":dice}),
+    )
+}
+pub fn free(roll: &mut Value, mode: &str) -> Result<()> {
+    let rolls = numbers(&roll["rolls"])?;
+    let modifier = roll["modifier"].as_i64().unwrap_or(0);
+    if mode == "separate" {
+        roll["separateValues"] = json!(
+            rolls
+                .iter()
+                .map(|v| v.saturating_add(modifier))
+                .collect::<Vec<_>>()
+        );
+        if modifier != 0 {
+            roll["detail"] = json!(format!(
+                "{} on each die",
+                roll["detail"].as_str().unwrap_or_default()
+            ));
+        }
+        return Ok(());
+    }
+    ensure!(!mode.starts_with('d') || rolls.len() >= 2, "{DROP}");
+    let (selected, kept, dropped) = standard::partition(&rolls, mode, 1);
+    roll["total"] = json!(
+        kept.iter()
+            .try_fold(modifier, |n, v| n.checked_add(*v))
+            .context("Invalid roll total")?
+    );
+    roll["detail"] = json!(format!("kept {kept:?} · dropped {dropped:?}"));
+    roll["keptRolls"] = json!(kept);
+    roll["droppedRolls"] = json!(dropped);
+    for die in roll["dice"].as_array_mut().context("Missing dice")? {
+        let group = die["group"].as_u64().context("Missing die group")? as usize;
+        die["kept"] = json!(selected.get(group).copied().unwrap_or(false))
+    }
+    Ok(())
+}
+fn numbers(v: &Value) -> Result<Vec<i64>> {
+    Ok(serde_json::from_value(v.clone())?)
+}
+pub fn check(total: f64, difficulty: &Value) -> Result<Value> {
+    let d = difficulty
+        .as_i64()
+        .filter(|d| (1..=30).contains(d))
+        .context("Check difficulties must be between 1 and 30.")?;
+    let passed = total >= d as f64;
+    Ok(json!({"passed":passed,"label":if passed{"Success"}else{"Failure"},"difficulty":d}))
+}
+pub fn save(face: &Value, target: &Value, position: &str, rules: &Value) -> Result<Value> {
+    let save = &rules["save"];
+    let sides = save["sides"]
+        .as_i64()
+        .context("This system does not define saving throws.")?;
+    let difficulty = target
+        .as_i64()
+        .filter(|d| (1..=sides).contains(d))
+        .with_context(|| format!("Save targets must be between 1 and {sides}."))?;
+    let n = face
+        .as_i64()
+        .filter(|d| (1..=sides).contains(d))
+        .context("Invalid save roll.")?;
+    let automatic = &save["automaticSuccess"] == face;
+    let failure = &save["automaticFailure"] == face;
+    let passed = automatic
+        || !failure
+            && if save["success"] == "equal-or-under" {
+                n <= difficulty
+            } else {
+                n >= difficulty
+            };
+    let labels = if (automatic || failure) && save["automaticLabels"].is_object() {
+        &save["automaticLabels"]
+    } else {
+        save["outcomes"]
+            .get(position)
+            .filter(|v| !v.is_null())
+            .unwrap_or(&save["outcomes"]["normal"])
+    };
+    let key = if passed { "success" } else { "failure" };
+    Ok(json!({"passed":passed,"label":labels[key],"target":difficulty,"position":position}))
+}
+pub fn opposed(first: &Value, second: &Value, mode: &str, best: &str) -> &'static str {
+    let open = mode == "open";
+    if first["passed"] != true {
+        return if open && second["passed"] != true {
+            "reroll"
+        } else {
+            "second"
+        };
+    }
+    if second["passed"] != true {
+        return "first";
+    }
+    let (a, b) = (first["total"].as_f64(), second["total"].as_f64());
+    if a == b {
+        return if open { "reroll" } else { "first" };
+    }
+    if (a < b) == (best == "lower") {
+        "first"
+    } else {
+        "second"
+    }
+}
+pub fn command(body: &str) -> Option<&str> {
+    let trimmed = body.trim();
+    let (cmd, rest) = trimmed.split_once(char::is_whitespace)?;
+    if !cmd.eq_ignore_ascii_case("/r") && !cmd.eq_ignore_ascii_case("/roll") {
+        return None;
+    }
+    let expr = rest.trim_start();
+    (!expr.is_empty() && !expr.contains(['\r', '\n', '\u{2028}', '\u{2029}'])).then_some(expr)
+}
+fn next(values: &Value, i: &mut usize, side: i64, faces: bool) -> Result<i64> {
+    let mut take = || {
+        let v = &values[*i];
+        *i += 1;
+        v
+    };
+    if !faces {
+        let unit = take()
+            .as_f64()
+            .filter(|v| (0.0..1.).contains(v))
+            .context("Invalid test draw")?;
+        return Ok((unit * side as f64).floor() as i64);
+    }
+    if side == 100 {
+        let mut digit = || {
+            take()
+                .as_i64()
+                .filter(|n| (0..10).contains(n))
+                .context("Invalid percentile face")
+        };
+        let value = digit()? * 10 + digit()?;
+        return Ok(if value == 0 { 99 } else { value - 1 });
+    }
+    take()
+        .as_i64()
+        .filter(|n| (0..side).contains(n))
+        .context("Invalid face")
+}
+pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
+    let s = |i: usize| args[i].as_str().context("Expected text");
+    let mut i = 0;
+    Ok(match op {
+        "dice.roll" | "dice.faces" => {
+            parse(s(0)?)?.roll(|n| next(&args[1], &mut i, n, op == "dice.faces"))?
+        }
+        "dice.prepare" => parse(s(0)?)?.roll(|_| Ok(0))?,
+        "dice.count" => json!(parse(s(0)?)?.draws()),
+        "dice.custom" | "dice.customFaces" | "dice.customTemplate" => {
+            custom(s(0)?, &args[1], args[2].as_i64().context(COUNT)?, |n| {
+                if op == "dice.customTemplate" {
+                    Ok(0)
+                } else {
+                    next(&args[3], &mut i, n, op == "dice.customFaces")
+                }
+            })?
+        }
+        "dice.free" => {
+            let mut v = args[0].clone();
+            free(&mut v, s(1)?)?;
+            v
+        }
+        "dice.match" => matching::evaluate(&numbers(&args[0])?),
+        "dice.keep" => json!(matching::keep(&numbers(&args[0])?, &args[1])),
+        "dice.moves" => matching::moves(&numbers(&args[0])?, &args[1], &args[2], args[3] == true),
+        "dice.resolve" => matching::resolve(&args[0], &numbers(&args[1])?, &args[2], &args[3]),
+        "dice.check" => check(args[0].as_f64().context("Invalid total")?, &args[1])?,
+        "dice.save" => save(&args[0], &args[1], s(2)?, &args[3])?,
+        "dice.opposed" => json!(opposed(&args[0], &args[1], s(2)?, s(3)?)),
+        "dice.command" => json!(command(s(0)?)),
+        "dice.advance" => {
+            let face = args[0].as_i64().context("Invalid face")?;
+            let before = args[1].as_i64().context("Invalid rating")?;
+            let max = args[2].as_i64().context("Invalid cap")?;
+            let after = if face > before {
+                before.saturating_add(1).min(max)
+            } else {
+                before
+            };
+            json!({"after":after,"earned":after==max && after>before})
+        }
+        _ => bail!("Unknown dice rule"),
+    })
+}

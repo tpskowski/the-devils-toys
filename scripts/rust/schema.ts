@@ -9,6 +9,9 @@ import {
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { manifestSchema, listingSchema, themeApi } from "../../server/src/theme-manifest.js";
 import {
+  DICE_SHAPES,
+  diceGeometry,
+  diceResultFaces,
   MAP_NOTATION_COLORS,
   SAMPLE_CSV,
   THEME_IDS,
@@ -32,6 +35,12 @@ export const resources = {
     ) + "\n",
   LISTING_SCHEMA: JSON.stringify(zodToJsonSchema(listingSchema, { $refStrategy: "none" }), null, 2) + "\n",
   MAP_NOTATION_COLORS,
+  DICE_MESHES: Object.fromEntries(
+    DICE_SHAPES.map((shape) => {
+      const geometry = diceGeometry(shape);
+      return [shape, { ...geometry, resultFaces: diceResultFaces(shape, geometry) }];
+    })
+  ),
   THEME_COLORS: themeColors,
   THEME_API: themeApi,
   REPOSITORY_TABLE_IMPORT_SCRIPT,

@@ -237,7 +237,15 @@ impl Host {
                     .collect();
                 json!(encoded)
             }
-            _ if op.starts_with("tables.") || op == "sheet.warnings" => {
+            "dice.random" => devils_rules::dice::parse(s(&args[0])?)?
+                .roll(|bound| Ok(random(bound as u64)? as i64))?,
+            "dice.randomCustom" => devils_rules::dice::custom(
+                s(&args[0])?,
+                &args[1],
+                args[2].as_i64().context("Roll between 1 and 20 dice.")?,
+                |bound| Ok(random(bound as u64)? as i64),
+            )?,
+            _ if op.starts_with("tables.") || op.starts_with("dice.") || op == "sheet.warnings" => {
                 devils_rules::evaluate(op, args)?
             }
             _ if op.starts_with("sql.") => self.store.call(op, args)?,
@@ -265,14 +273,13 @@ fn context() -> Result<Context> {
 pub fn validators() -> Result<Context> {
     let ctx = context()?;
     ctx.with(|js| -> Result<()> {
-        // Some schemas reference the supported dice list at module scope.
-        js.globals().set(
-            "native",
-            js.eval::<Function, _>(format!(
-                "(op)=>{{if(op==='tables.sides')return {};throw Error('Unavailable')}}",
-                json!(devils_rules::tables::SIDES)
-            ))?,
-        )?;
+        // Validators may evaluate deterministic rules (including creation
+        // dice), with no access to live random draws, files or the database.
+        js.globals().set("pureRules",Function::new(js.clone(),|op:String,args:String|{
+            let result=serde_json::from_str(&args).map_err(anyhow::Error::from).and_then(|v|devils_rules::evaluate(&op,&v));
+            match result{Ok(value)=>json!({"value":value}),Err(error)=>json!({"error":error.to_string()})}.to_string()
+        })?)?;
+        js.eval::<(),_>(r#"globalThis.native=(op,args=[])=>{const result=JSON.parse(pureRules(op, JSON.stringify(args)));if(result.error)throw Error(result.error);return result.value}"#)?;
         js.globals().set("utf8Length",Function::new(js.clone(),|value:String|value.len() as u32)?)?;
         js.globals().set(
             "resolveUrl",
@@ -290,17 +297,30 @@ pub fn validators() -> Result<Context> {
     })?;
     Ok(ctx)
 }
-pub fn simulate(data: &Value) -> Result<Value> {
-    let ctx = physics()?;
+pub fn simulate(data: &Value, seed: Option<u32>) -> Result<Value> {
+    // Only retain a successful worker, and only on its own thread.
+    thread_local! {static WARM:RefCell<Option<Context>>=const{RefCell::new(None)};}
+    let ctx = match WARM.take() {
+        Some(ctx) => ctx,
+        None => physics()?,
+    };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     ctx.runtime().set_interrupt_handler(Some(Box::new(move || {
         std::time::Instant::now() >= deadline
     })));
-    let result = invoke(&ctx, "simulate", data, false);
+    let result = invoke(
+        &ctx,
+        "simulate",
+        &json!({"dice":data["dice"],"fixed":data["fixed"],"seed":seed}),
+        false,
+    );
     ensure!(
         std::time::Instant::now() < deadline,
         "The physical throw timed out. Please roll again."
     );
+    if result.is_ok() {
+        WARM.set(Some(ctx))
+    }
     result
 }
 fn physics() -> Result<Context> {

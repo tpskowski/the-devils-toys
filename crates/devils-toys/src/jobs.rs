@@ -4,7 +4,7 @@
 use crate::{
     app::{Output, Task},
     auth,
-    bridge::{self, Engine, Reply},
+    bridge::{Engine, Reply},
     download::Transport,
     exports::Snapshot,
 };
@@ -58,7 +58,7 @@ impl Workers {
                 let permit = self.simulations.clone().acquire_owned().await?;
                 tokio::task::spawn_blocking(move || {
                     let _permit = permit;
-                    bridge::simulate(&data).map(Reply::Data)
+                    crate::physics::simulate(&data).map(Reply::Data)
                 })
                 .await?
             }

@@ -17,6 +17,7 @@ mod jobs;
 mod live;
 mod migrations;
 mod multipart;
+mod physics;
 mod registry;
 mod store;
 mod systems;
@@ -39,6 +40,8 @@ enum Command {
     /// Evaluate a stream of deterministic rule fixtures.
     #[command(hide = true)]
     Rules,
+    #[command(hide = true)]
+    Physics { engine: String },
     /// Validate, build and export declarative game systems.
     #[command(subcommand)]
     Systems(author::Systems),
@@ -75,6 +78,9 @@ struct Serve {
     port: Option<u16>,
 }
 fn serve(mode: Mode, opts: Serve) -> Result<()> {
+    if mode == Mode::Game {
+        physics::selected()?;
+    }
     let config = Config::load(mode, opts.data_dir, opts.port, opts.host)?;
     tokio::runtime::Builder::new_multi_thread()
         .thread_stack_size(8 * 1024 * 1024)
@@ -94,6 +100,7 @@ fn main() -> Result<()> {
             .spawn(move || cmd.run())?
             .join()
             .map_err(|_| anyhow::anyhow!("Theme command aborted"))??,
+        Command::Physics { engine } => physics::fixtures(&engine)?,
         Command::Rules => {
             use std::io::{BufRead, Write};
             let mut out = std::io::stdout().lock();
