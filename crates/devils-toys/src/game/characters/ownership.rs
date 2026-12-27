@@ -51,6 +51,21 @@ pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> 
             json!({"error":"Enable this character’s required rules before creating it.","missingModules":rules["missingModules"]}),
         ));
     }
+    let draft = if data["startCreation"] == true {
+        let definition = world.creation()?;
+        if unassigned
+            || !definition.is_object()
+            || initial.as_object().is_none_or(|obj| !obj.is_empty())
+        {
+            return Err(bad("Start the builder with a new character."));
+        }
+        Some(devils_rules::creation::ledger::initial(
+            world.def["id"].as_str().context("Missing system")?,
+            &definition,
+        ))
+    } else {
+        None
+    };
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
     let id = insert(
         g,
@@ -61,6 +76,12 @@ pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> 
         &sheet,
         &rules,
     )?;
+    if let Some(draft) = draft {
+        tx.execute(
+            "UPDATE characters SET creation_json=? WHERE id=?",
+            params![draft.to_string(), id],
+        )?;
+    }
     if role == "player" {
         tx.execute("UPDATE memberships SET active_character_id=? WHERE room_id=? AND account_id=? AND active_character_id IS NULL",[id,g.room(),g.user.id])?;
     }
@@ -176,7 +197,54 @@ pub(super) fn delete(g: &Game, role: &str) -> Result<Output> {
     if g.body()["confirmation"] != "DELETE" {
         return Err(bad("Type DELETE to confirm."));
     }
-    let original = row(g, id)?;
+    remove(g, id, row(g, id)?)
+}
+
+// Discarding a new draft is independent of the GM's delete operation.
+// Never remove a linked, completed or previously existing character here.
+pub(super) fn discard(g: &mut Game) -> Result<Output> {
+    let id = g.id("characterId");
+    let role = g
+        .role(g.room())?
+        .ok_or_else(|| missing("Character not found."))?;
+    if !visible(g, g.room(), id, &role, true)? {
+        return Err(missing("Character not found."));
+    }
+    let current = row(g, id)?;
+    if current["owner_account_id"] != g.user.id {
+        return Err(reject(403, "Only your own draft can be discarded."));
+    }
+    if g.body()["discard"] != true {
+        return Err(bad("Confirm that you want to discard this draft."));
+    }
+    if read::stale(&current, g.body(), &read::revision(&current)) {
+        return Err(reject(
+            409,
+            "The draft changed. Reopen it before discarding.",
+        ));
+    }
+    let world = World::new(g)?;
+    let draft = devils_rules::creation::ledger::read(
+        &world.def["characterCreation"],
+        current["system"].as_str().unwrap_or_default(),
+        &current["creation_json"],
+    );
+    let sheet = group::sheet(&current);
+    let unfinished = world.def["dccAdvancement"].is_object()
+        && (save::truthy(&sheet["dccPendingAlignment"])
+            || matches!(sheet["dccBuildLevel"].as_i64(), Some(0..=2)));
+    if links::read(g.db, id)?.is_some()
+        || (!unfinished && draft.is_none_or(|d| d["existingCharacter"] == true))
+    {
+        return Err(reject(
+            409,
+            "This character is no longer an unfinished draft. Reopen the sheet to check it.",
+        ));
+    }
+    remove(g, id, current)
+}
+
+fn remove(g: &Game, id: i64, original: Value) -> Result<Output> {
     crate::uploads::edit(&g.r, |files| {
         g.db.execute(
             "UPDATE memberships SET active_character_id=NULL WHERE active_character_id=?",

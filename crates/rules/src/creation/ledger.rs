@@ -129,6 +129,9 @@ pub fn read(d: &Value, system: &str, raw: &Value) -> Option<Value> {
     } else if !nonempty(&draft["steps"]) {
         return None;
     }
+    if saved["existingCharacter"] == true {
+        draft["existingCharacter"] = json!(true);
+    }
     Some(draft)
 }
 pub fn declared(d: &Value) -> impl Iterator<Item = &Value> {

@@ -7,7 +7,8 @@ export const THEME_IDS = [
   "roanapur-1995",
   "chinese-cigarettes",
   "classic-dungeons",
-  "christmas-town"
+  "christmas-town",
+  "paper"
 ] as const;
 export const BUILTIN_TABLE_TAGS = [
   "fantasy",
@@ -786,6 +787,7 @@ export type GameSystem = {
   shortName: string;
   glyph: string;
   defaultTheme: string;
+  defaultCharacterWizardOnEntry?: boolean;
   tagline: string;
   /**
    * Heading to focus when the dice builder links to this system's rolling rules.
@@ -902,6 +904,7 @@ export type RoomSummary = {
   mapNotationEnabled: boolean;
   musicEnabled: boolean;
   wikiEnabled: boolean;
+  characterWizardOnEntry?: boolean;
   affectedCharacterCount?: number;
   showOtherRoomCharacters?: boolean;
   dice3dEnabled?: boolean;
@@ -954,6 +957,7 @@ export type RoomConfigRoom = {
   mapNotationEnabled: boolean;
   musicEnabled: boolean;
   wikiEnabled: boolean;
+  characterWizardOnEntry?: boolean;
   rules: import("./system-rules.js").RoomRuleSettings;
   access: RoomConfigAccess;
   requiresPrivacyScreen?: boolean;
@@ -1310,6 +1314,7 @@ export type CastRecord = { characterId: number; spell: string; effects: Array<nu
 export type ChatMessage = {
   pushReview?: boolean;
   pushSourceId?: number;
+  rollClass?: "crit";
   id: number;
   roomId: number;
   accountId: number;

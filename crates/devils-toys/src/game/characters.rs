@@ -56,6 +56,9 @@ pub(super) fn supports(data: &Value) -> bool {
         || path == "/api/rooms/:roomId/manual-build-preview"
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
+    if g.resource().ends_with("/creation") && g.method() == "DELETE" {
+        return ownership::discard(g);
+    }
     if g.resource().contains("/creation") {
         return builder::handle(g);
     }

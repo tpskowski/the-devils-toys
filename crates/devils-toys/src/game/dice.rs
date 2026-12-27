@@ -139,15 +139,24 @@ pub(crate) async fn submit(app: &crate::app::App, mut data: Value) -> Result<Out
             return Ok(output);
         };
         let result = crate::physics::prepare(json!({"dice":job.dice,"fixed":job.fixed})).await;
-        match result {
-            Ok(mut value) => {
-                value["key"] = job.key;
-                prepared.push(value);
-            }
-            Err(e) => return Ok(Output::json(400, json!({"error":e.to_string()}))),
-        }
+        // A failed worker can also outlive the session or a maintenance
+        // change. Return through the same actor and guard checks as a hit.
+        // The keyed error below cannot be consumed as a new roll.
+        let mut value = result.unwrap_or_else(|e| json!({"error":e.to_string()}));
+        value["key"] = job.key;
+        prepared.push(value);
     }
 }
+fn check_prepared(prior: &Value, key: &Value) -> Result<()> {
+    if prior["key"] != *key {
+        return Err(changed());
+    }
+    if let Some(message) = prior["error"].as_str() {
+        return Err(bad(message));
+    }
+    Ok(())
+}
+
 fn changed() -> anyhow::Error {
     bad("The roll changed while its dice were being prepared. Please try again.")
 }
@@ -233,9 +242,7 @@ impl Roller {
         }
         let key = json!([self.key, request, fixed]);
         if let Some(prior) = g.data["prepared"].get(self.cursor) {
-            if prior["key"] != key {
-                return Err(changed());
-            }
+            check_prepared(prior, &key)?;
             self.cursor += 1;
             return Ok(Roll {
                 value: evaluate(Source::Faces(&prior["faces"])).map_err(invalid)?,
@@ -407,5 +414,35 @@ pub(super) fn choices(g: &Game) -> impl FnMut(usize) -> Result<usize> + use<> {
                 return Ok((value % n) as usize);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_physics_is_only_returned_to_a_still_matching_request() {
+        let key = json!([[1, 2, "player", "toybox", true, {}], ["2d6"], null]);
+        let prior = json!({"key": key, "error":"The physical throw timed out. Please roll again."});
+        for (request, message) in [
+            (
+                key.clone(),
+                "The physical throw timed out. Please roll again.",
+            ),
+            (
+                json!([key[0], ["3d6"], null]),
+                "The roll changed while its dice were being prepared. Please try again.",
+            ),
+        ] {
+            let response =
+                api::finish(check_prepared(&prior, &request).map(|_| Output::default())).unwrap();
+            assert_eq!(response.status, 400);
+            assert_eq!(
+                serde_json::from_str::<Value>(&response.body.unwrap()).unwrap(),
+                json!({"error":message})
+            );
+        }
+        assert!(check_prepared(&json!({"key":key, "faces":[3,4]}), &key).is_ok());
     }
 }

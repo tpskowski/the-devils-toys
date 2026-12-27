@@ -121,10 +121,11 @@ export function planRoomCampaign(roomId: number) {
     music_enabled: number;
     map_notation_enabled: number;
     wiki_enabled: number;
+    character_wizard_on_entry: number | null;
     dice_3d_enabled: number;
     dice_3d_theme: string;
   }>(
-    `SELECT name, system, theme, calendar_enabled, calendar_json, music_enabled, map_notation_enabled, wiki_enabled, dice_3d_enabled, dice_3d_theme
+    `SELECT name, system, theme, calendar_enabled, calendar_json, music_enabled, map_notation_enabled, wiki_enabled, character_wizard_on_entry, dice_3d_enabled, dice_3d_theme
      FROM rooms WHERE id = ?`,
     roomId
   );
@@ -161,6 +162,8 @@ export function planRoomCampaign(roomId: number) {
     musicEnabled: Boolean(room.music_enabled),
     mapNotationEnabled: Boolean(room.map_notation_enabled),
     wikiEnabled: Boolean(room.wiki_enabled),
+    characterWizardOnEntry:
+      room.character_wizard_on_entry == null ? undefined : Boolean(room.character_wizard_on_entry),
     dice3dEnabled: Boolean(room.dice_3d_enabled),
     dice3dTheme: room.dice_3d_theme,
     systemConfiguration: roomSystemConfiguration(roomId)?.resolved.configuration,

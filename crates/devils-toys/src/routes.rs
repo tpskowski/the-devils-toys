@@ -67,6 +67,10 @@ const GAME: &[(&str, &str)] = &[
         "DELETE",
         "/api/rooms/:roomId/characters/:characterId/portrait",
     ),
+    (
+        "DELETE",
+        "/api/rooms/:roomId/characters/:characterId/creation",
+    ),
     ("DELETE", "/api/rooms/:roomId/characters/:characterId"),
     ("POST", "/api/rooms/:roomId/characters/:characterId/claim"),
     (

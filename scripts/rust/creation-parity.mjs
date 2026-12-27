@@ -64,7 +64,12 @@ const { characterItemsFor } = await import("../../server/src/character-items.ts"
 const { characterVicesFor } = await import("../../server/src/character-vices.ts");
 const { compactTables } = await import("../../server/src/roll-tables.ts");
 const { supplementCreation } = await import("../../server/src/creation-supplements.ts");
+const { placeCrewKit } = await import("../../server/src/crew-kit.ts");
 const reference = {
+  crewKit: (original, previous, next, capacity) => {
+    const placed = placeCrewKit(original, previous, next, capacity);
+    return placed ? { sheet: { ...original, ...placed.sheet }, slots: placed.slots } : null;
+  },
   supplement: supplementCreation,
   replace: (source, step, previous, value, count) => {
     const next = structuredClone(value);
@@ -310,6 +315,65 @@ try {
   const tables = JSON.parse(await readFile(path.join(root, "tables", "toybox.json"), "utf8")).tables;
   const markdown = systemMarkdown("toybox", undefined, undefined, "player");
   const source = { system, tables, markdown, vices: characterVicesFor("toybox"), stock: characterItemsFor("toybox") };
+  const crew = { ...source, system: { ...system, id: "boy-problems" } };
+  const kit = { id: "kit", kind: "grant", label: "Gear", reviewFrom: ["role"], listKey: "gear" };
+  for (const [role, item, choices] of [
+    ["The Grifter", "pocketknife", ["Pocketknife", "Laser pocketknife", "wrong", undefined]],
+    ["The Leader", "something-cool", [" Scarf ", "a\nb", "  ", "Lamp", undefined]]
+  ]) {
+    const offer = { text: "Accessory", itemId: "boy-problems/" + item, listKey: "gear" };
+    for (const choice of choices) {
+      const context = { sheet: { role }, records: { role: { candidates: [offer] } }, totals: {}, choice };
+      await check("perform", kit, context, crew, 0.1);
+    }
+  }
+  const draft = { system: "boy-problems", stepId: "kit", steps: { kit: { gearSlots: [1, 3] } } };
+  for (const existingCharacter of [false, true]) {
+    await check("read", { steps: [kit] }, "boy-problems", JSON.stringify({ ...draft, existingCharacter }));
+  }
+  const itemGrant = (items, gearSlots) => ({
+    applied: { stow: [{ key: "gear", items }] },
+    gearSlots,
+    chosen: "Laser pocketknife",
+    candidates: [{ itemId: "boy-problems/pocketknife" }]
+  });
+  // Compare the full resulting sheet, including weapons, remaining uses,
+  // player replacements, duplicate labels and delayed grants in full packs.
+  const knife = "Laser pocketknife";
+  for (const gear of [
+    [],
+    ["Light"],
+    ["Light", null, "Key"],
+    ["Light", knife, knife],
+    ["Light", "Spare", knife],
+    ["Other", "Light", "Light", knife]
+  ]) {
+    for (const capacity of [1, 3, 4, 6]) {
+      for (const before of [
+        itemGrant([]),
+        itemGrant(["Light"]),
+        itemGrant(["Light", knife]),
+        itemGrant(["Light", knife], [0, 1])
+      ]) {
+        for (const after of [itemGrant(["Light", knife]), itemGrant(["Light", "Pencil"]), { skipped: true }]) {
+          await check(
+            "crewKit",
+            {
+              gear,
+              role: "The Grifter",
+              gearWeapons: [null, { weapon: true, notes: "Marked", damage: "1d6" }, false],
+              crewGearUses0: { limit: 1 },
+              crewGearUses1: { limit: 2 },
+              crewGearUses2: { limit: 3 }
+            },
+            before,
+            after,
+            capacity
+          );
+        }
+      }
+    }
+  }
   const sourceSteps = system.characterCreation.steps;
   const abilities = sourceSteps.find((s) => s.id === "abilities");
   const packet = sourceSteps.find((s) => s.id === "trade");

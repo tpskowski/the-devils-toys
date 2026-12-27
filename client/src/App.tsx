@@ -110,6 +110,8 @@ import { unlockMeterCheckAudio } from "./meter-check-audio";
 import { characterImpactMessage } from "./room-management";
 import { BooksConfiguration } from "./BooksConfiguration";
 import { CharacterModal } from "./CharacterModal";
+import { CrewRollDialog, type CrewApproach } from "./CrewProfile";
+import { CharacterWizardToggle } from "./CharacterWizardToggle";
 import { readEntries } from "./character-entries";
 import { filterRuleReference, rulesPath } from "./rules";
 import { roomConfigPath } from "./room-config";
@@ -144,7 +146,8 @@ import { mediaLabel, sortMediaByLabel } from "./media-label";
 import { describeTraits } from "@devils-toys/shared";
 import { rollBodyParts } from "./weapon-roll";
 import { ThemePicker, DiceThemePicker } from "./ThemePicker";
-import { DEFAULT_DICE_PREFERENCES, supportsDiceTextures, type DicePreferences } from "@devils-toys/shared";
+import { useThemeCatalog } from "./theme-catalog";
+import { DEFAULT_DICE_PREFERENCES, diceAppearance, type DicePreferences } from "@devils-toys/shared";
 import { DiceOverlay } from "./DiceOverlay";
 import { receiveDice } from "./dice-events";
 import { KeptMatchingRollCard, SharedMatchingRollCard } from "./MatchingRollCard";
@@ -152,6 +155,7 @@ import { RoomRules } from "./PlayRules";
 interface SystemStatus {
   advancement?: boolean;
   showAllDice?: boolean;
+  defaultCharacterWizardOnEntry?: boolean;
   baseProfiles?: { id: string; label: string }[];
   defaultBase?: string;
   id: SystemId;
@@ -207,7 +211,8 @@ const themeNames: Record<ThemeId, string> = {
   "roanapur-1995": "Roanapur, 1995",
   "chinese-cigarettes": "Chinese Cigarettes",
   "classic-dungeons": "Classic Dungeons",
-  "christmas-town": "Christmas Town"
+  "christmas-town": "Christmas Town",
+  paper: "Paper"
 };
 
 function emptyRoomAudio(): RoomAudioState {
@@ -380,22 +385,18 @@ function AuthScreen({ mode, onSuccess }: { mode: "setup" | "login"; onSuccess: (
   }
 
   return (
-    <main className="auth-screen">
+    <main className="auth-screen sign-in-screen">
       <section className="auth-quote" aria-label="Opening quote">
         <div className="lobby-copy">
           <OpeningQuote />
         </div>
       </section>
       <section className="auth-panel">
-        <p className="eyebrow">Local virtual tabletop</p>
         <h1>
           The Devil’s
           <br />
           Toys
         </h1>
-        {/* Named no system since they left this repository: what a server runs
-            is whatever its admin installed, and this page cannot know. */}
-        <p className="auth-intro">One persistent table, and whichever game system it was built for.</p>
         <form onSubmit={submit}>
           <label>
             Username
@@ -664,6 +665,7 @@ function Workspace({
             </>
           )}
         </nav>
+        {displayedTheme === "paper" && <div className="paper-imprint" aria-hidden="true" />}
         <div className="rail-footer">
           {/*
             The written guides, at an address of their own so they open beside
@@ -956,6 +958,7 @@ function TableRoom({
   const [diceInitialSave, setDiceInitialSave] = useState<SaveRollSetup>();
   const [diceInitialTarget, setDiceInitialTarget] = useState<CoreAttackTarget>();
   const [diceSupporting, setDiceSupporting] = useState<CoreSupportingRollSource>();
+  const { dice: diceThemes } = useThemeCatalog();
   const installedThemes = useContext(ThemeCatalog);
   const [dicePreferences, setDicePreferences] = useState<DicePreferences>();
   useEffect(() => {
@@ -976,13 +979,16 @@ function TableRoom({
       window.removeEventListener("focus", refresh);
     };
   }, [accountId, installedThemes]);
+  const [rollError, setRollError] = useState<{ room: number; text: string }>();
+  const [activeCrew, setActiveCrew] = useState<{ roomId: number; id: number; target: number }>();
+  const [chatCrewId, setChatCrewId] = useState<number>();
+  useEffect(() => setChatCrewId(undefined), [room.id, activeCrew?.id]);
   const [charactersOpen, setCharactersOpen] = useState(false);
   const [characterToOpen, setCharacterToOpen] = useState<number>();
   const [charactersRevision, setCharactersRevision] = useState(0);
   const [rouletteRescues, setRouletteRescues] = useState<{ roomId: number; pending: CoreRoulettePending[] }>();
-  const [heroPrompt, setHeroPrompt] = useState<{ roomId: number; definition: CoreHeroCreation }>();
-  const [heroPromptDismissed, setHeroPromptDismissed] = useState(false);
-  const [startingHero, setStartingHero] = useState<{ roomId: number; definition: CoreHeroCreation }>();
+  const [invitationRoom, setInvitationRoom] = useState<number>();
+  const [invitationDismissed, setInvitationDismissed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [media, setMedia] = useState<RoomMediaState>({ map: null, scene: null, references: [] });
   const [mediaOpen, setMediaOpen] = useState(false);
@@ -1071,11 +1077,12 @@ function TableRoom({
     pendingResults?.roomId === room.id && !previewing
       ? pendingResults.rolls.filter(({ token }) => token !== localRollToken && !closedResults.includes(token))
       : [];
-  const canPromptForHero = room.role === "player" && !preview;
+  const playerView = room.role === "player" && !preview;
+  const crewRoom = room.system === "boy-problems" && !preview;
   const [chatRoster, setChatRoster] = useState<{ room: number; casters: ChatCaster[] }>();
   const dccChat = !!systemDefinition.advancement;
   const [advancement, setAdvancement] = useState<import("@devils-toys/shared").DccAdvancement>();
-  const rosterRevision = canPromptForHero || dccChat ? charactersRevision : 0;
+  const rosterRevision = playerView || crewRoom || dccChat ? charactersRevision : 0;
   const [previewPlayer, setPreviewPlayer] = useState(preview?.player ?? "generic");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewFailure, setPreviewFailure] = useState<string>();
@@ -1141,6 +1148,28 @@ function TableRoom({
         : current;
       return [...updated, message];
     });
+  }
+
+  function trackSheetRoll(pending: Promise<{ message: ChatMessage }>) {
+    setRollError(undefined);
+    void pending
+      .then(({ message }) => {
+        if (currentRoomId.current === message.roomId) noteMessage(message);
+      })
+      .catch((cause: Error) => {
+        if (currentRoomId.current === room.id) setRollError({ room: room.id, text: cause.message });
+      });
+  }
+
+  function rollCrewDie(crewCharacterId: number, crewApproach: CrewApproach) {
+    setChatCrewId(undefined);
+    setPanel("chat");
+    trackSheetRoll(
+      api<{ message: ChatMessage }>(`/api/rooms/${room.id}/rolls`, {
+        method: "POST",
+        body: JSON.stringify({ expression: "1d6", crewCharacterId, crewApproach })
+      })
+    );
   }
 
   function openDice(initialSave?: SaveRollSetup, supporting?: CoreSupportingRollSource, target?: CoreAttackTarget) {
@@ -1244,6 +1273,9 @@ function TableRoom({
       sheetDefinition?: CharacterSheetDefinition;
       dccAdvancement?: import("@devils-toys/shared").DccAdvancement;
       coreHeroCreation?: CoreHeroCreation;
+      creationDefinition?: { label: string } | null;
+      dccFunnel?: boolean;
+
       activeCharacterId: number | null;
       characters: {
         id: number;
@@ -1266,36 +1298,41 @@ function TableRoom({
             room: room.id,
             casters: result.characters.filter((c) => c.ownerAccountId === null || c.ownerAccountId === accountId)
           });
-        const needsHero = result.activeCharacterId == null;
-        const active = canPromptForHero
-          ? result.characters.find(
-              ({ id, ownerAccountId }) => id === result.activeCharacterId && ownerAccountId === accountId
-            )
-          : undefined;
+        const active =
+          playerView || crewRoom
+            ? result.characters.find(
+                ({ id, ownerAccountId }) => id === result.activeCharacterId && ownerAccountId === accountId
+              )
+            : undefined;
+        const target = Number(active?.sheet.number);
+        setActiveCrew(
+          crewRoom && active && [2, 3, 4, 5].includes(target) ? { roomId: room.id, id: active.id, target } : undefined
+        );
         const definition = active?.sheetDefinition ?? result.sheetDefinition;
         const hasFeats = definition?.sections.some(({ fields }) => fields.some(({ key }) => key === "feats"));
         setActiveFeats(
-          active && hasFeats
+          playerView && active && hasFeats
             ? { roomId: room.id, characterId: active.id, name: active.name, entries: readEntries(active.sheet.feats) }
             : undefined
         );
-        if (canPromptForHero && !needsHero) setHeroPromptDismissed(true);
-        setHeroPrompt(
-          canPromptForHero && result.coreHeroCreation && needsHero
-            ? { roomId: room.id, definition: result.coreHeroCreation }
-            : undefined
-        );
+        // Check the actual builders available in this room and to this player.
+        // Roster updates must never reopen a dismissed invitation.
+        const available =
+          result.coreHeroCreation || result.creationDefinition || (result.dccFunnel && result.dccAdvancement);
+        if (playerView && result.activeCharacterId != null) setInvitationDismissed(true);
+        setInvitationRoom(playerView && available && result.activeCharacterId == null ? room.id : undefined);
       })
       .catch(() => {
         if (current) {
-          setHeroPrompt(undefined);
+          setInvitationRoom(undefined);
           setActiveFeats(undefined);
+          setActiveCrew(undefined);
         }
       });
     return () => {
       current = false;
     };
-  }, [room.id, accountId, canPromptForHero, rosterRevision, dccChat]);
+  }, [room.id, accountId, playerView, crewRoom, rosterRevision, dccChat]);
 
   useEffect(() => {
     if (paused) return;
@@ -1391,8 +1428,8 @@ function TableRoom({
     }
   }, [room.id, readKey]);
   useEffect(() => {
-    setHeroPromptDismissed(false);
-    setStartingHero(undefined);
+    setInvitationDismissed(false);
+    setInvitationRoom(undefined);
     closeDice();
     setGroupView(defaultGroupView());
     setGroupViews([PARTY_VIEW]);
@@ -1550,7 +1587,7 @@ function TableRoom({
           window.setTimeout(() => setPings((current) => current.filter((item) => item.id !== ping.id)), 2500);
         }
         if (data.type === "room-updated") {
-          if (canPromptForHero) setCharactersRevision((current) => current + 1);
+          if (playerView) setCharactersRevision((current) => current + 1);
           load();
           onRoomChange();
         }
@@ -1568,7 +1605,7 @@ function TableRoom({
       clearTimeout(retry);
       socketRef.current?.close();
     };
-  }, [room.id, canPromptForHero]);
+  }, [room.id, playerView]);
 
   // The rail's combat tab carries the encounter switcher, in the same drop-down
   // the table's own tabs use: click the active tab again to choose.
@@ -1609,14 +1646,15 @@ function TableRoom({
   );
   if (!detail || detail.room.id !== room.id)
     return readError || <div className="table-loading">Opening {room.name}…</div>;
-  const showHeroPrompt =
-    canPromptForHero &&
+  const showInvitation =
+    playerView &&
     detail.room.role === "player" &&
     !detail.room.archived &&
-    !heroPromptDismissed &&
+    detail.room.characterWizardOnEntry &&
+    !invitationDismissed &&
     !charactersOpen &&
-    heroPrompt?.roomId === room.id &&
-    detail.members.find((member) => member.accountId === accountId)?.activeCharacterId == null;
+    invitationRoom === room.id &&
+    detail.members.find((member) => member.accountId === accountId)?.activeCharacterId === null;
   const selectedEncounter = encounters.find((encounter) => encounter.id === selectedEncounterId);
   // The combat rail is live-only. The GM may still select and edit an inactive
   // encounter in the central tab without replacing the table's active tracker.
@@ -1624,6 +1662,8 @@ function TableRoom({
     ? selectedEncounter
     : encounters.find((encounter) => encounter.active);
   const activeHeroId = detail.members.find((member) => member.accountId === accountId)?.activeCharacterId;
+  const chatCrew =
+    crewRoom && activeCrew?.roomId === room.id && activeCrew.id === activeHeroId ? activeCrew : undefined;
   const optionalRules = systemDefinition.optionalRules;
   const combatRollsEnabled =
     !optionalRules.some(({ feature }) => feature === "core-combat-rolls") ||
@@ -1765,6 +1805,11 @@ function TableRoom({
           )}
         </div>
       </header>
+      {rollError?.room === room.id && (
+        <div role="alert" className="error">
+          {rollError.text} <button onClick={() => setRollError(undefined)}>Dismiss</button>
+        </div>
+      )}
       <div className="table-grid">
         <section className="scene-stage">
           <TableMediaViewer
@@ -1924,7 +1969,10 @@ function TableRoom({
             director={detail.room.role === "gm"}
             readOnly={Boolean(preview)}
             traits={systemDefinition.traits}
-            onDice={() => openDice()}
+            onDice={() => {
+              if (chatCrew) setChatCrewId(chatCrew.id);
+              else openDice();
+            }}
             onRollHost={setChatRollHost}
             pendingRolls={sharedRolls}
             canActOnRoll={(roll) => detail.room.role === "gm" || roll.accountId === accountId}
@@ -2068,34 +2116,22 @@ function TableRoom({
           </div>
         </Modal>
       )}
-      {showHeroPrompt && heroPrompt && (
-        <Modal title="Build a hero" onClose={() => setHeroPromptDismissed(true)}>
-          <div className="stack-form hero-entry-prompt">
-            <p>You don’t have a Hero assigned at this table yet.</p>
-            <div className="hero-entry-actions">
-              <button type="button" className="secondary-button" onClick={() => setHeroPromptDismissed(true)}>
-                Later
-              </button>
-              <button
-                type="button"
-                className="primary-button"
-                autoFocus
-                onClick={() => {
-                  setHeroPromptDismissed(true);
-                  setStartingHero(heroPrompt);
-                  setCharacterToOpen(undefined);
-                  setCharactersOpen(true);
-                }}
-              >
-                Build a hero
-              </button>
-            </div>
-          </div>
-        </Modal>
+      {chatCrew && chatCrewId === chatCrew.id && (
+        <CrewRollDialog
+          target={chatCrew.target}
+          onCancel={() => setChatCrewId(undefined)}
+          onRoll={(approach) => rollCrewDie(chatCrew.id, approach)}
+          onOtherDice={() => {
+            setChatCrewId(undefined);
+            openDice();
+          }}
+        />
       )}
-      {charactersOpen && (
+      {(charactersOpen || showInvitation) && (
         <CharacterModal
           key={room.id}
+          diceLook={diceAppearance(dicePreferences ?? DEFAULT_DICE_PREFERENCES, roomDiceTheme, true, diceThemes)}
+          onCrewRoll={rollCrewDie}
           roomId={room.id}
           system={room.system}
           role={detail.room.role}
@@ -2104,11 +2140,20 @@ function TableRoom({
           revision={charactersRevision}
           activeEncounter={encounters.find((entry) => entry.active)}
           initialCharacterId={characterToOpen}
-          initialCoreHeroCreation={startingHero?.roomId === room.id ? startingHero.definition : undefined}
+          onAcceptInvitation={
+            showInvitation
+              ? () => {
+                  setInvitationDismissed(true);
+                  setCharacterToOpen(undefined);
+                  setCharactersOpen(true);
+                }
+              : undefined
+          }
+
           onRollSave={(setup) => {
             setCharactersOpen(false);
             setCharacterToOpen(undefined);
-            setStartingHero(undefined);
+            setInvitationDismissed(true);
             openDice(setup);
           }}
           onRolled={noteMessage}
@@ -2116,7 +2161,7 @@ function TableRoom({
           onClose={() => {
             setCharactersOpen(false);
             setCharacterToOpen(undefined);
-            setStartingHero(undefined);
+            setInvitationDismissed(true);
           }}
         />
       )}
@@ -2449,6 +2494,8 @@ function Chat({
           <article
             data-ui="chat-message"
             data-kind={message.kind}
+            data-author-color={message.accountId % 3}
+            data-roll-class={message.rollClass}
             className={`message message-${message.kind}${message.private ? " message-private" : ""}`}
             id={`chat-${message.private ? "private" : "public"}-${message.id}`}
             key={`${message.private ? "private" : "public"}-${message.id}`}
@@ -2475,9 +2522,14 @@ function Chat({
                 {/* A roll's own words are set apart from the weapon traits inside it,
                   and both are still authored Markdown. */}
                 {message.kind === "roll" ? (
-                  rollBodyParts(message.body).map((part, index) =>
+                  rollBodyParts(message.body, message.rollClass).map((part, index) =>
                     part.traits ? (
                       <RollTraits traits={traits} written={part.traits} key={index} />
+                    ) : part.critTitle ? (
+                      <span key={index}>
+                        {" "}
+                        <span className="roll-crit-title">{part.critTitle}</span>{" "}
+                      </span>
                     ) : (
                       <InlineMarkdown key={index}>{part.text ?? ""}</InlineMarkdown>
                     )
@@ -2727,6 +2779,8 @@ function CreateRoom({
   // to ship — an installation may not have that one, or may not offer it.
   const firstSystem = status.systems[0];
   const [{ system, base }, setChoice] = useState({ system: firstSystem?.id, base: firstSystem?.defaultBase });
+  const wizardDefault = status.systems.find((item) => item.id === system)?.defaultCharacterWizardOnEntry;
+  const [wizard, setWizard] = useState<boolean>();
   const choices = status.systems.flatMap((item) => {
     const profiles = item.baseProfiles ?? [];
     return profiles.length > 1
@@ -2744,6 +2798,7 @@ function CreateRoom({
         body: JSON.stringify({
           name: data.get("name"),
           system,
+          characterWizardOnEntry: wizard === wizardDefault ? undefined : wizard,
           ...(base ? { configuration: { base, modules: [], resolutions: {} } } : {})
         })
       });
@@ -2768,7 +2823,10 @@ function CreateRoom({
                 key={JSON.stringify([item.id, choiceBase])}
                 className={`system-choice ${system === item.id && base === choiceBase ? "selected" : ""}`}
                 aria-pressed={system === item.id && base === choiceBase}
-                onClick={() => setChoice({ system: item.id, base: choiceBase })}
+                onClick={() => {
+                  if (system !== item.id) setWizard(undefined);
+                  setChoice({ system: item.id, base: choiceBase });
+                }}
               >
                 <span>{item.glyph}</span>
                 <div>
@@ -2785,6 +2843,7 @@ function CreateRoom({
             </p>
           )}
         </fieldset>
+        <CharacterWizardToggle enabled={wizard ?? wizardDefault} onChange={setWizard} />
         {error && <p className="form-error">{error}</p>}
         <button className="primary-button" disabled={!status.systems.length}>
           Create room
@@ -2945,6 +3004,7 @@ export function RoomSettings({
   const [mapNotationEnabled, setMapNotationEnabled] = useState(room.mapNotationEnabled);
   const [musicEnabled, setMusicEnabled] = useState(room.musicEnabled);
   const [showOtherRoomCharacters, setShowOtherRoomCharacters] = useState(room.showOtherRoomCharacters ?? false);
+  const [wizard, setWizard] = useState(room.characterWizardOnEntry);
   const [wikiEnabled, setWikiEnabled] = useState(room.wikiEnabled);
   const [dice3dEnabled, setDice3dEnabled] = useState(Boolean(room.dice3dEnabled));
   const [dice3dTheme, setDice3dTheme] = useState(room.dice3dTheme ?? "room");
@@ -2969,6 +3029,7 @@ export function RoomSettings({
           mapNotationEnabled,
           musicEnabled,
           showOtherRoomCharacters,
+          characterWizardOnEntry: wizard === room.characterWizardOnEntry ? undefined : wizard,
           wikiEnabled,
           dice3dEnabled,
           dice3dTheme,
@@ -3019,7 +3080,7 @@ export function RoomSettings({
           <ThemePicker
             value={theme}
             names={themeNames}
-            texturesSupported={supportsDiceTextures(room.dice3dPresentation)}
+            presentation={room.dice3dPresentation}
             onChange={(nextTheme) => {
               setTheme(nextTheme);
               onThemePreview(nextTheme);
@@ -3034,7 +3095,7 @@ export function RoomSettings({
               value={dice3dTheme}
               roomTheme={theme}
               onChange={setDice3dTheme}
-              texturesSupported={supportsDiceTextures(room.dice3dPresentation)}
+              presentation={room.dice3dPresentation}
             />
           </div>
         )}
@@ -3083,6 +3144,7 @@ export function RoomSettings({
             <span aria-hidden="true" />
           </span>
         </label>
+        <CharacterWizardToggle enabled={wizard} onChange={setWizard} />
         <label className={`toggle-row ${showOtherRoomCharacters ? "enabled" : ""}`}>
           <span className="toggle-copy">
             <strong>Show characters from other rooms</strong>

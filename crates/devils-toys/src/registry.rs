@@ -252,6 +252,22 @@ pub fn stored_tables(bytes: &[u8]) -> Result<Vec<Table>> {
         .map_err(|reason| anyhow::anyhow!("Invalid table JSON: {reason}"))?;
     Ok(serde_json::from_value(doc["tables"].take())?)
 }
+/// An unset room follows future system updates. Systems without a builder
+/// omit the flag altogether, even if an older version stored an override.
+pub fn character_wizard(d: &Value, preference: Option<bool>) -> Option<bool> {
+    if !["characterCreation", "coreHeroCreation", "dccAdvancement"]
+        .iter()
+        .any(|key| d[*key].is_object())
+    {
+        return None;
+    }
+    Some(
+        preference
+            .or_else(|| d["defaultCharacterWizardOnEntry"].as_bool())
+            .unwrap_or_else(|| d["coreHeroCreation"].is_object()),
+    )
+}
+
 fn system_status(d: &Value, traits: &Value) -> Value {
     let mut item = select(
         d,
@@ -266,6 +282,9 @@ fn system_status(d: &Value, traits: &Value) -> Value {
             "dice",
         ],
     );
+    if let Some(value) = character_wizard(d, None) {
+        item["defaultCharacterWizardOnEntry"] = json!(value);
+    }
     item["groupPage"] = json!(!d["groupPage"].is_null() && d["groupPage"] != false);
     let a = &d["dccAdvancement"];
     if a.is_object() {

@@ -96,6 +96,7 @@ export function notices(adapters, wasm, target) {
     ...[
       "@fontsource-variable/bricolage-grotesque",
       "@fontsource/inter",
+      "@fontsource/great-vibes",
       "@fontsource/dm-mono",
       "@fontsource/unbounded"
     ].map((n) => "node_modules/" + n)

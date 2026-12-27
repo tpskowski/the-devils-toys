@@ -173,6 +173,8 @@ pub struct GameSystem {
     pub short_name: String,
     pub glyph: String,
     pub default_theme: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_character_wizard_on_entry: Option<bool>,
     pub tagline: String,
     /// Heading to focus when the dice builder links to this system's rolling rules.
     pub roll_rules_query: String,

@@ -77,7 +77,11 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
         "gear.detail" => gear::detail(&args[0]),
         "npc.parse" => npcs::parse(&args[0], string(1)?),
         "npc.issues" => npcs::issues(&args[0], &args[1]),
-        "sheet.warnings" => json!(warnings::evaluate(&args[0], &args[1])),
+        "sheet.warnings" => json!(warnings::for_system(
+            &args[0],
+            &args[1],
+            args.get(2).and_then(Value::as_str)
+        )),
         "tables.parse" => {
             let exclude: Vec<String> = if args[1].is_null() {
                 Vec::new()

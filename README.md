@@ -222,6 +222,10 @@ Server admins and room GMs have a management entry beneath the room list — **M
 
 A character's player and room are independent assignments. When setting both, give the player access to that room first. Full character-sheet details remain available from the room's Characters screen.
 
+For systems with a character wizard, **Present new players with the character wizard** invites players who enter without an active character. Dismissing the invitation creates no draft. GMs can set this when creating the room or change it later in **Room settings** or **Room Config**.
+
+System authors can set `defaultCharacterWizardOnEntry` in `system.json`. Rooms follow the installed default until a GM overrides it. If the field is omitted, Core Hero builders keep their existing invitation and other builders start with it off.
+
 Editable character sheets accept PNG, JPEG, or WebP portraits up to 5 MB. Portraits are stored with the rest of the mutable application data and count toward `DEVILS_TOYS_UPLOAD_LIMIT_MB`.
 
 The room Library accepts PNG, JPEG, or WebP images classified as Maps, Scenes, or References. References may also be UTF-8 Markdown (`.md`) files. The main table gives Maps, Scenes, and revealed References a tab each, alongside the party, the current encounter, and the rules.

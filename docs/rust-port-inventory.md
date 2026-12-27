@@ -1,6 +1,6 @@
 # Rust port inventory
 
-Use this inventory alongside the [implementation report](rust-port-report.md) and the [original plan](rust-port-plan.md). It tracks the experimental branch against tabletop `3de7420`. Each entry assigns a verification responsibility. The TypeScript implementation remains available for comparison and rollback.
+Use this inventory alongside the [implementation report](rust-port-report.md) and the [original plan](rust-port-plan.md). It tracks the experimental branch against tabletop `dc2a4df`. Each entry assigns a verification responsibility. The TypeScript implementation remains available for comparison and rollback.
 
 ## How to read the evidence
 
@@ -11,7 +11,7 @@ Use this inventory alongside the [implementation report](rust-port-report.md) an
 
 ## Modules and data
 
-The branch has 185 server and 50 shared TypeScript source files, including test helpers and declarations, excluding `*.test.ts`. Names omit the `.ts` suffix. P3 owns the integrity of all 72 application tables, including 70 in the [shared schema](../server/src/schema-sql.ts) and two created by [startup migrations](../server/src/db.ts). Individual phases own the data they change. The separate migration lock is outside this count.
+The branch has 187 server and 50 shared TypeScript source files, including test helpers and declarations, excluding `*.test.ts`. Names omit the `.ts` suffix. P3 owns the integrity of all 72 application tables, including 70 in the [shared schema](../server/src/schema-sql.ts) and two created by [startup migrations](../server/src/db.ts). Individual phases own the data they change. The separate migration lock is outside this count.
 
 ### P0 — Baseline and contracts
 
@@ -65,7 +65,7 @@ The [test harness](../scripts/harness.mjs) and browser tests run on Node. [Rust 
 
 [Rolls](../crates/devils-toys/src/game/rolls.rs), [chat](../crates/devils-toys/src/game/chat.rs) and [physical throws](../crates/devils-toys/src/physics.rs) use the native service. The experimental build defaults to Rapier and keeps Cannon as a selectable compatibility mode.
 
-**[server/src](../server/src)** · `chat-messages`, `dice`, `dice-3d`, `dice-physics`, `dice-physics-worker`, `dice-worker`, `easter-egg-messages`, `easter-eggs`, `matching-roll-timer`, `private-roll-cleanup`, `roll-schema`, `tables`
+**[server/src](../server/src)** · `chat-messages`, `crew-roll`, `dice`, `dice-3d`, `dice-physics`, `dice-physics-worker`, `dice-worker`, `easter-egg-messages`, `easter-eggs`, `matching-roll-timer`, `private-roll-cleanup`, `roll-schema`, `tables`
 
 **[shared/src](../shared/src)** · `dice-3d`, `dice-physics`
 
@@ -75,7 +75,7 @@ The [test harness](../scripts/harness.mjs) and browser tests run on Node. [Rust 
 
 [Rules](../crates/rules/src), [characters](../crates/devils-toys/src/game/characters.rs), [encounters](../crates/devils-toys/src/game/encounters.rs), [DCC](../crates/devils-toys/src/game/dcc) and [Core](../crates/devils-toys/src/game/core) own server decisions. TypeScript still computes some local previews.
 
-**[server/src](../server/src)** · `character-context`, `character-creation`, `character-items`, `character-link-routes`, `character-links`, `character-rooms`, `character-vices`, `characters`, `core-advancement`, `core-chase`, `core-combat`, `core-gear`, `core-heat`, `core-hero-feats`, `core-party`, `core-plan-b`, `core-protection`, `core-roulette`, `core-shooting-gamble`, `core-shopping`, `core-spotlight`, `core-supporting`, `core-time-out`, `creation-supplements`, `dcc-advancement-schema`, `dcc-attack-dice`, `dcc-attack-route`, `dcc-cast-input`, `dcc-funnel`, `dcc-level`, `dcc-level-route`, `dcc-manual-build`, `dcc-manual-choices`, `dcc-mercurial-dice`, `dcc-mercurial-history`, `dcc-occupation-weapon`, `dcc-wizard-spells`, `encounter-schema`, `encounters`, `group`, `group-rows`, `input/characters`, `input/core-advancement`, `input/core-chase`, `input/core-hero-feats`, `input/core-plan-b`, `input/core-supporting`, `input/core-time-out`, `input/dcc`, `input/group`, `input/inventory`, `meter-checks`, `npc-statblocks`, `npcs`, `room-item-routes`, `room-items`, `sheet-choices`, `sheet-input`
+**[server/src](../server/src)** · `character-context`, `character-creation`, `character-items`, `character-link-routes`, `character-links`, `character-rooms`, `character-vices`, `characters`, `core-advancement`, `core-chase`, `core-combat`, `core-gear`, `core-heat`, `core-hero-feats`, `core-party`, `core-plan-b`, `core-protection`, `core-roulette`, `core-shooting-gamble`, `core-shopping`, `core-spotlight`, `core-supporting`, `core-time-out`, `creation-supplements`, `crew-kit`, `dcc-advancement-schema`, `dcc-attack-dice`, `dcc-attack-route`, `dcc-cast-input`, `dcc-funnel`, `dcc-level`, `dcc-level-route`, `dcc-manual-build`, `dcc-manual-choices`, `dcc-mercurial-dice`, `dcc-mercurial-history`, `dcc-occupation-weapon`, `dcc-wizard-spells`, `encounter-schema`, `encounters`, `group`, `group-rows`, `input/characters`, `input/core-advancement`, `input/core-chase`, `input/core-hero-feats`, `input/core-plan-b`, `input/core-supporting`, `input/core-time-out`, `input/dcc`, `input/group`, `input/inventory`, `meter-checks`, `npc-statblocks`, `npcs`, `room-item-routes`, `room-items`, `sheet-choices`, `sheet-input`
 
 **[shared/src](../shared/src)** · `attack-maneuver`, `character-context`, `character-items`, `character-warnings`, `core-advancement`, `core-chase`, `core-combat`, `core-dice-pool`, `core-difficulty`, `core-grit`, `core-heat`, `core-hero-creation`, `core-hero-feats`, `core-plan-b`, `core-spotlight`, `core-supporting`, `core-time-out`, `dcc-abilities`, `dcc-advancement`, `dcc-attack`, `dcc-check`, `dcc-cleric-roll`, `dcc-inventory`, `dcc-legacy-spells`, `dcc-mercurial-actions`, `dcc-spell-entries`, `group-assets`, `group-composition`, `group-privacy`, `sheet-field-values`
 
@@ -112,7 +112,7 @@ The [packager](../scripts/rust/release.mjs) validates embedded assets, writes no
 
 ## HTTP operations
 
-The lists contain 274 distinct method and path combinations. The game exposes 266, the editor exposes 27 and 19 appear on both. A dash indicates the operation belongs to the other service.
+The lists contain 277 distinct method and path combinations. The game exposes 269, the editor exposes 27 and 19 appear on both. A dash indicates the operation belongs to the other service.
 
 | Phase                | Game only | Tables only |   Both | Distinct |
 | -------------------- | --------: | ----------: | -----: | -------: |
@@ -120,9 +120,9 @@ The lists contain 274 distinct method and path combinations. The game exposes 26
 | [P4](#p4-operations) |        67 |           0 |      0 |       67 |
 | [P5](#p5-operations) |        42 |           0 |      0 |       42 |
 | [P6](#p6-operations) |        16 |           0 |      0 |       16 |
-| [P7](#p7-operations) |       115 |           0 |      0 |      115 |
+| [P7](#p7-operations) |       118 |           0 |      0 |      118 |
 | [P8](#p8-operations) |         7 |           0 |      0 |        7 |
-| **Total**            |   **247** |       **8** | **19** |  **274** |
+| **Total**            |   **250** |       **8** | **19** |  **277** |
 
 ### P3 operations
 
@@ -315,6 +315,8 @@ Characters, group, encounters, DCC and Core rules
 | `POST /api/rooms/:roomId/characters`                                                   | [characters-smoke](../scripts/characters-smoke.mjs)  | —      |
 | `DELETE /api/rooms/:roomId/characters/:characterId`                                    | [ownership](../scripts/rust/ownership-contract.mjs)  | —      |
 | `PATCH /api/rooms/:roomId/characters/:characterId`                                     | [characters-smoke](../scripts/characters-smoke.mjs)  | —      |
+| `PATCH /api/rooms/:roomId/characters/:characterId/assignment`                          | [gm](../scripts/rust/gm-contract.mjs)                | —      |
+| `PATCH /api/rooms/:roomId/characters/:characterId/fields`                              | [gm](../scripts/rust/gm-contract.mjs)                | —      |
 | `POST /api/rooms/:roomId/characters/:characterId/advancement`                          | [growth](../scripts/rust/growth-contract.mjs)        | —      |
 | `POST /api/rooms/:roomId/characters/:characterId/advancement/grant`                    | [growth](../scripts/rust/growth-contract.mjs)        | —      |
 | `POST /api/rooms/:roomId/characters/:characterId/back-from-the-dead`                   | [hero](../scripts/rust/hero-contract.mjs)            | —      |
@@ -322,6 +324,7 @@ Characters, group, encounters, DCC and Core rules
 | `POST /api/rooms/:roomId/characters/:characterId/check`                                | [dcc](../scripts/rust/dcc-contract.mjs)              | —      |
 | `POST /api/rooms/:roomId/characters/:characterId/claim`                                | [characters-smoke](../scripts/characters-smoke.mjs)  | —      |
 | `POST /api/rooms/:roomId/characters/:characterId/cleric-spell`                         | [spell](../scripts/rust/spell-contract.mjs)          | —      |
+| `DELETE /api/rooms/:roomId/characters/:characterId/creation`                           | [wizard](../scripts/rust/wizard-contract.mjs)        | —      |
 | `PATCH /api/rooms/:roomId/characters/:characterId/creation`                            | [creation](../scripts/rust/creation-contract.mjs)    | —      |
 | `POST /api/rooms/:roomId/characters/:characterId/creation/finish`                      | [creation](../scripts/rust/creation-contract.mjs)    | —      |
 | `POST /api/rooms/:roomId/characters/:characterId/creation/roll`                        | [creation](../scripts/rust/creation-contract.mjs)    | —      |

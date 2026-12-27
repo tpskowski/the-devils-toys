@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { dccAbilities, type DccAlignment } from "@devils-toys/shared";
 import { DccOccupationHelp } from "./DccOccupationHelp";
 import { DccChoiceDialog } from "./DccChoiceDialog";
+import { useWizardField } from "./WizardExit";
 
 interface Props {
+  draftKey?: string;
+  onCancel?: () => void;
   name: string;
+  savedName?: string;
   onNameChange: (name: string) => void;
   sheet: Record<string, unknown>;
   abilityOrder: readonly (typeof dccAbilities)[number][];
@@ -16,7 +20,10 @@ interface Props {
 }
 
 export function DccFunnelAlignment({
+  draftKey,
+  onCancel,
   name,
+  savedName = name,
   onNameChange,
   sheet,
   abilityOrder,
@@ -26,7 +33,16 @@ export function DccFunnelAlignment({
   onDismiss,
   onChoose
 }: Props) {
-  const [selected, setSelected] = useState<DccAlignment>();
+  const [selected, setSelected] = useWizardField<DccAlignment | undefined>(draftKey, "alignment", undefined);
+  const [pendingName, setPendingName] = useWizardField<{ from: string; value: string } | undefined>(
+    draftKey,
+    "funnelName",
+    undefined
+  );
+  // Cover the sheet's autosave delay, without overwriting a later rename.
+  useLayoutEffect(() => {
+    if (pendingName && pendingName.from === name) onNameChange(pendingName.value);
+  }, []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -56,7 +72,11 @@ export function DccFunnelAlignment({
           maxLength={80}
           value={name}
           disabled={saving}
-          onChange={(event) => onNameChange(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setPendingName({ from: savedName, value });
+            onNameChange(value);
+          }}
         />
       }
       titleHelp={<DccOccupationHelp occupation={sheet.occupation} descriptions={occupationDescriptions} />}
@@ -64,6 +84,7 @@ export function DccFunnelAlignment({
       dismissLabel="Let me see the character sheet first"
       dismissInFooter
       onDismiss={onDismiss}
+      onCancel={onCancel}
       selected={selected}
       onSelect={setSelected}
       busy={saving}

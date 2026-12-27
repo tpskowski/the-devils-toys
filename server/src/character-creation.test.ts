@@ -24,7 +24,7 @@ import {
   type CharacterRow
 } from "./characters.js";
 import { installToybox } from "./test-fixture.js";
-import { systemOrThrow } from "./systems.js";
+import { registerSystem, systemOrThrow } from "./systems.js";
 
 installToybox();
 
@@ -95,6 +95,42 @@ function run(id: string, context: Partial<CreationRunContext> = {}) {
 /* -------------------------------------------------------------------------- */
 
 describe("performing each kind of creation step", () => {
+  it("names only the Leader's accessory without changing the original role offer", () => {
+    const kit: CreationStep = { id: "kit", kind: "grant", label: "Gear", reviewFrom: ["role"], listKey: "gear" };
+    const offer = { text: "Something cool (your choice)", itemId: "boy-problems/something-cool", listKey: "gear" };
+    const context = {
+      system: "boy-problems",
+      sheet: { role: "The Leader" },
+      records: { role: { candidates: [offer] } }
+    };
+    for (const choice of ["Cigar", "Sunglasses", "Lighter", "Disco ball earrings"]) {
+      const result = performCreationStep(kit, { ...context, choice });
+      expect(result.chosen).toBe(choice);
+      expect(result.candidates).toEqual([{ ...offer, label: choice }]);
+    }
+    expect(performCreationStep(kit, context).candidates).toEqual([offer]);
+    expect(() => performCreationStep(kit, { ...context, choice: "  " })).toThrow("accessory");
+    expect(() => performCreationStep(kit, { ...context, sheet: { role: "The Grifter" }, choice: "Cigar" })).toThrow(
+      "pocketknife"
+    );
+  });
+
+  it("limits the Grifter's bonus to one of the two pocketknives", () => {
+    const kit: CreationStep = { id: "kit", kind: "grant", label: "Gear", reviewFrom: ["role"], listKey: "gear" };
+    const offer = { text: "Pocketknife (optional laser)", itemId: "boy-problems/pocketknife", listKey: "gear" };
+    const context = {
+      system: "boy-problems",
+      sheet: { role: "The Grifter" },
+      records: { role: { candidates: [offer] } }
+    };
+    for (const choice of ["Pocketknife", "Laser pocketknife"]) {
+      const result = performCreationStep(kit, { ...context, choice });
+      expect(result.chosen).toBe(choice);
+      expect(result.candidates).toEqual([{ ...offer, label: choice }]);
+    }
+    expect(() => performCreationStep(kit, { ...context, choice: "Lighter" })).toThrow("pocketknife");
+  });
+
   it("rolls scores and leaves them unplaced where the step lets a player rearrange", () => {
     const outcome = run("abilities", { random: faces([6, 6]) });
     expect(outcome.scores).toEqual([
@@ -669,6 +705,42 @@ function expectCharacter(result: ReturnType<typeof rollCreationStep>) {
 }
 
 describe("the creation routes", () => {
+  it("requires the current revision for crew edits and prevents reopening a finished character", () => {
+    const system = "boy-problems";
+    registerSystem({ ...systemOrThrow("toybox"), id: system });
+    db.prepare(
+      "INSERT INTO systems (id, name, origin, retired, manifest_json) VALUES (?, ?, 'installed', 0, '{}') ON CONFLICT DO NOTHING"
+    ).run(system, system);
+    db.prepare("UPDATE rooms SET system=? WHERE id=?").run(system, roomId);
+    db.prepare("UPDATE characters SET system=?, creation_json=? WHERE id=?").run(
+      system,
+      JSON.stringify({ system, stepId: "how-it-works", steps: {} }),
+      characterId
+    );
+    const revision = publicCharacter(row(), roomId).creationRevision;
+    expect(revision).toHaveLength(64);
+    const change = { stepId: "name", text: "Latest", revision };
+    const updated = expectCharacter(updateCreationDraft(owner, roomId, characterId, change));
+    expect(updated.creationRevision).not.toBe(revision);
+    for (const token of [revision, undefined]) {
+      expect(
+        updateCreationDraft(owner, roomId, characterId, { ...change, revision: token, text: "Stale" })
+      ).toMatchObject({ status: 409 });
+      expect(rollCreationStep(owner, roomId, characterId, { stepId: "name", revision: token })).toMatchObject({
+        status: 409
+      });
+      expect(finishCreation(owner, roomId, characterId, { revision: token })).toMatchObject({ status: 409 });
+    }
+    const finished = expectCharacter(
+      finishCreation(owner, roomId, characterId, { revision: updated.creationRevision })
+    );
+    expect(finished.name).toBe("Latest");
+    expect(
+      updateCreationDraft(owner, roomId, characterId, { ...change, revision: updated.creationRevision })
+    ).toMatchObject({ status: 409 });
+    expect(draftNow()).toBeNull();
+  });
+
   it("refuses every one of them to somebody else's character", () => {
     expect(rollCreationStep(stranger, roomId, characterId)).toMatchObject({ status: 404 });
     expect(updateCreationDraft(stranger, roomId, characterId, { stepId: "abilities" })).toMatchObject({ status: 404 });

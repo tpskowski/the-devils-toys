@@ -79,6 +79,80 @@ try {
     call(native, "build", [], 2);
     call(native, "check", [scratch, "--system"], 2);
   }
+  // Authoring happens before the room chooses its books. Accept any
+  // declared representation, preserve builder data, and check each PC once.
+  const options = [{ value: "east" }, { value: "west" }];
+  const profile = path.join(temp, "profiles");
+  const pc = path.join(temp, "pregenerated");
+  write(profile, "devilsystem.json", { app: "devils-toys-system", systemId: "profiles" });
+  write(profile, "items.json", { lists: {} });
+  write(profile, "system.json", {
+    id: "profiles",
+    name: "Profiles",
+    characterSheet: {
+      sections: [
+        {
+          fields: [
+            { key: "hp", kind: "number" },
+            { key: "side", kind: "text", options },
+            { key: "talents", kind: "entries" }
+          ]
+        }
+      ],
+      lists: [{ key: "pack" }]
+    },
+    composition: {
+      bases: [{ characterSheet: { sections: [{ fields: [{ key: "hp", kind: "checkbox" }] }] } }],
+      modules: [{ characterSheet: { fields: [{ field: { key: "crew", kind: "text" } }] } }],
+      mechanicVariants: [
+        {
+          characterSheet: {
+            sections: [
+              {
+                fields: [
+                  { key: "notes", kind: "textarea" },
+                  { key: "habits", kind: "vices" }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  });
+  write(pc, "manifest.json", { ...sample()["manifest.json"], system: "profiles" });
+  write(pc, "room.json", { characterWizardOnEntry: false, theme: "paper", dice3dTheme: "paper" });
+  const cases = [
+    [
+      {
+        hp: false,
+        side: "west",
+        builder: { rank: 2 },
+        pack: [null, "Rope"],
+        talents: [{ title: "Gold", creationGrant: "gift" }]
+      },
+      0
+    ],
+    [{ hp: 3, side: "", notes: "", habits: [{ name: "Tea" }] }, 0],
+    [{ hp: "" }, 0],
+    ...[
+      { hp: null },
+      { notes: false },
+      { crew: 1 },
+      { side: "up" },
+      { pack: "Rope" },
+      { habits: [{}] },
+      { talents: [{ title: "Gold", creationGrant: 4 }] }
+    ].map((sheet) => [sheet, 1])
+  ];
+  for (const [sheet, code] of cases) {
+    write(pc, "characters/hero.json", { name: "Hero", sheet });
+    for (const native of [false, true]) {
+      const result = call(native, "check", [pc, "--system", profile], code);
+      if (code) assert.match(result.stderr + result.stdout, /sheet\./);
+    }
+  }
+  console.log("Validated", cases.length, "PC sheet variations across optional system profiles.");
   for (const root of systems) {
     const { id, initiative, npcStatblock, characterSheet } = JSON.parse(
       readFileSync(path.resolve(root, "system.json"))

@@ -3,6 +3,7 @@
 //! including the ordered copies of repeated equipment and joined text.
 pub mod book;
 pub mod change;
+pub mod crew;
 pub mod grants;
 pub mod ledger;
 pub mod ratings;
@@ -64,6 +65,15 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     let (a, b, c, d) = (&args[0], &args[1], &args[2], &args[3]);
     Ok(match op {
         "creation.supplement" => supplements::resolve(a, b, c)?.into_owned(),
+        "creation.crewKit" => {
+            let slots = d
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .context("Missing kit capacity")?;
+            crew::place(a, b, c, slots)
+                .map(|(sheet, slots)| json!({"sheet":sheet,"slots":slots}))
+                .unwrap_or_default()
+        }
         "creation.perform" => {
             let tables: Vec<crate::tables::Table> = serde_json::from_value(c["tables"].clone())?;
             let book = book::Book::new(&tables, text(&c["markdown"]).to_owned());

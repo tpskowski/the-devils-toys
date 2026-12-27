@@ -124,6 +124,7 @@ pub const THEMES: &[&str] = &[
     "chinese-cigarettes",
     "classic-dungeons",
     "christmas-town",
+    "paper",
 ];
 pub const TABLE_TAGS: &[&str] = &[
     "fantasy",
@@ -176,6 +177,8 @@ pub struct RoomSummary {
     pub music_enabled: bool,
     pub wiki_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub character_wizard_on_entry: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub affected_character_count: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_other_room_characters: Option<bool>,
@@ -205,6 +208,8 @@ pub struct RoomConfigRoom {
     pub map_notation_enabled: bool,
     pub music_enabled: bool,
     pub wiki_enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub character_wizard_on_entry: Option<bool>,
     #[ts(type = r#"import("./system-rules.js").RoomRuleSettings"#)]
     pub rules: BTreeMap<String, bool>,
     pub access: RoomConfigAccess,

@@ -49,6 +49,14 @@ pub(super) fn messages(db: &Connection) -> Result<()> {
       CREATE UNIQUE INDEX mercurial_dialog_roll ON messages(room_id, account_id, mercurial_draft, mercurial_effect_index, mercurial_option, mercurial_target) WHERE mercurial_draft IS NOT NULL AND mercurial_result_json IS NOT NULL;")?;
     }
     add(db, "messages", &["matching_result_json TEXT"])?;
+    if add(db, "messages", &["roll_class TEXT"])?.contains("roll_class") {
+        // Only classify old public rolls with the exact matching face and
+        // legacy message template. Other systems and hand-typed chat stay as is.
+        db.execute_batch("UPDATE messages SET roll_class = 'crit'
+          WHERE kind = 'roll' AND room_id IN (SELECT id FROM rooms WHERE system = 'boy-problems')
+          AND detail IN ('[2]', '[3]', '[4]', '[5]')
+          AND body LIKE '% · 1d6 → ' || substr(detail, 2, 1) || ' · Matched ' || substr(detail, 2, 1) || ' — Cut to the Feeling!%'")?;
+    }
     Ok(())
 }
 fn backfill(db: &Connection, linked: bool) -> Result<()> {

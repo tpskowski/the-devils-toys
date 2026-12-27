@@ -45,6 +45,7 @@ export const roomsColumns = `
     map_notation_enabled INTEGER NOT NULL DEFAULT 0,
     music_enabled INTEGER NOT NULL DEFAULT 0,
     show_other_room_characters INTEGER NOT NULL DEFAULT 0,
+    character_wizard_on_entry INTEGER CHECK(character_wizard_on_entry IN (0, 1)),
     wiki_enabled INTEGER NOT NULL DEFAULT 1,
     dice_3d_enabled INTEGER NOT NULL DEFAULT 0,
     dice_3d_theme TEXT NOT NULL DEFAULT 'room' REFERENCES dice_themes(id),
@@ -149,10 +150,11 @@ const portraitColumns = `
  * the schema does. `system` had no constraint of any kind before this.
  */
 export const charactersColumns = `
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     system TEXT NOT NULL REFERENCES systems(id),
     owner_account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     pool_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
+    origin_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
     name TEXT NOT NULL,
     sheet_json TEXT NOT NULL DEFAULT '{}',${portraitColumns},
     creation_json TEXT,
@@ -299,6 +301,7 @@ export const baseSchema = `
     body TEXT NOT NULL,
     detail TEXT,
     matching_result_json TEXT,
+    roll_class TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   CREATE INDEX IF NOT EXISTS messages_room ON messages (room_id, id);

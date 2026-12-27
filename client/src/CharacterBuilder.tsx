@@ -31,6 +31,10 @@ import {
   creationMarkLimit
 } from "@devils-toys/shared";
 import { api } from "./api";
+import { CrewBuilder, crewSteps } from "./CrewBuilder";
+import { clearWizardDraft, forgetWizardFields, useWizardExit, useWizardField } from "./WizardExit";
+import { syncCrewPortrait } from "./CrewPortraitPicker";
+import { CrewPronouns } from "./CrewPronouns";
 import { InlineMarkdown } from "./InlineMarkdown";
 import { ReadOnlyCharacterSheet, type ReadOnlyCharacter } from "./ReadOnlyCharacterSheet";
 import { RulesMarkdown } from "./RulesMarkdown";
@@ -74,6 +78,7 @@ import "./CharacterBuilder.css";
  */
 
 export type BuilderCharacter = ReadOnlyCharacter & {
+  portraitFilename?: string | null;
   creation: CreationDraft | null;
   creationRevision?: string;
   creationIssues?: Record<string, string>;
@@ -104,6 +109,8 @@ function sheetValue(sheet: Record<string, unknown>, key: string) {
 }
 
 function RatingChoices({
+  draftKey,
+  scope,
   step,
   sheet,
   saved,
@@ -111,6 +118,8 @@ function RatingChoices({
   busy,
   apply
 }: {
+  draftKey: string;
+  scope: string;
   step: CreationDeriveStep;
   sheet: Record<string, unknown>;
   saved: readonly string[];
@@ -122,8 +131,11 @@ function RatingChoices({
   const { group, count } = ratingSelectionOptions(rule, sheet);
   const specialties = Object.keys(group?.specialties ?? {});
   const allSpecialties = new Set(Object.values(rule.groups).flatMap((entry) => Object.keys(entry.specialties ?? {})));
-  const [picked, setPicked] = useState(() =>
-    saved.filter((key) => !allSpecialties.has(key) || specialties.includes(key))
+  const [picked, setPicked] = useWizardField(
+    draftKey,
+    "ratings:" + step.id,
+    saved.filter((key) => !allSpecialties.has(key) || specialties.includes(key)),
+    scope
   );
   if (!group || !count)
     return (
@@ -185,6 +197,9 @@ function RatingChoices({
 }
 
 function EntryChoices({
+  draftKey,
+  stepId,
+  scope,
   options,
   saved,
   marked,
@@ -194,6 +209,9 @@ function EntryChoices({
   busy,
   apply
 }: {
+  draftKey: string;
+  stepId: string;
+  scope: string;
   options: string[];
   saved: string[];
   marked: string[];
@@ -203,8 +221,18 @@ function EntryChoices({
   busy: boolean;
   apply: (selected: string[], marked: string[]) => void;
 }) {
-  const [selected, setSelected] = useState(saved.filter((name) => options.includes(name)));
-  const [marks, setMarks] = useState(marked.filter((name) => selected.includes(name)));
+  const [selected, setSelected] = useWizardField(
+    draftKey,
+    "entries:" + stepId,
+    saved.filter((name) => options.includes(name)),
+    scope
+  );
+  const [marks, setMarks] = useWizardField(
+    draftKey,
+    "marks:" + stepId,
+    marked.filter((name) => selected.includes(name)),
+    scope
+  );
   return (
     <fieldset disabled={busy}>
       <legend>
@@ -259,17 +287,9 @@ function EntryChoices({
   );
 }
 
-export function CharacterBuilder<C extends BuilderCharacter>({
-  roomId,
-  system,
-  character,
-  definition,
-  sheetDefinition,
-  itemCatalogue,
-  rulesMarkdown,
-  onCharacter,
-  onClose
-}: {
+interface BuilderProps<C extends BuilderCharacter> {
+  draftKey: string;
+  onDiscard?: (revision?: string) => Promise<void>;
   roomId: number;
   system: SystemId;
   character: C;
@@ -281,25 +301,75 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   rulesMarkdown: string;
   onCharacter: (character: C) => void;
   onClose: () => void;
-}) {
+}
+
+export function CharacterBuilder<C extends BuilderCharacter>(props: BuilderProps<C>) {
+  const [standard, setStandard] = useWizardField(props.draftKey, "standard", false);
+  // Roster refreshes can carry edits from another tab. Only advance the
+  // open crew builder's revision after its own writes succeed.
+  const [snapshot, setSnapshot] = useState(props.character);
+  if (props.system === "boy-problems") {
+    const { onCharacter, onDiscard } = props;
+    props = {
+      ...props,
+      character: snapshot,
+      onCharacter: (updated) => {
+        setSnapshot(updated);
+        onCharacter(updated);
+      },
+      onDiscard: onDiscard && (() => onDiscard(snapshot.creationRevision))
+    };
+  }
+  const crew = !standard && props.system === "boy-problems" && crewSteps(props.definition);
+  return crew ? (
+    <CrewBuilder {...props} steps={crew} onStandard={() => setStandard(true)} />
+  ) : (
+    <StandardBuilder {...props} />
+  );
+}
+
+function StandardBuilder<C extends BuilderCharacter>({
+  draftKey,
+  onDiscard,
+  roomId,
+  system,
+  character,
+  definition,
+  sheetDefinition,
+  itemCatalogue,
+  rulesMarkdown,
+  onCharacter,
+  onClose
+}: BuilderProps<C>) {
   const [busy, setBusy] = useState(false);
   const escapeRef = useDialogEscape(() => {
-    if (!busy) onClose();
+    if (!busy) requestExit();
   });
   const [error, setError] = useState("");
   /** Narrow screens show one of the two panes at a time; wide ones show both. */
   const [showingSheet, setShowingSheet] = useState(false);
-  const [placing, setPlacing] = useState<Placing>();
-  const [filing, setFiling] = useState<{
-    stepId: string;
-    runs: number;
-    inventory: string[];
-    description: string[];
-    entries: string[];
-  }>();
-  const [typing, setTyping] = useState<{ stepId: string; runs: number; value: string }>();
+  const [placing, setPlacing] = useWizardField<Placing | undefined>(draftKey, "placing", undefined);
+  const [filing, setFiling] = useWizardField<
+    | {
+        stepId: string;
+        runs: number;
+        inventory: string[];
+        description: string[];
+        entries: string[];
+      }
+    | undefined
+  >(draftKey, "filing", undefined);
+  const [typing, setTyping] = useWizardField<{ stepId: string; runs: number; value: string } | undefined>(
+    draftKey,
+    "typing",
+    undefined
+  );
   /** Which of a `choose` roll's tables the player has picked, before the die is thrown. */
-  const [picking, setPicking] = useState<{ stepId: string; table: string }>();
+  const [picking, setPicking] = useWizardField<{ stepId: string; table: string } | undefined>(
+    draftKey,
+    "picking",
+    undefined
+  );
   const [portalHost] = useState<HTMLElement | null>(() =>
     typeof document === "undefined" ? null : (document.querySelector<HTMLElement>("main.workspace") ?? document.body)
   );
@@ -375,7 +445,12 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     setBusy(true);
     setError("");
     try {
-      onCharacter((await work()).character);
+      const updated = (await work()).character;
+      onCharacter(updated);
+      if (system === "boy-problems") {
+        const synced = await syncCrewPortrait(roomId, updated);
+        if (synced !== updated) onCharacter(synced);
+      }
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -408,7 +483,11 @@ export function CharacterBuilder<C extends BuilderCharacter>({
 
   const move = (to: number) => {
     const target = steps[Math.max(0, Math.min(steps.length - 1, to))];
-    return target && change({ stepId: target.step.id });
+    if (!target || target.step.id === step.id) return;
+    return act(async () => {
+      const latest = await savePending(true);
+      return requestChange({ stepId: target.step.id }, latest?.creationRevision);
+    });
   };
 
   function pendingChange() {
@@ -431,15 +510,35 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     return Object.keys(body).length > 1 ? body : undefined;
   }
 
+  async function savePending(onlyEdited = false) {
+    const fields: string[] = [];
+    if (placed) fields.push("placing");
+    if (filed) fields.push("filing");
+    if (typing?.stepId === step.id && typing.runs === runs) fields.push("typing");
+    const pending = pendingChange();
+    if (!pending || (onlyEdited && !fields.length)) return;
+    const result = await requestChange(pending);
+    if (fields.length) forgetWizardFields(draftKey, fields);
+    return result.character;
+  }
+
   function advance(to: number) {
     const target = steps[Math.max(0, Math.min(steps.length - 1, to))];
     if (!target) return;
     return act(async () => {
-      const pending = pendingChange();
-      const latest = pending ? (await requestChange(pending)).character : character;
-      return requestChange({ stepId: target.step.id }, latest.creationRevision);
+      const latest = await savePending();
+      return requestChange({ stepId: target.step.id }, latest?.creationRevision);
     });
   }
+
+  const { requestExit, exitDialog } = useWizardExit({
+    onKeep: async () => {
+      const saved = await savePending(true);
+      if (saved) onCharacter(saved);
+      onClose();
+    },
+    onDiscard
+  });
 
   async function finish(manual = false) {
     if (busy) return;
@@ -459,9 +558,10 @@ export function CharacterBuilder<C extends BuilderCharacter>({
       }
       const result = await api<{ character: C }>(`${creationPath}/finish`, {
         method: "POST",
-        body: definition.guidedFinish ? JSON.stringify({ manual, revision: latest.creationRevision }) : undefined
+        body: latest.creationRevision ? JSON.stringify({ manual, revision: latest.creationRevision }) : undefined
       });
       onCharacter(result.character);
+      clearWizardDraft(draftKey);
       onClose();
     } catch (cause) {
       setError((cause as Error).message);
@@ -987,15 +1087,28 @@ export function CharacterBuilder<C extends BuilderCharacter>({
       const rule = grant.entryChoices;
       const options = eligibleCreationEntries(rule, character.sheet, draft?.steps ?? {});
       if (!options) return <p>Available after choosing {rule.requires.value} and saving the required training.</p>;
+      const limit = creationMarkLimit(rule, character.sheet);
+      const scope = JSON.stringify([
+        step.id,
+        runs,
+        options,
+        rule.maximum,
+        limit,
+        record?.selectedEntries,
+        record?.markedEntries
+      ]);
       return (
         <EntryChoices
-          key={JSON.stringify([step.id, runs, options])}
+          key={scope}
+          draftKey={draftKey}
+          scope={scope}
+          stepId={step.id}
           options={options}
           saved={record?.selectedEntries ?? []}
           marked={record?.markedEntries ?? []}
           maximum={rule.maximum}
           markLabel={rule.marking?.label}
-          limit={creationMarkLimit(rule, character.sheet)}
+          limit={limit}
           busy={busy}
           apply={(selectedEntries, markedEntries) =>
             roll({ stepId: step.id, expectedRuns: runs, selectedEntries, markedEntries })
@@ -1190,11 +1303,19 @@ export function CharacterBuilder<C extends BuilderCharacter>({
   }
 
   function renderText(textStep: CreationTextStep) {
+    const isCrewPronouns = system === "boy-problems" && textStep.field === "pronouns";
+    const Wrapper = isCrewPronouns ? "div" : "label";
     return (
       <>
-        <label className="cb-text">
+        <Wrapper className="cb-text">
           <span>{labelFor(textStep.field)}</span>
-          {textStep.multiline ? (
+          {isCrewPronouns ? (
+            <CrewPronouns
+              value={typed}
+              disabled={busy}
+              onChange={(value) => setTyping({ stepId: step.id, runs, value })}
+            />
+          ) : textStep.multiline ? (
             <textarea
               value={typed}
               placeholder={textStep.placeholder}
@@ -1209,7 +1330,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
               onChange={(event) => setTyping({ stepId: step.id, runs, value: event.target.value })}
             />
           )}
-        </label>
+        </Wrapper>
         <p className="cb-hint">Next writes this onto the sheet.</p>
       </>
     );
@@ -1227,12 +1348,25 @@ export function CharacterBuilder<C extends BuilderCharacter>({
         return renderGrant(step);
       case "save":
         return renderSave(step);
-      case "derive":
+      case "derive": {
+        const scope = step.selection
+          ? JSON.stringify([
+              step.id,
+              runs,
+              character.sheet[step.selection.groupField],
+              character.sheet[step.selection.countField],
+              step.selection,
+              step.derive.map(({ key }) => key),
+              record?.selectedRatings
+            ])
+          : "";
         return (
           <>
             {step.selection && (
               <RatingChoices
-                key={`${step.id}-${runs}-${character.sheet[step.selection.groupField]}-${character.sheet[step.selection.countField]}`}
+                key={scope}
+                draftKey={draftKey}
+                scope={scope}
                 step={step}
                 sheet={character.sheet}
                 saved={record?.selectedRatings ?? []}
@@ -1244,6 +1378,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
             {renderDerive(step.derive)}
           </>
         );
+      }
       case "set":
         return renderSet(step);
       case "text":
@@ -1261,9 +1396,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
       className="modal-scrim"
       role="presentation"
       onMouseDown={(event) => {
-        // Closing loses nothing: the draft is the server's, and the sheet the
-        // wizard opened from offers to carry on with it.
-        if (event.target === event.currentTarget && !busy) onClose();
+        if (event.target === event.currentTarget && !busy) requestExit();
       }}
     >
       <section
@@ -1275,12 +1408,21 @@ export function CharacterBuilder<C extends BuilderCharacter>({
         <header>
           <p className="eyebrow">{character.name}</p>
           <h2>{definition.label}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" disabled={busy}>
+          <button type="button" onClick={requestExit} aria-label="Close" disabled={busy}>
             <X />
           </button>
         </header>
 
-        {error && <p className="form-error cb-error">{error}</p>}
+        {error && (
+          <p className="form-error cb-error">
+            {error}{" "}
+            {system === "boy-problems" && (
+              <button type="button" onClick={onClose}>
+                Return to sheet
+              </button>
+            )}
+          </p>
+        )}
 
         <div className={`cb-workspace${showingSheet ? " showing-sheet" : ""}`}>
           <div className="cb-main">
@@ -1393,6 +1535,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
           </aside>
         </div>
       </section>
+      {exitDialog}
     </div>,
     portalHost ?? document.body
   );

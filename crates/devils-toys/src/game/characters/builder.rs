@@ -85,34 +85,35 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         if finish {
             Value::Null
         } else {
-            ledger::initial(system, d)
+            let mut draft = ledger::initial(system, d);
+            draft["existingCharacter"] = json!(true);
+            draft
         }
     });
     let mut sheet = group::sheet(&row);
     sheet["$name"] = row["name"].clone();
     let mut animations = vec![];
     let revision = read::revision(&row);
+    let stale = read::stale(&row, &input, &revision);
     if finish {
-        if d["guidedFinish"] == true {
-            if input["revision"] != revision {
-                return Err(reject(
-                    409,
-                    "Reopen the draft to finish its latest revision.",
-                ));
-            }
-            if input["manual"] != true {
-                let issues = ratings::issues(d, &draft, &sheet);
-                if let Some((key, msg)) = issues.as_object().into_iter().flatten().next() {
-                    let label = list(&d["steps"])
-                        .iter()
-                        .find(|s| s["id"] == *key)
-                        .and_then(|s| s["label"].as_str())
-                        .unwrap_or(key);
-                    return Err(bad(format!(
-                        "{label}: {}",
-                        msg.as_str().unwrap_or_default()
-                    )));
-                }
+        if stale || (d["guidedFinish"] == true && input.get("revision").is_none()) {
+            return Err(reject(
+                409,
+                "Reopen the draft to finish its latest revision.",
+            ));
+        }
+        if d["guidedFinish"] == true && input["manual"] != true {
+            let issues = ratings::issues(d, &draft, &sheet);
+            if let Some((key, msg)) = issues.as_object().into_iter().flatten().next() {
+                let label = list(&d["steps"])
+                    .iter()
+                    .find(|s| s["id"] == *key)
+                    .and_then(|s| s["label"].as_str())
+                    .unwrap_or(key);
+                return Err(bad(format!(
+                    "{label}: {}",
+                    msg.as_str().unwrap_or_default()
+                )));
             }
         }
         for step in list(&d["steps"]).iter().filter(|v| v["automatic"] == true) {
@@ -120,10 +121,13 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
             ledger::apply(&mut sheet, &outcome["applied"], &Value::Null)?;
         }
     } else {
-        if input.get("revision").is_some_and(|v| v != &revision) {
+        if stale {
             return Err(reject(409, "The draft changed. Reopen it to continue."));
         }
         let key = input.get("stepId").unwrap_or(&draft["stepId"]);
+        let kit = system == "boy-problems" && key == "kit";
+        let original = kit.then(|| sheet.clone());
+        let previous = kit.then(|| draft["steps"]["kit"].clone());
         let step = ledger::available(d, &draft)
             .into_iter()
             .find(|s| s["id"] == *key)
@@ -144,7 +148,38 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
                 d,
             ))?);
             let mut roller = dice::Roller::new(g, &json!(snapshot[..]))?;
-            let (records, changes) = check(step, &input, &draft, &sheet)?;
+            let (mut records, changes) = check(step, &input, &draft, &sheet)?;
+            // The role can be edited directly on a saved sheet. Recompute
+            // that packet before deriving the offered items for the kit.
+            if kit
+                && sheet["role"].as_str().is_some_and(|s| !s.is_empty())
+                && draft["steps"]["role"]["chosen"] != sheet["role"]
+                && let Some(role) = ledger::available(d, &draft)
+                    .into_iter()
+                    .find(|v| v["id"] == "role" && v["kind"] == "packet")
+            {
+                let fresh = perform(
+                    g,
+                    &world,
+                    role,
+                    &sheet,
+                    &draft,
+                    &json!({"choice":sheet["role"]}),
+                    None,
+                )?;
+                let saved = &mut draft["steps"]["role"];
+                if !saved.is_object() {
+                    *saved = json!({});
+                }
+                for field in ["chosen", "candidates", "applied"] {
+                    if let Some(value) = fresh.get(field) {
+                        saved[field] = value.clone();
+                    } else if let Some(obj) = saved.as_object_mut() {
+                        obj.shift_remove(field);
+                    }
+                }
+                records["steps"]["role"] = saved.clone();
+            }
             let outcome = perform(
                 g,
                 &world,
@@ -158,6 +193,22 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
             record(step, &input, &mut draft, &mut sheet, outcome, &changes)?;
         }
         ledger::prune(d, &mut draft, &mut sheet)?;
+        if let (Some(original), Some(previous)) = (original, previous)
+            && draft["stepId"] == "kit"
+            && let Some(slots) = list(&world.def["characterSheet"]["lists"])
+                .iter()
+                .find(|v| v["key"] == "gear")
+                .and_then(|l| l["slots"].as_array())
+        {
+            reconcile_kit(
+                &mut sheet,
+                &mut draft["steps"]["kit"],
+                &original,
+                &previous,
+                slots.len(),
+                input["deferIfFull"] == true,
+            )?;
+        }
     }
     let name = sheet
         .as_object_mut()
@@ -323,6 +374,68 @@ fn perform(
             invalid(e)
         }
     })
+}
+fn reconcile_kit(
+    sheet: &mut Value,
+    kit: &mut Value,
+    original: &Value,
+    previous: &Value,
+    capacity: usize,
+    defer: bool,
+) -> Result<()> {
+    if !kit.is_object()
+        || (original["gear"] == sheet["gear"]
+            && !kit["applied"]["stow"].is_array()
+            && !previous["applied"]["stow"].is_array())
+    {
+        return Ok(());
+    }
+    if let Some((placed, slots)) =
+        devils_rules::creation::crew::place(original, previous, kit, capacity)
+    {
+        // Reconcile only slot-owned values. Other changes from this step
+        // and any pruned grants outside the pack must survive.
+        let target = sheet.as_object_mut().context("Invalid sheet")?;
+        for key in std::iter::once("gear".to_owned())
+            .chain(std::iter::once("gearWeapons".to_owned()))
+            .chain(
+                original
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter(|(k, _)| k.starts_with("crewGearUses"))
+                    .map(|(k, _)| k.clone()),
+            )
+        {
+            if let Some(value) = placed.get(&key) {
+                target.insert(key, value.clone());
+            } else {
+                target.shift_remove(&key);
+            }
+        }
+        kit["gearSlots"] = json!(slots);
+    } else if defer {
+        let target = sheet.as_object_mut().context("Invalid sheet")?;
+        if let Some(gear) = original.get("gear") {
+            target.insert("gear".into(), gear.clone());
+        } else {
+            target.shift_remove("gear");
+        }
+        let saved = kit.as_object_mut().context("Invalid kit")?;
+        for key in ["applied", "gearSlots"] {
+            if let Some(v) = previous.get(key) {
+                saved.insert(key.into(), v.clone());
+            } else {
+                saved.shift_remove(key);
+            }
+        }
+    } else {
+        return Err(reject(
+            409,
+            "Make room in Gear for your kit, then resume creation.",
+        ));
+    }
+    Ok(())
 }
 fn record(
     step: &Value,

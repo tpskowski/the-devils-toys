@@ -38,7 +38,7 @@ pub enum Commands {
 pub struct Input {
     /// Directory containing manifest.json or a manifest-free map pack.
     directory: PathBuf,
-    /// Check NPC, group, equipment and initiative fields against this system.
+    /// Check PC, NPC, group, equipment and initiative fields against this system.
     #[arg(long)]
     system: Option<PathBuf>,
 }

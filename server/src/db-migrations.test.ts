@@ -712,6 +712,12 @@ describe("database migrations", () => {
     expect(reopened.all("SELECT rule_context_json FROM characters")).toEqual([
       { rule_context_json: '{"profile":"core","modules":[],"resolutions":{}}' }
     ]);
+    const origin = reopened.all<{ origin_room_id: number }>("SELECT origin_room_id FROM characters")[0];
+    reopened.db.exec("DELETE FROM characters WHERE id = 1");
+    const replacement = reopened.db
+      .prepare("INSERT INTO characters (system, name, origin_room_id) VALUES ('cairn', 'Replacement', ?)")
+      .run(origin.origin_room_id);
+    expect(Number(replacement.lastInsertRowid)).toBeGreaterThan(1);
   });
 
   it("preserves saved character rule contexts through a legacy systems-reference rebuild", async () => {
@@ -768,6 +774,38 @@ describe("database migrations", () => {
     loaded.db.exec("UPDATE room_state SET group_revision = 7 WHERE room_id = 1");
     const reopened = await openDatabase(directory);
     expect(reopened.all("SELECT group_revision FROM room_state WHERE room_id = 1")).toEqual([{ group_revision: 7 }]);
+  });
+
+  it("classifies only historical Boy Problems exact rolls as critical", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory, legacyThemes, legacySystemColumns.unconstrained);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    try {
+      legacy.exec(`
+        INSERT INTO rooms (id, name, system, theme, created_by) VALUES (2, 'Gala', 'boy-problems', 'used', 1);
+        CREATE TABLE messages (
+          id INTEGER PRIMARY KEY, room_id INTEGER, account_id INTEGER, kind TEXT,
+          body TEXT, detail TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      const insert = legacy.prepare(
+        "INSERT INTO messages (room_id, account_id, kind, body, detail) VALUES (?, 1, ?, ?, ?)"
+      );
+      const text = "Disco Paradox · Rolling Swords · 1d6 → 4 · Matched 4 — Cut to the Feeling! Ask the GM a question.";
+      insert.run(2, "roll", text, "[4]");
+      insert.run(2, "roll", text, "[3]");
+      insert.run(2, "chat", text, "[4]");
+      insert.run(1, "roll", text, "[4]");
+      insert.run(2, "roll", "Disco Paradox · 1d6 → 4 · Above 3. Misses and things get worse.", "[4]");
+    } finally {
+      legacy.close();
+    }
+    const migrated = await openDatabase(directory);
+    expect(
+      migrated
+        .all<{ roll_class: string | null }>("SELECT roll_class FROM messages ORDER BY id")
+        .map((row) => row.roll_class)
+    ).toEqual(["crit", null, null, null, null]);
   });
 
   it("adds 3D dice settings to an existing current-schema room and preserves them on restart", async () => {
@@ -1053,6 +1091,9 @@ describe("database migrations", () => {
     expect(roomsSchema(loaded)).toContain("REFERENCES themes(id)");
     expect(loaded.all("SELECT id, name, system, theme, archived, created_by FROM rooms")).toEqual([
       { id: 1, name: "Old Table", system: "cairn", theme: "used", archived: 1, created_by: 1 }
+    ]);
+    expect(loaded.all("SELECT character_wizard_on_entry FROM rooms WHERE id = 1")).toEqual([
+      { character_wizard_on_entry: null }
     ]);
     expect(loaded.all("SELECT room_id, account_id, role FROM memberships")).toEqual([
       { room_id: 1, account_id: 1, role: "gm" }

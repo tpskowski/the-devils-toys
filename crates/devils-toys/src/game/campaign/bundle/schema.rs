@@ -52,6 +52,7 @@ fn room(v: Value) -> Result<Value> {
             optional("musicEnabled", Bool),
             optional("mapNotationEnabled", Bool),
             optional("wikiEnabled", Bool),
+            optional("characterWizardOnEntry", Bool),
             optional("dice3dEnabled", Bool),
             optional("dice3dTheme", RAW),
             optional("systemConfiguration", Row(config)),

@@ -41,6 +41,15 @@ describe("the system schema", () => {
     expect(gameSystemSchema.safeParse(withDie(6)).success).toBe(true);
     expect(firstIssue(withDie(9)).path).toContain("sides");
   });
+  it("preserves an explicit character wizard default and rejects non-boolean settings", () => {
+    for (const value of [true, false]) {
+      const system = gameSystemSchema.parse({ ...valid(), defaultCharacterWizardOnEntry: value });
+      expect(system.defaultCharacterWizardOnEntry).toBe(value);
+    }
+    expect(firstIssue({ ...valid(), defaultCharacterWizardOnEntry: "false" }).path).toEqual([
+      "defaultCharacterWizardOnEntry"
+    ]);
+  });
 
   // The test the schema exists for. A working system is a GameSystem, so a
   // schema that rejects one is wrong about the type rather than about the

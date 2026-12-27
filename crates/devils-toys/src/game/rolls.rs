@@ -2,6 +2,7 @@
 //! A roll never mutates a sheet before all throws are prepared. Matching
 //! pools share their own pending state with combat, reactions and chases.
 use super::*;
+mod crew;
 use devils_rules::dice as rules;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 use sha2::{Digest, Sha256};
@@ -125,6 +126,28 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     }
     let role = g.member()?;
     let body = input::parse("roll", g.body())?;
+    let crew = crew::read(g, &role, &body)?;
+    let modes = [
+        "check",
+        "attack",
+        "save",
+        "matchingPool",
+        "matchingFollowUp",
+    ]
+    .iter()
+    .filter(|k| body[**k].is_object())
+    .count();
+    let result_mode = body["resultMode"].as_str();
+    if modes > 1 || (modes != 0 && result_mode.is_some()) {
+        return Err(bad(
+            "Choose one roll type. Result modes apply only to free rolls.",
+        ));
+    }
+    if result_mode.is_some_and(|mode| mode != "separate") && body["customDie"].is_null() {
+        return Err(bad(
+            "For standard dice, put keep or drop in the dice expression.",
+        ));
+    }
     if body["matchingPool"].is_object() || body["matchingFollowUp"].is_object() {
         return core::matching::begin(g, &role, &body);
     }
@@ -203,6 +226,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         &first.penalty,
         &second.penalty,
         &second.name,
+        &crew,
     ))?);
     let mut roller = dice::Roller::new(g, &json!(digest[..]))?;
     let mut roll = if die.is_object() {
@@ -223,6 +247,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if attack.is_object() && save.is_null() {
         detail += &format!(" · {damage}")
     }
+    let mut critical = false;
     let mut outcome = None;
     let mut recorded = None;
     let label = if save.is_object() {
@@ -330,6 +355,11 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         text(check, "label").to_owned()
     } else if attack.is_object() {
         text(attack, "label").to_owned()
+    } else if let Some(crew) = crew {
+        let (help, matched) = crew.result(v["total"].as_i64().context("Missing crew roll total")?);
+        outcome = Some(help);
+        critical = matched;
+        crew.label
     } else {
         text(v, "expression").to_owned()
     };
@@ -349,9 +379,12 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         g,
         &label,
         &roll.value,
-        outcome.as_deref(),
-        recorded.as_ref(),
-        None,
+        RollNote {
+            outcome: outcome.as_deref(),
+            record: recorded.as_ref(),
+            source: None,
+            critical,
+        },
     )?;
     let notice = if hidden && !invisible {
         Some(chat::insert(g, "roll", "Rolled privately", None)?)
@@ -409,21 +442,26 @@ fn review(state: &Value, save: &Value) -> bool {
 fn publish(g: &Game, target: &str, m: &Value) {
     g.send(target, g.room(), chat_frame(m))
 }
+#[derive(Default)]
+struct RollNote<'a> {
+    outcome: Option<&'a str>,
+    record: Option<&'a Value>,
+    source: Option<i64>,
+    critical: bool,
+}
 struct Visibility {
     hidden: bool,
     invisible: bool,
     recipient: i64,
 }
 impl Visibility {
-    fn write(
-        &self,
-        g: &Game,
-        label: &str,
-        value: &Value,
-        outcome: Option<&str>,
-        record: Option<&Value>,
-        source: Option<i64>,
-    ) -> Result<Value> {
+    fn write(&self, g: &Game, label: &str, value: &Value, note: RollNote<'_>) -> Result<Value> {
+        let RollNote {
+            outcome,
+            record,
+            source,
+            critical,
+        } = note;
         if self.hidden {
             let mut stored = value.clone();
             stored["visibility"] = json!(if self.invisible {
@@ -456,7 +494,7 @@ impl Visibility {
         if let Some(result) = outcome {
             message += &format!(" · {result}")
         }
-        g.db.execute("INSERT INTO messages(room_id,account_id,kind,body,detail,save_check_json,push_source_id) VALUES(?,?,'roll',?,?,?,?)",params![g.room(),g.user.id,message,text(value,"detail"),record.map(Value::to_string),source])?;
+        g.db.execute("INSERT INTO messages(room_id,account_id,kind,body,detail,save_check_json,push_source_id,roll_class) VALUES(?,?,'roll',?,?,?,?,?)",params![g.room(),g.user.id,message,text(value,"detail"),record.map(Value::to_string),source,critical.then_some("crit")])?;
         chat::by_id(g, g.db.last_insert_rowid())
     }
 }
@@ -640,9 +678,11 @@ fn push(g: &mut Game) -> Result<Output> {
         g,
         &format!("{} pushed #{id}", text(&actor.row, "name")),
         &roll,
-        Some(label),
-        None,
-        Some(id),
+        RollNote {
+            outcome: Some(label),
+            source: Some(id),
+            ..RollNote::default()
+        },
     )?;
     p.original[choice.key]["pushResult"] = json!({"messageId":message["id"],"total":roll["total"],"passed":outcome["passed"],"condition":condition["key"]});
     p.original["review"] = json!(review(&p.original, save));

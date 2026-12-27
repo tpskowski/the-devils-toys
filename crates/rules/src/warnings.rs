@@ -122,10 +122,19 @@ fn evaluate_one<'a>(r: &'a Value, sheet: &Value) -> Option<&'a str> {
     if fired { message } else { None }
 }
 pub fn evaluate<'a>(rules: &'a Value, sheet: &Value) -> Vec<&'a str> {
+    for_system(rules, sheet, None)
+}
+pub fn for_system<'a>(rules: &'a Value, sheet: &Value, system: Option<&str>) -> Vec<&'a str> {
     rules
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|rule| {
+            !(system == Some("boy-problems")
+                && rule["kind"] == "flag"
+                && rule["key"] == "autoHackSpent"
+                && sheet["role"] != "The Hacker")
+        })
         .filter_map(|rule| evaluate_one(rule, sheet))
         .filter(|s| !s.is_empty())
         .collect()

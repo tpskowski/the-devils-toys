@@ -167,8 +167,9 @@ async function run(native) {
           await sleep(65);
           await call("PUT", "/api/management/maintenance", { enabled: true, message: "Paused at the table" });
           const stopped = await interrupted;
-          assert.equal(stopped.status, 503);
-          assert.deepEqual(await stopped.json(), { code: "MAINTENANCE", error: "Paused at the table" });
+          const refusal = await stopped.json();
+          assert.equal(stopped.status, 503, JSON.stringify(refusal).slice(0, 240));
+          assert.deepEqual(refusal, { code: "MAINTENANCE", error: "Paused at the table" });
           assert.equal(db.prepare("SELECT COUNT(*) AS n FROM messages WHERE room_id=?").get(room).n, 0);
           await call("PUT", "/api/management/maintenance", { enabled: false });
           const revoke = attempt(roller);

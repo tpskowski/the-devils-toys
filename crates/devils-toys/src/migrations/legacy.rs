@@ -3,14 +3,13 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-pub(super) fn origins(db: &Connection) -> Result<()> {
-    if add(
-        db,
-        "characters",
-        &["origin_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL"],
-    )?
-    .contains("origin_room_id")
-    {
+pub(super) fn origins(db: &Connection, infer: bool) -> Result<()> {
+    if infer {
+        add(
+            db,
+            "characters",
+            &["origin_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL"],
+        )?;
         db.execute_batch(
             "UPDATE characters SET origin_room_id=(
       SELECT MIN(r.id) FROM rooms r JOIN memberships m ON m.room_id=r.id

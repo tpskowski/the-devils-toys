@@ -36,6 +36,7 @@ export const manualCharacterInput = z.object({
 export const newCharacterInput = z.object({
   name: z.string().trim().min(1).max(80),
   sheet: sheetSchema.default({}),
+  startCreation: z.boolean().optional(),
   dccFunnel: z.boolean().optional(),
   dccBuildLevel: buildTarget.optional(),
   dccManual: manualAnswers.optional(),
@@ -73,7 +74,8 @@ export const creationRollSchema = z
     reviewedRatings: z.record(z.number().finite().nullable()).optional(),
     selectedRatings: z.array(z.string().max(120)).max(100).optional(),
     selectedEntries: z.array(z.string().max(120)).max(100).optional(),
-    markedEntries: z.array(z.string().max(120)).max(100).optional()
+    markedEntries: z.array(z.string().max(120)).max(100).optional(),
+    deferIfFull: z.boolean().optional()
   })
   .default({});
 export const creationChangeSchema = z

@@ -837,6 +837,29 @@ function performGrant(run: Run, step: CreationGrantStep): PartialOutcome {
     else run.set[roll.field] = result.total;
   }
   const candidates = (step.reviewFrom ?? []).flatMap((stepId) => run.context.records?.[stepId]?.candidates ?? []);
+  // Keep the original offer for review and record the chosen variant in the kit ledger.
+  if (run.context.system === "boy-problems" && step.id === "kit" && run.context.choice !== undefined) {
+    const chosen = run.context.choice.trim();
+    const item = candidates[0];
+    if (run.context.sheet.role === "The Grifter") {
+      if (
+        candidates.length !== 1 ||
+        item.itemId !== "boy-problems/pocketknife" ||
+        (chosen !== "Pocketknife" && chosen !== "Laser pocketknife")
+      )
+        throw new Error("Choose a regular or laser pocketknife for the Grifter.");
+      return { chosen, candidates: [{ ...item, label: chosen }] };
+    }
+    if (
+      run.context.sheet.role !== "The Leader" ||
+      candidates.length !== 1 ||
+      item.itemId !== "boy-problems/something-cool" ||
+      !chosen ||
+      /[\r\n]/.test(chosen)
+    )
+      throw new Error("Choose one accessory for the Leader.");
+    return { chosen, candidates: [{ ...item, label: chosen }] };
+  }
   return { ...(chosen ? { chosen } : {}), ...(candidates.length ? { candidates } : {}) };
 }
 
@@ -1313,7 +1336,12 @@ export function readCreationDraft(system: SystemId, json: string | null | undefi
   // matters, so it is dropped rather than resumed at a step nothing declares.
   if (!stepId && !Object.keys(steps).length) return undefined;
   const first = creation.steps.find((step) => !("automatic" in step && step.automatic)) ?? creation.steps[0];
-  return { system, stepId: stepId ?? first.id, steps };
+  return {
+    system,
+    stepId: stepId ?? first.id,
+    steps,
+    ...(parsed.existingCharacter === true ? { existingCharacter: true } : {})
+  };
 }
 
 /** The totals a `fromStep` may read, which is every step that recorded one. */

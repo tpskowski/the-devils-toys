@@ -216,7 +216,8 @@ pub(super) fn new_room(g: &mut Game, job: &mut Job) -> Result<Output> {
     let config = campaign.incoming(&def)?;
     let choice = Choice::read(g)?;
     let (room_id, result) = uploads::edit(&request(g), |files| {
-        let (id, _) = rooms::insert_in_transaction(g.db, &name, system, theme, g.user.id, &config)?;
+        let (id, _) =
+            rooms::insert_in_transaction(g.db, &name, system, theme, g.user.id, &config, None)?;
         let mut data = g.data.clone();
         data["params"]["roomId"] = json!(id.to_string());
         let r = Request {
@@ -234,12 +235,15 @@ pub(super) fn new_room(g: &mut Game, job: &mut Job) -> Result<Output> {
         Ok((id, write(&mut here, job, &choice, files)?))
     })?;
     result.clear(g);
-    Ok(Output::json(
-        201,
-        json!({"room":{
+    let mut result = json!({"room":{
  "id":room_id,"name":name,"system":system,"systemName":def["name"],"theme":theme,"role":"gm","archived":false,
  "calendarEnabled":campaign.calendar.is_some(),"mapNotationEnabled":room["mapNotationEnabled"]==true,"musicEnabled":room["musicEnabled"]==true,
  "dice3dEnabled":room["dice3dEnabled"]!=false,"dice3dTheme":room["dice3dTheme"].as_str().unwrap_or("room")
- },"campaign":campaign.name(),"imported":result}),
-    ))
+ },"campaign":campaign.name(),"imported":result});
+    if let Some(wizard) =
+        crate::registry::character_wizard(&def, room["characterWizardOnEntry"].as_bool())
+    {
+        result["room"]["characterWizardOnEntry"] = json!(wizard);
+    }
+    Ok(Output::json(201, result))
 }

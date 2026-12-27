@@ -1,11 +1,12 @@
 use super::*;
+use crate::registry::character_wizard;
 mod sections;
 use devils_contracts::SystemOptionalRule;
 use devils_rules::calendar::Calendar;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 
 const FIELDS:&str="r.id,r.name,r.system,r.theme,r.archived,r.calendar_enabled AS calendarEnabled,
-r.map_notation_enabled AS mapNotationEnabled,r.music_enabled AS musicEnabled,r.wiki_enabled AS wikiEnabled";
+r.map_notation_enabled AS mapNotationEnabled,r.music_enabled AS musicEnabled,r.wiki_enabled AS wikiEnabled,r.character_wizard_on_entry AS wizard";
 const EXTENDED: &str = "r.slug,r.show_other_room_characters AS showOtherRoomCharacters,r.dice_3d_enabled AS dice3dEnabled,r.dice_3d_theme AS dice3dTheme";
 const FLAGS: &[&str] = &[
     "archived",
@@ -83,6 +84,13 @@ pub(super) fn effective(db: &Connection, id: i64, rules: &[SystemOptionalRule]) 
     }
     Ok(result)
 }
+fn read_wizard(room: &mut Value, definition: Option<&Value>) {
+    let raw = room.as_object_mut().unwrap().shift_remove("wizard");
+    let preference = raw.and_then(|v| v.as_i64()).map(|v| v != 0);
+    if let Some(value) = definition.and_then(|def| character_wizard(def, preference)) {
+        room["characterWizardOnEntry"] = json!(value);
+    }
+}
 fn list(g: &mut Game, configuration: bool) -> Result<Output> {
     let admin = g.user.is_admin;
     if configuration {
@@ -122,11 +130,9 @@ fn list(g: &mut Game, configuration: bool) -> Result<Output> {
             record.as_object_mut().unwrap().remove("role");
         }
         api::booleans(record, FLAGS);
-        let rules = systems
-            .iter()
-            .find(|s| s.id == record["system"])
-            .map(|s| s.rules.as_slice())
-            .unwrap_or_default();
+        let registered = systems.iter().find(|s| s.id == record["system"]);
+        read_wizard(record, registered.map(|s| s.definition.as_ref()));
+        let rules = registered.map(|s| s.rules.as_slice()).unwrap_or_default();
         record["rules"] = effective(db, id, rules)?;
     }
     if configuration {
@@ -170,6 +176,7 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
     let admin = g.user.is_admin;
     let registered = g.systems()?.iter().find(|s| s.id == system);
     let definition = registered.map(|s| s.definition.as_ref());
+    read_wizard(&mut room, definition);
     let rules = registered.map(|s| s.rules.as_slice()).unwrap_or_default();
     room["rules"] = effective(db, id, rules)?;
     let rules = json!(rules);
@@ -286,6 +293,14 @@ pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Re
             format!("{title} is retired and cannot take new rooms."),
         ));
     }
+    let preference = data
+        .get("characterWizardOnEntry")
+        .map(|v| v.as_bool().ok_or_else(|| bad("Expected a boolean.")))
+        .transpose()?;
+    let wizard = character_wizard(&def.definition, preference);
+    if preference.is_some() && wizard.is_none() {
+        return Err(bad("This system has no character wizard."));
+    }
     let input = if allow_configuration {
         data.get("configuration")
     } else {
@@ -299,12 +314,17 @@ pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Re
         theme.as_str().context("Missing theme")?,
         gm,
         &config,
+        preference,
     )?;
-    Ok(json!({
+    let mut result = json!({
         "id":room,"name":name,"slug":slug,"system":system,"systemName":title,"theme":theme,"role":"gm","archived":false,
         "calendarEnabled":false,"mapNotationEnabled":false,"musicEnabled":false,"showOtherRoomCharacters":false,"wikiEnabled":true,
         "dice3dEnabled":true,"dice3dTheme":"room","rules":effective(g.r.db,room,&def.rules)?
-    }))
+    });
+    if let Some(value) = wizard {
+        result["characterWizardOnEntry"] = json!(value);
+    }
+    Ok(result)
 }
 pub(super) fn insert(
     db: &Connection,
@@ -313,9 +333,10 @@ pub(super) fn insert(
     theme: &str,
     gm: i64,
     config: &Value,
+    wizard: Option<bool>,
 ) -> Result<(i64, String)> {
     let tx = Transaction::new_unchecked(db, Immediate)?;
-    let inserted = insert_in_transaction(&tx, name, system, theme, gm, config)?;
+    let inserted = insert_in_transaction(&tx, name, system, theme, gm, config, wizard)?;
     tx.commit()?;
     Ok(inserted)
 }
@@ -326,11 +347,12 @@ pub(super) fn insert_in_transaction(
     theme: &str,
     gm: i64,
     config: &Value,
+    wizard: Option<bool>,
 ) -> Result<(i64, String)> {
     let slug = crate::migrations::available_slug(tx, name)?;
     tx.execute(
-        "INSERT INTO rooms(name,slug,system,theme,created_by,dice_3d_enabled) VALUES(?,?,?,?,?,1)",
-        params![name, slug, system, theme, gm],
+        "INSERT INTO rooms(name,slug,system,theme,created_by,dice_3d_enabled,character_wizard_on_entry) VALUES(?,?,?,?,?,1,?)",
+        params![name, slug, system, theme, gm,wizard],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute(
@@ -355,7 +377,7 @@ fn patch(g: &mut Game) -> Result<Output> {
     let data = g.r.body();
     if !FLAGS
         .iter()
-        .chain(["theme", "dice3dTheme", "rules"].iter())
+        .chain(["theme", "dice3dTheme", "rules", "characterWizardOnEntry"].iter())
         .any(|k| data.get(*k).is_some())
     {
         return Err(bad("Invalid input"));
@@ -383,6 +405,26 @@ fn patch(g: &mut Game) -> Result<Output> {
                 "The character count changed. Reopen Room settings to review it.",
             ));
         }
+    }
+    if let Some(value) = data.get("characterWizardOnEntry") {
+        if !value.is_null() {
+            if !value.is_boolean() {
+                return Err(bad("Expected a boolean."));
+            }
+            if g.registry
+                .systems(&g.r)?
+                .iter()
+                .find(|s| s.id == system)
+                .and_then(|s| character_wizard(&s.definition, None))
+                .is_none()
+            {
+                return Err(bad("This system has no character wizard."));
+            }
+        }
+        tx.execute(
+            "UPDATE rooms SET character_wizard_on_entry=? WHERE id=?",
+            params![value.as_bool(), id],
+        )?;
     }
     if let Some(changes) = data.get("rules") {
         let def = g

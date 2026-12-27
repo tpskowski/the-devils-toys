@@ -71,6 +71,16 @@ async function compareDocument(markdown, exclude = []) {
   }
 }
 try {
+  const flags = [
+    { kind: "flag", key: "autoHackSpent", equals: true, message: "Auto-Hack" },
+    { kind: "flag", key: "taserSpent", equals: true, message: "Taser" }
+  ];
+  for (const role of ["The Hacker", "The Leader"]) {
+    for (const system of ["boy-problems", "toybox", undefined]) {
+      const sheet = { role, autoHackSpent: true, taserSpent: true };
+      await check("sheet.warnings", reference.evaluateCharacterWarnings, flags, sheet, system);
+    }
+  }
   const parseNpc = (definition, markdown) => {
     const declared = new Set(definition.fields.map((f) => f.key));
     const parsed = parseStatblockWith(

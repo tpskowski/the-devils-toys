@@ -1,5 +1,6 @@
 import stoneAtlasUrl from "./assets/dungeon-stone-v1.webp";
 import firstEditionAtlasUrl from "./assets/first-edition-v1.webp";
+import playAtlasUrl from "./assets/play-v1.webp";
 import wrappingPaperAtlasUrl from "./assets/christmas-wrap-v1.webp";
 import cigaretteAtlasUrl from "./assets/chinese-cigarettes-v1.webp";
 import roanapurAtlasUrl from "./assets/roanapur-1995-v1.webp";
@@ -33,6 +34,7 @@ export const firstEditionColors: Record<BuiltInDie, string> = {
 
 export const diceAtlasUrls: Record<NonNullable<DiceAppearance["texture"]>, string> = {
   "first-edition-v1": firstEditionAtlasUrl,
+  "play-v1": playAtlasUrl,
   "christmas-wrap-v1": wrappingPaperAtlasUrl,
   "dungeon-stone-v1": stoneAtlasUrl,
   "chinese-cigarettes-v1": cigaretteAtlasUrl,
@@ -42,8 +44,14 @@ export const diceAtlasUrls: Record<NonNullable<DiceAppearance["texture"]>, strin
 };
 
 export const DICE_SWATCH_TILE = DICE_DECAL_OFFSET + DICE_DECALS.length;
+// These finishes support live custom lettering and a rim on faceted geometry.
+export function usesFoil(texture: DiceAppearance["texture"]) {
+  return texture === "play-v1";
+}
+
 export function usesProjectedTexture(texture: DiceAppearance["texture"]) {
   return (
+    usesFoil(texture) ||
     texture === "christmas-wrap-v1" ||
     texture === "first-edition-v1" ||
     texture === "dungeon-stone-v1" ||
@@ -52,20 +60,31 @@ export function usesProjectedTexture(texture: DiceAppearance["texture"]) {
   );
 }
 
-const standardPreviewTile = CIGARETTE_NUMERALS.indexOf("20");
 export function packagedTexture(value: DiceAppearance["texture"]) {
   return !themeSafeMode() && value && /^\/api\/theme-assets\/[a-f0-9]{64}$/.test(value) ? value : undefined;
 }
 
-export function diceTexturePreviewStyle(texture: DiceAppearance["texture"]) {
+function tilePosition(tile: number) {
+  const x = tile % CIGARETTE_COLUMNS;
+  const y = Math.floor(tile / CIGARETTE_COLUMNS);
+  return `${(x * 100) / (CIGARETTE_COLUMNS - 1)}% ${(y * 100) / (CIGARETTE_ROWS - 1)}%`;
+}
+
+// Projected sets store the ink separately. Layer its decal over the pigment
+// tile for a flat chat thumbnail, leaving the picker's baked d20 intact.
+export function diceTexturePreviewStyle(texture: DiceAppearance["texture"], face?: number) {
   if (packagedTexture(texture))
     return { backgroundImage: 'url("' + texture + '")', backgroundSize: "cover", color: "inherit" };
-  const previewTile = usesProjectedTexture(texture) ? DICE_SWATCH_TILE + 1 : standardPreviewTile;
   const url = texture && diceAtlasUrls[texture];
-  if (url)
-    return {
-      backgroundImage: `url("${url}")`,
-      backgroundSize: `${CIGARETTE_COLUMNS * 100}% ${CIGARETTE_ROWS * 100}%`,
-      backgroundPosition: `${((previewTile % CIGARETTE_COLUMNS) * 100) / (CIGARETTE_COLUMNS - 1)}% ${(Math.floor(previewTile / CIGARETTE_COLUMNS) * 100) / (CIGARETTE_ROWS - 1)}%`
-    };
+  if (!url) return;
+  const tiles = usesProjectedTexture(texture)
+    ? face === undefined
+      ? [DICE_SWATCH_TILE + 1]
+      : [DICE_DECAL_OFFSET + face - 1, DICE_SWATCH_TILE]
+    : [CIGARETTE_NUMERALS.indexOf(String(face ?? 20))];
+  return {
+    backgroundImage: tiles.map(() => `url("${url}")`).join(", "),
+    backgroundSize: `${CIGARETTE_COLUMNS * 100}% ${CIGARETTE_ROWS * 100}%`,
+    backgroundPosition: tiles.map(tilePosition).join(", ")
+  };
 }

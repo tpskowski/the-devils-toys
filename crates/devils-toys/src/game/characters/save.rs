@@ -108,7 +108,7 @@ fn size(sheet: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn truthy(v: &Value) -> bool {
+pub(super) fn truthy(v: &Value) -> bool {
     v != false && !v.is_null() && v != "" && v.as_f64() != Some(0.)
 }
 fn stale(saved: &Value, sheet: &Value) -> bool {

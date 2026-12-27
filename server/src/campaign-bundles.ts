@@ -98,6 +98,7 @@ const roomSchema = z
     musicEnabled: z.boolean().optional(),
     mapNotationEnabled: z.boolean().optional(),
     wikiEnabled: z.boolean().optional(),
+    characterWizardOnEntry: z.boolean().optional(),
     dice3dEnabled: z.boolean().optional(),
     dice3dTheme: z.string().optional(),
     systemConfiguration: systemConfigurationSchema.optional(),

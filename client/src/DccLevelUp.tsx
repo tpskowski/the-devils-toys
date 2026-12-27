@@ -5,6 +5,7 @@ import { DccCitedNote } from "./DccPageBook";
 import { DccRuleBook } from "./DccRuleBook";
 import { ArrowUp } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useWizardField } from "./WizardExit";
 import {
   dccCurrentLevel,
   dccSheetModifier,
@@ -97,6 +98,7 @@ function display(value: unknown): string {
 }
 
 export function DccLevelUp({
+  draftKey,
   sheet,
   rules,
   roomId,
@@ -117,14 +119,15 @@ export function DccLevelUp({
   weaponTypes: string[];
   rulesMarkdown: string;
   onApplied: () => Promise<void>;
+  draftKey?: string;
   onClose: () => void;
 }) {
   const [current, setCurrent] = useState("");
   const level = dccCurrentLevel(sheet) ?? (current ? Number(current) : undefined);
   const promotion = level === 0;
   const knownRace = occupationAncestry(rules, sheet.occupation);
-  const [ancestry, setAncestry] = useState<DccAncestry | "">(knownRace ?? "");
-  const [chosen, setChosen] = useState<DccClass | "">("");
+  const [ancestry, setAncestry] = useWizardField<DccAncestry | "">(draftKey, "ancestry", knownRace ?? "");
+  const [chosen, setChosen] = useWizardField<DccClass | "">(draftKey, "class", "");
   const classOptions = Object.keys(rules.classes).filter(
     (key) => rules.classes[key].promotion.ancestry === ancestry && (!enabledClasses || enabledClasses.includes(key))
   );
@@ -138,29 +141,30 @@ export function DccLevelUp({
   const definition = cls && Object.hasOwn(rules.classes, cls) ? rules.classes[cls as DccClass] : undefined;
   const alignments = Object.keys(rules.creation.alignmentDescriptions);
   const knownAlignment = alignments.find((a) => a.toLowerCase() === String(sheet.alignment).trim().toLowerCase());
-  const [alignment, setAlignment] = useState<DccAlignment | "">(knownAlignment ?? "");
+  const [alignment, setAlignment] = useWizardField<DccAlignment | "">(draftKey, "alignment", knownAlignment ?? "");
   const titleCount = definition && alignment ? definition.titles[alignment].length : undefined;
-  const [deity, setDeity] = useState(String(sheet.deity ?? ""));
-  const [step, setStep] = useState<"class" | "deity" | "spells">("class");
+  const [deity, setDeity] = useWizardField(draftKey, "deity", String(sheet.deity ?? ""));
+  const [step, setStep] = useWizardField<"class" | "deity" | "spells">(draftKey, "step", "class");
   const choosingFaith = promotion && Boolean(definition?.rows[0].divineSpells);
   const deities = rules.deities[alignment]?.names ?? [];
-  const [weapon, setWeapon] = useState(
-    () =>
-      weaponTypes.find(
-        (name) =>
-          name.toLowerCase() ===
-          String(sheet.luckyWeapon ?? "")
-            .trim()
-            .toLowerCase()
-      ) ?? ""
+  const [weapon, setWeapon] = useWizardField(
+    draftKey,
+    "weapon",
+    weaponTypes.find(
+      (name) =>
+        name.toLowerCase() ===
+        String(sheet.luckyWeapon ?? "")
+          .trim()
+          .toLowerCase()
+    ) ?? ""
   );
-  const [luckySpell, setLuckySpell] = useState("");
+  const [luckySpell, setLuckySpell] = useWizardField(draftKey, "luckySpell", "");
   const [spellOptions, setSpellOptions] = useState<string[]>([]);
-  const [grantMode, setGrantMode] = useState("random");
-  const [grants, setGrants] = useState<Record<number, string[]>>({});
-  const [randomGrants, setRandomGrants] = useState<string[][]>([]);
-  const [editedRolls, setEditedRolls] = useState<Record<number, string[]>>({});
-  const [customGrants, setCustomGrants] = useState<Record<number, string>>({});
+  const [grantMode, setGrantMode] = useWizardField(draftKey, "grantMode", "random");
+  const [grants, setGrants] = useWizardField<Record<number, string[]>>(draftKey, "grants", {});
+  const [randomGrants, setRandomGrants] = useWizardField<string[][]>(draftKey, "randomGrants", []);
+  const [editedRolls, setEditedRolls] = useWizardField<Record<number, string[]>>(draftKey, "editedRolls", {});
+  const [customGrants, setCustomGrants] = useWizardField<Record<number, string>>(draftKey, "customGrants", {});
   const selectedAt = (i: number) => {
     if (grantMode === "custom")
       return (customGrants[i] ?? "")
@@ -185,9 +189,9 @@ export function DccLevelUp({
   const dccReverseForms = spellSettings(rules.play).reverseForms ?? {};
   const dccPatronGrants = spellSettings(rules.play).patrons ?? [];
   const wizardStep = usesDccArcanePicker(cls, rules) && Boolean(canCast);
-  const [wizard, setWizard] = useState<DccWizardSelection>();
-  const [wizardPicks, setWizardPicks] = useState<string[]>();
-  const [learnedForms, setLearnedForms] = useState<Record<string, string>>({});
+  const [wizard, setWizard] = useWizardField<DccWizardSelection | undefined>(draftKey, "wizard", undefined);
+  const [wizardPicks, setWizardPicks] = useWizardField<string[] | undefined>(draftKey, "wizardPicks", undefined);
+  const [learnedForms, setLearnedForms] = useWizardField<Record<string, string>>(draftKey, "forms", {});
   const learning = promotion
     ? (wizardPicks ?? wizard?.starting ?? []).map((name) => ({ name, rank: 1 }))
     : (wizard?.checks ?? []).filter((c) => c.die + c.modifier >= (spellSettings(rules.play).studyBase ?? 10) + c.rank);
@@ -215,7 +219,7 @@ export function DccLevelUp({
         ]
       : spellOptions;
   const selectedLuckySpell = luckyOptions.includes(luckySpell) ? luckySpell : "";
-  const [hpRolls, setHpRolls] = useState<Record<string, number>>({});
+  const [hpRolls, setHpRolls] = useWizardField<Record<string, number>>(draftKey, "hpRolls", {});
   const hpKey = level + ":" + definition?.hitDie;
   const hp = hpRolls[hpKey];
   useEffect(() => {
@@ -235,7 +239,7 @@ export function DccLevelUp({
       active = false;
     };
   }, [endpoint]);
-  const [customTitle, setCustomTitle] = useState(String(sheet.title ?? ""));
+  const [customTitle, setCustomTitle] = useWizardField(draftKey, "title", String(sheet.title ?? ""));
   const [seed] = useState(() =>
     Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")
   );

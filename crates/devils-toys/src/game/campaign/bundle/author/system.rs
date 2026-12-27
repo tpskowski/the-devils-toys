@@ -1,7 +1,68 @@
 use super::*;
 use std::io::Read;
 
+struct Field {
+    kind: String,
+    options: Option<Vec<Value>>,
+}
+
+// A campaign may target any valid room profile. Keep each field's alternatives
+// together. The importing room checks the selected books before inserting PCs.
+fn declarations(def: &Value) -> HashMap<String, Vec<Field>> {
+    let mut result: HashMap<String, Vec<Field>> = HashMap::new();
+    let sheets = std::iter::once(&def["characterSheet"]).chain(
+        ["bases", "modules", "mechanicVariants"]
+            .into_iter()
+            .flat_map(|part| list(&def["composition"][part]))
+            .map(|item| &item["characterSheet"]),
+    );
+    for sheet in sheets {
+        for field in devils_rules::composition::sheets::fields(sheet)
+            .chain(list(&sheet["fields"]).iter().map(|v| &v["field"]))
+        {
+            result
+                .entry(text(&field["key"]).into())
+                .or_default()
+                .push(Field {
+                    kind: text(&field["kind"]).into(),
+                    options: field["options"]
+                        .as_array()
+                        .map(|options| options.iter().map(|o| o["value"].clone()).collect()),
+                });
+        }
+        for slots in list(&sheet["lists"]) {
+            result
+                .entry(text(&slots["key"]).into())
+                .or_default()
+                .push(Field {
+                    kind: "list".into(),
+                    options: None,
+                });
+        }
+    }
+    result
+}
+fn field_error(fields: &[Field], value: &Value) -> Option<String> {
+    let mut problems = Vec::new();
+    for field in fields {
+        let problem = devils_rules::composition::sheets::imported_issue(&field.kind, value)
+            .or_else(|| {
+                (value != ""
+                    && field
+                        .options
+                        .as_ref()
+                        .is_some_and(|options| !options.contains(value)))
+                .then_some("must be one of the system's declared options")
+            })?;
+        if !problems.contains(&problem) {
+            problems.push(problem);
+        }
+    }
+    Some(problems.join(" or "))
+}
+
 pub(super) struct System {
+    character_fields: HashMap<String, Vec<Field>>,
     def: Value,
     name: String,
     ids: HashSet<String>,
@@ -50,7 +111,12 @@ impl System {
             .filter_map(|i| i["id"].as_str().map(str::to_owned))
             .collect();
         let name = def["name"].as_str().unwrap_or(id).to_owned();
-        Ok(Self { def, name, ids })
+        Ok(Self {
+            character_fields: declarations(&def),
+            def,
+            name,
+            ids,
+        })
     }
     pub(super) fn validate(&self, r: &mut Report, key: &str, part: &str, v: &Value) {
         let system = &self.def;
@@ -64,6 +130,16 @@ impl System {
                     v["system"], system["id"]
                 ),
             ),
+            "characters" => {
+                for (field, value) in v["sheet"].as_object().into_iter().flatten() {
+                    // Extra fields may contain optional builder state.
+                    if let Some(fields) = self.character_fields.get(field)
+                        && let Some(error) = field_error(fields, value)
+                    {
+                        r.fail(key, format!("sheet.{field} {error}."));
+                    }
+                }
+            }
             "npcs" => {
                 for (field, value) in v["statblock"].as_object().into_iter().flatten() {
                     let Some(info) = list(&system["npcStatblock"]["fields"])

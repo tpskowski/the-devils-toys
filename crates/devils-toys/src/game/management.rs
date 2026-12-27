@@ -153,7 +153,13 @@ fn overview(g: &mut Game) -> Result<Output> {
         .registry
         .systems(&g.r)?
         .iter()
-        .map(|s| api::select(&s.definition, &["id", "name", "glyph"]))
+        .map(|s| {
+            let mut item = api::select(&s.definition, &["id", "name", "glyph"]);
+            if let Some(value) = crate::registry::character_wizard(&s.definition, None) {
+                item["defaultCharacterWizardOnEntry"] = json!(value);
+            }
+            item
+        })
         .collect::<Vec<_>>();
     Ok(Output::ok(
         json!({"viewerRole":g.user.role,"viewerAccountId":g.user.id,"rooms":managed,
@@ -372,7 +378,11 @@ fn public_character(g: &mut Game, row: &Value) -> Result<Value> {
         .find(|s| s.id == row["system"])
         .map(|s| &s.definition["warningRules"])
         .unwrap_or(&Value::Null);
-    item["warnings"] = json!(devils_rules::warnings::evaluate(rules, &sheet));
+    item["warnings"] = json!(devils_rules::warnings::for_system(
+        rules,
+        &sheet,
+        row["system"].as_str()
+    ));
     Ok(item)
 }
 fn announce(g: &Game, row: &Value) -> Result<()> {

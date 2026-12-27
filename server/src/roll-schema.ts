@@ -18,6 +18,8 @@ const sheetRollSource = z
 
 export const rollSchema = z.object({
   expression: z.string().min(1).max(24).optional(),
+  crewCharacterId: z.number().int().positive().optional(),
+  crewApproach: z.enum(["emotions", "swords"]).optional(),
   resultMode: z.enum(["separate", "kh1", "kl1", "dh1", "dl1"]).optional(),
   customDie: z
     .string()

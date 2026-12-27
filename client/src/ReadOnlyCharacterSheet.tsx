@@ -4,6 +4,8 @@ import { DccClassAbility, isClassAbility } from "./DccClassAbility";
 import { DccLuckySign } from "./DccLuckySign";
 import { trainedWeapons } from "./dcc-weapon-training";
 import { sheetEntryLayout } from "./sheet-entry-layout";
+import { crewSheetLayout } from "./crew-sheet";
+import { gearUses } from "./crew-gear";
 import { dccSheetName } from "./dcc-sheet-name";
 import { useEffect, useState } from "react";
 import { DccGearList } from "./DccInventory";
@@ -13,7 +15,7 @@ import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
 import { api } from "./api";
 import { DccCombatTableBook } from "./DccCriticalTableBook";
 import { DccAbilityTable } from "./DccAbilityTable";
-import { isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
+import { characterFieldApplies, isDccAbility, isDccAbilityModifier } from "@devils-toys/shared";
 import { UserRound } from "lucide-react";
 import type {
   FunnelRules,
@@ -104,6 +106,7 @@ export function ReadOnlyCharacterSheet({
   const isDcc = Boolean(character.abilityTable || advancement);
   const definition = character.sheetDefinition ?? roomDefinition;
   const { sections: sheetSections, fullWidthEntries } = sheetEntryLayout(definition, isDcc, character.sheet);
+  const crew = system === "boy-problems" ? crewSheetLayout(sheetSections, character.sheet) : undefined;
   const headerId = definition.layout?.kind === "rails" ? definition.layout.headerSection : undefined;
   const header = sheetSections.find((section) => section.id === headerId);
   const roulette = coreRouletteSection(system, character.ruleContext?.profile, definition);
@@ -138,6 +141,7 @@ export function ReadOnlyCharacterSheet({
         ) : (
           <dl className="party-sheet-fields">
             {visibleRouletteFields(section, roulette).map((field) => {
+              if (!characterFieldApplies(system, field.key, character.sheet)) return null;
               if (isDcc && (field.key === "title" || field.key === "birthAugurModifier")) return null;
               if (isDcc && field.key === "luckyRoll")
                 return <DccLuckySign key={field.key} sheet={character.sheet} party />;
@@ -297,6 +301,7 @@ export function ReadOnlyCharacterSheet({
     const stored = Array.isArray(character.sheet[list.key]) ? (character.sheet[list.key] as unknown[]) : [];
     const values = list.slots.map((slot, index) => ({
       slot,
+      uses: crew && list.key === "gear" ? gearUses(character.sheet, index) : undefined,
       value: fixedValue(stored[index]),
       held: String(stored[index] ?? "").trim()
         ? slotIsWeapon(String(stored[index]), slotWeapon(character.sheet, list.key, index), list)
@@ -313,6 +318,12 @@ export function ReadOnlyCharacterSheet({
                 <dt>{item.slot}</dt>
                 <dd>
                   {item.value}
+                  {item.uses?.visible && !item.uses.primary && item.uses.spent.length > 0 && (
+                    <small>
+                      {" "}
+                      · {item.uses.spent.filter(Boolean).length} / {item.uses.spent.length} used
+                    </small>
+                  )}
                   {item.held && <WeaponMark held={item.held} size={13} />}
                 </dd>
               </div>
@@ -320,6 +331,16 @@ export function ReadOnlyCharacterSheet({
           </dl>
         ) : (
           <p className="party-sheet-empty">None recorded.</p>
+        )}
+        {crew && list.key === "gear" && (
+          <dl>
+            {crew.uses.map((field) => (
+              <div key={field.key}>
+                <dt>{field.label}</dt>
+                <dd>{fixedValue(character.sheet[field.key] === true)}</dd>
+              </div>
+            ))}
+          </dl>
         )}
       </section>
     );
@@ -375,8 +396,13 @@ export function ReadOnlyCharacterSheet({
                 </>
               );
             })()
-          : sheetSections.filter((section) => section !== header).map(renderSection)}
+          : crew
+            ? [crew.goal ? { ...crew.intro, fields: [...crew.intro.fields, crew.goal] } : crew.intro, ...crew.body].map(
+                renderSection
+              )
+            : sheetSections.filter((section) => section !== header).map(renderSection)}
         {definition.lists.map(renderList)}
+        {crew && renderSection(crew.legacy)}
       </div>
       {fullWidthEntries.map((field) => {
         const section = (

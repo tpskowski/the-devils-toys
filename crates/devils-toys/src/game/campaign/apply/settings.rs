@@ -62,6 +62,11 @@ impl Writer {
             ("musicEnabled", "music_enabled", "music"),
             ("mapNotationEnabled", "map_notation_enabled", "map notation"),
             ("wikiEnabled", "wiki_enabled", "wiki"),
+            (
+                "characterWizardOnEntry",
+                "character_wizard_on_entry",
+                "character wizard on entry",
+            ),
             ("dice3dEnabled", "dice_3d_enabled", "3D dice"),
         ] {
             if let Some(on) = room[k].as_bool() {

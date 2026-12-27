@@ -103,10 +103,36 @@ impl Step<'_> {
                 out.set.insert(k.into(), json!(n));
             }
         }
-        let offers = strings(&s["reviewFrom"])
+        let mut offers = strings(&s["reviewFrom"])
             .flat_map(|id| list(&self.records[id]["candidates"]))
             .cloned()
             .collect::<Vec<_>>();
+        // Preserve the catalogue ID and the reviewed variant separately.
+        if self.source.system["id"] == "boy-problems"
+            && s["id"] == "kit"
+            && let Some(choice) = self.input["choice"].as_str()
+        {
+            let chosen = choice.trim();
+            if self.sheet["role"] == "The Grifter" {
+                ensure!(
+                    offers.len() == 1
+                        && offers[0]["itemId"] == "boy-problems/pocketknife"
+                        && matches!(chosen, "Pocketknife" | "Laser pocketknife"),
+                    "Choose a regular or laser pocketknife for the Grifter."
+                );
+            } else {
+                ensure!(
+                    self.sheet["role"] == "The Leader"
+                        && offers.len() == 1
+                        && offers[0]["itemId"] == "boy-problems/something-cool"
+                        && !chosen.is_empty()
+                        && !chosen.contains(['\r', '\n']),
+                    "Choose one accessory for the Leader."
+                );
+            }
+            offers[0]["label"] = json!(chosen);
+            out.extra.insert("chosen".into(), json!(chosen));
+        }
         if !offers.is_empty() {
             out.extra.insert("candidates".into(), Value::Array(offers));
         }

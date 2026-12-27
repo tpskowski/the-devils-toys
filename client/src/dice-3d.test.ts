@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Mesh, MeshBasicMaterial, MeshStandardMaterial, Texture, Vector3, Quaternion } from "three";
 import {
   BUILT_IN_DICE,
@@ -99,6 +99,7 @@ describe.each([
   "chinese-cigarettes",
   "roanapur-1995",
   "shinji",
+  "paper",
   "production-type",
   "classic-dungeons",
   "christmas-town",
@@ -133,6 +134,7 @@ describe.each([
     }
     if (
       theme === "shinji" ||
+      theme === "paper" ||
       theme === "production-type" ||
       theme === "classic-dungeons" ||
       theme === "christmas-town" ||
@@ -180,6 +182,63 @@ it("gives First Edition percentile tens their own plastic and double-digit marki
   );
   for (const value of die.labels!)
     expect(tiles).toContain(CIGARETTE_D10_OFFSET + CIGARETTE_D10_NUMERALS.indexOf(String(value).padStart(2, "0")));
+});
+describe.each(["paper"] as const)("%s textured dice", (theme) => {
+  const appearance = DICE_THEMES[theme];
+  const die: PresentedDie = { definition: "d6", shape: 6, face: 0, value: 1, kept: true, group: 0 };
+
+  it("prints the percentile pair including distinct 00 and 0 faces", () => {
+    for (const role of ["tens", "units"] as const) {
+      const labels = Array.from({ length: 10 }, (_, i) => (role === "tens" ? i * 10 : i));
+      const group = buildDie(
+        { ...die, shape: 10, definition: role === "tens" ? "d00" : "d10", labels, role },
+        appearance,
+        new Texture()
+      );
+      const uv = (group.children[0] as Mesh).geometry.getAttribute("uv");
+      const printed = Array.from({ length: uv.count }, (_, index) => {
+        const column = Math.floor(uv.getX(index) * CIGARETTE_COLUMNS);
+        const row = Math.floor(uv.getY(index) * CIGARETTE_ROWS);
+        return CIGARETTE_D10_NUMERALS[row * CIGARETTE_COLUMNS + column - CIGARETTE_D10_OFFSET];
+      });
+      expect(printed).toEqual(
+        labels.flatMap((value) => Array(6).fill(String(value).padStart(role === "tens" ? 2 : 1, "0")))
+      );
+    }
+  });
+
+  it("outlines each cube face without drawing across its diagonal", () => {
+    const group = buildDie(die, appearance, new Texture());
+    const geometry = (group.children[0] as Mesh).geometry;
+    const edges = geometry.getAttribute("playEdges");
+    expect(edges.count).toBe(36);
+    for (let face = 0; face < 6; face++) {
+      for (let i = face * 6; i < face * 6 + 3; i++) {
+        expect(edges.getY(i)).toBe(1);
+        expect(edges.getZ(i + 3)).toBe(1);
+      }
+    }
+  });
+
+  it("uses pigment but preserves custom labels on a system-defined solid", () => {
+    const labels = [-1, -1, 0, 0, 1, 1];
+    const fillText = vi.fn();
+    vi.stubGlobal("document", {
+      createElement: () => ({ getContext: () => ({ fillText, strokeText: vi.fn() }) })
+    });
+    try {
+      const atlas = new Texture();
+      const custom = { id: "fate", name: "Fate", geometry: diceGeometry(6), values: labels };
+      const group = buildDie({ ...die, labels, custom }, appearance, atlas);
+      const [body, ...numbers] = group.children.map((mesh) => (mesh as Mesh).material as MeshBasicMaterial);
+      expect(body.map).toBe(atlas);
+      expect(numbers).toHaveLength(6);
+      expect(numbers.every((number) => number.map && number.map !== atlas)).toBe(true);
+      expect(fillText.mock.calls.map(([label]) => label)).toEqual(["-1", "0", "1"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("numeric dice geometry and landing", () => {

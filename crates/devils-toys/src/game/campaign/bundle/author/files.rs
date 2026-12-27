@@ -125,10 +125,8 @@ impl Report {
         }
         for field in ["theme", "dice3dTheme"] {
             if let Some(t) = v[field].as_str()
-                && !matches!(
-                    t,
-                    "heroic" | "digital" | "used" | "grim" | "shinji" | "production-type"
-                )
+                && !devils_contracts::THEMES.contains(&t)
+                && !matches!(t, "heroic" | "digital")
                 && !(field == "dice3dTheme" && t == "room")
             {
                 self.note(key,format!("The {field} value {t:?} needs a matching installation or it will be ignored."));

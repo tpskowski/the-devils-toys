@@ -1,0 +1,667 @@
+.modal.modal-wide.character-modal[data-crew] {
+  width: min(1280px, 100%);
+}
+.character-modal[data-crew] .character-index > [data-crew-start] {
+  background: var(--crew-pink);
+  color: white;
+}
+.character-modal[data-crew] .character-index > [data-crew-start]:hover {
+  background: #ac004e;
+  color: white;
+}
+.crew-entry {
+  position: fixed;
+  inset: 0;
+  width: min(600px, 93vw);
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  color-scheme: light;
+  color: var(--crew-ink);
+  border: 2px solid var(--crew-ink);
+  box-shadow:
+    5px 6px var(--crew-ink),
+    0 28px 96px #220b3977;
+  background: var(--crew-wash);
+  background-blend-mode: overlay, normal, normal, normal;
+  overscroll-behavior: contain;
+  text-align: center;
+}
+.crew-entry::backdrop {
+  background: #1d0b349e;
+  backdrop-filter: blur(5px);
+}
+.crew-entry .crew-invite {
+  padding: 32px clamp(18px, 6vw, 62px) 38px;
+  max-width: none;
+}
+.crew-entry .crew-later {
+  display: grid;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fffaf188;
+  color: var(--crew-ink);
+  border: 1px solid #2b133d44;
+}
+.crew-entry .crew-later:hover {
+  background: var(--crew-base);
+}
+.crew-entry.crew-roll-dialog {
+  padding: 40px clamp(16px, 4vw, 30px) 24px;
+  border-radius: 12px;
+  font:
+    500 15px/1.4 Inter,
+    sans-serif;
+}
+.crew-roll-dialog h2 {
+  margin: 0 0 6px;
+  font: var(--crew-type);
+  font-size: clamp(20px, 4vw, 28px);
+}
+.crew-roll-dialog p {
+  margin: 0;
+}
+.crew-roll-dialog p svg {
+  vertical-align: middle;
+  fill: #ffdc71;
+}
+.crew-roll-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 22px 0;
+}
+.crew-roll-options button {
+  --tint: #ff689f;
+  --tone: var(--crew-pink);
+  display: grid;
+  justify-items: center;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 8px;
+  background: var(--crew-base);
+  color: var(--crew-ink);
+  border: 2px solid;
+  border-radius: 9px;
+  box-shadow: 4px 5px var(--crew-ink);
+  padding: 18px 8px;
+  font:
+    500 14px/1.4 Inter,
+    sans-serif;
+}
+.crew-roll-options button + button {
+  --tint: #61e8cc;
+  --tone: #00695e;
+}
+.crew-roll-options button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--tint) 23%, var(--crew-base));
+  transform: translateY(-3px);
+}
+.crew-roll-options svg {
+  fill: var(--tint);
+  width: 40px;
+  height: 40px;
+  transform: rotate(-10deg);
+}
+.crew-roll-options strong {
+  text-transform: uppercase;
+  font: var(--crew-type);
+  font-size: clamp(15px, 3.5vw, 21px);
+  color: var(--tone);
+}
+.crew-roll-options b {
+  margin-top: 6px;
+  padding: 6px 14px;
+  background: var(--tone);
+  color: white;
+  border-radius: 4px;
+}
+@media (max-width: 480px) {
+  .crew-roll-options {
+    grid-template-columns: 1fr;
+  }
+  .crew-roll-options button {
+    grid-template-rows: auto auto auto;
+    grid-template-columns: 48px 1fr;
+    justify-items: start;
+    text-align: left;
+    gap: 4px;
+    padding: 12px;
+  }
+  .crew-roll-options svg {
+    grid-row: 1 / 4;
+    align-self: center;
+  }
+}
+.crew-entry .crew-existing {
+  color: inherit;
+  font:
+    600 14px Inter,
+    sans-serif;
+  border: 0;
+  background: none;
+  margin-top: 18px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.crew-entry .crew-invite h3 {
+  font:
+    700 clamp(20px, 7.1vw, 42px)/1.12 Unbounded,
+    sans-serif;
+  letter-spacing: -0.045em;
+  margin: 0 0 16px;
+}
+.crew-entry .crew-lineup {
+  max-width: min(420px, 57dvh);
+  margin: auto;
+}
+@media (max-width: 520px) {
+  .crew-entry .crew-invite {
+    padding-top: 45px;
+  }
+  .crew-entry .crew-lineup {
+    padding-inline: 10px;
+  }
+}
+.character-modal[data-crew] .character-empty:has(.crew-invite) {
+  max-width: none;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 32px 20px;
+  background: var(--crew-wash);
+  background-blend-mode: overlay, normal, normal, normal;
+  color: var(--crew-ink);
+}
+.crew-invite {
+  max-width: 490px;
+}
+.crew-invite .crew-next {
+  margin: 24px auto 0;
+}
+.crew-lineup {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 30px;
+}
+.crew-lineup .crew-art {
+  width: 31%;
+  height: auto;
+  aspect-ratio: 0.91;
+  border: 5px solid var(--crew-base);
+  box-shadow: 2px 3px 0 var(--crew-ink);
+  transform: rotate(-10deg);
+}
+.crew-lineup .crew-art:nth-child(2) {
+  transform: translateY(-12px);
+  z-index: 1;
+}
+.crew-lineup .crew-art:nth-child(3) {
+  transform: rotate(10deg);
+}
+.crew-invite h3 {
+  font-size: clamp(24px, 4vw, 42px);
+  text-transform: uppercase;
+  color: var(--crew-ink);
+}
+.crew-invite p {
+  font:
+    500 16px/1.55 Inter,
+    sans-serif;
+  margin: 0 auto;
+  max-width: 370px;
+}
+.character-modal[data-crew] .character-sheet {
+  --text: var(--crew-ink);
+  --muted: #664465;
+  --surface: var(--crew-base);
+  --accent: var(--crew-pink);
+  --line: var(--crew-line);
+  color-scheme: light;
+  color: var(--crew-ink);
+  background: var(--crew-base);
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px 24px;
+  gap: 14px;
+  container-type: inline-size;
+}
+[data-crew] .character-profile {
+  background:
+    url("./assets/paper-orbits.svg") no-repeat right 7%/30% auto,
+    var(--crew-wash);
+  background-blend-mode: normal, overlay, normal, normal, normal;
+  padding: 20px 24px;
+  margin: 0 -24px;
+  border-bottom: 1.5px solid;
+  gap: 22px;
+  align-items: center;
+  --muted: var(--crew-ink);
+}
+[data-crew] .character-portrait-frame {
+  width: 148px;
+  border: 3px solid var(--crew-base);
+  border-radius: 4px;
+  box-shadow: 3px 3px var(--crew-ink);
+  background: #fff6e0;
+}
+[data-crew] .character-portrait-frame .crew-art {
+  position: absolute;
+  inset: 0;
+}
+[data-crew] .character-portrait-frame .character-portrait-actions {
+  z-index: 1;
+  gap: 5px;
+  padding: 10px 2px 6px;
+}
+@media (hover: hover) {
+  [data-crew] .character-portrait-frame:not(:hover):not(:has(:focus-visible)) .character-portrait-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+[data-crew] .character-portrait-actions :is(label, button) {
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  background: var(--crew-ink);
+}
+[data-crew] .character-portrait-actions svg {
+  width: 17px;
+  height: 17px;
+}
+[data-crew] .character-portrait-actions :is(label, button):is(:hover, :focus-within) {
+  color: var(--crew-ink);
+  background: var(--crew-base);
+}
+[data-crew] .character-sheet-heading {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+[data-crew] .character-sheet-heading .character-sheet-actions {
+  grid-area: 1/2;
+}
+[data-crew] .character-profile {
+  position: relative;
+}
+[data-crew] .crew-roll-die {
+  position: absolute;
+  bottom: 18px;
+  right: 24px;
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+[data-crew] .crew-roll-die span {
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  border: 2px solid;
+  border-radius: 9px;
+  transform: rotate(10deg);
+  box-shadow:
+    0 3px 0 var(--crew-ink),
+    0 0 0 1.5px var(--crew-ink),
+    inset 0 2px 2px #fff6;
+  font:
+    700 24px/1 Unbounded,
+    sans-serif;
+  transition: transform 140ms ease;
+}
+[data-crew] .crew-roll-die:enabled:hover span {
+  transform: rotate(-6deg) translateY(-2px);
+}
+[data-crew] .crew-roll-die:enabled:active span {
+  transform: translateY(2px);
+}
+[data-crew]
+  .character-sheet-heading:has(.crew-roll-die)
+  :is(.crew-sheet-byline, .crew-sheet-entrance, [data-section="introduction"]) {
+  margin-right: 80px;
+}
+[data-crew] .character-sheet-heading :is(.character-sheet-close, .character-sheet-edit) {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--crew-base);
+  color: var(--crew-ink);
+  border: 1px solid;
+}
+[data-crew] .character-sheet-heading :is(.character-sheet-close, .character-sheet-edit):hover,
+[data-crew] .character-sheet-edit[aria-pressed="true"] {
+  background: var(--crew-ink);
+  color: var(--crew-base);
+  border-color: var(--crew-ink);
+}
+[data-crew] .crew-sheet-name {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--crew-type);
+  font-size: clamp(21px, 3vw, 30px);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+[data-crew] .crew-sheet-name > span {
+  display: inline-block;
+  max-width: 100%;
+  font-size: 0.86em;
+  letter-spacing: -0.025em;
+}
+[data-crew] .crew-sheet-byline {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  overflow-wrap: anywhere;
+  font:
+    600 17px/1.35 Inter,
+    sans-serif;
+}
+[data-crew] .crew-sheet-byline strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--crew-type);
+  font-size: 0.95em;
+}
+[data-crew] .crew-name-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(212px, 36%);
+  align-items: center;
+  gap: 10px;
+}
+[data-crew] .crew-name-editor input:not([type="checkbox"]) {
+  min-width: 0;
+  padding: 0 0 3px;
+  border-color: var(--crew-ink);
+}
+[data-crew] .crew-name-editor input:first-child {
+  font: inherit;
+  letter-spacing: inherit;
+}
+[data-crew] .character-sheet fieldset {
+  min-width: 0;
+}
+[data-crew] [data-section="introduction"] {
+  grid-column: 1/-1;
+}
+[data-crew] .character-sheet-heading .crew-sheet-entrance {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--crew-ink);
+  font:
+    500 14px/1.55 Inter,
+    sans-serif;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+[data-crew] .crew-sheet-goal:has(textarea) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px;
+}
+[data-crew] .crew-sheet-goal textarea {
+  min-height: 56px;
+  background: var(--crew-base);
+  border-color: var(--crew-ink);
+  border-radius: 4px;
+}
+.crew-sheet-entrance strong {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 3px 8px;
+  background: var(--crew-ink);
+  color: var(--crew-base);
+  border-radius: 3px;
+  font: var(--crew-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  vertical-align: 1px;
+}
+[data-crew] [data-section="introduction"] legend {
+  display: none;
+}
+[data-crew] [data-section="introduction"] .character-sheet-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+[data-crew] [data-section="introduction"] .character-sheet-field {
+  max-width: none;
+  gap: 1px;
+}
+[data-crew] [data-section="introduction"] .character-field-label label {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+}
+[data-crew] [data-section="introduction"] select {
+  --line: #36154c99;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  height: 40px;
+  padding: 4px 10px;
+  color: var(--text);
+  font:
+    600 15px Inter,
+    sans-serif;
+  min-width: 0;
+  width: 100%;
+}
+[data-crew] [data-section="introduction"] option {
+  color: var(--text);
+  background: var(--surface);
+}
+[data-crew] [data-crew-field="style"]:has(.crew-emblem) select {
+  padding-left: 41px;
+}
+[data-crew] .crew-emblem {
+  flex: none;
+  width: 24px;
+  pointer-events: none;
+  box-shadow: 1px 1px;
+}
+[data-crew] .character-field-label .crew-emblem {
+  position: absolute;
+  left: 8px;
+  bottom: -32px;
+}
+[data-crew] [data-crew-field="goal"] .character-play-value {
+  font:
+    600 16px/1.45 Inter,
+    sans-serif;
+}
+.crew-sheet-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+[data-crew] .crew-sheet-body fieldset {
+  border: 1px solid var(--crew-line);
+  padding: 14px;
+  border-radius: 5px;
+  background: #fffdf8;
+}
+[data-crew] .crew-sheet-body legend {
+  flex-wrap: nowrap;
+  font: var(--crew-type);
+  font-size: 13px;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  color: var(--crew-ink);
+  border: none;
+  margin: 0 0 4px;
+  padding: 2px 6px;
+  width: auto;
+  background: #9decd7;
+}
+[data-crew] .crew-sheet-body [data-section="personality"] legend {
+  background: #ffb9d3;
+}
+[data-crew] .crew-sheet-body [data-crew-field="number"] {
+  max-width: none;
+}
+[data-crew] [data-crew-field="number"] > .character-field-label {
+  display: none;
+}
+[data-crew] .crew-sheet-body [data-section="legacy"] {
+  grid-column: 1 / -1;
+}
+[data-crew] .crew-sheet-body [data-section="legacy"] .character-sheet-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+[data-crew] [data-section="legacy"] [data-crew-field="notes"] {
+  grid-column: 1 / -1;
+}
+/* The printed kit has no readied-slot rule. Keep the picker for weapons
+   the player marks in the slot editor without a generic first-four hint. */
+[data-crew] [data-list="gear"] .weapon-selector-empty {
+  display: none;
+}
+[data-crew] .crew-sheet-body .character-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-crew] .crew-sheet-body .character-list label {
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+[data-crew] .crew-sheet-body .character-sheet-fields {
+  gap: 10px;
+}
+[data-crew] .crew-sheet-body textarea {
+  font-size: 14px;
+  background: var(--crew-base);
+  border-radius: 3px;
+  min-height: 62px;
+  height: 62px;
+}
+[data-crew] .crew-sheet-body [data-crew-field="notes"] textarea {
+  min-height: 84px;
+}
+[data-crew] .crew-sheet-body input[type="checkbox"] {
+  accent-color: var(--crew-pink);
+}
+@container (max-width:830px) {
+  [data-crew] .crew-sheet-body {
+    grid-template-columns: 100%;
+    gap: 14px;
+  }
+  [data-crew] .crew-sheet-body [data-section="legacy"] .character-sheet-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-crew] .character-portrait-frame {
+    width: 135px;
+  }
+  [data-crew] .character-profile {
+    gap: 12px;
+  }
+}
+@container (max-width:610px) {
+  [data-crew] .character-profile {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  [data-crew] .character-portrait-frame {
+    grid-area: 1/1;
+    width: 106px;
+    z-index: 1;
+  }
+  [data-crew] .character-portrait-frame .character-portrait-actions {
+    gap: 2px;
+    padding-bottom: 2px;
+  }
+  [data-crew] .character-portrait-actions :is(label, button) {
+    width: 30px;
+    height: 30px;
+  }
+  [data-crew] .character-sheet-heading {
+    grid-area: 1/1;
+    grid-template-columns: 106px minmax(0, 1fr);
+    grid-template-rows: auto minmax(66px, auto);
+    gap: 8px 12px;
+  }
+  [data-crew] .crew-sheet-name {
+    grid-area: 2/2;
+    font-size: 18px;
+  }
+  [data-crew]
+    .character-sheet-heading:has(.crew-roll-die)
+    :is(.crew-sheet-byline, .crew-sheet-entrance, [data-section="introduction"]) {
+    margin-right: 60px;
+  }
+  [data-crew] .crew-roll-die {
+    right: 14px;
+    bottom: 14px;
+  }
+  [data-crew] .crew-sheet-name > span {
+    font-size: 14px;
+  }
+  [data-crew] .crew-name-editor {
+    display: contents;
+  }
+  [data-crew] .crew-name-editor input:first-child {
+    grid-area: 2/2;
+  }
+  [data-crew] .crew-name-editor .crew-pronouns {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+  [data-crew] [data-section="introduction"] .character-sheet-fields {
+    gap: 4px 8px;
+  }
+  [data-crew] .crew-sheet-byline {
+    font-size: 15px;
+  }
+  [data-crew] [data-section="introduction"] select {
+    padding-right: 4px;
+    font-size: 14px;
+  }
+  [data-crew] .crew-sheet-body fieldset {
+    padding: 10px;
+  }
+  [data-crew] .crew-sheet-body legend {
+    font-size: 12px;
+  }
+}
+@media (max-width: 700px) {
+  .character-modal[data-crew] .character-sheet {
+    padding: 0 12px 18px;
+  }
+  [data-crew] .character-profile {
+    margin: 0 -12px;
+    padding: 14px 12px;
+  }
+  [data-crew] .character-index > [data-crew-start] {
+    order: -1;
+  }
+  [data-crew] .character-index:has(.character-sheet-close) > p {
+    display: none;
+  }
+}
+@container (max-width:356px) {
+  [data-crew] [data-section="introduction"] .character-sheet-fields,
+  [data-crew] .crew-sheet-body [data-section="legacy"] .character-sheet-fields {
+    grid-template-columns: 100%;
+  }
+}

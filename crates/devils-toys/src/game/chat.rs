@@ -4,7 +4,7 @@ mod cleanup;
 use super::*;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 pub(super) const NOTICE: &str = "Rolled on a random table";
-const PUBLIC:&str="SELECT m.id,m.room_id AS roomId,m.account_id AS accountId,a.username,m.kind,m.body,m.detail,m.created_at AS createdAt,
+const PUBLIC:&str="SELECT m.id,m.room_id AS roomId,m.account_id AS accountId,a.username,m.kind,m.body,m.detail,m.roll_class AS rollClass,m.created_at AS createdAt,
 json_extract(m.save_check_json,'$.review') AS review,m.push_source_id AS source,
 m.matching_result_json AS keptMatchingResult,m.dcc_attack_json AS dccAttack,m.dcc_skill_json AS dccSkill,m.dcc_cast_json AS dccCast,
 m.mercurial_message_id AS mid,m.mercurial_effect_index AS effect,m.mercurial_option AS choice,m.mercurial_target AS target,
@@ -40,6 +40,9 @@ fn public(row: &Value, seats: &Value) -> Result<Value> {
         if let Some(v) = row[k].as_str().filter(|s| !s.is_empty()) {
             m[k] = serde_json::from_str(v)?
         }
+    }
+    if row["rollClass"] == "crit" {
+        m["rollClass"] = json!("crit");
     }
     if row["review"] == 1 {
         m["pushReview"] = json!(true)

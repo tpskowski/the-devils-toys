@@ -29,6 +29,7 @@ export interface DiceAppearance {
   finish: "matte" | "satin" | "gloss";
   texture?:
     | `/api/theme-assets/${string}`
+    | "play-v1"
     | "chinese-cigarettes-v1"
     | "roanapur-1995-v1"
     | "shinji-swirl-v1"
@@ -85,6 +86,14 @@ export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }>
     accent: "#e9d9af",
     finish: "satin",
     texture: "christmas-wrap-v1"
+  },
+  paper: {
+    name: "Play",
+    body: "#ac1264",
+    ink: "#fff9f4",
+    accent: "#89f1d4",
+    finish: "satin",
+    texture: "play-v1"
   },
   "chinese-cigarettes": {
     name: "Chinese Cigarettes",

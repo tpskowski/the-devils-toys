@@ -84,7 +84,9 @@ pub fn choices(definition: &Value, sheet: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn imported_issue(kind: &str, v: &Value) -> Option<&'static str> {
+/// Validate one declared value. The live import uses the room's effective
+/// sheet. An offline checker may accept a type from any selectable profile.
+pub fn imported_issue(kind: &str, v: &Value) -> Option<&'static str> {
     let all = |f: fn(&Value) -> bool| v.as_array().is_some_and(|items| items.iter().all(f));
     match kind {
         "number" if !v.is_number() && v != "" => Some("must be a number or an empty string"),

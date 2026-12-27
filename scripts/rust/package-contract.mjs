@@ -69,6 +69,7 @@ for (const key of [
   "QuickJS-NG",
   "SQLite",
   "npm react ",
+  "npm @fontsource/great-vibes ",
   "cargo rapier3d-f64 ",
   "cargo lofty ",
   "cargo lofty_attr ",
@@ -78,6 +79,11 @@ for (const key of [
 ])
   assert(notices.includes(key), key);
 assert(notices.includes((await readFile("scripts/rust/licenses/lofty-rs.LICENSE-MIT", "utf8")).trim()));
+assert(
+  notices.includes(
+    (await readFile("node_modules/@fontsource/great-vibes/LICENSE", "utf8")).replaceAll("\r\n", "\n").trim()
+  )
+);
 const inventory = assets(process.cwd(), true);
 assert.deepEqual(
   release.assets.map((a) => a.path),

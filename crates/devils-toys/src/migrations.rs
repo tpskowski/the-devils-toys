@@ -163,7 +163,10 @@ fn registry(db: &Connection, seed: &Seed) -> Result<()> {
             params![available_slug(db, &name)?, id],
         )?;
     }
-    if !system.is_match(&schema(db, "characters")?) {
+    let characters = schema(db, "characters")?;
+    // A stale creation request must never identify a replacement sheet.
+    if !system.is_match(&characters) || !Regex::new(r"(?i)\bAUTOINCREMENT\b")?.is_match(&characters)
+    {
         rebuild(db, "characters", CHARACTERS, str::to_owned)?;
     }
     Ok(())
@@ -268,6 +271,11 @@ fn migrate(db: &Connection) -> Result<()> {
     let seed: Seed = serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/seed.json")))?;
     ensure!(!seed.tags.is_empty(), "Missing table tag seed");
     db.execute_batch(BASE)?;
+    // Capture this before the rebuild adds the new column. Existing nulls
+    // can be deliberate and must never cause a second inference on restart.
+    let infer_origins = !columns(db, "characters")?
+        .iter()
+        .any(|c| c == "origin_room_id");
     registry(db, &seed)?;
     // A push or a client-side clear cursor may outlive the last roll.
     // The surrounding migration transaction also protects this rebuild.
@@ -308,11 +316,12 @@ fn migrate(db: &Connection) -> Result<()> {
             "map_notation_enabled INTEGER NOT NULL DEFAULT 0",
             "music_enabled INTEGER NOT NULL DEFAULT 0",
             "show_other_room_characters INTEGER NOT NULL DEFAULT 0",
+            "character_wizard_on_entry INTEGER CHECK(character_wizard_on_entry IN (0, 1))",
             "wiki_enabled INTEGER NOT NULL DEFAULT 1",
             "dice_3d_enabled INTEGER NOT NULL DEFAULT 0",
         ],
     )?;
-    legacy::origins(db)?;
+    legacy::origins(db, infer_origins)?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS dice_preferences (
   account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,

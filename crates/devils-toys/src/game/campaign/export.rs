@@ -79,7 +79,12 @@ impl Book {
         fields.shift_remove("$director.core.active-chase");
         let private = fields.keys().any(|key| key.starts_with("$director."));
         self.put("manifest.json",&json!({"app":"devils-toys-campaign","bundleVersion":if private{4}else{3},"campaignId":campaign,"name":room["name"],"version":"","system":room["system"],"exportedAt":api::iso_now()?,"licenses":[]}));
-        let mut settings = json!({"name":room["name"],"theme":room["theme"],"calendarEnabled":n(&room["calendar_enabled"])!=0,"musicEnabled":n(&room["music_enabled"])!=0,"mapNotationEnabled":n(&room["map_notation_enabled"])!=0,"wikiEnabled":n(&room["wiki_enabled"])!=0,"dice3dEnabled":n(&room["dice_3d_enabled"])!=0,"dice3dTheme":room["dice_3d_theme"]});
+        let mut settings = json!({"name":room["name"],"theme":room["theme"],"calendarEnabled":n(&room["calendar_enabled"])!=0,"musicEnabled":n(&room["music_enabled"])!=0,"mapNotationEnabled":n(&room["map_notation_enabled"])!=0,"wikiEnabled":n(&room["wiki_enabled"])!=0});
+        if let Some(value) = room["character_wizard_on_entry"].as_i64() {
+            settings["characterWizardOnEntry"] = json!(value != 0);
+        }
+        settings["dice3dEnabled"] = json!(n(&room["dice_3d_enabled"]) != 0);
+        settings["dice3dTheme"] = room["dice_3d_theme"].clone();
         let state = composition::current(g.db, system, g.room())?;
         if let Some(config) = state.get("configuration") {
             settings["systemConfiguration"] = config.clone()

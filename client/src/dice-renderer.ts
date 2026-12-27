@@ -4,6 +4,7 @@ import { cigaretteFaceUvs, diceFaceTileUvs } from "./chinese-cigarettes-atlas";
 import { DICE_BODY_TILE, DICE_DECAL_OFFSET, diceTileUv } from "./chinese-cigarettes-layout";
 import {
   packagedTexture,
+  usesFoil,
   diceAtlasUrls,
   DICE_SWATCH_TILE,
   firstEditionColors,
@@ -24,7 +25,7 @@ import {
 
 const vector = (v: DiceVector) => new THREE.Vector3(...v);
 const geometryFor = physicalGeometry;
-function labelTexture(value: number, ink: string, tens: boolean) {
+function labelTexture(value: number, ink: string, tens: boolean, outline?: string) {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
@@ -34,6 +35,12 @@ function labelTexture(value: number, ink: string, tens: boolean) {
   context.textBaseline = "middle";
   const label = tens ? String(value).padStart(2, "0") : String(value);
   context.font = `600 ${label.length > 2 ? 94 : label.length > 1 ? 126 : 162}px Inter, sans-serif`;
+  if (outline) {
+    context.lineJoin = "round";
+    context.strokeStyle = outline;
+    context.lineWidth = 9;
+    context.strokeText(label, 128, 132);
+  }
   context.fillText(label, 128, 132);
   if (value === 6 || value === 9) {
     context.fillRect(98, 211, 60, 7);
@@ -68,11 +75,16 @@ function roundedDieSurface(planeLimits: THREE.Vector3[], extent: number) {
 
 // Sample the same pigment field on both sides of every edge. Only the ink uses face UVs.
 function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: DiceAppearance["texture"]) {
+  const foil = usesFoil(texture) && material.flatShading;
   material.customProgramCacheKey = () => texture ?? "plain";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader =
+      (foil ? "attribute vec3 playEdges; varying vec3 vEdges;\n" : "") +
       "varying vec3 pigmentPosition;\n" +
-      shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n pigmentPosition = position;");
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n pigmentPosition = position;" + (foil ? "vEdges = playEdges;" : "")
+      );
     const [left, top] = diceTileUv(DICE_SWATCH_TILE, 0, 1, 2);
     const [right, bottom] = diceTileUv(DICE_SWATCH_TILE, 1, 0, 2);
     // Flagstones need joints on vertical as well as horizontal surfaces. Blend
@@ -80,13 +92,24 @@ function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: Di
     const stone = texture === "dungeon-stone-v1";
     const stoneSample = (plane: string) =>
       `texture2D(map, mix(vec2(${left}, ${top}), vec2(${right}, ${bottom}), clamp(0.5 + p.${plane} * 0.48, 0.0, 1.0))).rgb`;
+    // A narrow pearly rim separates adjacent faces at table scale. Measure it
+    // in screen pixels so small dice keep their numbers clear.
+    const rim = foil
+      ? `
+      vec3 edgePixels = vEdges / max(fwidth(vEdges), vec3(0.0001));
+      float edge = min(min(edgePixels.x, edgePixels.y), edgePixels.z);
+      pigment = mix(pigment, vec3(0.98, 0.73, 0.89), 0.54 * (1.0 - smoothstep(0.0, 1.05, edge)));
+    `
+      : "";
     shader.fragmentShader =
+      (foil ? "varying vec3 vEdges;\n" : "") +
       "varying vec3 pigmentPosition;\n" +
       shader.fragmentShader.replace(
         "#include <map_fragment>",
         `vec3 p = pigmentPosition;
        vec2 flow = vec2(0.81*p.x + 0.55*p.z - 0.21*p.y, 0.91*p.y + 0.34*p.z - 0.12*p.x);
        ${texture === "shinji-swirl-v1" ? "flow += 0.14 * vec2(sin(2.4*p.y + p.z), cos(2.2*p.x - p.z));" : ""}
+       ${texture === "play-v1" ? "flow = 1.42 * sin(2.9 * flow + vec2(1.4*p.y, -1.3*p.x));" : ""}
        vec2 swatchUv = mix(vec2(${left}, ${top}), vec2(${right}, ${bottom}), clamp(0.5 + flow*0.33, 0.0, 1.0));
        vec4 ink = texture2D(map, vMapUv);
        ${
@@ -96,6 +119,7 @@ function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: Di
        vec3 pigment = ${stoneSample("yz")} * weight.x + ${stoneSample("xz")} * weight.y + ${stoneSample("xy")} * weight.z;`
            : "vec3 pigment = texture2D(map, swatchUv).rgb;"
        }
+       ${rim}
        diffuseColor.rgb = mix(diffuseColor.rgb * pigment, ink.rgb, ink.a);`
       );
   };
@@ -107,7 +131,12 @@ function mapDiceTile(geometry: THREE.BufferGeometry, tile: number, padding: numb
   uv.needsUpdate = true;
 }
 
-function ridgeLabelGeometry(barrel: THREE.Vector3[], axis: THREE.Vector3, landingNormal: THREE.Vector3) {
+function ridgeLabelGeometry(
+  barrel: THREE.Vector3[],
+  axis: THREE.Vector3,
+  landingNormal: THREE.Vector3,
+  halfSize: number
+) {
   let ridge = 0;
   for (let i = 1; i < barrel.length; i++) {
     if (barrel[i].dot(landingNormal) < barrel[ridge].dot(landingNormal)) ridge = i;
@@ -115,7 +144,6 @@ function ridgeLabelGeometry(barrel: THREE.Vector3[], axis: THREE.Vector3, landin
   const edge = barrel[ridge];
   const left = barrel[(ridge + barrel.length - 1) % barrel.length];
   const right = barrel[(ridge + 1) % barrel.length];
-  const halfSize = 0.24;
   const offset = landingNormal.clone().multiplyScalar(-0.003);
   const across = (neighbor: THREE.Vector3) => {
     const direction = neighbor.clone().sub(edge);
@@ -153,15 +181,19 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
     group = new THREE.Group();
   const pentagonalPrism = die.shape === 7 && !die.custom?.geometry;
   const spherical = !die.custom?.geometry && (die.shape === 14 || die.shape === 16);
-  const rounded = pentagonalPrism || spherical;
+  // Foil sets can project pigment onto arbitrary geometry. Custom values
+  // (including repeated, negative and zero labels) always use live lettering.
+  const foil = !!atlas && usesFoil(appearance.texture);
+  const texture = die.custom && !foil ? undefined : atlas;
+  // Use the actual prism when the print follows its five sharp ridges.
+  const rounded = (pentagonalPrism && !foil) || spherical;
   const planes = rounded ? geometry.faces.map((face) => vector(faceNormal(geometry, face))) : [];
   const depths = planes.map((normal, index) => normal.dot(vector(geometry.vertices[geometry.faces[index][0]])));
   const radius = spherical ? depths[0] * 1.11 : 0;
-  const texture = die.custom ? undefined : atlas;
   const vintage = !die.custom && appearance.texture === "first-edition-v1";
   const plastic =
     die.shape === 10 && die.role === "tens" ? firstEditionColors.d00 : firstEditionColors[`d${die.shape}`];
-  const projected = !die.custom && usesProjectedTexture(appearance.texture);
+  const projected = (!die.custom || foil) && usesProjectedTexture(appearance.texture);
   const packaged = packagedTexture(appearance.texture);
   const faceUvs = texture && !packaged && !rounded ? cigaretteFaceUvs(die, geometry) : undefined;
   let solid: THREE.BufferGeometry;
@@ -175,6 +207,7 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
     const positions: number[] = [];
     const uvs: number[] = [];
     const normals: number[] = [];
+    const edges: number[] = [];
     for (const [faceIndex, face] of geometry.faces.entries()) {
       const uv = texture && (faceUvs?.[faceIndex] ?? diceFaceTileUvs(die, geometry, face, DICE_BODY_TILE, 52));
       if (vintage) {
@@ -213,12 +246,16 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
         for (const index of [0, i, i + 1]) {
           positions.push(...geometry.vertices[face[index]]);
           if (uv) uvs.push(...uv[index]);
+          // Barycentric coordinates are zero along the opposite edge. Mask
+          // the fan's interior diagonals to put foil only on the perimeter.
+          if (foil) edges.push(+(index === 0), +(index === i || i < face.length - 2), +(index === i + 1 || i > 1));
         }
       }
     }
     solid = new THREE.BufferGeometry();
     solid.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     if (texture) solid.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    if (foil) solid.setAttribute("playEdges", new THREE.Float32BufferAttribute(edges, 3));
     if (vintage) solid.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
     else solid.computeVertexNormals();
   }
@@ -252,13 +289,18 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
   const values = die.labels ?? Array.from({ length: die.shape }, (_, i) => i + 1);
   const labels = new Map<number, THREE.Texture>();
   const labelMesh = (plane: THREE.BufferGeometry, value: number) => {
-    let ink = packaged ? undefined : texture;
+    let ink = packaged || die.custom ? undefined : texture;
     if (ink) {
       mapDiceTile(plane, DICE_DECAL_OFFSET + value - 1, 3);
     } else {
       ink = labels.get(value);
       if (!ink) {
-        ink = labelTexture(value, appearance.ink, die.role === "tens" && die.shape === 10);
+        ink = labelTexture(
+          value,
+          appearance.ink,
+          die.role === "tens" && die.shape === 10,
+          foil ? "#430c46" : undefined
+        );
         labels.set(value, ink);
       }
     }
@@ -292,9 +334,10 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
       const value = values[outcome];
       if (face.length === corners) {
         const otherEnd = geometry.faces.find((candidate) => candidate !== face && candidate.length === corners)!;
-        makeLabel(otherEnd, vector(faceCenter(geometry, otherEnd)), value, 0.6);
+        makeLabel(otherEnd, vector(faceCenter(geometry, otherEnd)), value, foil ? 0.72 : 0.6);
       } else {
-        const label = ridgeLabelGeometry(barrel, axis, vector(faceNormal(geometry, face)));
+        // A ridge is seen foreshortened. Give the printed label room on both slopes.
+        const label = ridgeLabelGeometry(barrel, axis, vector(faceNormal(geometry, face)), foil ? 0.35 : 0.24);
         group.add(labelMesh(label, value));
       }
     }
@@ -320,7 +363,9 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
           b = vector(geometry.vertices[face[(i + 1) % face.length]]);
         return new THREE.Vector3().crossVectors(center.clone().sub(a), b.clone().sub(a)).length() / a.distanceTo(b);
       });
-      makeLabel(face, center, value, Math.min(...distances) * 1.72);
+      // The barrel and narrow triangular facets leave more room around compact decals.
+      const scale = foil && !die.custom && (die.shape === 3 || die.shape === 24) ? 2.05 : 1.72;
+      makeLabel(face, center, value, Math.min(...distances) * scale);
     }
   });
   return group;
@@ -448,7 +493,8 @@ export class DiceRenderer {
     }
     const texture = presentation.appearance.texture;
     const atlasUrl = packagedTexture(texture) ?? (texture && diceAtlasUrls[texture]);
-    const atlas = atlasUrl && dice.some((die) => !die.custom) ? await this.loadAtlas(atlasUrl) : undefined;
+    const atlas =
+      atlasUrl && (usesFoil(texture) || dice.some((die) => !die.custom)) ? await this.loadAtlas(atlasUrl) : undefined;
     if (this.disposed || this.playId !== playId) return;
     const objects: DieObject[] = dice.map((die) => {
       const object = buildDie(die, presentation.appearance, atlas),

@@ -130,6 +130,7 @@ function initializeDatabase() {
       "map_notation_enabled",
       "music_enabled",
       "show_other_room_characters",
+      "character_wizard_on_entry",
       "wiki_enabled",
       "dice_3d_enabled",
       "dice_3d_theme",
@@ -179,12 +180,18 @@ function initializeDatabase() {
    * installed and nothing would notice until its sheet failed to render.
    */
   const charactersSchema = storedSchema("characters");
-  if (charactersSchema && !/system\s+TEXT[^,]*REFERENCES\s+systems/i.test(charactersSchema)) {
+  const inferCharacterOrigins = !hasColumn("characters", "origin_room_id");
+  // Stale wizard requests and browser drafts must never address a replacement character.
+  if (
+    charactersSchema &&
+    (!/system\s+TEXT[^,]*REFERENCES\s+systems/i.test(charactersSchema) || !/\bAUTOINCREMENT\b/i.test(charactersSchema))
+  ) {
     const preservedColumns = [
       "id",
       "system",
       "owner_account_id",
       "pool_room_id",
+      "origin_room_id",
       "name",
       "sheet_json",
       "portrait_filename",
@@ -286,6 +293,14 @@ function initializeDatabase() {
   }
   if (!hasColumn("messages", "matching_result_json"))
     db.exec("ALTER TABLE messages ADD COLUMN matching_result_json TEXT");
+  if (!hasColumn("messages", "roll_class")) {
+    db.exec("ALTER TABLE messages ADD COLUMN roll_class TEXT");
+    // Older Boy Problems cards only recorded the exact match in the public roll text.
+    db.exec(`UPDATE messages SET roll_class = 'crit'
+      WHERE kind = 'roll' AND room_id IN (SELECT id FROM rooms WHERE system = 'boy-problems')
+        AND detail IN ('[2]', '[3]', '[4]', '[5]')
+        AND body LIKE '% · 1d6 → ' || substr(detail, 2, 1) || ' · Matched ' || substr(detail, 2, 1) || ' — Cut to the Feeling!%'`);
+  }
   if (!hasColumn("core_roulette_outcomes", "heat_bullets"))
     db.exec("ALTER TABLE core_roulette_outcomes ADD COLUMN heat_bullets INTEGER NOT NULL DEFAULT 0");
   if (!hasColumn("accounts", "account_role")) {
@@ -313,8 +328,11 @@ function initializeDatabase() {
   }
   if (!hasColumn("rooms", "show_other_room_characters"))
     db.exec("ALTER TABLE rooms ADD COLUMN show_other_room_characters INTEGER NOT NULL DEFAULT 0");
-  if (!hasColumn("characters", "origin_room_id")) {
-    db.exec("ALTER TABLE characters ADD COLUMN origin_room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL");
+  if (!hasColumn("rooms", "character_wizard_on_entry"))
+    db.exec(
+      "ALTER TABLE rooms ADD COLUMN character_wizard_on_entry INTEGER CHECK(character_wizard_on_entry IN (0, 1))"
+    );
+  if (inferCharacterOrigins) {
     // Older owned sheets did not record their room. Infer it only when there is one candidate.
     db.exec(`UPDATE characters SET origin_room_id = (
       SELECT MIN(r.id) FROM rooms r JOIN memberships m ON m.room_id = r.id

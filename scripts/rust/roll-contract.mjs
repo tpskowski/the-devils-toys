@@ -89,6 +89,10 @@ async function run(native) {
         [400, { ...action, save: { ...save, source: { ...source, use: "No" } } }],
         [409, { ...action, save: { ...save, source, target: 2 } }],
         [400, { ...action, check }],
+        [400, { ...action, resultMode: "separate" }],
+        [400, { check, attack }],
+        [400, { expression: "2d6", resultMode: "kh1" }],
+        [400, { expression: "2d6", resultMode: "dl1" }],
         [400, { ...action, save: { ...save, opposition: opposed }, attack }]
       ])
         results.push(await test(status, roll, body, player));

@@ -13,7 +13,8 @@ describe("client system options", () => {
       "roanapur-1995",
       "chinese-cigarettes",
       "classic-dungeons",
-      "christmas-town"
+      "christmas-town",
+      "paper"
     ]);
   });
 });

@@ -7,6 +7,12 @@ use devils_rules::{
 use percent_encoding::utf8_percent_encode;
 use sha2::{Digest, Sha256};
 
+pub(super) fn stale(row: &Value, input: &Value, revision: &str) -> bool {
+    (row["system"] == "boy-problems"
+        && (row["creation_json"].as_str().is_none_or(str::is_empty)
+            || input["revision"].as_str().is_none_or(str::is_empty)))
+        || input.get("revision").is_some_and(|v| v != revision)
+}
 pub(super) fn revision(row: &Value) -> String {
     let key = json!([
         row["id"],
@@ -92,13 +98,19 @@ pub(in crate::game) fn describe(g: &Game, world: &World, row: &Value) -> Result<
                 out["ratingReview"] = review
             }
         }
-        if creation["guidedFinish"] == true {
+        if creation["guidedFinish"] == true || row["system"] == "boy-problems" {
             out["creationRevision"] = json!(revision(row));
+        }
+        if creation["guidedFinish"] == true {
             out["creationIssues"] = ratings::issues(creation, &draft, &target);
         }
         out["creation"] = draft;
     }
-    out["warnings"] = json!(warnings::evaluate(&d["warningRules"], &sheet));
+    out["warnings"] = json!(warnings::for_system(
+        &d["warningRules"],
+        &sheet,
+        row["system"].as_str()
+    ));
     out["sheet"] = sheet;
     let mut seats = api::rows(
         g.db,

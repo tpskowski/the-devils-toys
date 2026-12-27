@@ -184,6 +184,7 @@ try {
     "shutdown"
   ])
     run(name);
+  run("wizard-contract", [bin], tsx);
   run("campaign-restart", [bin, reference]);
   for (const seed of opts.legacy ?? [reference]) run("migration-contract", [bin, reference, path.resolve(seed)]);
   if (opts.source) run("source-contract", opts.tdt ? [bin, path.resolve(opts.tdt)] : [bin]);

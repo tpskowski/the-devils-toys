@@ -95,6 +95,7 @@ import { redirectPreviewImage } from "./image-cache.js";
 import { storedUploadBytes } from "./upload-usage.js";
 import { characterItemsFor } from "./character-items.js";
 import { coreCarriedWeapons } from "./core-gear.js";
+import { placeCrewKit } from "./crew-kit.js";
 import { all, db, one } from "./db.js";
 import { inGameDisplayName } from "./display-name.js";
 import {
@@ -210,6 +211,12 @@ function parseSheet(json: string) {
   }
 }
 
+export function crewRollSource(accountId: number, roomId: number, characterId: number) {
+  const row = findAccessibleCharacter(accountId, roomId, characterId)?.row;
+  if (!row || row.system !== "boy-problems" || row.owner_account_id !== accountId) return;
+  return { name: row.name, target: Number(parseSheet(row.sheet_json).number) };
+}
+
 export function publicCharacter(row: CharacterRow, roomId: number) {
   const system = systemForRoom(roomId);
   const advancement = system.dccAdvancement;
@@ -264,7 +271,9 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     // steps the system no longer declares comes back as a plain sheet.
     creation,
     ...(system.characterCreation?.guidedFinish && {
-      creationIssues: guidedCreationIssues(system.characterCreation, creation ?? undefined, creationTarget(row)),
+      creationIssues: guidedCreationIssues(system.characterCreation, creation ?? undefined, creationTarget(row))
+    }),
+    ...((system.characterCreation?.guidedFinish || row.system === "boy-problems") && {
       creationRevision: creationRevision(row)
     }),
     ...(Object.keys(ratingReview).length ? { ratingReview } : {}),
@@ -595,6 +604,13 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   }
   const definition = { ...systemForRoom(roomId), characterSheet: contextRules.sheetDefinition };
   const initialSheet = { ...characterSheetDefaults(definition.characterSheet), ...requestedSheet };
+  // Make the first screen resumable even if the tab closes before its first action.
+  let creation: CreationDraft | undefined;
+  if (parsed.data.startCreation) {
+    if (!definition.characterCreation || Object.keys(requestedSheet).length || parsed.data.unassigned)
+      return res.status(400).json({ error: "Start the builder with a new character." });
+    creation = newCreationDraft(context.system, definition.characterCreation);
+  }
   const gearError = initializeDccInventory(initialSheet, definition.dccAdvancement);
   if (gearError) return res.status(400).json({ error: gearError });
   const choiceError = refuseSheetChoices(definition.characterSheet, initialSheet);
@@ -605,8 +621,8 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
   try {
     const result = db
       .prepare(
-        `INSERT INTO characters (system, owner_account_id, pool_room_id, origin_room_id, created_by, name, sheet_json, rule_context_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO characters (system, owner_account_id, pool_room_id, origin_room_id, created_by, name, sheet_json, rule_context_json, creation_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         context.system,
@@ -616,7 +632,8 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
         req.account!.id,
         parsed.data.name,
         JSON.stringify(initialSheet),
-        contextRules.context ? JSON.stringify(contextRules.context) : null
+        contextRules.context ? JSON.stringify(contextRules.context) : null,
+        creation ? JSON.stringify(creation) : null
       );
     const characterId = Number(result.lastInsertRowid);
     if (context.role === "player" && ownerId === req.account!.id)
@@ -1249,6 +1266,11 @@ type CreationAccess =
   | { row: CharacterRow; definition: CharacterCreationDefinition; draft: CreationDraft }
   | { error: string; status: number };
 
+function newCreationDraft(system: CreationDraft["system"], definition: CharacterCreationDefinition): CreationDraft {
+  const first = definition.steps.find((step) => !("automatic" in step && step.automatic)) ?? definition.steps[0];
+  return { system, stepId: first.id, steps: {} };
+}
+
 /**
  * All three creation routes go through `findAccessibleCharacter`, which is the
  * owner check the sheet's own PATCH already uses: a player may build their own
@@ -1262,11 +1284,9 @@ function creationAccess(accountId: number, roomId: number, characterId: number):
   if (characterLink(characterId)) return { error: "Use the sheet editor for linked characters.", status: 409 };
   const definition = systemForRoom(roomId).characterCreation;
   if (!definition) return { error: "This system has no character creation.", status: 404 };
-  const first = definition.steps.find((step) => !("automatic" in step && step.automatic)) ?? definition.steps[0];
   const draft = readCreationDraft(accessible.row.system, accessible.row.creation_json) ?? {
-    system: accessible.row.system,
-    stepId: first.id,
-    steps: {}
+    ...newCreationDraft(accessible.row.system, definition),
+    existingCharacter: true
   };
   return { row: accessible.row, definition, draft };
 }
@@ -1282,6 +1302,13 @@ function creationRevision(row: CharacterRow) {
     .digest("hex");
 }
 
+function staleCreation(row: CharacterRow, revision?: string) {
+  // Crew creation always starts with an explicit draft. A stale tab cannot
+  // turn a finished character back into a draft, even without a revision.
+  if (row.system === "boy-problems" && (!row.creation_json || !revision)) return true;
+  return revision !== undefined && revision !== creationRevision(row);
+}
+
 /**
  * Writes the sheet, the name, and the ledger in one statement, so a step that
  * rolled cannot land half-recorded. A character built by the wizard is
@@ -1292,7 +1319,9 @@ function commitCreation(
   row: CharacterRow,
   roomId: number,
   target: Record<string, unknown>,
-  draft: CreationDraft
+  draft: CreationDraft,
+  original: Record<string, unknown>,
+  deferIfFull = false
 ): CreationResult {
   const definition = systemForRoom(roomId).characterCreation;
   if (definition)
@@ -1314,6 +1343,22 @@ function commitCreation(
       draft.steps[step.id] = next;
     }
   const { [CREATION_NAME_KEY]: name, ...sheet } = target;
+  if (row.system === "boy-problems" && draft.stepId === "kit" && target.gear !== original.gear) {
+    const previous = readCreationDraft(row.system, row.creation_json)?.steps.kit;
+    const capacity = systemForRoom(roomId).characterSheet.lists.find((list) => list.key === "gear")?.slots.length;
+    if (capacity !== undefined) {
+      const placement = placeCrewKit(original, previous, draft.steps.kit, capacity);
+      if (placement) {
+        Object.assign(sheet, placement.sheet);
+        draft.steps.kit.gearSlots = placement.slots;
+      } else if (deferIfFull) {
+        // Keep the new choice on Back / Keep draft. Finish retries the full grant.
+        sheet.gear = original.gear;
+        draft.steps.kit.applied = previous?.applied;
+        draft.steps.kit.gearSlots = previous?.gearSlots;
+      } else return { error: "Make room in Gear for your kit, then resume creation.", status: 409 };
+    }
+  }
   return saveCreation(row, roomId, name, sheet, draft);
 }
 
@@ -1366,6 +1411,7 @@ export function rollCreationStep(
   characterId: number,
   request: {
     stepId?: string;
+    deferIfFull?: boolean;
     revision?: string;
     choice?: string;
     expectedRuns?: number;
@@ -1381,8 +1427,7 @@ export function rollCreationStep(
   const { row, definition, draft } = access;
 
   const available = availableCreationSteps(definition, draft);
-  if (request.revision !== undefined && request.revision !== creationRevision(row))
-    return { error: "The draft changed. Reopen it to continue.", status: 409 };
+  if (staleCreation(row, request.revision)) return { error: "The draft changed. Reopen it to continue.", status: 409 };
   const stepId = request.stepId ?? draft.stepId;
   const step = available.find((candidate) => candidate.id === stepId);
   if (!step) return { error: "That is not a step this character can be on.", status: 400 };
@@ -1427,6 +1472,25 @@ export function rollCreationStep(
     return { error: "These ratings have changed. Reopen the draft to review the current values.", status: 409 };
   let outcome;
   try {
+    // Editing a draft directly on the sheet can leave the earlier role packet behind.
+    if (
+      row.system === "boy-problems" &&
+      step.id === "kit" &&
+      typeof target.role === "string" &&
+      target.role &&
+      draft.steps.role?.chosen !== target.role
+    ) {
+      const role = available.find((entry) => entry.id === "role");
+      if (role?.kind === "packet") {
+        const refreshed = performCreationStep(role, { system: row.system, roomId, sheet: target, choice: target.role });
+        draft.steps.role = {
+          ...draft.steps.role,
+          chosen: refreshed.chosen,
+          candidates: refreshed.candidates,
+          applied: refreshed.applied
+        };
+      }
+    }
     outcome = performCreationStep(step, {
       system: row.system,
       roomId,
@@ -1462,7 +1526,7 @@ export function rollCreationStep(
   draft.stepId = step.id;
 
   if (step.kind === "grant" && step.entryChoices && step.entryInto) {
-    return commitCreation(row, roomId, replaceCreationEntries(target, step, savedRecord, record), draft);
+    return commitCreation(row, roomId, replaceCreationEntries(target, step, savedRecord, record), draft, target);
   }
 
   // A rerun can offer new candidates before writing anything to the old list.
@@ -1494,7 +1558,7 @@ export function rollCreationStep(
     }
   }
 
-  return commitCreation(row, roomId, next, draft);
+  return commitCreation(row, roomId, next, draft, target, request.deferIfFull);
 }
 
 export interface CreationChange {
@@ -1528,8 +1592,7 @@ export function updateCreationDraft(
   const { row, definition, draft } = access;
 
   const step = availableCreationSteps(definition, draft).find((candidate) => candidate.id === change.stepId);
-  if (change.revision !== undefined && change.revision !== creationRevision(row))
-    return { error: "The draft changed. Reopen it to continue.", status: 409 };
+  if (staleCreation(row, change.revision)) return { error: "The draft changed. Reopen it to continue.", status: 409 };
   if (!step) return { error: "That is not a step this character can be on.", status: 400 };
 
   const target = creationTarget(row);
@@ -1687,7 +1750,7 @@ export function updateCreationDraft(
   }
 
   draft.steps[step.id] = record;
-  return commitCreation(row, roomId, next, draft);
+  return commitCreation(row, roomId, next, draft, target);
 }
 
 /**
@@ -1769,9 +1832,9 @@ export function finishCreation(
   const definition = systemForRoom(roomId).characterCreation;
   const draft = readCreationDraft(accessible.row.system, accessible.row.creation_json);
   let target = creationTarget(accessible.row);
+  if (staleCreation(accessible.row, request.revision) || (definition?.guidedFinish && !request.revision))
+    return { error: "Reopen the draft to finish its latest revision.", status: 409 };
   if (definition?.guidedFinish) {
-    if (request.revision !== creationRevision(accessible.row))
-      return { error: "Reopen the draft to finish its latest revision.", status: 409 };
     if (!request.manual) {
       const issues = guidedCreationIssues(definition, draft, target);
       const first = Object.keys(issues)[0];
@@ -1955,6 +2018,34 @@ characterRouter.delete("/rooms/:roomId/characters/:characterId/portrait", requir
   res.json({ character: publicCharacter(row, roomId) });
 });
 
+// Only a deliberate discard may remove an unfinished character. Never treat a
+// lost connection or a creation request on a completed sheet as permission.
+characterRouter.delete("/rooms/:roomId/characters/:characterId/creation", requireAuth, (req: AuthedRequest, res) => {
+  const accountId = req.account!.id;
+  const roomId = Number(req.params.roomId);
+  const characterId = Number(req.params.characterId);
+  const accessible = findAccessibleCharacter(accountId, roomId, characterId);
+  if (!accessible) return res.status(404).json({ error: "Character not found." });
+  const { row } = accessible;
+  if (row.owner_account_id !== accountId)
+    return res.status(403).json({ error: "Only your own draft can be discarded." });
+  if (req.body?.discard !== true)
+    return res.status(400).json({ error: "Confirm that you want to discard this draft." });
+  if (staleCreation(row, req.body.revision))
+    return res.status(409).json({ error: "The draft changed. Reopen it before discarding." });
+  const draft = readCreationDraft(row.system, row.creation_json);
+  const sheet = parseSheet(row.sheet_json);
+  const dcc =
+    systemOrThrow(row.system).dccAdvancement &&
+    (sheet.dccPendingAlignment || [0, 1, 2].some((level) => sheet.dccBuildLevel === level));
+  if (characterLink(row.id) || (!dcc && (!draft || draft.existingCharacter)))
+    return res
+      .status(409)
+      .json({ error: "This character is no longer an unfinished draft. Reopen the sheet to check it." });
+  deleteCharacterRow(row);
+  res.status(204).end();
+});
+
 characterRouter.delete("/rooms/:roomId/characters/:characterId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   const characterId = Number(req.params.characterId);
@@ -1965,20 +2056,25 @@ characterRouter.delete("/rooms/:roomId/characters/:characterId", requireAuth, (r
   if (linkedCharacterIds(characterId).some((id) => !belongsToRoom(id, roomId)))
     return res.status(403).json({ error: "Only the home room can delete a character." });
   if (req.body?.confirmation !== "DELETE") return res.status(400).json({ error: "Type DELETE to confirm." });
+  deleteCharacterRow(accessible.row);
+  res.status(204).end();
+});
+
+function deleteCharacterRow(row: CharacterRow) {
+  const characterId = row.id;
   db.exec("BEGIN");
   try {
     db.prepare("UPDATE memberships SET active_character_id = NULL WHERE active_character_id = ?").run(characterId);
     detachCharacterForDeletion(characterId);
     db.prepare("DELETE FROM characters WHERE id = ?").run(characterId);
     db.exec("COMMIT");
-    removeStoredPortrait(accessible.row.portrait_stored_name);
-    broadcastCharacterChange(accessible.row);
-    res.status(204).end();
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
-});
+  removeStoredPortrait(row.portrait_stored_name);
+  broadcastCharacterChange(row);
+}
 
 characterRouter.post("/rooms/:roomId/characters/:characterId/claim", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);

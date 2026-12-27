@@ -703,6 +703,8 @@ export interface CreationStepRecord {
   selectedEntries?: string[];
   markedEntries?: string[];
   selectedRatings?: string[];
+  /** Slot indexes corresponding to a fixed-slot gear grant, in grant order. */
+  gearSlots?: number[];
   /** The total a later step's `fromStep` reads. */
   total?: number;
   rolled?: CreationRollRecord[];
@@ -730,6 +732,8 @@ export interface CreationStepRecord {
 }
 
 export interface CreationDraft {
+  /** The builder was opened on an existing sheet, which must survive cancellation. */
+  existingCharacter?: boolean;
   /**
    * The system the draft was started under. A character never changes system, so
    * this is belt and braces — but a draft is JSON in a column, and JSON in a
