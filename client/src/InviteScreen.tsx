@@ -65,6 +65,10 @@ export function InviteScreen({ token, onSuccess }: { token: string; onSuccess: (
             {invitation.status === "pending" ? (
               <form onSubmit={redeem}>
                 <label>
+                  Username
+                  <input name="username" type="text" autoComplete="username" value={invitation.username} readOnly />
+                </label>
+                <label>
                   Choose a password
                   <input
                     name="password"
