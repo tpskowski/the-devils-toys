@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { appendEntry, entryName, readEntries, removeEntry, singularLabel, updateEntry } from "./character-entries";
 
 describe("character sheet entry fields", () => {
+  it("keeps a wizard grant distinct from a manually added copy when editing its notes", () => {
+    const manual = { title: "Shield", text: "Rank 1", catalogueId: "guild/shield" };
+    const generated = { ...manual, creationGrant: "training/shield" };
+    const changed = updateEntry(readEntries([manual, generated]), 1, { text: "Rank 1\nMy note" });
+    expect(changed).toEqual([manual, { ...generated, text: "Rank 1\nMy note" }]);
+  });
   it("keeps source dependencies when a catalogue entry is edited manually", () => {
     const entries = readEntries([{ title: "Printed feat", text: "Printed effect", catalogueId: "fixture/feat" }]);
     expect(updateEntry(entries, 0, { text: "Manual annotation" })).toEqual([

@@ -51,9 +51,17 @@ export function concurrentCharacterFields(definition: CharacterSheetDefinition, 
     ])
       resourceKeys.add(key);
   }
-  const fields = definition.sections
+  const fields: { key: string; label: string }[] = definition.sections
     .flatMap((section) => section.fields)
-    .filter((field) => field.spendOptions || (field.inEncounter && !field.meter?.check) || resourceKeys.has(field.key));
+    .filter(
+      (field) =>
+        field.entryMarking ||
+        field.spendOptions ||
+        (field.inEncounter && !field.meter?.check) ||
+        resourceKeys.has(field.key)
+    );
+  for (const field of definition.protectedFields ?? [])
+    if (!fields.some(({ key }) => key === field.key)) fields.push(field);
   if (!core) return fields;
   const gear = definition.lists
     .filter(({ key }) => key === "inventory" || key === "storage")

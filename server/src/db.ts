@@ -665,6 +665,15 @@ function initializeDatabase() {
     combatant_id INTEGER NOT NULL REFERENCES encounter_combatants(id) ON DELETE CASCADE,
     PRIMARY KEY(slot_id,combatant_id)
   );
+  CREATE TABLE IF NOT EXISTS initiative_member_uses (
+    slot_id INTEGER NOT NULL, combatant_id INTEGER NOT NULL, used TEXT,
+    PRIMARY KEY(slot_id,combatant_id),
+    FOREIGN KEY(slot_id,combatant_id) REFERENCES initiative_slot_members(slot_id,combatant_id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS encounter_card_drafts (
+    encounter_id INTEGER PRIMARY KEY REFERENCES encounters(id) ON DELETE CASCADE,
+    draft_json TEXT NOT NULL
+  );
   CREATE UNIQUE INDEX IF NOT EXISTS encounter_combatants_character
     ON encounter_combatants (encounter_id, character_id) WHERE character_id IS NOT NULL;
   CREATE UNIQUE INDEX IF NOT EXISTS encounter_combatants_hireling

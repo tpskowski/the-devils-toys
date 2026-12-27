@@ -408,6 +408,8 @@ export type CreationNestedStep =
   | CreationRulesStep;
 
 export interface CreationEntryChoices {
+  /** Resolved by the server from this room's enabled catalogue entries. */
+  catalogue?: readonly CharacterEntry[];
   requires: { field: string; value: string };
   ratingStep: string;
   common: readonly string[];
@@ -454,10 +456,12 @@ export function chosenCreationEntries(
   selected: readonly string[],
   marked: readonly string[]
 ) {
-  return selected.map((title) => ({
-    title,
-    text: rule.marking && marked.includes(title) ? `${rule.entryText} · ${rule.marking.label}` : rule.entryText
-  }));
+  return selected.map((title) => {
+    const entry = rule.catalogue?.find((option) => option.title === title);
+    const header =
+      rule.marking && marked.includes(title) ? `${rule.entryText} · ${rule.marking.label}` : rule.entryText;
+    return { ...entry, title, text: header + (entry?.text.slice(rule.entryText.length) ?? "") };
+  });
 }
 
 export interface CreationSaveStep extends CreationStepBase {
@@ -762,6 +766,7 @@ export interface ResolvedCreationStep {
 }
 
 export interface ResolvedCreationDefinition {
+  specialtyLabels?: Record<string, string>;
   suggestionTables?: Record<string, string[]>;
   guidedFinish?: boolean;
   label: string;

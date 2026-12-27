@@ -438,6 +438,8 @@ export type CharacterFieldKind = "text" | "number" | "checkbox" | "textarea" | "
 
 /** One item of an `entries` field: a short title and free-form rules text. */
 export interface CharacterEntry {
+  /** Identifies a wizard grant independently of mutable text and manual copies. */
+  creationGrant?: string;
   spellSource?: string;
   lostForDay?: boolean;
   catalogueId?: string;
@@ -446,6 +448,8 @@ export interface CharacterEntry {
 }
 
 export interface CharacterEntryOption {
+  /** Also offer this catalogue entry during creation, optionally tied to a trained rating. */
+  startingChoice?: { step: string; rating?: string };
   id: string;
   title: string;
   text: string;
@@ -545,6 +549,7 @@ export interface CharacterSheetSection {
   };
   recovery?: {
     label: string;
+    limits?: readonly { field: string; allow: readonly string[] }[];
     pools: readonly { current: string; maximum: string }[];
     clear: readonly string[];
     partial?: {
@@ -559,20 +564,34 @@ export interface CharacterSheetSection {
   };
 }
 
+/** A restricted rest can only restore pools allowed by every active limit. */
+export function recoveryOption(
+  recovery: NonNullable<CharacterSheetSection["recovery"]>,
+  choice: NonNullable<NonNullable<CharacterSheetSection["recovery"]>["partial"]>["options"][number],
+  sheet: Record<string, unknown>
+) {
+  const limits = recovery.limits?.filter((limit) => sheet[limit.field] === true);
+  if (!limits?.length) return choice;
+  const rolls = choice.rolls.filter((roll) => limits.every((limit) => limit.allow.includes(roll.current)));
+  return rolls.length ? { ...choice, rolls, clearOne: false } : undefined;
+}
+
 /** A full recovery edits only the listed fields. Incomplete maxima leave the sheet untouched. */
 export function fullRecoveryChanges(
   recovery: NonNullable<CharacterSheetSection["recovery"]>,
   sheet: Record<string, unknown>
 ) {
   const changes: Record<string, unknown> = {};
+  const limits = recovery.limits?.filter((limit) => sheet[limit.field] === true) ?? [];
   for (const { current, maximum } of recovery.pools) {
+    if (limits.some((limit) => !limit.allow.includes(current))) continue;
     const raw = sheet[maximum];
     if ((typeof raw !== "number" && typeof raw !== "string") || !String(raw).trim()) return undefined;
     const value = Number(raw);
     if (!Number.isFinite(value) || value < 0) return undefined;
     if (sheet[current] !== value) changes[current] = value;
   }
-  for (const key of recovery.clear) if (sheet[key] === true) changes[key] = false;
+  if (!limits.length) for (const key of recovery.clear) if (sheet[key] === true) changes[key] = false;
   for (const option of recovery.partial?.options ?? [])
     if (sheet[option.usedField] === true) changes[option.usedField] = false;
   return changes;
@@ -668,6 +687,8 @@ export interface CharacterSheetRailsLayout {
 }
 
 export interface CharacterSheetDefinition {
+  /** Runtime-only save baselines, including optional fields that may appear between two edits. */
+  protectedFields?: readonly { key: string; label: string }[];
   sections: readonly CharacterSheetSection[];
   lists: readonly CharacterListDefinition[];
   layout?:
@@ -1153,7 +1174,15 @@ export type InitiativeModel = "none" | "side" | "individual" | "cards";
 
 export interface InitiativeRules {
   model: InitiativeModel;
-  cards?: { size: number; slotsFrom: string; firstRoundPicks?: boolean; waiting?: boolean; npcGroups?: boolean };
+  cards?: {
+    size: number;
+    slotsFrom: string;
+    firstRoundPicks?: boolean;
+    waiting?: boolean;
+    npcGroups?: boolean;
+    retainLabel?: string;
+    drawTwoLabel?: string;
+  };
   sides?: readonly { id: string; label: string }[];
   sideOrder?: "fixed" | "roll";
   roll?: { dice: string; modifierFrom?: "best-dex" | "dex"; label: string };

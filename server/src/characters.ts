@@ -8,6 +8,7 @@ import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemForRoom } from "./system-composition.js";
 import {
   ratingSelectionError,
+  recoveryOption,
   eligibleCreationEntries,
   creationMarkLimit,
   chosenCreationEntries,
@@ -102,6 +103,7 @@ import {
   readCreationDraft,
   refuseScoreAssignment,
   resolveCreationDefinition,
+  replaceCreationEntries,
   revertCreationWrite,
   scoreAssignment
 } from "./character-creation.js";
@@ -212,7 +214,7 @@ function parseSheet(json: string) {
 }
 
 export function publicCharacter(row: CharacterRow, roomId: number) {
-  const system = systemOrThrow(row.system);
+  const system = systemForRoom(roomId);
   const advancement = system.dccAdvancement;
   const sheet = characterSheet(row);
   const creation = readCreationDraft(row.system, row.creation_json) ?? null;
@@ -798,7 +800,8 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/recovery", requireA
   const sections = characterRules(access.row, roomId, sheet).sheetDefinition.sections;
   const recovery = sections.find((s) => s.id === section)?.recovery;
   const partial = recovery?.partial;
-  const choice = partial?.options.find((c) => c.usedField === option);
+  const selected = partial?.options.find((c) => c.usedField === option);
+  const choice = recovery && selected && recoveryOption(recovery, selected, sheet);
   if (!recovery || !partial || !choice) return res.status(400).json({ error: "Unknown recovery option." });
   if (sheet[choice.usedField] === true || String(sheet[partial.reportField] ?? "") !== lastReport)
     return res.status(409).json({ error: "Recovery usage changed. Review the sheet." });
@@ -1058,8 +1061,6 @@ export function updateCharacter(
     }
     if (gearChanged || previous.treasure !== sheet.treasure) sheet.dccGearRevision = crypto.randomUUID();
   }
-  if (sheet !== undefined && !sheetSchema.safeParse(sheet).success)
-    return { error: "Invalid character data.", status: 400 };
   let rules;
   let currentRules;
   try {
@@ -1079,14 +1080,6 @@ export function updateCharacter(
       )
         return { error: "This avatar’s linked play mode fixes some of its rules.", status: 409 };
     }
-    rules = characterRules(
-      accessible.row,
-      roomId,
-      sheet ?? characterSheet(accessible.row),
-      changes.ruleContext ?? currentRules.context
-    );
-    if (rules.missingModules.length)
-      return { error: "Enable this character’s required rules before saving it.", status: 409 };
   } catch (error) {
     return { error: (error as Error).message, status: 400 };
   }
@@ -1098,10 +1091,21 @@ export function updateCharacter(
     const fields = concurrentCharacterFields(currentRules.sheetDefinition, core);
     for (const field of fields) {
       const { key, label } = field;
-      if (!Object.hasOwn(changes.expectedEncounterValues, key)) continue;
-      const baseline = JSON.stringify(changes.expectedEncounterValues[key] ?? null);
       const current = JSON.stringify(saved[key] ?? null);
       const proposed = JSON.stringify(sheet[key] ?? null);
+      if (!Object.hasOwn(changes.expectedEncounterValues, key)) {
+        // A client opened before a supplement was enabled might not know this field.
+        if (
+          current !== proposed &&
+          (currentRules.sheetDefinition.protectedFields?.some((field) => field.key === key) ||
+            currentRules.sheetDefinition.sections.some((section) =>
+              section.fields.some((field) => field.key === key && field.entryMarking)
+            ))
+        )
+          return { error: `Reload the character before editing ${label}.`, status: 409 };
+        continue;
+      }
+      const baseline = JSON.stringify(changes.expectedEncounterValues[key] ?? null);
       if (proposed === baseline) {
         if (Object.hasOwn(saved, key)) sheet[key] = saved[key];
         else delete sheet[key];
@@ -1109,6 +1113,21 @@ export function updateCharacter(
         return { error: `${label} changed in another view. Reload before editing it.`, status: 409 };
       }
     }
+  }
+  // Resolve dependencies from the merged sheet, not the stale client snapshot.
+  if (sheet !== undefined && !sheetSchema.safeParse(sheet).success)
+    return { error: "Invalid character data.", status: 400 };
+  try {
+    rules = characterRules(
+      accessible.row,
+      roomId,
+      sheet ?? characterSheet(accessible.row),
+      changes.ruleContext ?? currentRules.context
+    );
+    if (rules.missingModules.length)
+      return { error: "Enable this character’s required rules before saving it.", status: 409 };
+  } catch (error) {
+    return { error: (error as Error).message, status: 400 };
   }
   if (sheet !== undefined && changes.expectedMeterCounts !== undefined) {
     const currentSheet = characterSheet(accessible.row);
@@ -1263,7 +1282,7 @@ function creationAccess(accountId: number, roomId: number, characterId: number):
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
   if (characterLink(characterId)) return { error: "Use the sheet editor for linked characters.", status: 409 };
-  const definition = systemOrThrow(accessible.row.system).characterCreation;
+  const definition = systemForRoom(roomId).characterCreation;
   if (!definition) return { error: "This system has no character creation.", status: 404 };
   const first = definition.steps.find((step) => !("automatic" in step && step.automatic)) ?? definition.steps[0];
   const draft = readCreationDraft(accessible.row.system, accessible.row.creation_json) ?? {
@@ -1297,7 +1316,7 @@ function commitCreation(
   target: Record<string, unknown>,
   draft: CreationDraft
 ): CreationResult {
-  const definition = systemOrThrow(row.system).characterCreation;
+  const definition = systemForRoom(roomId).characterCreation;
   if (definition)
     for (const step of availableCreationSteps(definition, draft)) {
       if (step.kind !== "grant" || !step.entryChoices || !step.entryInto) continue;
@@ -1312,16 +1331,39 @@ function commitCreation(
         continue;
       const items = chosenCreationEntries(step.entryChoices, selected, marked);
       const write = { stow: [{ key: step.entryInto.field, items }] };
-      if (!record.skipped) target = applyCreationWrite(target, write, record.applied);
-      draft.steps[step.id] = { ...record, selectedEntries: selected, markedEntries: marked, applied: write };
+      const next = { ...record, selectedEntries: selected, markedEntries: marked, applied: write };
+      target = replaceCreationEntries(target, step, record, next, creationMarkLimit(step.entryChoices, target));
+      draft.steps[step.id] = next;
     }
   const { [CREATION_NAME_KEY]: name, ...sheet } = target;
+  return saveCreation(row, roomId, name, sheet, draft);
+}
+
+function saveCreation(
+  row: CharacterRow,
+  roomId: number,
+  name: unknown,
+  sheet: Record<string, unknown>,
+  draft: CreationDraft | null
+): CreationResult {
   if (!sheetSchema.safeParse(sheet).success) return { error: "Invalid character data.", status: 400 };
   const named = typeof name === "string" ? name.trim().slice(0, 80) : "";
-  db.prepare(
-    `UPDATE characters SET name = COALESCE(?, name), sheet_json = ?, creation_json = ?,
-       updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-  ).run(named || null, JSON.stringify(sheet), JSON.stringify(draft), row.id);
+  const proposed = { ...row, sheet_json: JSON.stringify(sheet), creation_json: draft ? JSON.stringify(draft) : null };
+  const admission = characterAdmission(proposed, roomId);
+  if (!admission.allowed)
+    return { error: admission.reason ?? "The room does not support these character choices.", status: 409 };
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      `UPDATE characters SET name = COALESCE(?, name), sheet_json = ?, creation_json = ?,
+         updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+    ).run(named || null, proposed.sheet_json, proposed.creation_json, row.id);
+    removeIncompatibleActivations(proposed);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
   const updated = one<CharacterRow>(
     `SELECT c.*, a.username AS owner_username FROM characters c
      LEFT JOIN accounts a ON a.id = c.owner_account_id WHERE c.id = ?`,
@@ -1441,6 +1483,10 @@ export function rollCreationStep(
   draft.steps[step.id] = record;
   draft.stepId = step.id;
 
+  if (step.kind === "grant" && step.entryChoices && step.entryInto) {
+    return commitCreation(row, roomId, replaceCreationEntries(target, step, savedRecord, record), draft);
+  }
+
   // A rerun can offer new candidates before writing anything to the old list.
   // Remove every previous contribution while the ledger still identifies it.
   const reverted = previous && !savedRecord?.skipped ? revertCreationWrite(target, previous) : target;
@@ -1521,8 +1567,23 @@ export function updateCreationDraft(
     // record of what the step decided rather than a copy of the sheet: a
     // `roll-scores` step that came back without one would have its numbers
     // sitting on the sheet and nothing anywhere saying it put them there.
-    if (change.skip && !record.skipped && previous) next = revertCreationWrite(target, previous);
-    if (!change.skip && record.skipped && previous) next = applyCreationWrite(target, previous);
+    if (
+      previous &&
+      change.skip !== Boolean(record.skipped) &&
+      step.kind === "grant" &&
+      step.entryChoices &&
+      step.entryInto
+    ) {
+      record.skipped = change.skip;
+      next = replaceCreationEntries(
+        target,
+        step,
+        draft.steps[step.id],
+        record,
+        creationMarkLimit(step.entryChoices, target)
+      );
+    } else if (change.skip && !record.skipped && previous) next = revertCreationWrite(target, previous);
+    else if (!change.skip && record.skipped && previous) next = applyCreationWrite(target, previous);
     record.skipped = change.skip;
   }
 
@@ -1727,7 +1788,7 @@ export function finishCreation(
 ): CreationResult {
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
-  const definition = systemOrThrow(accessible.row.system).characterCreation;
+  const definition = systemForRoom(roomId).characterCreation;
   const draft = readCreationDraft(accessible.row.system, accessible.row.creation_json);
   let target = creationTarget(accessible.row);
   if (definition?.guidedFinish) {
@@ -1755,19 +1816,7 @@ export function finishCreation(
     target = applyCreationWrite(target, outcome.applied);
   }
   const { [CREATION_NAME_KEY]: name, ...sheet } = target;
-  if (!sheetSchema.safeParse(sheet).success) return { error: "Invalid character data.", status: 400 };
-  const named = typeof name === "string" ? name.trim().slice(0, 80) : "";
-  db.prepare(
-    `UPDATE characters SET name = COALESCE(?, name), sheet_json = ?, creation_json = NULL,
-       updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-  ).run(named || null, JSON.stringify(sheet), accessible.row.id);
-  const row = one<CharacterRow>(
-    `SELECT c.*, a.username AS owner_username FROM characters c
-     LEFT JOIN accounts a ON a.id = c.owner_account_id WHERE c.id = ?`,
-    accessible.row.id
-  )!;
-  broadcastCharacterChange(row);
-  return { character: publicCharacter(row, roomId) };
+  return saveCreation(accessible.row, roomId, name, sheet, null);
 }
 
 const creationRollSchema = z
