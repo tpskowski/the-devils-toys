@@ -78,6 +78,8 @@ async function exercise(root, mode) {
             "",
             "/characters",
             "/messages",
+            ...(who === "gm" ? ["/items"] : []),
+            ...(definition.groupPage ? ["/group"] : []),
             ...(definition.composition ? ["/system-configuration"] : [])
           ]) {
             const result = await get(prefix + action, user);

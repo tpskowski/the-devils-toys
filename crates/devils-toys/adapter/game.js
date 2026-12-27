@@ -137,3 +137,52 @@ globalThis.badStartLevel = (value) =>
   JSON.stringify(z.union([z.literal(1), z.literal(2)]).safeParse(value).error?.message ?? "Invalid level.");
 import { sheetActions } from "../../../server/src/sheet-input.js";
 globalThis.readSheetAction = ({ action, body }) => JSON.stringify(sheetActions[action].safeParse(body).data ?? null);
+import { roomItemInput } from "../../../server/src/room-items.js";
+globalThis.readRoomItemInput = (input) => {
+  const result = roomItemInput.safeParse(input);
+  return JSON.stringify(
+    result.success ? { data: result.data } : { error: result.error.issues[0]?.message ?? "Invalid item." }
+  );
+};
+
+import {
+  groupWriteInput,
+  assetWriteInput,
+  orderInput,
+  obligationSchema,
+  sheetWriteSchema
+} from "../../../server/src/group.js";
+import { coreHeatStatus } from "../../../server/src/core-heat.js";
+import { corePlanBView, syncCorePlanBFlags } from "../../../server/src/core-plan-b.js";
+import { preserveChaseState } from "../../../server/src/core-chase.js";
+globalThis.groupWrite = ({ kind, body, create }) => {
+  const schema = {
+    group: groupWriteInput,
+    order: orderInput,
+    obligations: obligationSchema,
+    assets: create ? assetWriteInput : sheetWriteSchema,
+    hirelings: sheetWriteSchema
+  }[kind];
+  const result = schema.safeParse(create ? (body ?? {}) : body);
+  if (result.success) return JSON.stringify({ data: result.data });
+  const error = {
+    order: "Say what to reorder, and in what order.",
+    obligations: "Invalid obligation.",
+    assets: "Invalid group asset.",
+    hirelings: "Invalid hireling.",
+    group: "Invalid group data."
+  }[kind];
+  return JSON.stringify({
+    error: create || kind === "obligations" || kind === "order" ? error : (result.error.issues[0]?.message ?? error)
+  });
+};
+globalThis.coreGroupRead = ({ room, system, account, gm, plan, heat, state }) =>
+  JSON.stringify({
+    coreHeat: heat ? coreHeatStatus(room, state) : undefined,
+    corePlanB: plan ? corePlanBView(room, system, account, gm, state) : undefined
+  });
+globalThis.coreGroupWrite = ({ plan, current, proposed }) => {
+  if (plan) syncCorePlanBFlags(proposed);
+  preserveChaseState(current, proposed);
+  return JSON.stringify(proposed);
+};

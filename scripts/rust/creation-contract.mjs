@@ -122,6 +122,13 @@ async function run(native) {
       assert.equal(c.creation.steps.kit.runs, 2);
       await roll("vice");
       assert.equal(typeof c.creation.steps.vice.save.matched, "boolean");
+      if (c.creation.steps.vice.save.matched) {
+        assert.equal(c.creationIssues["vice-roll"], "Complete this step.");
+        await roll("vice-roll");
+        assert.equal(c.sheet.vices.length, 1);
+      } else {
+        await roll("vice-roll", {}, 400);
+      }
       assert.deepEqual(c.creationIssues, {});
       const done = (await finish({})).character;
       assert.equal(done.creation, null);

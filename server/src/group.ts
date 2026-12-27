@@ -94,6 +94,30 @@ import { storedUploadBytes } from "./upload-usage.js";
 
 export const groupRouter = express.Router();
 
+export const obligationSchema = z.object({
+  name: z.string().trim().max(120).optional(),
+  owedTo: z.string().trim().max(120).optional(),
+  amount: z.string().trim().max(60).optional(),
+  details: z.string().max(4000).optional(),
+  revision: z.number().int().min(0).optional()
+});
+export const sheetWriteSchema = z.object({
+  name: z.string().trim().max(120).optional(),
+  sheet: groupSheetSchema.optional(),
+  /** Omit to write regardless; send the one you read to be told about a clash. */
+  revision: z.number().int().min(0).optional()
+});
+export const groupWriteInput = z.object({
+  state: groupStateSchema,
+  revision: z.number().int().nonnegative().optional(),
+  updatedAt: z.string().nullable().optional()
+});
+export const assetWriteInput = sheetWriteSchema.extend({ kind: z.string().trim().min(1).max(40).default("starship") });
+export const orderInput = z.object({
+  kind: z.enum(["hirelings", "assets", "obligations"]),
+  ids: z.array(z.number().int().positive()).max(500)
+});
+
 /**
  * `group_json` no longer holds the roster — hirelings, ships, and obligations are
  * rows — but it still holds the group's own definition-driven fields, so the
@@ -544,13 +568,7 @@ groupRouter.patch("/rooms/:roomId/group", requireAuth, (req: AuthedRequest, res)
   const roomId = Number(req.params.roomId);
   const context = requireGroupGm(req, res, roomId);
   if (!context) return;
-  const parsed = z
-    .object({
-      state: groupStateSchema,
-      revision: z.number().int().nonnegative().optional(),
-      updatedAt: z.string().nullable().optional()
-    })
-    .safeParse(req.body);
+  const parsed = groupWriteInput.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid group data." });
   // An already-open older client must reload, rather than silently losing its
   // conflict check when its timestamp is no longer the group's revision.
@@ -611,13 +629,6 @@ groupRouter.patch("/rooms/:roomId/group", requireAuth, (req: AuthedRequest, res)
 /* -------------------------------------------------------------------------- */
 /* Hirelings                                                                   */
 /* -------------------------------------------------------------------------- */
-
-const sheetWriteSchema = z.object({
-  name: z.string().trim().max(120).optional(),
-  sheet: groupSheetSchema.optional(),
-  /** Omit to write regardless; send the one you read to be told about a clash. */
-  revision: z.number().int().min(0).optional()
-});
 
 groupRouter.post("/rooms/:roomId/group/hirelings", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
@@ -702,9 +713,7 @@ groupRouter.post("/rooms/:roomId/group/assets", requireAuth, (req: AuthedRequest
   const roomId = Number(req.params.roomId);
   const context = requireGroupGm(req, res, roomId);
   if (!context) return;
-  const parsed = sheetWriteSchema
-    .extend({ kind: z.string().trim().min(1).max(40).default("starship") })
-    .safeParse(req.body ?? {});
+  const parsed = assetWriteInput.safeParse(req.body ?? {});
   if (!parsed.success) return res.status(400).json({ error: "Invalid group asset." });
   const definition = context.definition.groupAssets.find((asset) => asset.kind === parsed.data.kind);
   if (!definition) return res.status(404).json({ error: "This system has no shared property of that kind." });
@@ -766,14 +775,6 @@ groupRouter.delete("/rooms/:roomId/group/assets/:assetId", requireAuth, (req: Au
 /* -------------------------------------------------------------------------- */
 /* Obligations                                                                 */
 /* -------------------------------------------------------------------------- */
-
-const obligationSchema = z.object({
-  name: z.string().trim().max(120).optional(),
-  owedTo: z.string().trim().max(120).optional(),
-  amount: z.string().trim().max(60).optional(),
-  details: z.string().max(4000).optional(),
-  revision: z.number().int().min(0).optional()
-});
 
 groupRouter.post("/rooms/:roomId/group/obligations", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
@@ -848,12 +849,7 @@ groupRouter.patch("/rooms/:roomId/group/order", requireAuth, (req: AuthedRequest
   const roomId = Number(req.params.roomId);
   const context = requireGroupGm(req, res, roomId);
   if (!context) return;
-  const parsed = z
-    .object({
-      kind: z.enum(["hirelings", "assets", "obligations"]),
-      ids: z.array(z.number().int().positive()).max(500)
-    })
-    .safeParse(req.body);
+  const parsed = orderInput.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Say what to reorder, and in what order." });
   if (
     (parsed.data.kind === "hirelings" && !context.definition.hirelings) ||
