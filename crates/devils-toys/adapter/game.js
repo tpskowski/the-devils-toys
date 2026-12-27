@@ -109,3 +109,19 @@ globalThis.itemLabels = ({ room, system }) =>
       .flat()
       .map(({ id, label }) => [id, label])
   );
+
+import { rollSchema } from "../../../server/src/roll-schema.js";
+import { characterSheet } from "../../../server/src/character-links.js";
+globalThis.readRollInput = (input) => {
+  const result = rollSchema.safeParse(input);
+  return JSON.stringify(
+    result.success ? { data: result.data } : { error: result.error.issues[0]?.message ?? "Invalid request." }
+  );
+};
+globalThis.rollFields = ({ row, room }) => {
+  const sheet = characterSheet(row);
+  return JSON.stringify({
+    sheet,
+    fields: characterRules(row, room, sheet).sheetDefinition.sections.flatMap((s) => s.fields)
+  });
+};

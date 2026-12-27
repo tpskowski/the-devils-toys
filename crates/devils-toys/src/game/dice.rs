@@ -249,6 +249,9 @@ impl Roller {
         }
         .into())
     }
+    pub fn custom(&mut self, g: &Game, die: &Value, count: i64) -> Result<Roll> {
+        self.roll(g, "", Some((die, count)), &Value::Null)
+    }
     pub fn standard(&mut self, g: &Game, expr: &str) -> Result<Roll> {
         self.roll(g, expr, None, &Value::Null)
     }

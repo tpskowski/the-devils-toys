@@ -225,3 +225,59 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
         _ => bail!("Unknown dice rule"),
     })
 }
+
+/// A weapon expression can be a sum of like dice. Some systems keep the
+/// highest term; an explicit count alone is still a single term.
+pub fn damage_expression(input: &str, highest: bool) -> Option<String> {
+    let mut sides = None;
+    let mut count = 0i64;
+    for term in input.trim().split('+') {
+        let (n, d) = term.trim().split_once(['d', 'D'])?;
+        if !n.bytes().chain(d.bytes()).all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let die = d.parse::<i64>().ok()?;
+        if !matches!(die, 4 | 6 | 8 | 10 | 12 | 20 | 44 | 66 | 100)
+            || sides.is_some_and(|v| v != die)
+        {
+            return None;
+        }
+        sides = Some(die);
+        count = count.checked_add(if n.is_empty() {
+            1
+        } else {
+            n.parse::<i64>().ok()?
+        })?;
+    }
+    if !(1..=20).contains(&count) {
+        return None;
+    }
+    Some(format!(
+        "{count}d{}{}",
+        sides?,
+        if highest && input.contains('+') {
+            "kh1"
+        } else {
+            ""
+        }
+    ))
+}
+
+pub fn save_pool(success: &str, net: i64) -> String {
+    if net == 0 {
+        return "1d20".into();
+    }
+    let low = (success == "equal-or-under") == (net > 0);
+    format!(
+        "{}d20{}1",
+        1 + net.unsigned_abs(),
+        if low { "kl" } else { "kh" }
+    )
+}
+pub fn eligible(side: &Value, automatic_failure: &Value) -> bool {
+    side["characterId"].is_number()
+        && side["use"].is_null()
+        && side["passed"] != true
+        && side["total"] != *automatic_failure
+        && side["pushResult"].is_null()
+}
