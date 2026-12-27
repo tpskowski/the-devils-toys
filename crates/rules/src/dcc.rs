@@ -99,6 +99,7 @@ pub fn weapon_type(line: &str) -> String {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     let (a, b, c, d) = (&args[0], &args[1], &args[2], &args[3]);
     match op {
+        op if op.starts_with("dcc.spell.") => spells::evaluate(op, args),
         "dcc.advance" => level::evaluate(a, b, c, d),
         "dcc.manual" => {
             let ts: Vec<crate::tables::Table> = serde_json::from_value(b.clone())?;

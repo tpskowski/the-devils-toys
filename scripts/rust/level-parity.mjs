@@ -1,65 +1,11 @@
 // Every class and every level of each supplied system. The error reporter
 // deliberately emits only indexes and public field names, never book content.
 import { readFile, readdir } from "node:fs/promises";
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
-import { once } from "node:events";
-import { isDeepStrictEqual } from "node:util";
-import { pathToFileURL } from "node:url";
 import path from "node:path";
+import { inputs, check, end, summary } from "./dcc-comparisons.mjs";
 import { advanceDcc } from "../../server/src/dcc-level.ts";
 import { manualDccBuild } from "../../server/src/dcc-manual-build.ts";
 import { dccLuckyWeaponTypes, dccSpellEntries, spellSettings } from "../../shared/src/index.ts";
-const [binary, ...inputs] = process.argv.slice(2);
-const wasm = process.env.DEVILS_TEST_WASM
-  ? (await import(pathToFileURL(path.resolve(process.env.DEVILS_TEST_WASM)))).rule
-  : null;
-const child = spawn(binary, ["rules"], { stdio: ["pipe", "pipe", "inherit"] });
-const closed = once(child, "close");
-const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-let checks = 0,
-  errors = 0,
-  failures = 0;
-function call(fn) {
-  try {
-    return { value: JSON.parse(JSON.stringify(fn() ?? null)) };
-  } catch (e) {
-    return { error: e.message ?? String(e) };
-  }
-}
-function diff(a, b, i = 0) {
-  if (i === 6 || !a || !b || typeof a !== "object" || typeof b !== "object") return "";
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (!isDeepStrictEqual(a[key], b[key]))
-      return "." + (/^[0-9]+$/.test(key) || i < 3 ? key : "*") + diff(a[key], b[key], i + 1);
-  }
-  return "";
-}
-async function check(op, args, fn) {
-  const expected = call(fn);
-  child.stdin.write(JSON.stringify(["dcc." + op, args]) + "\n");
-  const line = await lines.next();
-  if (line.done) throw new Error("Rules process stopped early");
-  const native = JSON.parse(line.value);
-  const web = wasm ? call(() => JSON.parse(wasm("dcc." + op, JSON.stringify(args)))) : expected;
-  checks++;
-  if (expected.error) errors++;
-  if (!isDeepStrictEqual(native, expected) || !isDeepStrictEqual(web, expected)) {
-    failures++;
-    if (failures <= 16)
-      console.error(
-        "Mismatch",
-        checks,
-        op,
-        expected.error ? "failure" : "success",
-        "native",
-        diff(expected, native),
-        "web",
-        diff(expected, web)
-      );
-  }
-  return expected.value;
-}
 const read = async (root, f) => JSON.parse(await readFile(path.join(root, f), "utf8"));
 const run = async (root) => {
   const system = await read(root, "system.json");
@@ -186,8 +132,6 @@ try {
   await check("spellEntries", [sample, "rune", 2], () => [...dccSpellEntries(sample, "rune", 2).values()]);
   for (const root of inputs) await run(root);
 } finally {
-  child.stdin.end();
+  end();
 }
-const [code] = await closed;
-if (code || failures) throw new Error(failures + " advancement comparisons failed");
-console.log("Matched", checks, "advancement, spell entry and manual build results with", errors, "expected errors.");
+await summary("advancement, spell entry and manual build");

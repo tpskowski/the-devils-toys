@@ -1,3 +1,4 @@
+import { castInput, mercurialInput } from "./dcc-cast-input.js";
 import { rollSchema } from "./roll-schema.js";
 import { spellSettings } from "@devils-toys/shared";
 import { roomThemeSchema, roomDiceSchema } from "./themes.js";
@@ -1368,30 +1369,7 @@ app.post(
     const access = findAccessibleCharacter(account, room, id);
     if (!access || (access.row.owner_account_id !== account && access.row.owner_account_id !== null))
       return res.status(404).json({ error: "Caster unavailable." });
-    const input = parse(
-      z
-        .object({
-          spell: z.string().trim().min(1).max(200),
-          index: z.number().int().nonnegative(),
-          draftId: z
-            .string()
-            .regex(/^[a-f0-9]{32}$/)
-            .optional(),
-          sourceId: z.number().int().positive().optional(),
-          option: z.number().int().nonnegative(),
-          expectedEffect: z.string().max(200).optional(),
-          targetBonus: z.number().int().min(-100).max(100).default(0),
-          creature: z.string().trim().max(100).default(""),
-          lacksSpell: z.boolean().default(false),
-          expression: z
-            .string()
-            .regex(/^\d{0,2}d\d{1,3}([+-]\d{1,2})?$/)
-            .default("1d6")
-        })
-        .strict(),
-      req.body,
-      res
-    );
+    const input = parse(mercurialInput, req.body, res);
     if (!input) return;
     const sheet = characterSheet(access.row);
     const spells = Array.isArray(sheet.spells) ? sheet.spells : [];
@@ -1582,32 +1560,7 @@ app.post(
     const access = findAccessibleCharacter(account, room, id);
     if (!access || (access.row.owner_account_id !== account && access.row.owner_account_id !== null))
       return res.status(404).json({ error: "Caster unavailable." });
-    const input = parse(
-      z
-        .object({
-          spell: z.string().trim().min(1).max(200),
-          sides: z.number().int().positive(),
-          adjustment: z.number().int().min(-100).max(100),
-          target: z.string().trim().min(1).max(160).optional(),
-          reverse: z.boolean().default(false),
-          draftId: z
-            .string()
-            .regex(/^[a-f0-9]{32}$/)
-            .optional(),
-          karmic: z.record(z.string().regex(/^\d+$/), z.number().int().min(-5).max(5)).optional(),
-          burn: z
-            .object({
-              strength: z.number().int().min(0).max(100),
-              agility: z.number().int().min(0).max(100),
-              stamina: z.number().int().min(0).max(100)
-            })
-            .strict()
-            .optional()
-        })
-        .strict(),
-      req.body,
-      res
-    );
+    const input = parse(castInput, req.body, res);
     if (!input) return;
     const sheet = characterSheet(access.row);
     const rules = systemOrThrow(access.row.system).dccAdvancement;

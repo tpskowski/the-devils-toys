@@ -10,11 +10,15 @@ mod attacks;
 mod checks;
 mod follow;
 pub(super) mod level;
+mod magic;
 
 pub(super) fn supports(path: &str) -> bool {
     matches!(
         path,
         "/api/rooms/:roomId/characters/:characterId/check"
+            | "/api/rooms/:roomId/characters/:characterId/mercurial-effect"
+            | "/api/rooms/:roomId/characters/:characterId/cleric-spell"
+            | "/api/rooms/:roomId/characters/:characterId/cast-spell"
             | "/api/rooms/:roomId/characters/:characterId/level-up"
             | "/api/rooms/:roomId/characters/:characterId/level-up/hp-roll"
             | "/api/rooms/:roomId/characters/:characterId/weapon-attack"
@@ -24,6 +28,9 @@ pub(super) fn supports(path: &str) -> bool {
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     match g.resource() {
+        "/api/rooms/:roomId/characters/:characterId/mercurial-effect"
+        | "/api/rooms/:roomId/characters/:characterId/cleric-spell"
+        | "/api/rooms/:roomId/characters/:characterId/cast-spell" => magic::handle(g),
         "/api/rooms/:roomId/characters/:characterId/level-up"
         | "/api/rooms/:roomId/characters/:characterId/level-up/hp-roll" => level::handle(g),
         "/api/rooms/:roomId/thief-checks/:messageId/luck" => checks::luck(g),

@@ -219,3 +219,11 @@ globalThis.dccInput = ({ kind, body }) => {
 
 import { levelRequest } from "../../../server/src/dcc-level-route.js";
 globalThis.levelInput = (body) => JSON.stringify(levelRequest.safeParse(body).data ?? null);
+
+import { castInput, mercurialInput } from "../../../server/src/dcc-cast-input.js";
+globalThis.magicInput = ({ effect, body }) => {
+  const parsed = (effect ? mercurialInput : castInput).safeParse(body);
+  return JSON.stringify(
+    parsed.success ? { data: parsed.data } : { error: parsed.error.issues[0]?.message ?? "Invalid request." }
+  );
+};

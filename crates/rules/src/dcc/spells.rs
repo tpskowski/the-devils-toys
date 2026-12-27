@@ -104,3 +104,61 @@ pub fn entries(markdown: &str, tradition: &str, rank: Option<usize>) -> Vec<Valu
     }
     out
 }
+
+mod effects;
+mod read;
+mod stats;
+pub use effects::Effect;
+pub use read::{disapproval, fumble, mercurial, result, rules};
+pub use stats::{known, stats};
+fn n(v: &Value) -> i64 {
+    integer(v).unwrap_or_default()
+}
+pub fn settings<'a>(d: &'a Value, legacy: &'a Value) -> &'a Value {
+    d["play"].get("spells").unwrap_or(legacy)
+}
+pub fn dice(d: &Value) -> Vec<i64> {
+    if let Some(values) = d["combat"]["dice"].as_array() {
+        values.iter().filter_map(integer).collect()
+    } else {
+        vec![3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 30]
+    }
+}
+pub fn step(index: i64, option: i64, target: &str) -> String {
+    let t = target.trim().to_lowercase();
+    if t.is_empty() {
+        format!("{index}:{option}")
+    } else {
+        format!("{index}:{option}:{t}")
+    }
+}
+pub(super) fn evaluate(op: &str, args: &Value) -> Result<Value> {
+    let (a, b, c, d) = (&args[0], &args[1], &args[2], &args[3]);
+    Ok(match op {
+        "dcc.spell.stats" => stats(a, b, text(c), text(d), &args[4]),
+        "dcc.spell.rules" => rules(a, b, text(c), text(d), text(&args[4]), args[5] == true),
+        "dcc.spell.result" => result(text(a), n(b)).unwrap_or_default(),
+        "dcc.spell.effect" => json!(mercurial(text(a), n(b))),
+        "dcc.spell.fumble" => json!(fumble(text(a), n(b))),
+        "dcc.spell.resolve" => {
+            let effect = Effect {
+                score: n(&a["score"]),
+                option: n(&a["option"]) as usize,
+                text: text(&a["text"]),
+                rank: n(&a["rank"]),
+                sheet: &a["sheet"],
+                state: &a["state"],
+                target: n(&a["target"]),
+                expression: text(&a["expression"]),
+            };
+            let mut expressions = vec![];
+            let result = effect.run(b, *c == true, |expr| {
+                let v = n(&d[expressions.len()]);
+                expressions.push(expr.to_string());
+                Ok(v)
+            })?;
+            json!({"result":result,"expressions":expressions})
+        }
+        _ => bail!("Unknown spell operation"),
+    })
+}
