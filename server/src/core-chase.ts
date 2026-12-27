@@ -101,7 +101,7 @@ export const coreChaseInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("leave"), ...ref }).strict()
 ]);
 
-const sceneSchema = z.object({
+export const sceneSchema = z.object({
   id: z.string().uuid(),
   version,
   name: z.string(),

@@ -155,7 +155,10 @@ import { planBInput, savedCampaign } from "../../../server/src/core-plan-b.js";
 import { coreSupportingInput, supportingSchema } from "../../../server/src/core-supporting.js";
 import { advancementSchema, milestoneSchema } from "../../../server/src/core-advancement.js";
 import { coreFeatInput, stateSchema as coreFeatState } from "../../../server/src/core-hero-feats.js";
+import { timeOutInput } from "../../../server/src/core-time-out.js";
 const coreSchemas = {
+  timeout: timeOutInput,
+  chases: z.array(chaseScene.nullable().catch(null)),
   feats: coreFeatInput,
   featState: coreFeatState,
   advancement: advancementSchema,
@@ -169,7 +172,7 @@ globalThis.coreValidate = ({ kind, value }) => {
   const parsed = coreSchemas[kind].safeParse(value);
   return JSON.stringify(parsed.success ? { data: parsed.data } : { error: parsed.error.issues[0]?.message });
 };
-import { preserveChaseState } from "../../../server/src/core-chase.js";
+import { preserveChaseState, sceneSchema as chaseScene } from "../../../server/src/core-chase.js";
 globalThis.groupWrite = ({ kind, body, create }) => {
   const schema = {
     group: groupWriteInput,

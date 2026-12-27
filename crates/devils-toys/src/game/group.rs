@@ -63,6 +63,7 @@ pub(super) fn public(kind: &str, row: &Value) -> Value {
 }
 
 mod assets;
+pub(super) use assets::initial as initial_asset;
 mod change;
 mod hireling;
 use devils_rules::composition::group as pages;

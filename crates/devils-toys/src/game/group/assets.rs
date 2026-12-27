@@ -65,7 +65,7 @@ pub(super) fn profile<'a>(asset: &'a Value, sheet: &Value) -> Result<&'a Value> 
         .find(|v| v["id"] == *id)
         .ok_or_else(invalid)?["sheet"])
 }
-pub(super) fn initial(asset: &Value, mut values: Value) -> Result<Value> {
+pub(in crate::game) fn initial(asset: &Value, mut values: Value) -> Result<Value> {
     if !list(&asset["profiles"]).is_empty()
         && values.get("$profile").is_none()
         && asset["defaultProfile"].is_string()

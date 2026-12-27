@@ -8,6 +8,9 @@ use rusqlite::{Transaction, TransactionBehavior::Immediate};
 mod feats;
 mod heat;
 mod progression;
+mod rides;
+mod shopping;
+mod timeout;
 pub(super) use progression::new_sheet;
 mod meter;
 pub(super) mod plan;
@@ -27,6 +30,7 @@ pub(super) fn supports(path: &str) -> bool {
             | "/api/rooms/:roomId/characters/:characterId/advancement"
             | "/api/rooms/:roomId/group/core-heat"
             | "/api/rooms/:roomId/group/core-feats"
+            | "/api/rooms/:roomId/group/core-time-out"
             | "/api/rooms/:roomId/group/core-supporting"
             | "/api/rooms/:roomId/group/core-recovery"
             | "/api/rooms/:roomId/group/core-plan-b"
@@ -41,6 +45,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         ":checkId" => roulette::resolve(g),
         "core-heat" => heat::apply(g),
         "core-feats" => feats::handle(g),
+        "core-time-out" => timeout::handle(g),
         "advancement" => progression::advance(g),
         "grant" => progression::grant(g),
         "core-supporting" => supporting::handle(g),

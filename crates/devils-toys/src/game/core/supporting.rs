@@ -66,20 +66,11 @@ pub(super) fn recover(g: &mut Game) -> Result<Output> {
         return Err(conflict("The group changed. Review Grit and try again."));
     }
     let party = recover_party(g, &mut ready(g, &world)?)?;
-    let mut supporting = vec![];
-    if rest {
-        let mut people = roster(g, &state)?;
-        for h in &mut people {
-            if with_party(h) && h["fate"] == "active" && n(&h["grit"]) < 3 {
-                h["grit"] = json!(n(&h["grit"]) + 1);
-                supporting.push(json!({"name":h["name"],"grit":1}))
-            }
-        }
-        if !supporting.is_empty() {
-            state[ROSTER] = Value::Array(people);
-            group::store(g.db, g.room(), &state)?;
-        }
-    }
+    let supporting = if rest {
+        recover_roster(g, &mut state)?
+    } else {
+        vec![]
+    };
     tx.commit()?;
     let mut recovered = vec![];
     for (row, loss) in party {
@@ -234,4 +225,29 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     }
     send(g, "group-updated");
     view(g, &world, gm)
+}
+
+pub(super) fn recover_roster(g: &Game, state: &mut Value) -> Result<Vec<Value>> {
+    let mut supporting = vec![];
+    {
+        let mut people = roster(g, state)?;
+        for h in &mut people {
+            if with_party(h) && h["fate"] == "active" && n(&h["grit"]) < 3 {
+                h["grit"] = json!(n(&h["grit"]) + 1);
+                supporting.push(json!({"name":h["name"],"grit":1}))
+            }
+        }
+        if !supporting.is_empty() {
+            state[ROSTER] = Value::Array(people);
+            group::store(g.db, g.room(), state)?;
+        }
+    }
+    Ok(supporting)
+}
+pub(super) fn targets(g: &Game) -> Result<Vec<Value>> {
+    Ok(roster(g, &group::stored(g.db, g.room())?.0)?
+        .iter()
+        .filter(|h| with_party(h) && h["fate"] == "active" && n(&h["grit"]) < 3)
+        .map(|h| api::select(h, &["id", "name", "grit"]))
+        .collect())
 }

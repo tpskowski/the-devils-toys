@@ -199,3 +199,65 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     send(g, "group-updated");
     view(g, &world, gm)
 }
+
+pub(super) fn deliver(
+    g: &Game,
+    heroes: &mut [Hero],
+    scene: &mut Value,
+    changed: &mut Vec<Value>,
+) -> Result<()> {
+    let (mut group, _, _) = group::stored(g.db, g.room())?;
+    let mut state = ledger(g, &group)?;
+    let mut delivered = vec![];
+    for contact in list(&state["contacts"]) {
+        let Some(h) = heroes.iter_mut().find(|h| h.row["id"] == contact["heroId"]) else {
+            continue;
+        };
+        let request = &contact["request"];
+        let name = text(&request["contact"]);
+        let detail = if request["kind"] != "cash" {
+            format!(
+                "{name} is ready to deliver {}: {}",
+                text(&request["kind"]),
+                text(&request["detail"])
+            )
+        } else {
+            let Some(cash) = h.count("cash", 5) else {
+                continue;
+            };
+            let gain = (5 - cash).min(n(&request["amount"]));
+            if gain > 0 {
+                h.sheet["cash"] = json!(cash + gain);
+                h.save(g)?;
+                if !changed.iter().any(|v| v["id"] == h.id()) {
+                    changed.push(h.row.clone())
+                }
+                format!("{name} delivered {gain} Cash.")
+            } else {
+                format!("{name} called back. Cash is already full.")
+            }
+        };
+        if let Some(hero) = scene["heroes"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .find(|v| v["id"] == h.id())
+        {
+            let mut messages = list(&hero["contactArrivals"]).to_vec();
+            messages.push(json!(detail));
+            hero["contactArrivals"] = Value::Array(messages)
+        }
+        delivered.push(&contact["id"])
+    }
+    if !delivered.is_empty() {
+        let pending = list(&state["contacts"])
+            .iter()
+            .filter(|v| !delivered.contains(&&v["id"]))
+            .cloned()
+            .collect();
+        state["contacts"] = Value::Array(pending);
+        group[STATE] = state;
+        group::store(g.db, g.room(), &group)?;
+    }
+    Ok(())
+}
