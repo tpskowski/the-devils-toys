@@ -1,7 +1,7 @@
 import { canonicalRoomHref } from "./theme-location";
 import { ThemeStyles, ThemeOptions, ThemeCredits } from "./ThemeDesign";
 import { ThemeCatalog } from "./theme-catalog";
-import { useMaintenancePaused } from "@devils-toys/shared/maintenance";
+import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import {
   THEME_IDS,
   watchInstalledThemes,
@@ -441,7 +441,7 @@ function Workspace({
 }) {
   const [rooms, setRooms] = useState<RoomSummary[]>();
   const [roomsError, setRoomsError] = useState("");
-  const paused = useMaintenancePaused();
+  const readKey = useMaintenanceReadKey();
   const preview = previewSelection();
   const slug = roomSlugFromPath(window.location.pathname);
   const legacyId = window.location.pathname === "/" ? new URLSearchParams(window.location.search).get("room") : null;
@@ -483,8 +483,8 @@ function Workspace({
     }
   }
   useEffect(() => {
-    if (!paused) void loadRooms();
-  }, [paused]);
+    if (readKey !== null) void loadRooms();
+  }, [readKey]);
 
   // Only the accounts that see the link need to know whether the editor is up.
   const loadTablesApp = useCallback(async () => {
@@ -899,6 +899,7 @@ function TableRoom({
   onPersonalTheme: (theme: ThemeId | undefined) => void;
 }) {
   const [detail, setDetail] = useState<RoomDetail>();
+  const latestCalendar = useRef<RoomCalendar | undefined>(undefined);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const [changingAccess, setChangingAccess] = useState(false);
   const [accessError, setAccessError] = useState("");
@@ -1026,7 +1027,8 @@ function TableRoom({
 
   const [connection, setConnection] = useState<"loading" | "success" | "warning">("loading");
   const socketRef = useRef<WebSocket | null>(null);
-  const paused = useMaintenancePaused();
+  const readKey = useMaintenanceReadKey();
+  const paused = readKey === null;
   const pausedRef = useRef(paused);
   const preview = previewSelection();
   const previewing = Boolean(preview);
@@ -1323,7 +1325,7 @@ function TableRoom({
     try {
       const [nextDetail, nextMessages] = await Promise.all([
         api<RoomDetail>(`/api/rooms/${room.id}`),
-        api<{ messages: ChatMessage[] }>(`/api/rooms/${room.id}/messages`)
+        api<{ messages: ChatMessage[]; clearedPrivateThrough: number }>(`/api/rooms/${room.id}/messages`)
       ]);
       // Only a successful newer read supersedes this one. In particular,
       // the first join refresh can fail while the initial read is still good.
@@ -1331,8 +1333,12 @@ function TableRoom({
       for (const id of pending.keys()) if (id < request) pending.delete(id);
       if (nextDetail.room.role !== room.role) return onAccessChange();
       if (request === historyRequest.current) setRoomReadError("");
-      setDetail(nextDetail);
+      const calendar = rememberCalendar(nextDetail.room.calendar);
+      setDetail({ ...nextDetail, room: { ...nextDetail.room, calendar } });
       if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
+      // Rejoining may be the only way we learn of a clear. Keep the limit for
+      // roll requests that were committed before the disconnect but reply later.
+      clearedPrivateThrough.current = Math.max(clearedPrivateThrough.current, nextMessages.clearedPrivateThrough ?? 0);
       const history = changes.reduce((current, update) => update(current), nextMessages.messages);
       setMessages(history.filter(retainedMessage));
     } catch (cause) {
@@ -1348,7 +1354,17 @@ function TableRoom({
     }
   }
 
-  function applyCalendar(calendar: RoomCalendar) {
+  // Calendar events can arrive while either half of the first load or a
+  // reconnect is still pending, even before the first detail is rendered.
+  function rememberCalendar(next: RoomCalendar) {
+    const latest = latestCalendar.current;
+    if (latest && latest.revision > next.revision) return latest;
+    latestCalendar.current = next;
+    return next;
+  }
+
+  function applyCalendar(next: RoomCalendar) {
+    const calendar = rememberCalendar(next);
     setDetail((current) => (current ? { ...current, room: { ...current.room, calendar } } : current));
   }
   useEffect(() => {
@@ -1368,7 +1384,7 @@ function TableRoom({
       setMapNotationSyncRevision((current) => current + 1);
       refreshPendingRolls();
     }
-  }, [room.id, paused]);
+  }, [room.id, readKey]);
   useEffect(() => {
     setHeroPromptDismissed(false);
     setStartingHero(undefined);
@@ -1384,7 +1400,7 @@ function TableRoom({
       setAudio(emptyRoomAudio());
       setAudioOpen(false);
     }
-  }, [room.id, detail?.room.musicEnabled, paused]);
+  }, [room.id, detail?.room.musicEnabled, readKey]);
   useEffect(() => {
     let stopped = false;
     if (previewSelection()) {

@@ -525,6 +525,28 @@ describe("database migrations", () => {
     expect(next.lastInsertRowid).toBeGreaterThan(42);
   });
 
+  it("adds independent GM and recipient clear boundaries to existing rooms and preserves them on restart", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory);
+    const migrated = await openDatabase(directory);
+    for (const table of ["rooms", "memberships"]) {
+      expect(migrated.all(`SELECT private_rolls_cleared_through FROM ${table}`)).toEqual([
+        { private_rolls_cleared_through: 0 }
+      ]);
+    }
+    migrated.db.exec(`
+      UPDATE rooms SET private_rolls_cleared_through = 42;
+      UPDATE memberships SET private_rolls_cleared_through = 17;
+    `);
+    const restarted = await openDatabase(directory);
+    expect(restarted.all("SELECT private_rolls_cleared_through FROM rooms")).toEqual([
+      { private_rolls_cleared_through: 42 }
+    ]);
+    expect(restarted.all("SELECT private_rolls_cleared_through FROM memberships")).toEqual([
+      { private_rolls_cleared_through: 17 }
+    ]);
+  });
+
   it("indexes existing room history once and keeps both histories on restart", async () => {
     const directory = dataDir();
     const old = await openDatabase(directory);

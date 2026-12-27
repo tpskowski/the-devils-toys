@@ -56,6 +56,7 @@ const roomsColumns = `
     archived INTEGER NOT NULL DEFAULT 0,
     calendar_enabled INTEGER NOT NULL DEFAULT 0,
     calendar_json TEXT,
+    private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0,
     map_notation_enabled INTEGER NOT NULL DEFAULT 0,
     music_enabled INTEGER NOT NULL DEFAULT 0,
     show_other_room_characters INTEGER NOT NULL DEFAULT 0,
@@ -265,6 +266,7 @@ function initializeDatabase() {
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK(role IN ('gm','player')),
     active_character_id INTEGER,
+    private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(room_id, account_id)
   );
   CREATE TABLE IF NOT EXISTS room_admin_sessions (
@@ -827,6 +829,7 @@ function initializeDatabase() {
       "archived",
       "calendar_enabled",
       "calendar_json",
+      "private_rolls_cleared_through",
       "map_notation_enabled",
       "music_enabled",
       "show_other_room_characters",
@@ -914,6 +917,10 @@ function initializeDatabase() {
     }
   }
 
+  for (const table of ["rooms", "memberships"]) {
+    if (!hasColumn(table, "private_rolls_cleared_through"))
+      db.exec(`ALTER TABLE ${table} ADD COLUMN private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0`);
+  }
   if (!/\bAUTOINCREMENT\b/i.test(storedSchema("private_rolls"))) {
     db.exec("PRAGMA foreign_keys = OFF");
     db.exec("BEGIN IMMEDIATE");

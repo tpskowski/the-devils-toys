@@ -16,6 +16,11 @@ export function refreshMaintenance() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("maintenance-change"));
 }
 
+/** A rejected GET may reach the client after maintenance has already ended. */
+export function reportBlockedRead() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("maintenance-read-blocked"));
+}
+
 export * from "./character-items.js";
 export * from "./character-warnings.js";
 export * from "./item-traits.js";

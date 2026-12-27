@@ -327,6 +327,12 @@ await runSmoke("System-defined dice smoke test", async (harness) => {
     assert.deepEqual(await waitFor(director.events, type), { type, throughId: updated.lastId });
     assert.deepEqual(await waitFor(playerEvents, type), { type, throughId: playerPrivate.body.message.id });
     for (const client of [bystander, elsewhere]) assert.ok(!client.events.some((event) => event.type === type));
+    const boundary = async (user, room = roomId) =>
+      (await json(`/api/rooms/${room}/messages`, { headers: user.headers })).body.clearedPrivateThrough;
+    assert.equal(await boundary(session), updated.lastId);
+    assert.equal(await boundary(player), playerPrivate.body.message.id);
+    assert.equal(await boundary(onlooker), 0);
+    assert.equal(await boundary(gm, otherRoom), 0);
   } finally {
     store.close();
   }

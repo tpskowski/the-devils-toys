@@ -1,7 +1,7 @@
 import { ThemeStyles } from "./ThemeDesign";
 import { canonicalRoomHref } from "./theme-location";
 import { handleThemeEvent, refreshMaintenance } from "@devils-toys/shared";
-import { useMaintenancePaused } from "@devils-toys/shared/maintenance";
+import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -64,7 +64,8 @@ const toggleLabels: Record<RoomConfigToggle, string> = {
 };
 
 export function RoomConfigPage() {
-  const paused = useMaintenancePaused();
+  const readKey = useMaintenanceReadKey();
+  const paused = readKey === null;
   const [roomId, setRoomId] = useState(() => roomIdFromConfigSearch(window.location.search));
   const [rooms, setRooms] = useState<RoomConfigRoom[]>();
   const [confirmedRoom, setConfirmedRoom] = useState<number>();
@@ -137,7 +138,7 @@ export function RoomConfigPage() {
 
   useEffect(() => {
     if (!paused) void loadRooms();
-  }, [loadRooms, paused]);
+  }, [loadRooms, readKey]);
 
   useEffect(() => {
     if (activeRoomId === undefined) {
@@ -151,7 +152,7 @@ export function RoomConfigPage() {
     return () => {
       configGeneration.current += 1;
     };
-  }, [activeRoomId, loadConfig, paused]);
+  }, [activeRoomId, loadConfig, readKey]);
 
   // The address is the panel's memory of which room it is on, so a reload and a
   // shared link both land in the same place.

@@ -8,6 +8,20 @@ import { notifyPrivateRollClear } from "./realtime.js";
 export const privateRollCleanupRouter = express.Router();
 const path = "/rooms/:roomId/private-rolls";
 
+/** A reconnect can miss the live clear. Return only the boundary this seat
+ * would have received, even after an admin gives up temporary GM access. */
+export function privateRollClearBoundary(roomId: number, accountId: number, role: "gm" | "player") {
+  const row =
+    role === "gm"
+      ? one<{ throughId: number }>("SELECT private_rolls_cleared_through AS throughId FROM rooms WHERE id = ?", roomId)
+      : one<{ throughId: number }>(
+          "SELECT private_rolls_cleared_through AS throughId FROM memberships WHERE room_id = ? AND account_id = ?",
+          roomId,
+          accountId
+        );
+  return row?.throughId ?? 0;
+}
+
 function preview(roomId: number) {
   return one<PrivateRollClearPreview>(
     `SELECT r.id AS roomId, r.name AS roomName, COALESCE(MAX(p.id), 0) AS lastId,
@@ -72,6 +86,13 @@ privateRollCleanupRouter.delete(path, requireAuth, (req: AuthedRequest, res) => 
         roomId
       ).map(({ recipient, lastId }) => [recipient, lastId])
     );
+    // Persist the same boundaries as the socket notification atomically with
+    // the deletion. A later clear for other players leaves this player's ID alone.
+    db.prepare("UPDATE rooms SET private_rolls_cleared_through = ? WHERE id = ?").run(lastId, roomId);
+    const markRecipient = db.prepare(
+      "UPDATE memberships SET private_rolls_cleared_through = ? WHERE room_id = ? AND account_id = ?"
+    );
+    for (const [account, throughId] of recipients) markRecipient.run(throughId, roomId, account);
     // Keep the request IDs spent, but never replay a deleted result or charge the character again.
     db.prepare(
       `UPDATE core_roll_spends SET response_json = '{"cleared":true}'

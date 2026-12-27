@@ -9,6 +9,76 @@ interface MaintenanceHarness {
 
 // Maintenance is instance-wide. Use a dedicated pair of servers so a failure
 // cannot leave the other browser specs locked out of their shared database.
+test("blocked first reads recover even if a pause ends before the next status check", async ({ browser, page }) => {
+  test.setTimeout(90_000);
+  await runSmoke(
+    "Maintenance read recovery",
+    async ({ base, tablesBase, setup }: MaintenanceHarness) => {
+      const password = "maintenance-test-password";
+      const admin = { username: "ReadAdmin", password };
+      await setup(admin.username, password);
+      expect((await page.request.post(base + "/api/login", { data: admin })).ok()).toBe(true);
+      const gm = { username: "ReadGM", password, role: "gm" };
+      expect((await page.request.post(base + "/api/accounts", { data: gm })).ok()).toBe(true);
+      const pause = async (enabled: boolean) => {
+        const response = await page.request.put(base + "/api/management/maintenance", {
+          data: { enabled, message: "Read recovery test" }
+        });
+        expect(response.ok()).toBe(true);
+      };
+      const context = await browser.newContext();
+      try {
+        expect((await context.request.post(base + "/api/login", { data: gm })).ok()).toBe(true);
+        const created = await context.request.post(base + "/api/rooms", {
+          data: { name: "Read recovery", system: "toybox" }
+        });
+        expect(created.ok()).toBe(true);
+        const toy = await context.newPage();
+        // The server really rejected this read, but the maintenance check
+        // triggered by the late 503 will see normal service again.
+        await toy.route(
+          "**/api/rooms",
+          async (route) => {
+            await pause(true);
+            const response = await route.fetch();
+            expect(response.status()).toBe(503);
+            await pause(false);
+            await route.fulfill({ response });
+          },
+          { times: 1 }
+        );
+        await toy.goto(base);
+        await expect(toy.getByRole("link", { name: "Open Read recovery, Game master" })).toBeVisible();
+        await toy.close();
+
+        const set = await context.request.post(tablesBase + "/api/table-sets", {
+          data: { name: "Recovery set", markdown: "| d6 | Door |\n| --- | --- |\n| 1-6 | Red |" }
+        });
+        expect(set.ok()).toBe(true);
+        const editor = await context.newPage();
+        await editor.goto(tablesBase);
+        await editor.route(
+          "**/api/table-sets/*",
+          async (route) => {
+            await pause(true);
+            await route.continue();
+          },
+          { times: 1 }
+        );
+        await editor.getByRole("button", { name: /Recovery set/ }).click();
+        const dialog = editor.getByRole("dialog", { name: "Maintenance in progress" });
+        await expect(dialog).toBeVisible();
+        await pause(false);
+        await expect(dialog).toHaveCount(0, { timeout: 12000 });
+        await expect(editor.getByLabel("Set name")).toHaveValue("Recovery set");
+      } finally {
+        await context.close();
+      }
+    },
+    { withTablesServer: true }
+  );
+});
+
 test("both applications cover open editors and restore drafts after maintenance", async ({ browser, page }) => {
   test.setTimeout(120_000);
   await runSmoke(

@@ -150,7 +150,7 @@ import {
 } from "./realtime.js";
 import { npcRouter } from "./npcs.js";
 import { DEFAULT_TABLE_ROLL_NOTICE, tableRouter } from "./tables.js";
-import { privateRollCleanupRouter } from "./private-roll-cleanup.js";
+import { privateRollCleanupRouter, privateRollClearBoundary } from "./private-roll-cleanup.js";
 import { maintenanceGate, maintenanceBlocked } from "./maintenance.js";
 import { tagRouter } from "./table-tags.js";
 import { roomTagRouter } from "./room-tags.js";
@@ -909,7 +909,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   const messages = [...publicMessages, ...privateMessages]
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .slice(-200);
-  res.json({ messages });
+  res.json({ messages, clearedPrivateThrough: privateRollClearBoundary(roomId, req.account!.id, role) });
 });
 app.delete("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);

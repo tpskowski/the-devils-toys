@@ -4,14 +4,20 @@ import "../styles/maintenance.css";
 
 interface Availability extends MaintenanceState {
   isAdmin: boolean;
+  readRevision: number;
 }
 
-export const MaintenanceContext = createContext<Availability>({ enabled: false, message: "", isAdmin: false });
+export const MaintenanceContext = createContext<Availability>({
+  enabled: false,
+  message: "",
+  isAdmin: false,
+  readRevision: 0
+});
 
-/** Use the same status for live reads and the overlay, including changes detected by polling. */
-export function useMaintenancePaused() {
-  const { enabled, isAdmin } = useContext(MaintenanceContext);
-  return enabled && !isAdmin;
+/** Use as a dependency for reads only. Null suspends reads during a pause. */
+export function useMaintenanceReadKey() {
+  const { enabled, isAdmin, readRevision } = useContext(MaintenanceContext);
+  return enabled && !isAdmin ? null : readRevision;
 }
 
 /** Covers standalone pages too. Keep an open editor mounted so a pause
@@ -32,6 +38,16 @@ export function MaintenanceBoundary({
   useEffect(() => {
     let pending: AbortController | undefined;
     let timer: number;
+    let blockedRead = false;
+    let lastProbe = -Infinity;
+    function readFailed() {
+      blockedRead = true;
+      // Coalesce parallel failures. If the status and application servers
+      // disagree, let the normal poll handle the next retry.
+      if (performance.now() - lastProbe < 1000) return;
+      lastProbe = performance.now();
+      void check();
+    }
     async function check() {
       window.clearTimeout(timer);
       pending?.abort();
@@ -41,15 +57,24 @@ export function MaintenanceBoundary({
       try {
         const response = await fetch("/api/maintenance", { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();
-        const next: Availability = await response.json();
+        const next: Omit<Availability, "readRevision"> = await response.json();
         if (controller.signal.aborted) return;
         if (typeof next.enabled !== "boolean") throw new Error();
         setOffline(false);
-        setStatus((current) =>
-          current?.enabled === next.enabled && current.message === next.message && current.isAdmin === next.isAdmin
-            ? current
-            : next
-        );
+        // Even if no poll saw the pause, a blocked read needs another turn.
+        // A visible pause already changes the read key to null and back.
+        const retry = blockedRead && (!next.enabled || next.isAdmin);
+        blockedRead = false;
+        setStatus((current) => {
+          if (
+            !retry &&
+            current?.enabled === next.enabled &&
+            current.message === next.message &&
+            current.isAdmin === next.isAdmin
+          )
+            return current;
+          return { ...next, readRevision: (current?.readRevision ?? 0) + (retry ? 1 : 0) };
+        });
         if (!next.enabled || next.isAdmin || recovery) setStarted(true);
       } catch {
         // A proxy or a restarting server must never lift a known pause.
@@ -62,6 +87,7 @@ export function MaintenanceBoundary({
     }
     void check();
     window.addEventListener("maintenance-change", check);
+    window.addEventListener("maintenance-read-blocked", readFailed);
     window.addEventListener("online", check);
     document.addEventListener("visibilitychange", check);
     return () => {
@@ -69,6 +95,7 @@ export function MaintenanceBoundary({
       pending = undefined;
       window.clearTimeout(timer);
       window.removeEventListener("maintenance-change", check);
+      window.removeEventListener("maintenance-read-blocked", readFailed);
       window.removeEventListener("online", check);
       document.removeEventListener("visibilitychange", check);
     };

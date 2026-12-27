@@ -136,6 +136,64 @@ test("a delayed history snapshot respects a live clear and subsequent chat", asy
   await expect(messages.getByText("New message", { exact: true })).toHaveCount(1);
 });
 
+test("a delayed join snapshot keeps a newer calendar revision", async ({ page }) => {
+  const room = await createRoom(page, "calendar");
+  const path = `/api/rooms/${room.id}`;
+  expect((await page.request.patch(path, { data: { calendarEnabled: true } })).ok()).toBe(true);
+  const join = await delayJoin(page);
+  await openRoom(page, room.name);
+  await page.getByTitle("Calendar", { exact: true }).click();
+  const time = page.locator(".calendar-now strong");
+  await expect(time).toBeVisible();
+  const held = await holdResponse(page, path + "/messages");
+  const snapshot = page.waitForResponse((response) => response.url().endsWith(path) && response.ok());
+  join();
+  await Promise.all([held.pending, snapshot]);
+  const advanced = await page.request.post(path + "/calendar/set-time", {
+    data: { year: 2010, month: 0, day: 12, segment: 0 }
+  });
+  expect(advanced.ok()).toBe(true);
+  await expect(time).toContainText("2010");
+  await held.release();
+  await expect(time).toContainText("2010");
+});
+
+test("a delayed invisible roll cannot reappear after missing a clear and rejoining", async ({ page }) => {
+  const room = await createRoom(page, "missed clear");
+  const path = `/api/rooms/${room.id}`;
+  let connections = 0;
+  await page.routeWebSocket("**/ws", (socket) => {
+    connections++;
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (JSON.parse(message.toString()).type === "private-rolls-cleared") {
+        void socket.close();
+        void server.close();
+      } else socket.send(message);
+    });
+  });
+  const joined = page.waitForResponse((r) => r.url().endsWith(path + "/messages") && connections > 0);
+  await openRoom(page, room.name);
+  await joined;
+  const held = await holdResponse(page, path + "/rolls", "POST");
+  await page.getByRole("button", { name: "Roll dice", exact: true }).click();
+  await page.getByRole("button", { name: "Invisible", exact: true }).click();
+  await page.getByRole("button", { name: "Roll 1d20", exact: true }).click();
+  await held.pending;
+  const rolls = path + "/private-rolls";
+  const preview = await (await page.request.get(rolls + "/clear-preview")).json();
+  expect(preview.invisibleCount).toBe(1);
+  const rejoined = page.waitForResponse((r) => r.url().endsWith(path + "/messages") && connections > 1);
+  expect((await page.request.delete(rolls, { data: { ...preview, confirm: true } })).status()).toBe(204);
+  expect((await (await rejoined).json()).messages).toEqual([]);
+  await held.release();
+  await expect(page.locator(".message-private")).toHaveCount(0);
+  await page.getByRole("button", { name: "Roll dice", exact: true }).click();
+  await page.getByRole("button", { name: "Invisible", exact: true }).click();
+  await page.getByRole("button", { name: "Roll 1d20", exact: true }).click();
+  await expect(page.locator(".message-private")).toHaveCount(1);
+});
+
 test("a failed join refresh still lets the initial room load succeed and be retried", async ({ page }) => {
   const room = await createRoom(page, "join refresh");
   const path = `/api/rooms/${room.id}/messages`;

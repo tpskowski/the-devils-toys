@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import { BookOpen, Library, LogOut, Tags } from "lucide-react";
 import {
   THEME_IDS,
@@ -25,6 +26,7 @@ type View = "sets" | "tags" | "guide";
 export type TagWithUsage = TableTagDefinition & { usage: { sets: number; tables: number } };
 
 export function App() {
+  const readKey = useMaintenanceReadKey();
   const [account, setAccount] = useState<Account>();
   const [checked, setChecked] = useState(false);
   // The guide has an address of its own so it can be opened in its own tab.
@@ -52,6 +54,7 @@ export function App() {
   const loadVocabulary = useCallback(async () => {
     const result = await api<{ tags: TagWithUsage[] }>("/api/table-tags");
     setVocabulary(result.tags);
+    setError("");
   }, []);
 
   const createTag = useCallback(async (label: string): Promise<TableTag> => {
@@ -76,9 +79,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!account) return;
+    if (!account || readKey === null) return;
     loadVocabulary().catch((cause: Error) => setError(cause.message));
-  }, [account, loadVocabulary]);
+  }, [account, loadVocabulary, readKey]);
 
   function showTags() {
     setView("tags");
