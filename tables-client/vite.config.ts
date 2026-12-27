@@ -5,6 +5,13 @@ import react from "@vitejs/plugin-react";
 // Tables on 4100 rather than to the game server.
 export default defineConfig({
   plugins: [react()],
+  // An earlier opt-in build may have generated the module locally. Avoid
+  // copying its binary into a subsequent ordinary Vite build.
+  build: {
+    rollupOptions: {
+      external: process.env.VITE_TABLES_WASM === "1" ? [] : [/\/target\/editor\/web\/devils_tables\.js$/]
+    }
+  },
   server: {
     host: "0.0.0.0",
     port: 10667,

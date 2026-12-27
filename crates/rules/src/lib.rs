@@ -9,7 +9,7 @@ pub mod dcc;
 pub mod dice;
 pub mod gear;
 pub mod npcs;
-pub mod tables;
+pub use devils_tables as tables;
 pub mod warnings;
 pub mod wiki;
 
@@ -98,6 +98,7 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
         "tables.serialize" => json!(table(0)?.serialize(level(1)?)),
         "tables.set" => json!(tables::serialize_set(&tables()?, args[1].as_str())),
         "tables.splice" => json!(table(1)?.splice(string(0)?)?),
+        "tables.edit" => json!(tables::edit(string(0)?, string(1)?, &table(2)?)?),
         "tables.append" => json!(table(1)?.append(string(0)?, level(2)?)),
         "tables.retarget" => json!(tables::retarget(string(0)?, string(1)?, string(2)?)),
         "tables.parseCsv" => json!(tables::csv::records(string(0)?)),

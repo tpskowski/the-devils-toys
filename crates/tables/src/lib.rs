@@ -1,10 +1,13 @@
+//! Table formats shared by both servers, the importer and the optional
+//! WebAssembly editor. No game, browser or database dependencies.
+#[cfg(all(target_arch = "wasm32", feature = "browser"))]
+mod browser;
 pub mod csv;
 mod read;
+mod scan;
 use anyhow::{Context, Result, ensure};
 pub use read::{SIDES, cells, parse, row_range, sides_pattern};
-use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
-use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -65,7 +68,7 @@ pub fn pipe_row(values: &[String]) -> String {
         "| {} |",
         values
             .iter()
-            .map(|value| value.trim().replace('|', r"\|"))
+            .map(|value| scan::trim(value).replace('|', r"\|"))
             .collect::<Vec<_>>()
             .join(" | ")
     )
@@ -117,7 +120,7 @@ impl Table {
         parts
     }
     pub fn append(&self, markdown: &str, level: usize) -> String {
-        let text = markdown.trim_end();
+        let text = markdown.trim_end_matches(scan::space);
         format!(
             "{text}{}{}",
             if text.is_empty() { "" } else { "\n\n" },
@@ -172,18 +175,57 @@ pub fn serialize_set(tables: &[Table], title: Option<&str>) -> String {
     }
     format!("{}\n", lines.join("\n").trim_end_matches('\n'))
 }
+
+/// Apply a grid edit and repair *all* IDs changed by it (a rename can
+/// change the section and collision suffixes of other tables). Replace
+/// links simultaneously so chains such as a→b and b→c remain one hop.
+pub fn edit(markdown: &str, id: &str, table: &Table) -> Result<String> {
+    let before = parse(markdown, &[]);
+    let index = before
+        .iter()
+        .position(|t| {
+            t.id == id
+                && t.source.as_ref().map(|s| s.table_start)
+                    == table.source.as_ref().map(|s| s.table_start)
+        })
+        .context("The edited table could not be matched to the saved set.")?;
+    let revised = table.splice(markdown)?;
+    let after = parse(&revised, &[]);
+    ensure!(
+        before.len() == after.len() && index < after.len(),
+        "That edit no longer parses as the same set of tables. Fix the invalid table rows and try again."
+    );
+    let mapping = before
+        .iter()
+        .zip(&after)
+        .filter(|(a, b)| a.id != b.id)
+        .map(|(a, b)| (a.id.as_str(), b.id.as_str()))
+        .collect::<std::collections::HashMap<_, _>>();
+    if mapping.is_empty() {
+        return Ok(revised);
+    }
+    Ok(retarget_with(&revised, |id| {
+        mapping.get(id.to_ascii_lowercase().as_str()).copied()
+    }))
+}
+
 pub fn retarget(markdown: &str, from: &str, to: &str) -> String {
-    static LINK: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(<!--\s*next-table:\s*)([a-z0-9][a-z0-9-]*)(\s*-->)").unwrap()
-    });
-    LINK.replace_all(markdown, |m: &Captures<'_>| {
-        if m[2].eq_ignore_ascii_case(from) {
-            format!("{}{to}{}", &m[1], &m[3])
-        } else {
-            m[0].to_string()
+    retarget_with(markdown, |id| id.eq_ignore_ascii_case(from).then_some(to))
+}
+fn retarget_with<'a>(markdown: &str, find: impl Fn(&str) -> Option<&'a str>) -> String {
+    let mut out = String::new();
+    let mut copied = 0;
+    for (i, _) in markdown.match_indices("<!--") {
+        if let Some((offset, id, _)) = scan::link(&markdown[i..])
+            && let Some(next) = find(id)
+        {
+            out.push_str(&markdown[copied..i + offset]);
+            out.push_str(next);
+            copied = i + offset + id.len();
         }
-    })
-    .into_owned()
+    }
+    out.push_str(&markdown[copied..]);
+    out
 }
 
 fn dice_parts(dice: &str) -> Option<(i64, i64)> {
@@ -222,7 +264,7 @@ impl Table {
             .cells
             .iter()
             .enumerate()
-            .map(|(i, s)| (i, s.trim()))
+            .map(|(i, s)| (i, scan::trim(s)))
             .filter(|(_, s)| !matches!(*s, "" | "-" | "—"))
             .collect::<Vec<_>>();
         if let [(_, cell)] = values.as_slice() {
@@ -290,6 +332,27 @@ pub fn link_problems(tables: &[Table]) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn repair_is_simultaneous_and_source_must_match() {
+        let source = "### Choose\n|d6|Entry|\n|---|---|\n|1|first <!--next-table:A-B-->|\n|2-6|second <!-- next-table: a-b-2 -->|\n\n### A B\n|d6|Entry|\n|---|---|\n|1-6|First|\n\n### A-B\n|d6|Entry|\n|---|---|\n|1-6|Second|\n";
+        let mut table = parse(source, &[]).remove(1);
+        table.name = "Different".into();
+        let revised = edit(source, "a-b", &table).unwrap();
+        assert!(revised.contains("<!--next-table:different-->"));
+        assert!(revised.contains("<!-- next-table: a-b -->"));
+        assert!(edit(&format!("\n{source}"), "a-b", &table).is_err());
+        table.rows.clear();
+        assert!(edit(source, "a-b", &table).is_err());
+    }
+    #[test]
+    fn annotated_ranges_observe_javascript_boundaries() {
+        assert_eq!(row_range("20+ HP", true), Some((20, 20)));
+        assert_eq!(row_range("20+HP", true), Some((20, 1000)));
+        assert_eq!(row_range("1-2XP", true), Some((-1000, 1)));
+        assert_eq!(row_range("1—2 XP", false), None);
+        assert_eq!(row_range("\u{feff} １２ ", true), None);
+        assert_eq!(row_range("11–05\u{feff}", false), Some((5, 11)));
+    }
     #[test]
     fn edit_keeps_the_notes_and_the_rest_of_the_document() {
         let original = "# Lists\n\n## Weather\nPrivate note.\n<!-- tags: town, rain -->\n| d4 | Forecast |\n| --- | --- |\n| 1–2 | Clear \\| cold |\n| 3–4 | Snow |\n\n## Notes\nNever edit this.";

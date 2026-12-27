@@ -1,11 +1,9 @@
 //! Markdown table reader. Source positions and heading paths are part of the
 //! editor contract, including for compact, side-by-side roll columns.
+pub use super::scan::row_range;
+use super::scan::{self, key, trim};
 use super::{Heading, Row, Source, Table};
-use regex::Regex;
-use std::{
-    collections::{HashMap, HashSet},
-    sync::LazyLock,
-};
+use std::collections::{HashMap, HashSet};
 
 pub const SIDES: [i64; 16] = [100, 66, 44, 30, 24, 20, 16, 14, 12, 10, 8, 7, 6, 5, 4, 3];
 pub fn sides_pattern() -> String {
@@ -16,7 +14,14 @@ pub fn sides_pattern() -> String {
         .join("|")
 }
 pub fn cells(line: &str) -> Option<Vec<String>> {
-    let text = line.trim().strip_prefix('|')?;
+    let text = trim(line).strip_prefix('|')?;
+    if !text.contains(r"\|") {
+        return Some(
+            text.split_terminator('|')
+                .map(|s| trim(s).to_owned())
+                .collect(),
+        );
+    }
     let mut chars = text.chars().peekable();
     let mut result = Vec::new();
     let mut value = String::new();
@@ -29,7 +34,7 @@ pub fn cells(line: &str) -> Option<Vec<String>> {
                 closed = false;
             }
             '|' => {
-                result.push(value.trim().to_owned());
+                result.push(trim(&value).to_owned());
                 value.clear();
                 closed = true;
             }
@@ -40,7 +45,7 @@ pub fn cells(line: &str) -> Option<Vec<String>> {
         }
     }
     if !closed {
-        result.push(value.trim().to_owned());
+        result.push(trim(&value).to_owned());
     }
     Some(result)
 }
@@ -54,42 +59,17 @@ fn separator(line: &str) -> bool {
             })
     })
 }
-pub fn row_range(label: &str, annotated: bool) -> Option<(i64, i64)> {
-    static EXACT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^([0-9]{1,3})\s*(?:[-–—]\s*([0-9]{1,3}))?([+-])?$").unwrap());
-    static LEADING: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^([0-9]{1,3})\s*(?:[-–—]\s*([0-9]{1,3}))?([+-])?(?-u:\b)").unwrap()
-    });
-    let label = label.trim();
-    let captures = EXACT.captures(label).or_else(|| {
-        if annotated {
-            LEADING.captures(label)
-        } else {
-            None
-        }
-    })?;
-    let low = captures[1].parse::<i64>().ok()?;
-    let high = captures
-        .get(2)
-        .and_then(|v| v.as_str().parse().ok())
-        .unwrap_or(low);
-    Some(match captures.get(3).map(|m| m.as_str()) {
-        Some("-") => (-1000, low),
-        Some("+") => (low, 1000),
-        _ => (low.min(high), low.max(high)),
-    })
-}
 fn row(label: &str, mut fields: Vec<String>, annotated: bool) -> Option<Row> {
-    static NEXT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\s*<!--\s*next-table:\s*([a-z0-9][a-z0-9-]*)\s*-->\s*$").unwrap()
-    });
     let (min, max) = row_range(label, annotated)?;
     let mut next_table_id = None;
     if let Some(last) = fields.last_mut()
-        && let Some(link) = NEXT.captures(last)
+        && last.ends_with("-->")
+        && let Some(start) = last.rfind("<!--")
+        && let Some((_, id, end)) = scan::link(&last[start..])
+        && trim(&last[start + end..]).is_empty()
     {
-        next_table_id = Some(link[1].to_lowercase());
-        *last = last[..link.get(0)?.start()].trim_end().to_owned();
+        next_table_id = Some(id.to_ascii_lowercase());
+        last.truncate(last[..start].trim_end_matches(scan::space).len());
     }
     Some(Row {
         label: label.to_owned(),
@@ -100,24 +80,16 @@ fn row(label: &str, mut fields: Vec<String>, annotated: bool) -> Option<Row> {
     })
 }
 fn plain(text: &str) -> &str {
-    let text = text.trim();
+    let text = trim(text);
     for mark in ["**", "__", "*", "_"] {
         if let Some(inner) = text.strip_prefix(mark).and_then(|s| s.strip_suffix(mark))
             && !inner.is_empty()
+            && !inner.contains(scan::line_break)
         {
-            return inner.trim();
+            return trim(inner);
         }
     }
     text
-}
-fn key(name: &str) -> String {
-    static GROUP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").unwrap());
-    let name = name.to_lowercase();
-    let text = GROUP.replace_all(&name, "-");
-    match text.trim_matches('-') {
-        "" => "table".into(),
-        s => s.to_owned(),
-    }
 }
 fn is_die(label: &str) -> bool {
     matches!(
@@ -126,22 +98,13 @@ fn is_die(label: &str) -> bool {
     )
 }
 fn stated(die: &str, headings: &[Heading]) -> Option<String> {
-    static DIE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!(r"(?i)^([0-9]{{1,2}})?d({})$", sides_pattern())).unwrap()
-    });
-    static NOTE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(&format!(r"(?i)\(\s*d\s*({})\s*\)", sides_pattern())).unwrap());
-    let compact = die.split_whitespace().collect::<String>();
-    if DIE.is_match(&compact) {
-        return Some(compact.to_lowercase());
+    if let Some(dice) = scan::dice(die) {
+        return Some(dice);
     }
     if !is_die(die) {
         return None;
     }
-    headings
-        .iter()
-        .rev()
-        .find_map(|h| NOTE.captures(&h.text).map(|m| format!("d{}", &m[1])))
+    headings.iter().rev().find_map(|h| scan::marker(&h.text))
 }
 pub(super) fn compound(rows: &[Row], sides: i64) -> bool {
     rows.iter()
@@ -164,16 +127,12 @@ fn inferred(die: &str, rows: &[Row]) -> Option<String> {
 pub(super) fn tags(text: &str, separators: &[char]) -> Vec<String> {
     let mut seen = HashSet::new();
     text.split(separators)
-        .map(|s| s.trim().to_lowercase())
+        .map(|s| trim(s).to_lowercase())
         .filter(|s| !s.is_empty() && seen.insert(s.clone()))
         .collect()
 }
 pub fn parse(markdown: &str, exclude: &[String]) -> Vec<Table> {
-    static HEADING: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(#{1,6})\s+(.+?)\s*$").unwrap());
-    static TAGS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)^\s*<!--\s*tags:\s*([^>]*?)\s*-->\s*$").unwrap());
-    let blocked: HashSet<String> = exclude.iter().map(|s| s.trim().to_lowercase()).collect();
+    let blocked: HashSet<String> = exclude.iter().map(|s| trim(s).to_lowercase()).collect();
     let lines: Vec<_> = markdown.split('\n').collect();
     let mut headings = Vec::<Heading>::new();
     let mut top = Vec::new();
@@ -186,9 +145,7 @@ pub fn parse(markdown: &str, exclude: &[String]) -> Vec<Table> {
         let start = index;
         let line = lines[index];
         index += 1;
-        if let Some(m) = HEADING.captures(line) {
-            let level = m[1].len();
-            let text = m[2].trim();
+        if let Some((level, text)) = scan::heading(line) {
             if level == 1 && !text.is_empty() {
                 top.push(plain(text).to_owned());
             }
@@ -202,9 +159,9 @@ pub fn parse(markdown: &str, exclude: &[String]) -> Vec<Table> {
             labels.clear();
             continue;
         }
-        if let Some(m) = TAGS.captures(line) {
+        if let Some(m) = scan::tags(line) {
             tags_line = Some(start);
-            labels = tags(&m[1], &[',']);
+            labels = tags(m, &[',']);
             continue;
         }
         let Some(header) = cells(line).filter(|h| h.len() >= 2) else {
@@ -238,10 +195,13 @@ pub fn parse(markdown: &str, exclude: &[String]) -> Vec<Table> {
                         rows.push(value)
                     }
                 }
-            } else if let Some(label) = fields.first()
-                && let Some(value) = row(label, fields[1..].to_owned(), die.is_some())
-            {
-                rows.push(value)
+            } else {
+                let mut parts = fields.into_iter();
+                if let Some(label) = parts.next()
+                    && let Some(value) = row(&label, parts.collect(), die.is_some())
+                {
+                    rows.push(value)
+                }
             }
         }
         if compact {

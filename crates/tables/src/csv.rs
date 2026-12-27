@@ -26,7 +26,7 @@ pub fn records(text: &str) -> Vec<Vec<String>> {
             ',' | '\n' if !quoted => {
                 row.push(std::mem::take(&mut field));
                 if c == '\n' {
-                    if row.iter().any(|s| !s.trim().is_empty()) {
+                    if row.iter().any(|s| !super::scan::trim(s).is_empty()) {
                         result.push(std::mem::take(&mut row));
                     } else {
                         row.clear();
@@ -37,7 +37,7 @@ pub fn records(text: &str) -> Vec<Vec<String>> {
         }
     }
     row.push(field);
-    if row.iter().any(|s| !s.trim().is_empty()) {
+    if row.iter().any(|s| !super::scan::trim(s).is_empty()) {
         result.push(row)
     }
     result
@@ -69,7 +69,7 @@ fn infer(rows: &[Row]) -> Option<String> {
     SIDES.contains(&high).then(|| format!("d{high}"))
 }
 fn cell(line: &[String], i: usize) -> &str {
-    line.get(i).map_or("", |s| s.trim())
+    line.get(i).map_or("", |s| super::scan::trim(s))
 }
 
 pub fn from_csv(text: &str) -> Import {
@@ -97,10 +97,10 @@ pub fn from_csv(text: &str) -> Import {
         .iter()
         .enumerate()
         .map(|(i, s)| {
-            if s.trim().is_empty() {
+            if super::scan::trim(s).is_empty() {
                 format!("Column {}", i + 1)
             } else {
-                s.trim().to_owned()
+                super::scan::trim(s).to_owned()
             }
         })
         .collect::<Vec<_>>();
@@ -143,7 +143,7 @@ pub fn from_csv(text: &str) -> Import {
         let group = &mut groups[pos];
         if group.dice.is_empty() {
             group.dice = cell(row, 1)
-                .split_whitespace()
+                .split(super::scan::space)
                 .collect::<String>()
                 .to_lowercase();
         }

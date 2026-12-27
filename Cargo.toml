@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/archives", "crates/devils-toys", "crates/rules"]
+members = ["crates/archives", "crates/devils-toys", "crates/rules", "crates/tables"]
 resolver = "3"
 
 [workspace.package]
@@ -21,3 +21,9 @@ debug = 0
 
 [profile.release]
 strip = "debuginfo"
+
+[profile.browser]
+inherits = "release"
+opt-level = 3
+lto = true
+codegen-units = 1
