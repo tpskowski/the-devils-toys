@@ -84,21 +84,13 @@ globalThis.itemLabels = ({ room, system }) =>
   );
 
 import { rollSchema } from "../../../server/src/roll-schema.js";
-import { characterSheet } from "../../../server/src/character-links.js";
 globalThis.readRollInput = (input) => {
   const result = rollSchema.safeParse(input);
   return JSON.stringify(
     result.success ? { data: result.data } : { error: result.error.issues[0]?.message ?? "Invalid request." }
   );
 };
-globalThis.rollFields = ({ row, room }) => {
-  const sheet = characterSheet(row);
-  return JSON.stringify({
-    sheet,
-    fields: characterRules(row, room, sheet).sheetDefinition.sections.flatMap((s) => s.fields)
-  });
-};
-import { initializeDccInventory, CREATION_NAME_KEY } from "@devils-toys/shared";
+import { CREATION_NAME_KEY } from "@devils-toys/shared";
 import {
   resolveCreationDefinition,
   readCreationDraft,
@@ -107,9 +99,6 @@ import {
 } from "../../../server/src/character-creation.js";
 import { newCharacterInput, prepareCharacterSheet } from "../../../server/src/characters.js";
 import { linkedCharacterInput } from "../../../server/src/character-link-routes.js";
-globalThis.dccSheet = (row) => JSON.stringify(characterSheet(row));
-globalThis.startInventory = ({ system, sheet }) =>
-  JSON.stringify({ error: initializeDccInventory(sheet, findSystem(system).dccAdvancement), sheet });
 globalThis.creationDefinition = ({ system, room }) => JSON.stringify(resolveCreationDefinition(system, room));
 globalThis.creationReview = (row) => {
   const definition = findSystem(row.system).characterCreation;
@@ -135,3 +124,17 @@ globalThis.readNewCharacter = ({ body, link }) => {
   );
 };
 globalThis.startingSheet = ({ room, context, data }) => JSON.stringify(prepareCharacterSheet(room, context, data));
+
+import { editCharacterInput, manualCharacterInput } from "../../../server/src/characters.js";
+import { z } from "zod";
+globalThis.readEdit = (body) => {
+  const result = editCharacterInput.safeParse(body);
+  return JSON.stringify(
+    result.success ? { data: result.data } : { error: result.error.issues[0]?.message ?? "Invalid character." }
+  );
+};
+globalThis.readManual = (body) => JSON.stringify(manualCharacterInput.safeParse(body).data ?? null);
+globalThis.badStartLevel = (value) =>
+  JSON.stringify(z.union([z.literal(1), z.literal(2)]).safeParse(value).error?.message ?? "Invalid level.");
+import { sheetActions } from "../../../server/src/sheet-input.js";
+globalThis.readSheetAction = ({ action, body }) => JSON.stringify(sheetActions[action].safeParse(body).data ?? null);

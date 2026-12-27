@@ -56,25 +56,26 @@ struct Sheet {
     sheet: Value,
     fields: Vec<Value>,
 }
-fn sheet(g: &Game, role: &str, id: i64) -> Result<Option<Sheet>> {
+fn sheet(g: &mut Game, role: &str, id: i64) -> Result<Option<Sheet>> {
     if !characters::visible(g, g.room(), id, role, true)? {
         return Ok(None);
     }
     let row = characters::row(g, id)?;
-    let mut view = g.invoke("rollFields", &json!({"row":row,"room":g.room()}))?;
-    let fields = serde_json::from_value(view["fields"].take())?;
-    Ok(Some(Sheet {
-        row,
-        sheet: view["sheet"].take(),
-        fields,
-    }))
+    let world = characters::World::new(g)?;
+    let link = links::read(g.db, id)?.unwrap_or_default();
+    let sheet = world.sheet(g, &row, &link)?;
+    let rules = world.rules(&row, &sheet, &link, None)?;
+    let fields = devils_rules::composition::sheets::fields(&rules["sheetDefinition"])
+        .cloned()
+        .collect();
+    Ok(Some(Sheet { row, sheet, fields }))
 }
 #[derive(Default)]
 struct Side {
     penalty: Option<String>,
     name: Option<String>,
 }
-fn source(g: &Game, role: &str, b: &Value, rules: &Value, side: &Value) -> Result<Side> {
+fn source(g: &mut Game, role: &str, b: &Value, rules: &Value, side: &Value) -> Result<Side> {
     let Some(s) = side.get("source") else {
         return Ok(Side::default());
     };

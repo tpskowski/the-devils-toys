@@ -2,9 +2,12 @@
 //! Legacy characters can have several homes. Visiting characters require a
 //! non-archived home. A seat never confers write access for another player.
 use super::*;
+mod actions;
 mod context;
+mod funnel;
 mod ownership;
 mod read;
+mod save;
 pub(super) use context::World;
 
 fn list(v: &Value) -> &[Value] {
@@ -21,16 +24,31 @@ fn assign(dest: &mut Value, from: &Value) -> Result<()> {
 fn invalid(e: anyhow::Error) -> anyhow::Error {
     bad(e.to_string())
 }
-pub(super) fn supports(method: &str, path: &str) -> bool {
+pub(super) fn supports(data: &Value) -> bool {
+    let path = data["resource"].as_str().unwrap_or_default();
+
     matches!(
         path,
         "/api/rooms/:roomId/characters"
             | "/api/rooms/:roomId/characters/:characterId/claim"
             | "/api/rooms/:roomId/characters/:characterId/unassign"
             | "/api/rooms/:roomId/characters/:characterId/linked-character"
-    ) || method == "DELETE" && path == "/api/rooms/:roomId/characters/:characterId"
+            | "/api/rooms/:roomId/characters/:characterId"
+            | "/api/rooms/:roomId/instafunnel"
+            | "/api/rooms/:roomId/characters/:characterId/finish-build"
+            | "/api/rooms/:roomId/characters/:characterId/shop"
+            | "/api/rooms/:roomId/characters/:characterId/possessions"
+            | "/api/rooms/:roomId/characters/:characterId/spend"
+            | "/api/rooms/:roomId/characters/:characterId/recovery"
+            | "/api/rooms/:roomId/characters/:characterId/entry-marks"
+    ) || path == "/api/rooms/:roomId/characters/:characterId/advancement"
+        && data["body"].get("section").is_some()
+        || path == "/api/rooms/:roomId/manual-build-preview" && data["body"]["level"] == 0
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
+    if g.method() == "PATCH" {
+        return save::patch(g);
+    }
     let role = g.role(g.room())?;
     let action = g.r.data["resource"]
         .as_str()
@@ -41,20 +59,31 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if action == "unassign" && role.as_deref() != Some("gm") {
         return Err(reject(403, "Only the room GM can unassign characters."));
     }
+    if role.is_none() && matches!(action, "finish-build" | "shop" | "possessions") {
+        return Err(missing("Character builder unavailable."));
+    }
     let role = role.ok_or_else(|| {
-        missing(if matches!(action, "characters" | "claim") {
-            "Room not found."
-        } else {
-            "Character not found."
-        })
+        missing(
+            if matches!(
+                action,
+                "characters" | "claim" | "instafunnel" | "manual-build-preview"
+            ) {
+                "Room not found."
+            } else {
+                "Character not found."
+            },
+        )
     })?;
     let world = World::new(g)?;
     match action {
+        "instafunnel" => funnel::insta(g, &world, &role),
+        "manual-build-preview" => funnel::preview(g, &world, &role),
         "characters" if g.method() == "GET" => read::roster(g, &world, &role),
         "characters" => ownership::create(g, &world, &role),
         "claim" | "unassign" => ownership::transfer(g, &world, &role, action == "claim"),
         "linked-character" => ownership::attach(g, &world, &role),
-        _ => ownership::delete(g, &role),
+        ":characterId" => ownership::delete(g, &role),
+        _ => actions::handle(g, &world, &role, action),
     }
 }
 

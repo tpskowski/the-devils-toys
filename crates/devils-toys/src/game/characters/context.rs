@@ -116,10 +116,6 @@ impl World {
         ))
     }
     pub fn sheet(&self, g: &Game, row: &Value, link: &Value) -> Result<Value> {
-        // DCC has additional legacy inventory and armor migrations.
-        if self.def["dccAdvancement"].is_object() {
-            return g.invoke("dccSheet", row);
-        }
         let mut sheet = group::sheet(row);
         if let Some(shared) = link["shared_json"]
             .as_str()
@@ -127,9 +123,24 @@ impl World {
         {
             assign(&mut sheet, &shared)?;
         }
+        let rules = &self.def["dccAdvancement"];
+        if rules.is_object() {
+            let need_stock = rules["inventory"].is_object()
+                && if let Some(v) = sheet.get("dccInventory") {
+                    !devils_rules::dcc::inventory::valid(v)
+                } else {
+                    sheet["armor"].is_string() && sheet["armor"] != ""
+                };
+            let stock = if need_stock {
+                items::stock(g, &self.def)?
+            } else {
+                Value::Null
+            };
+            devils_rules::dcc::inventory::upgrade(&mut sheet, rules, &stock)?;
+        }
         Ok(sheet)
     }
-    pub fn initial(&self, g: &Game, requested: &Value, context: &Value) -> Result<(Value, Value)> {
+    pub fn initial(&self, requested: &Value, context: &Value) -> Result<(Value, Value)> {
         if !context.is_null() && self.state.is_null() {
             return Err(bad("This system does not offer character rule contexts."));
         }
@@ -146,16 +157,8 @@ impl World {
         let definition = &result["sheetDefinition"];
         let mut sheet = sheets::defaults(definition);
         assign(&mut sheet, requested)?;
-        if self.def["dccAdvancement"].is_object() {
-            let mut response = g.invoke(
-                "startInventory",
-                &json!({"system":self.def["id"],"sheet":sheet}),
-            )?;
-            if let Some(error) = response["error"].as_str() {
-                return Err(bad(error));
-            }
-            sheet = response["sheet"].take();
-        }
+        devils_rules::dcc::inventory::initialize(&mut sheet, &self.def["dccAdvancement"])
+            .map_err(invalid)?;
         sheets::choices(definition, &sheet).map_err(invalid)?;
         Ok((sheet, result))
     }

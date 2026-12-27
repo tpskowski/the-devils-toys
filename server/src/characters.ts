@@ -1,3 +1,4 @@
+import { sheetActions } from "./sheet-input.js";
 import { throwMercurialDice } from "./dcc-mercurial-dice.js";
 import { manualDccBuild } from "./dcc-manual-build.js";
 import type { DccAdvancement } from "@devils-toys/shared";
@@ -471,17 +472,16 @@ function manualRoomBuild(
     classField?.options?.map((option) => option.value)
   );
 }
+export const manualCharacterInput = z.object({
+  level: buildTarget,
+  answers: manualAnswers,
+  rollMercurialAt: z.union([z.literal(1), z.literal(2)]).optional()
+});
 characterRouter.post("/rooms/:roomId/manual-build-preview", requireAuth, async (req: AuthedRequest, res) => {
   const room = Number(req.params.roomId);
   const context = roomContext(req.account!.id, room);
   if (!context) return res.status(404).json({ error: "Room not found." });
-  const input = z
-    .object({
-      level: buildTarget,
-      answers: manualAnswers,
-      rollMercurialAt: z.union([z.literal(1), z.literal(2)]).optional()
-    })
-    .safeParse(req.body);
+  const input = manualCharacterInput.safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Invalid manual choices." });
   try {
     const { level, answers, rollMercurialAt } = input.data;
@@ -679,12 +679,7 @@ characterRouter.post(
       return res
         .status(409)
         .json({ error: "Complete the alignment and class steps before outfitting this character." });
-    const input = z
-      .object({
-        name: z.string().trim().min(1).max(80).optional(),
-        purchases: z.record(z.number().int().positive().safe())
-      })
-      .safeParse(req.body);
+    const input = sheetActions["shop"].safeParse(req.body);
     if (!input.success || (!shopping && !input.data.name))
       return res.status(400).json({ error: "Invalid character name or purchase quantities." });
     if (shopping && !Object.keys(input.data.purchases).length)
@@ -732,15 +727,7 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/spend", requireAuth
   const accountId = req.account!.id;
   const access = findAccessibleCharacter(accountId, roomId, characterId);
   if (!access) return res.status(404).json({ error: "Character not found." });
-  const input = z
-    .object({
-      field: z.string(),
-      option: z.string(),
-      expected: z.number().int().nonnegative().safe(),
-      requestId: z.string().uuid()
-    })
-    .strict()
-    .safeParse(req.body);
+  const input = sheetActions["spend"].safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Choose a resource cost on the sheet." });
   const { field, option, expected, requestId } = input.data;
   const requestJson = JSON.stringify([roomId, accountId, field, option, expected]);
@@ -777,17 +764,7 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/recovery", requireA
   const accountId = req.account!.id;
   const access = findAccessibleCharacter(accountId, roomId, characterId);
   if (!access) return res.status(404).json({ error: "Character not found." });
-  const input = z
-    .object({
-      section: z.string(),
-      option: z.string(),
-      condition: z.string().optional(),
-      bonuses: z.array(z.string()),
-      lastReport: z.string(),
-      requestId: z.string().uuid()
-    })
-    .strict()
-    .safeParse(req.body);
+  const input = sheetActions["recovery"].safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Choose a recovery option." });
   const { section, option, condition, bonuses, lastReport, requestId } = input.data;
   const requestJson = JSON.stringify(["recovery", roomId, accountId, section, option, condition, bonuses, lastReport]);
@@ -857,10 +834,7 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/entry-marks", requi
     characterId = Number(req.params.characterId);
   const access = findAccessibleCharacter(req.account!.id, roomId, characterId);
   if (!access) return res.status(404).json({ error: "Character not found." });
-  const input = z
-    .object({ field: z.string(), expected: z.array(z.unknown()), marked: z.array(z.number().int().nonnegative()) })
-    .strict()
-    .safeParse(req.body);
+  const input = sheetActions["entry-marks"].safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Choose entries from this sheet." });
   const sheet = characterSheet(access.row);
   const field = characterRules(access.row, roomId, sheet)
@@ -911,10 +885,7 @@ characterRouter.post(
       characterId = Number(req.params.characterId);
     const access = findAccessibleCharacter(req.account!.id, roomId, characterId);
     if (!access) return res.status(404).json({ error: "Character not found." });
-    const input = z
-      .object({ section: z.string(), ratings: z.record(z.string(), z.number()), lastReport: z.string() })
-      .strict()
-      .safeParse(req.body);
+    const input = sheetActions["advancement"].safeParse(req.body);
     if (!input.success) return res.status(400).json({ error: "Choose the marked skills to advance." });
     const sheet = characterSheet(access.row);
     const sections = characterRules(access.row, roomId, sheet).sheetDefinition.sections;
@@ -960,29 +931,29 @@ characterRouter.post(
   }
 );
 
+export const editCharacterInput = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    sheet: sheetSchema.optional(),
+    dccArmorTotalsApplied: z.boolean().optional(),
+    startingAlignment: z.string().trim().min(1).max(160).optional(),
+    expectedMeterCounts: sheetSchema.optional(),
+    expectedEncounterValues: sheetSchema.optional(),
+    expectedSharedFields: sheetSchema.optional(),
+    ruleContext: characterRuleContextSchema.optional(),
+    expectedRuleContext: characterRuleContextSchema.optional()
+  })
+  .refine(
+    (value) =>
+      value.startingAlignment !== undefined ||
+      value.name !== undefined ||
+      value.sheet !== undefined ||
+      value.ruleContext !== undefined
+  );
 characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   const characterId = Number(req.params.characterId);
-  const parsed = z
-    .object({
-      name: z.string().trim().min(1).max(80).optional(),
-      sheet: sheetSchema.optional(),
-      dccArmorTotalsApplied: z.boolean().optional(),
-      startingAlignment: z.string().trim().min(1).max(160).optional(),
-      expectedMeterCounts: sheetSchema.optional(),
-      expectedEncounterValues: sheetSchema.optional(),
-      expectedSharedFields: sheetSchema.optional(),
-      ruleContext: characterRuleContextSchema.optional(),
-      expectedRuleContext: characterRuleContextSchema.optional()
-    })
-    .refine(
-      (value) =>
-        value.startingAlignment !== undefined ||
-        value.name !== undefined ||
-        value.sheet !== undefined ||
-        value.ruleContext !== undefined
-    )
-    .safeParse(req.body);
+  const parsed = editCharacterInput.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
   const result = updateCharacter(req.account!.id, roomId, characterId, parsed.data);
   if ("error" in result) return res.status(result.status).json({ error: result.error });

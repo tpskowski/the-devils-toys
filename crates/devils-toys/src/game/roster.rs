@@ -116,7 +116,7 @@ fn enabled(g: &Game) -> Result<Output> {
     refresh(g, room, true)?;
     Ok(Output::empty(204))
 }
-pub(super) fn change(g: &Game) -> Result<Output> {
+pub(super) fn change(g: &mut Game) -> Result<Output> {
     let room = g.room();
     if g.resource().ends_with("/admin-access") {
         return enabled(g);
@@ -172,7 +172,7 @@ pub(super) fn change(g: &Game) -> Result<Output> {
     refresh(g, room, true)?;
     Ok(output)
 }
-fn active(g: &Game) -> Result<Output> {
+fn active(g: &mut Game) -> Result<Output> {
     g.member()?;
     let room = g.room();
     let id = match g.body().get("characterId") {
@@ -188,14 +188,9 @@ fn active(g: &Game) -> Result<Output> {
                (r.show_other_room_characters=1 AND EXISTS(SELECT 1 FROM links l JOIN rooms active ON active.id=l.room_id WHERE l.character_id=c.id AND active.archived=0)))"),
              [room,id,g.user.id],|r|Ok(json!({"id":id,"system":r.get::<_,String>(0)?,"sheet_json":r.get::<_,String>(1)?,"rule_context_json":r.get::<_,Option<String>>(2)?})))
              .optional()?.ok_or_else(||reject(403,"You can only activate one of your own compatible characters."))?;
-        let result = g.invoke("activeAdmission", &json!({"row":row,"room":room}))?;
-        if result["allowed"] != true {
-            return Err(reject(
-                409,
-                result["reason"]
-                    .as_str()
-                    .unwrap_or("Character unavailable."),
-            ));
+        let world = characters::World::new(g)?;
+        if let Some(reason) = world.admission(&row, &links::read(g.db, id)?.unwrap_or_default()) {
+            return Err(reject(409, reason));
         }
     }
     g.db.execute(

@@ -153,34 +153,7 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
         .iter()
         .find(|s| s.id == d["id"])
         .context("Missing registered system")?;
-    let funnel = &d["dccAdvancement"]["creation"];
-    let mut supported = false;
-    if !funnel.is_null() {
-        let ids = ["occupationTable", "equipmentTable", "augurTable"]
-            .into_iter()
-            .map(|k| &funnel[k])
-            .chain(
-                funnel["languageTables"]
-                    .as_object()
-                    .into_iter()
-                    .flat_map(|v| v.values()),
-            )
-            .filter_map(Value::as_str)
-            .collect::<std::collections::HashSet<_>>();
-        let enabled = api::strings(&world.state["moduleIds"]);
-        supported = !ids.is_empty()
-            && sys
-                .tables
-                .iter()
-                .filter(|t| {
-                    ids.contains(t.id.as_str())
-                        && (gm || t.classification.as_deref() == Some("player"))
-                        && t.requires.iter().flatten().all(|k| enabled.contains(k))
-                })
-                .count()
-                == ids.len()
-    }
-    out["dccFunnel"] = json!(supported);
+    out["dccFunnel"] = json!(!funnel::available(world, sys, gm).is_empty());
     let mut vices = vec![];
     if let Some(v) = d.get("viceCatalog") {
         let column = v["column"].as_str().unwrap_or("Vice").to_lowercase();

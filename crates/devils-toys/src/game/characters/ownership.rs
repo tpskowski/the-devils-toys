@@ -23,7 +23,7 @@ fn insert(
     g.db.execute("INSERT INTO characters (system,owner_account_id,pool_room_id,origin_room_id,created_by,name,sheet_json,rule_context_json) VALUES (?,?,?,?,?,?,?,?)",params![world.def["id"].as_str(),owner,pool,g.room(),g.user.id,name.as_str(),sheet.to_string(),rules.get("context").map(Value::to_string)])?;
     Ok(g.db.last_insert_rowid())
 }
-pub(super) fn create(g: &Game, world: &World, role: &str) -> Result<Output> {
+pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> {
     let data = input(g, false)?;
     let unassigned = data["unassigned"] == true;
     if unassigned && role != "gm" {
@@ -32,10 +32,9 @@ pub(super) fn create(g: &Game, world: &World, role: &str) -> Result<Output> {
             "Only the room GM can create an unassigned character.",
         ));
     }
-    let initial = if data["dccFunnel"] == true
-        || ["dccManual", "dccAlignment", "dccBuildLevel", "coreHero"]
-            .iter()
-            .any(|k| data.get(k).is_some())
+    let initial = if data["dccManual"].is_object()
+        && data["dccBuildLevel"].as_i64().is_some_and(|n| n > 0)
+        || data["coreHero"].is_object()
     {
         let mut response = g.invoke(
             "startingSheet",
@@ -48,10 +47,16 @@ pub(super) fn create(g: &Game, world: &World, role: &str) -> Result<Output> {
             ));
         }
         response["sheet"].take()
+    } else if data["dccFunnel"] == true
+        || ["dccManual", "dccAlignment", "dccBuildLevel"]
+            .iter()
+            .any(|k| data.get(k).is_some())
+    {
+        funnel::start(g, world, role, &data)?
     } else {
         data["sheet"].clone()
     };
-    let (sheet, rules) = world.initial(g, &initial, &data["ruleContext"])?;
+    let (sheet, rules) = world.initial(&initial, &data["ruleContext"])?;
     if sheet.is_null() {
         return Ok(Output::json(
             409,
@@ -181,7 +186,12 @@ pub(super) fn delete(g: &Game, role: &str) -> Result<Output> {
     changed(g, &original)?;
     Ok(Output::empty(204))
 }
-pub(super) fn check_shared(keys: &Value, reference: &Value, effective: &Value) -> Result<()> {
+pub(super) fn check_shared(
+    keys: &Value,
+    reference: &Value,
+    effective: &Value,
+    creating: bool,
+) -> Result<()> {
     for key in list(keys) {
         if !sheets::fields(reference)
             .find(|v| v["key"] == *key)
@@ -189,6 +199,12 @@ pub(super) fn check_shared(keys: &Value, reference: &Value, effective: &Value) -
                 sheets::fields(effective).any(|v| v["key"] == *key && v["kind"] == expected["kind"])
             })
         {
+            if !creating {
+                return Err(reject(
+                    409,
+                    format!("The linked sheet must keep its shared field {key}."),
+                ));
+            }
             return Err(reject(
                 409,
                 format!(
@@ -244,7 +260,7 @@ pub(super) fn attach(g: &Game, world: &World, role: &str) -> Result<Output> {
         &mut context["resolutions"],
         &selected["characterResolutions"],
     )?;
-    let (mut avatar, rules) = world.initial(g, &data["sheet"], &context)?;
+    let (mut avatar, rules) = world.initial(&data["sheet"], &context)?;
     if avatar.is_null() {
         return Err(reject(
             409,
@@ -255,7 +271,7 @@ pub(super) fn attach(g: &Game, world: &World, role: &str) -> Result<Output> {
     let real_rules = world.rules(&source, &real, &Value::Null, None)?;
     let keys = &selected["sharedFields"];
     for effective in [&real_rules["sheetDefinition"], &rules["sheetDefinition"]] {
-        check_shared(keys, &world.def["characterSheet"], effective)?;
+        check_shared(keys, &world.def["characterSheet"], effective, true)?;
     }
     let mut shared = json!({});
     for key in api::strings(keys) {

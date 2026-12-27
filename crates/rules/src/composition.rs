@@ -1,6 +1,7 @@
 //! Resolve system books and character rules from declarative data. These
 //! functions have no access to the database or the host scripting engine.
 pub mod character;
+pub mod concurrent;
 pub mod group;
 pub mod sheets;
 use anyhow::{Context, Result, bail, ensure};

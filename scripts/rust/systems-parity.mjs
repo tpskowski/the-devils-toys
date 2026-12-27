@@ -168,11 +168,124 @@ async function exercise(root, mode) {
           if (name.endsWith(".json")) record("bundle " + name, JSON.parse(new TextDecoder().decode(value)));
           else record("bundle " + name, value);
         }
+        stage = "sheet saves";
+        const roster = await get(prefix + "/characters", player);
+        const hero = roster.characters.find((c) => c.ownerAccountId === player.account.id);
+        const patch = async (characterId, data, user = gm, status = 200) =>
+          request(
+            prefix + "/characters/" + characterId,
+            { method: "PATCH", headers: user.headers, body: JSON.stringify(data) },
+            status
+          );
+        record(
+          "rename and save",
+          await patch(
+            hero.id,
+            { name: "Revised", sheet: { ...hero.sheet, notes: "A sentence with 😀 Unicode" } },
+            player
+          )
+        );
+        record(
+          "stale rules",
+          await patch(
+            hero.id,
+            { name: "Revised", expectedRuleContext: { profile: "gone", modules: [], resolutions: {} } },
+            player,
+            409
+          )
+        );
         if (definition.dccAdvancement) {
           stage = "level zero character";
           const built = await post(prefix + "/characters", { name: "Level Zero", dccFunnel: true });
           assert.ok(built.character?.sheet, "No sheet generated");
           record("generated fields", Object.keys(built.character.sheet).sort());
+          const alignment = Object.keys(definition.dccAdvancement.creation.alignmentDescriptions)[0];
+          const aligned = await patch(built.character.id, { startingAlignment: alignment });
+          assert.equal(aligned.character.sheet.alignment, alignment);
+          record("stale alignment", await patch(built.character.id, { startingAlignment: alignment }, gm, 409));
+          stage = "manual preview";
+          const preview = await post(prefix + "/manual-build-preview", { level: 0, answers: {} }, gm, 200);
+          record("manual", preview);
+          const dccManual = Object.fromEntries(preview.fields.map((f) => [f.key, f.value]));
+          const manual = await post(prefix + "/characters", { name: "Builder", dccBuildLevel: 0, dccManual });
+          record("manual build", manual);
+          record(
+            "stale preview",
+            await post(prefix + "/characters", { name: "Stale", dccBuildLevel: 0, dccManual: {} }, gm, 400)
+          );
+          if (definition.dccAdvancement.inventory) {
+            stage = "inventory and gear";
+            const { character: soldier } = await post(prefix + "/characters", {
+              name: "Guard",
+              sheet: { dccInventory: [], speed: "38 ft", armorClass: 14 }
+            });
+            record("initial gear", soldier);
+            const armor = {
+              id: "armor",
+              kind: "armor",
+              name: "Mail",
+              quantity: 1,
+              notes: "",
+              ac: 4,
+              speed: -5,
+              penalty: -3,
+              fumble: "1d8",
+              shield: false,
+              equipped: true
+            };
+            const next = (await patch(soldier.id, { sheet: { ...soldier.sheet, dccInventory: [armor] } })).character;
+            assert(next.sheet.dccGearRevision);
+            record("equip", { ...next, sheet: { ...next.sheet, dccGearRevision: undefined } });
+            record("old gear", await patch(soldier.id, { sheet: soldier.sheet }, gm, 409));
+            record(
+              "duplicate gear",
+              await patch(soldier.id, { sheet: { ...next.sheet, dccInventory: [armor, armor] } }, gm, 400)
+            );
+            const restore = (await patch(soldier.id, { sheet: { ...next.sheet, dccInventory: [] } })).character;
+            record("unequip", { ...restore, sheet: { ...restore.sheet, dccGearRevision: undefined } });
+            assert.equal(restore.sheet.speed, "38 ft");
+            assert.equal(restore.sheet.armorClass, 14);
+            stage = "finish and purchase";
+            const finish = prefix + "/characters/" + manual.character.id + "/finish-build";
+            const outfit = await post(finish, { name: "Finished", purchases: {} }, gm, 200);
+            assert.equal(outfit.character.sheet.dccBuildLevel, undefined);
+            const normalize = (pc) =>
+              JSON.parse(
+                JSON.stringify(pc, (k, v) =>
+                  k === "dccGearRevision"
+                    ? undefined
+                    : k === "id" && typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v)
+                      ? "uuid"
+                      : v
+                )
+              );
+            record("outfit", normalize(outfit));
+            record("repeat finish", await post(finish, { name: "Duplicate", purchases: {} }, gm, 409));
+            const shop = prefix + "/characters/" + soldier.id;
+            record("unknown", await post(shop + "/shop", { purchases: { missing: 1 } }, gm, 400));
+            const c = definition.dccAdvancement.creation;
+            const stock = roster.itemCatalogue.equipment ?? [];
+            const simple = stock.find(
+              (i) =>
+                c.startingPurchaseIds?.includes(i.id) !== false &&
+                /^\d+\s*\w+$/.test(i.cost) &&
+                parseInt(i.cost) > 0 &&
+                ["Weapons", "Equipment", "Armor"].includes(i.category)
+            );
+            if (simple) {
+              const purchases = { [simple.id]: 2 };
+              record("insufficient", await post(shop + "/shop", { purchases }, gm, 400));
+              const added = await post(shop + "/possessions", { purchases }, gm, 200);
+              assert.equal(added.character.sheet.dccInventory.at(-1).quantity, 2);
+              record("added", normalize(added));
+              await patch(soldier.id, {
+                sheet: { ...added.character.sheet, treasure: "10000 " + c.changeCoins[0] + " + keepsake" }
+              });
+              const purchased = await post(shop + "/shop", { purchases }, gm, 200);
+              assert(purchased.character.sheet.treasure.includes("keepsake"));
+              record("bought", normalize(purchased));
+            }
+          }
         }
       } catch (error) {
         if (process.env.DEVILS_TEST_VERBOSE === "1") console.error(error, serverOutput());

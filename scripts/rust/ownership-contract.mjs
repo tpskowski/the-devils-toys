@@ -27,6 +27,45 @@ s.composition = {
     }
   ]
 };
+const details = s.characterSheet.sections.find((section) => section.id === "details");
+details.fields.find((f) => f.key === "coin").spendOptions = [{ label: "Meal", cost: 2 }];
+details.fields.find((f) => f.key === "knacks").entryMarking = {
+  action: "Choose",
+  label: "Active",
+  categories: ["Gift"],
+  field: "coin",
+  ladder: [{ atLeast: 1, value: 1 }]
+};
+details.fields.push(
+  { key: "coinMarked", label: "Mark", kind: "checkbox" },
+  { key: "rested", label: "Rested", kind: "checkbox" },
+  { key: "report", label: "Report", kind: "textarea" }
+);
+details.advancement = {
+  label: "Advance",
+  sides: 6,
+  maximum: 5,
+  ratings: ["coin"],
+  markSuffix: "Marked",
+  reportField: "report",
+  rewardField: "hpMax"
+};
+details.recovery = {
+  label: "Rest",
+  pools: [{ current: "hpCurrent", maximum: "hpMax" }],
+  clear: ["deprived"],
+  partial: {
+    reportField: "report",
+    options: [
+      {
+        label: "Camp",
+        usedField: "rested",
+        clearOne: true,
+        rolls: [{ current: "hpCurrent", sides: 6, bonusDice: ["Fire"] }]
+      }
+    ]
+  }
+};
 files["system.json"] = strToU8(JSON.stringify(s));
 async function run(native) {
   if (native) process.env.DEVILS_TEST_GAME_BIN = binary;
@@ -114,6 +153,68 @@ async function run(native) {
       assert.equal(survivor.characters[0].sheet.trade, "Clerk");
       assert(!survivor.characters[0].link);
       results.push(survivor, await get(other));
+      const initial = {
+        coin: 5,
+        coinMarked: true,
+        hpCurrent: 1,
+        hpMax: 2,
+        deprived: true,
+        knacks: [
+          { title: "First", text: "Gift\r\nline" },
+          { title: "Other", text: "Gift" }
+        ]
+      };
+      const pc = (await post(list, { name: "Spend", sheet: initial }, 201, player)).character;
+      const url = list + "/" + pc.id;
+      const action = (name, body, status = 200) => post(url + "/" + name, body, status, player);
+      const spend = { field: "coin", option: "Meal", expected: 5, requestId: crypto.randomUUID() };
+      const [first, second] = await Promise.all([action("spend", spend), action("spend", spend)]);
+      assert.equal(first.character.sheet.coin, 3);
+      assert.equal(second.character.sheet.coin, 3);
+      const stale = await edit(url, { sheet: { ...pc.sheet, notes: "typing" }, expectedEncounterValues: { coin: 5 } });
+      assert.equal(stale.character.sheet.coin, 3);
+      results.push(
+        first,
+        second,
+        stale,
+        await edit(url, { sheet: { ...pc.sheet, coin: 4 }, expectedEncounterValues: { coin: 5 } }, 409),
+        await action("spend", { ...spend, expected: 3 }, 409),
+        await action("spend", { ...spend, requestId: crypto.randomUUID() }, 409),
+        await action("spend", { ...spend, option: "Attack", requestId: crypto.randomUUID() }, 400)
+      );
+      const marking = { field: "knacks", expected: initial.knacks, marked: [0] };
+      results.push(
+        await action("entry-marks", { ...marking, marked: [0, 1] }, 400),
+        await action("entry-marks", marking),
+        await action("entry-marks", marking, 409)
+      );
+      const rest = {
+        section: "details",
+        option: "rested",
+        bonuses: ["Fire"],
+        condition: "deprived",
+        lastReport: "",
+        requestId: crypto.randomUUID()
+      };
+      results.push(
+        await action("recovery", { ...rest, bonuses: ["Fire", "Fire"] }, 400),
+        await action("recovery", { ...rest, condition: "other" }, 400)
+      );
+      const healed = (await action("recovery", rest)).character.sheet;
+      assert.equal(healed.hpCurrent, 2);
+      assert.equal(healed.deprived, false);
+      assert(healed.rested);
+      assert.match(healed.report, /^Camp\nFire\n.+: [1-6] \+ [1-6] · 1 → 2\n.+$/);
+      assert.deepEqual((await action("recovery", rest)).character.sheet, healed);
+      results.push(await action("recovery", { ...rest, requestId: crypto.randomUUID() }, 409));
+      const advancement = { section: "details", ratings: { coin: 3 }, lastReport: healed.report };
+      results.push(await action("advancement", { ...advancement, lastReport: "stale" }, 409));
+      const raised = (await action("advancement", advancement)).character.sheet;
+      assert.equal(raised.coinMarked, false);
+      const die = Number(/^Coin: ([1-6])/.exec(raised.report)?.[1]);
+      assert(die > 0);
+      assert.equal(raised.coin, die > 3 ? 4 : 3);
+      results.push(await action("advancement", advancement, 409));
       const pool = await post(list, { ...hero, unassigned: true });
       const paired = await post(list + "/" + pool.character.id + "/linked-character", link);
       const race = await Promise.all(
