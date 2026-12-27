@@ -259,6 +259,12 @@ fn check_theme(db: &Connection, theme: &Value, dice: bool) -> Result<()> {
     }))
 }
 fn create(g: &mut Game) -> Result<Output> {
+    Ok(Output::json(
+        201,
+        json!({"room":create_for(g,g.user.id,true)?}),
+    ))
+}
+pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Result<Value> {
     if g.user.role == "player" {
         return Err(reject(403, "A GM or admin account is required."));
     }
@@ -282,7 +288,11 @@ fn create(g: &mut Game) -> Result<Output> {
             format!("{title} is retired and cannot take new rooms."),
         ));
     }
-    let mut spec = api::select(data, &["configuration"]);
+    let mut spec = if allow_configuration {
+        api::select(data, &["configuration"])
+    } else {
+        json!({})
+    };
     spec["id"] = json!(system);
     let config = bridge::invoke(&g.engine.ctx, "roomBase", &spec, false)?;
     if let Some(message) = config["error"].as_str() {
@@ -294,17 +304,14 @@ fn create(g: &mut Game) -> Result<Output> {
         name,
         system,
         theme.as_str().context("Missing theme")?,
-        g.user.id,
+        gm,
         &config,
     )?;
-    Ok(Output::json(
-        201,
-        json!({"room":{
-            "id":room,"name":name,"slug":slug,"system":system,"systemName":title,"theme":theme,"role":"gm","archived":false,
-            "calendarEnabled":false,"mapNotationEnabled":false,"musicEnabled":false,"showOtherRoomCharacters":false,"wikiEnabled":true,
-            "dice3dEnabled":true,"dice3dTheme":"room","rules":effective(g.r.db,room,&rules)?
-        }}),
-    ))
+    Ok(json!({
+        "id":room,"name":name,"slug":slug,"system":system,"systemName":title,"theme":theme,"role":"gm","archived":false,
+        "calendarEnabled":false,"mapNotationEnabled":false,"musicEnabled":false,"showOtherRoomCharacters":false,"wikiEnabled":true,
+        "dice3dEnabled":true,"dice3dTheme":"room","rules":effective(g.r.db,room,&rules)?
+    }))
 }
 pub(super) fn insert(
     db: &Connection,

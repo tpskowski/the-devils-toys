@@ -3,6 +3,7 @@
 pub mod book;
 pub mod calendar;
 pub mod tables;
+pub mod warnings;
 
 use regex::Regex;
 use std::sync::LazyLock;
@@ -54,6 +55,7 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     let tables = || -> Result<Vec<tables::Table>> { Ok(serde_json::from_value(args[0].clone())?) };
     Ok(match op {
         op if op.starts_with("calendar.") => calendar::evaluate(op, args)?,
+        "sheet.warnings" => json!(warnings::evaluate(&args[0], &args[1])),
         "tables.parse" => {
             let exclude: Vec<String> = if args[1].is_null() {
                 Vec::new()

@@ -237,7 +237,9 @@ impl Host {
                     .collect();
                 json!(encoded)
             }
-            _ if op.starts_with("tables.") => devils_rules::evaluate(op, args)?,
+            _ if op.starts_with("tables.") || op == "sheet.warnings" => {
+                devils_rules::evaluate(op, args)?
+            }
             _ if op.starts_with("sql.") => self.store.call(op, args)?,
             _ => return config.paths.io(op, args, bytes),
         };

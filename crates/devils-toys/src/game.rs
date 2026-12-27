@@ -3,6 +3,7 @@
 //! can only read a single room. The real session is never changed to a player.
 mod calendar;
 mod guide;
+mod management;
 mod preview;
 mod rooms;
 mod roster;
@@ -34,6 +35,7 @@ pub fn supports(data: &Value) -> bool {
             path,
             "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
         )
+        || management::supports(path)
         || rooms::supports(method, path)
 }
 pub fn handle(engine: &Engine, registry: &mut Registry, data: &Value) -> Result<Output> {
@@ -93,6 +95,7 @@ impl Game<'_> {
             "/api/rooms/:roomId/invitations" => {
                 Err(reject(403, "Only the room GM can manage invitations."))
             }
+            path if management::supports(path) => management::handle(self),
             _ => rooms::handle(self),
         }
     }

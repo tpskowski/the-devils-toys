@@ -77,3 +77,24 @@ globalThis.roomEggs = () =>
     [eggs.CALENDAR_STRICT_TIME_EGG_ID, eggs.CALENDAR_STRICT_TIME_EGG_MESSAGE],
     [eggs.MAP_NOTATION_ROAD_EGG_ID, eggs.MAP_NOTATION_ROAD_EGG_MESSAGE]
   ]);
+
+import { characterRules, newRoomCharacterRules } from "../../../server/src/character-context.js";
+import { characterRuleContextSchema } from "../../../server/src/system-schema.js";
+import { characterSheetDefaults } from "../../../server/src/sheet-choices.js";
+globalThis.initialCharacter = ({ system, roomId, ruleContext }) => {
+  try {
+    if (ruleContext && !findSystem(system).composition)
+      throw new Error("This system does not offer character rule contexts.");
+    const context =
+      ruleContext === undefined ? newRoomCharacterRules(system, roomId) : characterRuleContextSchema.parse(ruleContext);
+    const rules = characterRules({ id: 0, system, sheet_json: "{}" }, roomId, {}, context);
+    if (rules.missingModules.length)
+      return JSON.stringify({
+        missing: true,
+        error: "Enable this character’s required rules in the target room first."
+      });
+    return JSON.stringify({ sheet: characterSheetDefaults(rules.sheetDefinition), context: rules.context });
+  } catch (error) {
+    return JSON.stringify({ error: error.issues?.[0]?.message ?? error.message });
+  }
+};

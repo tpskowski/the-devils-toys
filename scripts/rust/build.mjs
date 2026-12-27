@@ -64,7 +64,7 @@ const result = await build({
         builder.onResolve({ filter: /.*/ }, ({ path: request, importer }) => {
           if (
             importer.startsWith(path.join(root, "shared", "src") + path.sep) &&
-            ["./table-csv.js", "./table-markdown.js", "./roll-tables.js"].includes(request)
+            ["./table-csv.js", "./table-markdown.js", "./roll-tables.js", "./character-warnings.js"].includes(request)
           ) {
             return { path: path.join(adapter, path.basename(request)) };
           }

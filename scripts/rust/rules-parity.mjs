@@ -151,6 +151,23 @@ try {
   }
   for (const dir of ["fixtures/toybox", "fixtures/plainbox", ...extra]) {
     const definition = JSON.parse(await readFile(path.join(dir, "system.json"), "utf8"));
+    for (const sample of [null, true, false, "", -4, 3.5, "23", "0xff", "  ", 1000, "wrong"]) {
+      const sheet = {};
+      for (const rule of definition.warningRules ?? []) {
+        for (const k of [rule.key, rule.against, rule.capacityField, ...(rule.groups ?? []).flatMap((g) => g.fields)])
+          if (k) sheet[k] = sample;
+        if (rule.listKey)
+          sheet[rule.listKey] = [
+            sample,
+            rule.capacityItem?.name ?? "",
+            ...Object.keys(rule.itemWeights ?? {}).slice(0, 2),
+            " ",
+            "Another",
+            sample
+          ];
+      }
+      await check("sheet.warnings", reference.evaluateCharacterWarnings, definition.warningRules ?? [], sheet);
+    }
     for (const item of definition.sourceDocuments) {
       const markdown = await readFile(path.join(dir, "rules", item.markdownFile), "utf8");
       await compareDocument(markdown, definition.tableCatalog?.exclude ?? []);
