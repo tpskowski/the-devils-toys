@@ -126,12 +126,12 @@ pub struct App {
     pub tx: mpsc::Sender<Task>,
 }
 impl App {
-    pub async fn start(config: Config) -> Result<(Self, Vec<Route>)> {
+    pub async fn start(config: Config) -> Result<(Self, Vec<Route>, std::thread::JoinHandle<()>)> {
         let (tx, mut rx) = mpsc::channel(128);
         let (ready, started) = oneshot::channel();
         let runtime = tokio::runtime::Handle::current();
         let weak = tx.downgrade();
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("application".into())
             .stack_size(16 * 1024 * 1024)
             .spawn(move || {
@@ -197,7 +197,7 @@ impl App {
                 }
             })?;
         let routes = started.await??;
-        Ok((Self { tx }, routes))
+        Ok((Self { tx }, routes, worker))
     }
     pub async fn request(&self, data: Value, file: Option<tempfile::TempPath>) -> Result<Output> {
         let (tx, rx) = oneshot::channel();

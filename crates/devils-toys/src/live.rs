@@ -10,14 +10,45 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-pub enum Frame {
-    Text(String),
+/// The terminal signal must not compete for space with outbound frames.
+/// A full queue means the client has missed updates and must resynchronize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Disconnect {
     Revoked,
+    Lagged,
 }
-pub type Sender = mpsc::Sender<Frame>;
+pub struct Sender {
+    frames: mpsc::Sender<String>,
+    stop: Option<oneshot::Sender<Disconnect>>,
+}
+pub struct Receiver {
+    pub frames: mpsc::Receiver<String>,
+    pub stop: oneshot::Receiver<Disconnect>,
+}
+pub fn channel(capacity: usize) -> (Sender, Receiver) {
+    let (frames, rx) = mpsc::channel(capacity);
+    let (tx, stop) = oneshot::channel();
+    (
+        Sender {
+            frames,
+            stop: Some(tx),
+        },
+        Receiver { frames: rx, stop },
+    )
+}
+impl Sender {
+    fn closed(&self) -> bool {
+        self.stop.as_ref().is_none_or(oneshot::Sender::is_closed)
+    }
+    fn disconnect(&mut self, reason: Disconnect) {
+        if let Some(tx) = self.stop.take() {
+            let _ = tx.send(reason);
+        }
+    }
+}
 #[derive(Clone, Copy, PartialEq)]
 enum State {
     Idle,
@@ -29,13 +60,12 @@ struct Peer {
     user: Account,
     state: State,
     tx: Sender,
-    revoked: bool,
     maintenance_message: Option<String>,
 }
 impl Peer {
     fn send(&mut self, event: &Value) {
-        if !self.revoked && self.tx.try_send(Frame::Text(event.to_string())).is_err() {
-            self.revoke()
+        if !self.tx.closed() && self.tx.frames.try_send(event.to_string()).is_err() {
+            self.tx.disconnect(Disconnect::Lagged);
         }
     }
     fn notify_maintenance(&mut self, state: &devils_contracts::MaintenanceState) {
@@ -46,13 +76,10 @@ impl Peer {
         }));
     }
     fn revoke(&mut self) {
-        if !self.revoked {
-            self.revoked = true;
-            let _ = self.tx.try_send(Frame::Revoked);
-        }
+        self.tx.disconnect(Disconnect::Revoked);
     }
     fn valid(&mut self, db: &Connection) -> Result<bool> {
-        if self.revoked {
+        if self.tx.closed() {
             return Ok(false);
         }
         match lookup(db, &self.session)? {
@@ -92,7 +119,7 @@ impl Hub {
         let mut map = BTreeMap::new();
         for peer in self.clients.values() {
             if let State::Joined(room) = peer.state
-                && !peer.revoked
+                && !peer.tx.closed()
             {
                 map.entry(room).or_insert_with(Vec::new).push(peer.user.id);
             }
@@ -102,7 +129,7 @@ impl Hub {
     fn seated(&self, room: i64, user: i64) -> bool {
         self.clients
             .values()
-            .any(|c| !c.revoked && c.state == State::Joined(room) && c.user.id == user)
+            .any(|c| !c.tx.closed() && c.state == State::Joined(room) && c.user.id == user)
     }
     pub fn connect(
         &mut self,
@@ -119,7 +146,6 @@ impl Hub {
             user,
             state: State::Idle,
             tx,
-            revoked: false,
             maintenance_message: None,
         };
         client.send(&json!(ServerEvent::Ready));
@@ -451,5 +477,50 @@ impl Hub {
             self.presence(db, room, event)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab() -> (Peer, Receiver) {
+        let (tx, events) = channel(1);
+        let peer = Peer {
+            session: "example".into(),
+            user: Account {
+                id: 1,
+                username: "example".into(),
+                is_admin: false,
+                role: devils_contracts::AccountRole::Player,
+            },
+            state: State::Joined(1),
+            tx,
+            maintenance_message: None,
+        };
+        (peer, events)
+    }
+
+    #[test]
+    fn a_full_queue_cannot_swallow_a_disconnect() {
+        let (mut peer, mut events) = tab();
+        peer.send(&json!("queued"));
+        peer.send(&json!("overflow"));
+        assert_eq!(events.stop.try_recv(), Ok(Disconnect::Lagged));
+        assert!(events.frames.try_recv().is_ok());
+        peer.send(&json!("late"));
+        assert!(events.frames.try_recv().is_err());
+    }
+
+    #[test]
+    fn revocation_is_independent_of_backlog() {
+        let (mut peer, mut events) = tab();
+        peer.send(&json!("queued"));
+        peer.revoke();
+        let mut hub = Hub::default();
+        hub.clients.insert(Uuid::new_v4(), peer);
+        assert_eq!(events.stop.try_recv(), Ok(Disconnect::Revoked));
+        assert!(hub.online().is_empty());
+        assert!(!hub.seated(1, 1));
     }
 }

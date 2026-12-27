@@ -114,11 +114,20 @@ fn serve(mode: Mode, opts: Serve) -> Result<()> {
         physics::selected()?;
     }
     let config = Config::load(mode, opts.data_dir, opts.port, opts.host)?;
-    tokio::runtime::Builder::new_multi_thread()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .thread_stack_size(8 * 1024 * 1024)
         .enable_all()
-        .build()?
-        .block_on(web::run(config))
+        .build()?;
+    let (app, routes, worker) = runtime.block_on(app::App::start(config.clone()))?;
+    let result = runtime.block_on(web::run(config, app, routes));
+    // Dropping the runtime closes outstanding socket tasks and their
+    // application senders. Allow an in-flight synchronous transaction to
+    // finish and close the SQLite connection before reporting a clean stop.
+    drop(runtime);
+    worker
+        .join()
+        .map_err(|_| anyhow::anyhow!("Application worker failed"))?;
+    result
 }
 fn main() -> Result<()> {
     match Options::parse().command {

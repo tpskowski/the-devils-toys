@@ -9,6 +9,8 @@ Use this build with a new data directory or an offline copy. Keep your original 
 3. Open a terminal in the extracted directory. Start the game on loopback, visit [the tabletop](http://127.0.0.1:4000/), and make the initial administrator account before opening access to others. Install a system under **Systems**, then create a room. The server needs no Node installation or separate SQLite program.
 4. The optional editor uses the same data and account sessions. Start it in a second terminal and use [The Devil’s Tables](http://127.0.0.1:4100/) on the same hostname. Only run one game process and one editor against a directory. Stop each with Ctrl+C and wait for it to exit.
 
+During shutdown the host gives current HTTP transfers up to five seconds to finish. Larger transfers may need to be retried. The server waits for its database worker to exit. Always wait for the process to stop before copying its files.
+
 On Linux and macOS, use the same path in both terminals.
 
 ```sh

@@ -6,7 +6,7 @@ use crate::{
     cli_keys::{self, Access, Grant},
     config::{Config, Mode},
     files::asset,
-    live::Frame,
+    live::{self, Disconnect},
 };
 use anyhow::Result;
 use axum::{
@@ -49,8 +49,7 @@ struct Server {
     thumbnails: Arc<crate::thumbnails::Service>,
     tables: Arc<Mutex<Option<(Instant, bool)>>>,
 }
-pub async fn run(config: Config) -> Result<()> {
-    let (app, routes) = App::start(config.clone()).await?;
+pub async fn run(config: Config, app: App, routes: Vec<Route>) -> Result<()> {
     let server = Server {
         config: config.clone(),
         app,
@@ -90,9 +89,26 @@ pub async fn run(config: Config) -> Result<()> {
     let listener = listener.tap_io(|stream| {
         let _ = stream.set_nodelay(true);
     });
-    axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    // Stop accepting requests immediately. A paused upload or download must
+    // not block a service stop indefinitely. Allow short requests to finish
+    // before the caller drops the network runtime and joins the DB worker.
+    let (stopping, drain) = oneshot::channel();
+    let serve = axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            shutdown().await;
+            let _ = stopping.send(());
+        })
+        .into_future();
+    tokio::pin!(serve);
+    tokio::select! {
+        result = &mut serve => result?,
+        Ok(()) = drain => {
+            match tokio::time::timeout(Duration::from_secs(5), serve).await {
+                Ok(result) => result?,
+                Err(_) => config.log("warn", "Closing outstanding connections during shutdown", json!({})),
+            }
+        }
+    }
     Ok(())
 }
 async fn shutdown() {
@@ -723,6 +739,26 @@ async fn serve_file(
     response(output, Body::from_stream(stream))
 }
 
+/// Kept from successful enqueue through upgrade and socket lifetime. Even a
+/// cancelled handshake or full application mailbox must release the seat.
+struct Subscription {
+    app: App,
+    id: Uuid,
+}
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        if let Err(mpsc::error::TrySendError::Full(task)) =
+            self.app.tx.try_send(Task::Close(self.id))
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            let tx = self.app.tx.clone();
+            runtime.spawn(async move {
+                let _ = tx.send(task).await;
+            });
+        }
+    }
+}
+
 async fn upgrade(
     State(server): State<Server>,
     headers: HeaderMap,
@@ -731,7 +767,7 @@ async fn upgrade(
     let Some(session) = auth::session(&headers) else {
         return error(401, "Sign in required.");
     };
-    let (sender, receive) = mpsc::channel(128);
+    let (sender, receive) = live::channel(128);
     let (tx, rx) = oneshot::channel();
     let id = Uuid::new_v4();
     let app = server.app;
@@ -740,49 +776,102 @@ async fn upgrade(
         .send(Task::Connect(id, session, sender, tx))
         .await
         .is_err()
-        || !matches!(rx.await, Ok(Ok(true)))
     {
         return error(401, "Sign in required.");
     }
-    let events = app.tx.clone();
+    let subscription = Subscription { app, id };
+    if !matches!(rx.await, Ok(Ok(true))) {
+        return error(401, "Sign in required.");
+    }
     ws.max_message_size(64 * 1024)
-        .on_failed_upgrade(move |_| {
-            let _ = events.try_send(Task::Close(id));
-        })
-        .on_upgrade(move |ws| socket(ws, app, receive, id))
+        .on_upgrade(move |ws| socket(ws, subscription, receive))
 }
-async fn socket(mut ws: WebSocket, app: App, mut events: mpsc::Receiver<Frame>, id: Uuid) {
+
+async fn socket(mut ws: WebSocket, subscription: Subscription, events: live::Receiver) {
+    // An upgrade owns a seat until it disconnects, even if a write stalls.
+    // Give revocation priority over queued messages and a blocked socket.
+    let (code, reason) = tokio::select! {
+        biased;
+        reason = events.stop => match reason {
+            Ok(Disconnect::Revoked) => (4001, "Session revoked"),
+            Ok(Disconnect::Lagged) => (1013, "Reconnect to refresh the room"),
+            Err(_) => (1001, "Server stopping"),
+        },
+        _ = exchange(&mut ws, &subscription, events.frames) => return,
+    };
+    drop(subscription);
+    let close = Message::Close(Some(CloseFrame {
+        code,
+        reason: reason.into(),
+    }));
+    let _ = tokio::time::timeout(Duration::from_secs(1), ws.send(close)).await;
+}
+async fn exchange(
+    ws: &mut WebSocket,
+    subscription: &Subscription,
+    mut events: mpsc::Receiver<String>,
+) {
+    let app = &subscription.app;
+    let id = subscription.id;
     let period = Duration::from_secs(25);
     let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
     let mut waiting = false;
     loop {
-        tokio::select! {
-           _=heartbeat.tick()=>{
-              if waiting||ws.send(Message::Ping(Bytes::new())).await.is_err(){break}
-              waiting=true;
-              if app.tx.send(Task::Check(id)).await.is_err(){break}
-           },
-           frame=events.recv()=>match frame{
-              Some(Frame::Text(text))=>if ws.send(Message::Text(text.into())).await.is_err(){break},
-              _=>{let _=ws.send(Message::Close(Some(CloseFrame{code:4001,reason:"Session revoked".into()}))).await;break}
-           },
-           message=ws.recv()=>{
-              let data=match message{
-                 Some(Ok(Message::Text(text)))=>serde_json::from_str(text.as_str()),
-                 Some(Ok(Message::Binary(bytes)))=>serde_json::from_slice(&bytes),
-                 Some(Ok(Message::Pong(_)))=>{waiting=false;continue},
-                 Some(Ok(Message::Ping(_)))=>continue,
-                 _=>break
-              };
-              if let Ok(value)=data && app.tx.send(Task::Message(id,value)).await.is_err(){break}
-           }
+        let outgoing = tokio::select! {
+            _ = heartbeat.tick() => {
+                if waiting || app.tx.send(Task::Check(id)).await.is_err() {
+                    break;
+                }
+                waiting = true;
+                Message::Ping(Bytes::new())
+            },
+            frame = events.recv() => {
+                let Some(text) = frame else { break };
+                Message::Text(text.into())
+            },
+            message = ws.recv() => {
+                let data = match message {
+                    Some(Ok(Message::Text(text))) => serde_json::from_str(text.as_str()),
+                    Some(Ok(Message::Binary(bytes))) => serde_json::from_slice(&bytes),
+                    Some(Ok(Message::Pong(_))) => {
+                        waiting = false;
+                        continue;
+                    },
+                    Some(Ok(Message::Ping(_))) => continue,
+                    _ => break,
+                };
+                if let Ok(value) = data && app.tx.send(Task::Message(id, value)).await.is_err() {
+                    break;
+                }
+                continue;
+            }
+        };
+        if !matches!(
+            tokio::time::timeout(period, ws.send(outgoing)).await,
+            Ok(Ok(()))
+        ) {
+            break;
         }
     }
-    let _ = app.tx.send(Task::Close(id)).await;
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn cancelled_socket_releases_an_occupied_mailbox() {
+        let (tx, mut rx) = mpsc::channel(1);
+        let id = Uuid::new_v4();
+        tx.try_send(Task::Check(id)).unwrap();
+        drop(Subscription {
+            app: App { tx },
+            id,
+        });
+        assert!(matches!(rx.recv().await, Some(Task::Check(_))));
+        assert!(
+            matches!(tokio::time::timeout(Duration::from_secs(1),rx.recv()).await,Ok(Some(Task::Close(uid))) if uid==id)
+        );
+    }
     #[test]
     fn single_ranges() {
         assert_eq!(range("bytes=-4", 9), Some((5, 8)));
