@@ -38,19 +38,45 @@ struct Stamp {
     #[cfg(unix)]
     inode: u64,
 }
+fn file_stamp(path: &std::path::Path) -> Result<Stamp> {
+    let meta = path.symlink_metadata()?;
+    ensure!(meta.is_file(), "Expected a regular file");
+    Ok(Stamp {
+        modified: meta.modified()?,
+        size: meta.len(),
+        #[cfg(unix)]
+        inode: std::os::unix::fs::MetadataExt::ino(&meta),
+    })
+}
 fn stamp(paths: &Paths, name: &str) -> Result<(PathBuf, Stamp)> {
     let path = paths.data(name)?;
-    let meta = path.metadata()?;
-    ensure!(meta.is_file(), "Expected a regular file");
-    Ok((
-        path,
-        Stamp {
-            modified: meta.modified()?,
-            size: meta.len(),
-            #[cfg(unix)]
-            inode: std::os::unix::fs::MetadataExt::ino(&meta),
-        },
-    ))
+    let meta = file_stamp(&path)?;
+    Ok((path, meta))
+}
+/// The names were checked by Paths::data at load time. Re-check every
+/// ancestor for symlinks once per directory on each refresh, and every
+/// leaf for replacement (including same-second, same-size changes).
+fn unchanged(paths: &Paths, files: &[(String, Stamp)]) -> bool {
+    let mut checked = None;
+    let mut directory = PathBuf::new();
+    for (path, old) in files {
+        let Some((parent, name)) = path.rsplit_once('/') else {
+            return false;
+        };
+        if checked != Some(parent) {
+            let Ok(base) = paths.data(parent) else {
+                return false;
+            };
+            directory = base;
+            checked = Some(parent);
+        }
+        directory.push(name);
+        if !file_stamp(&directory).is_ok_and(|now| now == *old) {
+            return false;
+        }
+        directory.pop();
+    }
+    true
 }
 impl Registry {
     // Only after systems() refreshed the registry on this actor turn.
@@ -97,11 +123,7 @@ impl Registry {
             let slot = self.installed.iter().position(|v| v.id == id);
             if let Some(pos) = slot {
                 let last = &mut self.installed[pos];
-                if last.signature == sig
-                    && last.files.iter().all(|(path, old)| {
-                        stamp(&r.config.paths, path).is_ok_and(|(_, current)| current == *old)
-                    })
-                {
+                if last.signature == sig && unchanged(&r.config.paths, &last.files) {
                     last.retired = retired;
                     live.insert(id);
                     continue;
@@ -204,12 +226,7 @@ impl Registry {
             }
             tables.extend(source);
         }
-        ensure!(
-            files
-                .iter()
-                .all(|(path, old)| stamp(paths, path).is_ok_and(|(_, current)| current == *old)),
-            "System changed while reading"
-        );
+        ensure!(unchanged(paths, &files), "System changed while reading");
         Ok(System {
             id: id.into(),
             retired,
@@ -269,4 +286,37 @@ fn system_status(d: &Value, traits: &Value) -> Value {
         item["traits"] = traits.clone();
     }
     item
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn check_parent_and_leaf_when_refreshing_a_system() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let paths = Paths::new(tmp.path())?;
+        let book = paths.data("systems/example/tables")?;
+        fs::create_dir_all(&book)?;
+        let mut files = Vec::new();
+        for file in ["one.json", "two.json"] {
+            let name = format!("systems/example/tables/{file}");
+            fs::write(book.join(file), b"[]")?;
+            files.push((name.clone(), stamp(&paths, &name)?.1));
+        }
+        assert!(unchanged(&paths, &files));
+        let renamed = book.with_file_name("changed");
+        fs::rename(&book, &renamed)?;
+        symlink(&renamed, &book)?;
+        assert!(!unchanged(&paths, &files));
+        fs::remove_file(&book)?;
+        fs::rename(renamed, &book)?;
+        assert!(unchanged(&paths, &files));
+        let second = book.join("two.json");
+        fs::rename(&second, book.join("old"))?;
+        symlink("old", &second)?;
+        assert!(!unchanged(&paths, &files));
+        Ok(())
+    }
 }

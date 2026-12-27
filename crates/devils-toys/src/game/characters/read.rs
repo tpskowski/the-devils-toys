@@ -165,11 +165,11 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
         [room],
     )?;
     let mut out = api::select(d, &["dccAdvancement", "partyLabel"]);
+    // The room definition was just resolved by World::new. Use the
+    // same revision for the catalogue and for the sheet projection.
     let sys = g
-        .systems()?
-        .iter()
-        .find(|s| s.id == d["id"])
-        .context("Missing registered system")?;
+        .registry
+        .registered(d["id"].as_str().context("Missing system")?)?;
     out["dccFunnel"] = json!(!funnel::available(world, sys, gm).is_empty());
     let vices = vices(sys);
     if let Some(c) = world.core_creation() {

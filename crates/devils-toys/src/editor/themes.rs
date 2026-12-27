@@ -41,7 +41,7 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
                 palettes.push(item);
             }
             if r.resource() == "/api/themes" {
-                return Ok(Output::ok(json!(palettes)));
+                return Output::serialized(&palettes);
             }
             let initialized: bool =
                 r.db.query_row("SELECT EXISTS(SELECT 1 FROM accounts)", [], |row| {
@@ -50,15 +50,26 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
             let systems = registry.systems(r)?;
             let mut offered = systems.iter().filter(|s| !s.retired).collect::<Vec<_>>();
             offered.sort_by_key(|s| &s.id);
-            let mut response = json!({
-                "initialized":initialized,"systems":offered.into_iter().map(|s|&s.status).collect::<Vec<_>>(),
-                "roomSystems":systems.iter().map(|s|&s.status).collect::<Vec<_>>(),
-                "themes":ids,"installedThemes":palettes
-            });
-            if r.config.mode == crate::config::Mode::Game {
-                response["cli"] = json!({"version":1,"auth":["key"]});
+            #[derive(serde::Serialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Status<'a> {
+                initialized: bool,
+                systems: Vec<&'a Value>,
+                room_systems: Vec<&'a Value>,
+                themes: Vec<String>,
+                installed_themes: Vec<Value>,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                cli: Option<Value>,
             }
-            Ok(Output::ok(response))
+            Output::serialized(&Status {
+                initialized,
+                systems: offered.into_iter().map(|s| &s.status).collect(),
+                room_systems: systems.iter().map(|s| &s.status).collect(),
+                themes: ids,
+                installed_themes: palettes,
+                cli: (r.config.mode == crate::config::Mode::Game)
+                    .then(|| json!({"version":1,"auth":["key"]})),
+            })
         }
         "/api/theme-assets/:hash" => {
             let user = r.account()?;

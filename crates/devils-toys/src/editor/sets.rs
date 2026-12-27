@@ -53,6 +53,49 @@ struct Entry {
     file: String,
     name: String,
 }
+// These bytes cannot change over the lifetime of an executable. Keep
+// vocabulary validation request-local since the operator can rename tags.
+struct RepositorySet {
+    id: String,
+    name: String,
+    tables: Vec<Table>,
+}
+fn repository() -> Result<&'static [RepositorySet]> {
+    static CONTENT: std::sync::LazyLock<Result<Vec<RepositorySet>>> =
+        std::sync::LazyLock::new(|| {
+            let registry: Repository = serde_json::from_slice(
+                asset("raw/tables/repository-sets.json").context("Missing repository registry")?,
+            )?;
+            anyhow::ensure!(registry.format_version == 1, "Invalid repository registry");
+            let mut ids = HashSet::new();
+            registry
+                .sets
+                .into_iter()
+                .map(|entry| {
+                    let id = format!("repository:{}", entry.id);
+                    anyhow::ensure!(
+                        api::slug(&entry.id)
+                            && ids.insert(entry.id)
+                            && !entry.name.trim().is_empty()
+                            && entry.file.strip_suffix(".json").is_some_and(api::slug),
+                        "Invalid repository entry"
+                    );
+                    let tables = stored_tables(
+                        asset(&format!("raw/tables/{}", entry.file))
+                            .context("Missing repository tables")?,
+                    )?;
+                    Ok(RepositorySet {
+                        id,
+                        name: entry.name,
+                        tables,
+                    })
+                })
+                .collect()
+        });
+    CONTENT
+        .as_deref()
+        .map_err(|error| anyhow::anyhow!("{error}"))
+}
 pub(crate) struct Set<T = Table> {
     pub id: String,
     pub name: String,
@@ -143,27 +186,12 @@ impl Editor<'_> {
         let select = |id: &str| wanted.is_none_or(|s| s == id);
         let mut sets = Vec::new();
         if wanted.is_none_or(|s| s.starts_with("repository:")) {
-            let registry: Repository = serde_json::from_slice(
-                asset("raw/tables/repository-sets.json").context("Missing repository registry")?,
-            )?;
-            anyhow::ensure!(registry.format_version == 1, "Invalid repository registry");
-            let mut ids = HashSet::new();
-            for entry in registry.sets {
-                let id = format!("repository:{}", entry.id);
-                anyhow::ensure!(
-                    api::slug(&entry.id)
-                        && ids.insert(entry.id)
-                        && !entry.name.trim().is_empty()
-                        && entry.file.strip_suffix(".json").is_some_and(api::slug),
-                    "Invalid repository entry"
-                );
-                if !select(&id) {
+            for entry in repository()? {
+                if !select(&entry.id) {
                     continue;
                 }
-                let mut tables = stored_tables(
-                    asset(&format!("raw/tables/{}", entry.file))
-                        .context("Missing repository tables")?,
-                )?;
+                let id = entry.id.clone();
+                let mut tables = entry.tables.clone();
                 for t in &mut tables {
                     anyhow::ensure!(
                         t.tags.iter().all(|s| self.vocab.has(s)),
@@ -174,7 +202,7 @@ impl Editor<'_> {
                 let tags = self.vocab.known(table_tags(&tables));
                 sets.push(Set {
                     id,
-                    name: entry.name,
+                    name: entry.name.clone(),
                     tags,
                     usage_count: tables.len(),
                     tables,
@@ -197,6 +225,37 @@ impl Editor<'_> {
             );
         }
         Ok(sets)
+    }
+    pub(super) fn tag_counts(
+        &mut self,
+    ) -> Result<std::collections::HashMap<String, devils_contracts::TableTagUsage>> {
+        use devils_contracts::TableTagUsage;
+        fn count<T>(
+            counts: &mut std::collections::HashMap<String, TableTagUsage>,
+            set: Set<T>,
+            tags: impl Fn(T) -> Vec<String>,
+        ) {
+            for tag in set.tags {
+                counts
+                    .entry(tag)
+                    .or_insert(TableTagUsage { sets: 0, tables: 0 })
+                    .sets += 1;
+            }
+            for tag in set.tables.into_iter().take(set.usage_count).flat_map(tags) {
+                counts
+                    .entry(tag)
+                    .or_insert(TableTagUsage { sets: 0, tables: 0 })
+                    .tables += 1;
+            }
+        }
+        let mut counts = std::collections::HashMap::new();
+        for set in self.installed(None, true, |_, tags| tags)? {
+            count(&mut counts, set, std::convert::identity);
+        }
+        for set in self.local_sets(None)? {
+            count(&mut counts, set, |t| t.tags);
+        }
+        Ok(counts)
     }
     pub(super) fn sets(&mut self, wanted: Option<&str>, usage: bool) -> Result<Vec<Set>> {
         let mut sets = self.installed(wanted, usage, |t, tags| Table { tags, ..t.clone() })?;

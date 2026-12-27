@@ -63,31 +63,24 @@ fn replace(tags: &[String], from: &str, into: Option<&str>) -> Vec<String> {
 }
 impl Editor<'_> {
     pub(super) fn usage(&mut self) -> Result<Output> {
-        let sets = self.sets(None, true)?;
-        let tags = self
-            .vocab
-            .0
-            .iter()
-            .map(|tag| {
-                let set_count = sets
-                    .iter()
-                    .filter(|set| set.tags.contains(&tag.slug))
-                    .count();
-                let table_count = sets
-                    .iter()
-                    .flat_map(|set| set.tables.iter().take(set.usage_count))
-                    .filter(|t| t.tags.contains(&tag.slug))
-                    .count();
-                TagWithUsage {
+        let mut counts = self.tag_counts()?;
+        #[derive(serde::Serialize)]
+        struct Tags {
+            tags: Vec<TagWithUsage>,
+        }
+        Output::serialized(&Tags {
+            tags: self
+                .vocab
+                .0
+                .iter()
+                .map(|tag| TagWithUsage {
                     definition: tag.clone(),
-                    usage: TableTagUsage {
-                        sets: set_count,
-                        tables: table_count,
-                    },
-                }
-            })
-            .collect::<Vec<_>>();
-        Ok(Output::ok(json!({"tags":tags})))
+                    usage: counts
+                        .remove(&tag.slug)
+                        .unwrap_or(TableTagUsage { sets: 0, tables: 0 }),
+                })
+                .collect(),
+        })
     }
     pub(super) fn add_tag(&self) -> Result<Output> {
         self.edit()?;
