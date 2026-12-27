@@ -1,0 +1,75 @@
+.cli-keys {
+  max-width: 620px;
+  padding: clamp(20px, 6vw, 60px) 20px;
+  margin: auto;
+  line-height: 1.55;
+  --surface: #211f1b;
+  --line: #46443e;
+}
+.cli-keys > a {
+  color: inherit;
+  font-size: 14px;
+}
+.cli-keys .eyebrow {
+  margin-top: 42px;
+}
+.cli-keys h1 {
+  font:
+    600 32px Unbounded,
+    sans-serif;
+  margin: 10px 0;
+}
+.cli-keys h2 {
+  font-size: 18px;
+  margin-top: 40px;
+}
+.cli-keys p:not(.form-error),
+.cli-keys small {
+  color: #bdb9ad;
+}
+.cli-keys .stack-form {
+  display: grid;
+  gap: 16px;
+  margin: 26px 0;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.cli-keys label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.cli-keys select,
+.cli-keys input {
+  font:
+    14px Inter,
+    sans-serif;
+  color: inherit;
+  background: var(--surface);
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  height: 44px;
+  padding: 0 12px;
+}
+.cli-keys option {
+  background: var(--surface);
+  color: inherit;
+}
+.cli-keys article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.cli-keys article div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.cli-keys small {
+  display: block;
+  margin-top: 4px;
+}

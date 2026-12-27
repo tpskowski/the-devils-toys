@@ -96,6 +96,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import type { AuthedRequest } from "./auth.js";
 import { authMiddleware, requireAuth, roomRole } from "./auth.js";
+import { cliAuthentication, cliKeysRouter } from "./cli-keys.js";
 import { playerPreviewMiddleware } from "./player-preview.js";
 import { playerPreview } from "./preview-context.js";
 import { roomMembers } from "./realtime.js";
@@ -219,11 +220,14 @@ import {
 loadInstalledSystems();
 
 const app = express();
+app.locals.cli = { version: 1, auth: ["key"] };
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(authMiddleware);
+app.use("/api", cliAuthentication);
 app.use(playerPreviewMiddleware);
+app.use("/api", cliKeysRouter);
 app.use("/api", invitationRouter);
 app.use("/api", characterRouter);
 app.use("/api", characterLinkRouter);
