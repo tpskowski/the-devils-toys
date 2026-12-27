@@ -2906,7 +2906,8 @@ input.combat-tracker-position {
 .rules-reading .markdown-table-scroll td {
   min-width: 0;
   white-space: normal;
-  overflow-wrap: anywhere;
+  /* Size columns to whole words like D66 and let the table wrapper scroll. */
+  overflow-wrap: normal;
 }
 .markdown th,
 .markdown td {
