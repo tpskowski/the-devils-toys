@@ -5,6 +5,7 @@ mod auth;
 mod author;
 mod bridge;
 mod config;
+mod contract;
 mod download;
 mod editor;
 mod exports;
@@ -117,7 +118,7 @@ fn main() -> Result<()> {
             for line in std::io::stdin().lock().lines() {
                 let (op, args): (String, serde_json::Value) = serde_json::from_str(&line?)?;
                 let response = if let Some(contract) = op.strip_prefix("input.") {
-                    game::input::contract::parse(contract, &args[0], args[1].as_u64())
+                    contract::parse(contract, &args[0], args[1].as_u64())
                         .map_err(anyhow::Error::msg)
                 } else {
                     devils_rules::evaluate(&op, &args)

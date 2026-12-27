@@ -34,7 +34,7 @@ fn missing_encounter() -> anyhow::Error {
     missing("Encounter not found.")
 }
 fn parse(g: &Game, kind: &str, size: Option<u64>, message: &str) -> Result<Value> {
-    input::contract::parse(kind, g.body(), size).map_err(|_| bad(message))
+    crate::contract::parse(kind, g.body(), size).map_err(|_| bad(message))
 }
 struct ContextRoom {
     world: World,

@@ -229,7 +229,7 @@ impl Package {
         };
         let raw: Value = serde_json::from_str(read("theme.json", 65536)?)?;
         used.insert("theme.json".to_owned());
-        let m = registry.validate("checkManifest", &raw)?;
+        let m = crate::contract::definition("theme", &raw)?;
         check_api(&m)?;
         let mut base = api::select(&m, &["id", "name", "room", "dice"]);
         let texture = base

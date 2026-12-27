@@ -65,7 +65,27 @@ function check(test: unknown, message = "Unknown input schema option"): asserts 
 // Keep size-dependent fields symbolic until a system has been selected.
 const deck = Number.MAX_SAFE_INTEGER;
 export function compileContracts() {
+  return compileShapes(contracts(deck));
+}
+
+export function compileShapes(
+  schemas: Record<string, z.ZodTypeAny>,
+  catalog?: { definitions: unknown[]; effects: Map<z.ZodTypeAny, string> }
+) {
+  const ids = new Map<z.ZodTypeAny, number>();
   function visit(schema: z.ZodTypeAny): unknown {
+    if (catalog && schema instanceof z.ZodObject) {
+      if (!ids.has(schema)) {
+        const index = catalog.definitions.length;
+        ids.set(schema, index);
+        catalog.definitions.push(null);
+        catalog.definitions[index] = describe(schema);
+      }
+      return { type: "Ref", index: ids.get(schema) };
+    }
+    return describe(schema);
+  }
+  function describe(schema: z.ZodTypeAny): unknown {
     const d = schema._def;
     check(!d.coerce);
     const type = d.typeName.replace(/^Zod/, "");
@@ -91,14 +111,22 @@ export function compileContracts() {
         return { type, key: d.discriminator, options: Array.from(d.optionsMap, ([k, v]: any) => [k, visit(v)]) };
       case "Record":
         return { type, key: visit(d.keyType), value: visit(d.valueType) };
+      case "Tuple":
+        check(!d.rest);
+        return { type, items: d.items.map(visit) };
       case "Effects":
+        if (catalog) {
+          const rule = catalog.effects.get(schema);
+          check(rule, "Unmapped system or theme refinement");
+          return { type: "Semantic", rule, inner: visit(d.schema) };
+        }
         check(
           d.effect.type === "refinement" && d.description?.startsWith("native:"),
           "Name each refinement implemented in Rust"
         );
         return { type, name: d.description.slice(7), inner: visit(d.schema) };
       case "Array":
-        check(!d.minLength?.message && !d.maxLength?.message && !d.exactLength?.message);
+        check(catalog || (!d.minLength?.message && !d.maxLength?.message && !d.exactLength?.message));
         return {
           type,
           inner: visit(d.type),
@@ -119,7 +147,7 @@ export function compileContracts() {
         return {
           type,
           checks: d.checks.map((c: Record<string, any>) => {
-            check(!c.message);
+            check(catalog || !c.message);
             switch (c.kind) {
               case "min":
               case "max":
@@ -127,13 +155,16 @@ export function compileContracts() {
               case "int":
               case "trim":
               case "finite":
+              case "url":
               case "uuid":
-                return c;
+                return { kind: c.kind, value: c.value, inclusive: c.inclusive };
               case "regex":
                 check(["", "i"].includes(c.regex.flags));
                 return {
                   kind: "regex",
-                  pattern: (c.regex.ignoreCase ? "(?i)" : "") + c.regex.source.replaceAll("\\d", "[0-9]")
+                  pattern:
+                    (c.regex.ignoreCase ? "(?i)" : "") +
+                    c.regex.source.replaceAll("\\d", "[0-9]").replaceAll("\\/", "/")
                 };
               default:
                 throw Error("Unmapped validation check " + c.kind);
@@ -144,5 +175,5 @@ export function compileContracts() {
         throw Error("Unmapped validation schema " + type);
     }
   }
-  return Object.fromEntries(Object.entries(contracts(deck)).map(([k, v]) => [k, visit(v)]));
+  return Object.fromEntries(Object.entries(schemas).map(([k, v]) => [k, visit(v)]));
 }

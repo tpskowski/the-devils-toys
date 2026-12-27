@@ -141,11 +141,7 @@ impl Service {
             "Invalid theme upload. The ZIP limit is 8 MiB."
         );
         let listing = if let Some(value) = body.get("entry").filter(|v| !v.is_null()) {
-            let raw = value.clone();
-            let listing = tokio::task::spawn_blocking(move || {
-                Registry::default().validate("checkListing", &raw)
-            })
-            .await??;
+            let listing = crate::contract::definition("listing", value)?;
             bundle::check_api(&listing)?;
             Some(listing)
         } else {
@@ -197,7 +193,7 @@ impl Service {
                 .unwrap_or_else(|| std::slice::from_ref(&input));
             for item in items {
                 if item["url"].as_str().is_some_and(|s| !s.is_empty()) {
-                    listings.push(validator.validate("checkListing", item)?);
+                    listings.push(crate::contract::definition("listing", item)?);
                 } else {
                     themes.push(bundle::palette(item)?);
                 }

@@ -7,8 +7,11 @@ use std::{collections::HashMap, sync::LazyLock};
 
 fn markdown(data: &mut Content) -> Result<String> {
     let enabled = if data.system["composition"].is_object() {
-        let composition = data.system["composition"].clone();
-        Some(api::strings(&data.check("contentModules", &composition)?))
+        let composition = &data.system["composition"];
+        devils_rules::composition::validate(composition, &Value::Null)?;
+        let state =
+            devils_rules::composition::resolve(composition, &Value::Null, &Value::Null, false)?;
+        Some(api::strings(&state["contentModuleIds"]))
     } else {
         None
     };

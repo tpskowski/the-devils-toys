@@ -1,0 +1,310 @@
+// Validate whole documents, including malformed copies of inert installed
+// content. Print only counts and case numbers, even on a private fixture.
+import { gameSystemSchema } from "../../server/src/system-schema.ts";
+import { listingSchema, manifestSchema } from "../../server/src/theme-manifest.ts";
+import { diceGeometry } from "../../shared/src/dice-3d.ts";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import assert from "node:assert/strict";
+const [file, ...roots] = process.argv.slice(2);
+const bin = spawn(path.resolve(file), ["rules"], { stdio: ["pipe", "pipe", "inherit"] });
+const close = once(bin, "close");
+const lines = createInterface({ input: bin.stdout })[Symbol.asyncIterator]();
+let count = 0,
+  valid = 0,
+  negative = 0;
+async function compare(type, raw, want) {
+  const schema = { system: gameSystemSchema, theme: manifestSchema, listing: listingSchema }[type];
+  const parsed = schema.safeParse(raw);
+  const label = type + " case " + ++count;
+  if (want !== undefined) assert.equal(parsed.success, want, "Check test setup for " + label);
+  bin.stdin.write(JSON.stringify(["input." + type, [raw]]) + "\n");
+  const line = await lines.next();
+  assert(!line.done, "Native process exited at " + label);
+  const reply = JSON.parse(line.value);
+  assert.equal(Object.hasOwn(reply, "value"), parsed.success, "Different acceptance in " + label);
+  if (parsed.success) {
+    assert(JSON.stringify(parsed.data) === JSON.stringify(reply.value), "Different normalization in " + label);
+    valid++;
+  } else {
+    negative++;
+    const location = parsed.error.issues[0].path.join(".");
+    assert(!location || reply.error.startsWith(location + ":"), "Different first error path in " + label);
+  }
+}
+async function vary(schema, seed, mutations) {
+  for (const change of mutations) {
+    const copy = structuredClone(seed);
+    change(copy);
+    await compare(schema, copy, false);
+  }
+}
+async function generic(schema, seed) {
+  await compare(schema, seed, true);
+  for (const field of Object.keys(seed)) {
+    const copy = { ...seed, [field]: null };
+    await compare(schema, copy);
+    delete copy[field];
+    await compare(schema, copy);
+  }
+  for (const raw of [null, [], true, "", {}, { ...seed, unrecognized: 0 }]) await compare(schema, raw);
+}
+const first = (v) => Object.values(v)[0];
+async function checkDcc(seed) {
+  const mutations = [
+    (d) => {
+      d.xp[1] = d.xp[0];
+    },
+    (d) => {
+      d.creation.abilityOrder[1] = d.creation.abilityOrder[0];
+    },
+    (d) => {
+      d.creation.changeCoins = ["missing"];
+    },
+    (d) => {
+      delete d.creation.fumbleDice["0"];
+    },
+    (d) => {
+      d.creation.alignmentDescriptions = {};
+    },
+    (d) => {
+      d.creation.ancestries = {};
+    },
+    (d) => {
+      d.creation.languageTables = {};
+    },
+    (d) => {
+      d.creation.tongues = {};
+    },
+    (d) => {
+      first(d.classes).rows.pop();
+    },
+    (d) => {
+      first(d.classes).promotion.ancestry = "none";
+    },
+    (d) => {
+      first(d.classes).titles = {};
+    },
+    (d) => {
+      first(d.classes).rows[0].spellCapacity = 1;
+      delete first(d.classes).rows[0].maxSpellLevel;
+    },
+    (d) => {
+      first(first(d.skills)).pop();
+    },
+    (d) => {
+      d.languages = { test: { x: 10 } };
+    }
+  ];
+  const { play, combat } = seed.dccAdvancement;
+  if (combat)
+    mutations.push(
+      (d) => {
+        d.combat.dice[1] = d.combat.dice[0];
+      },
+      (d) => {
+        d.combat.dice[0] = 2;
+      },
+      (d) => {
+        d.combat.baseDie = 1;
+      },
+      (d) => {
+        d.combat.fumbleTable = "missing";
+      },
+      (d) => {
+        d.creation.baseCombat.criticalTable = "missing";
+      },
+      (d) => {
+        first(d.combat.tables)[0].min = 1;
+      },
+      (d) => {
+        d.combat.mightyDeeds = [{ name: "Invalid", effects: ["x"], contextStart: [1] }];
+      }
+    );
+  if (combat?.twoWeaponFighting)
+    mutations.push((d) => {
+      d.combat.twoWeaponFighting.bands[0].minAgility = 2;
+    });
+  if (play)
+    mutations.push(
+      (d) => {
+        d.play.checks.base = 2;
+      },
+      (d) => {
+        d.play.checks.skillClasses = ["missing"];
+      },
+      (d) => {
+        d.play.spells.borrowedFumble = ["x"];
+      },
+      (d) => {
+        d.play.spells.actions = { 1: [{ label: "x", steps: [{ op: "roll" }] }] };
+      },
+      (d) => {
+        d.play.spells.actions = { 1: [{ label: "x", steps: [{ op: "text", when: ["x", "between", 1] }] }] };
+      }
+    );
+  await vary(
+    "system",
+    seed,
+    mutations.map((fn) => (doc) => fn(doc.dccAdvancement))
+  );
+}
+async function fixtures(d) {
+  await vary("system", d, [
+    (o) => {
+      o.id = "x";
+    },
+    (o) => {
+      o.defaultTheme = "missing";
+    },
+    (o) => {
+      o.sourceDocuments = [];
+    },
+    (o) => {
+      o.optionalRules.push(o.optionalRules[0]);
+    },
+    (o) => {
+      Object.assign(o.optionalRules[0], { required: true, default: false });
+    },
+    (o) => {
+      o.characterCreation.steps.push(o.characterCreation.steps[0]);
+    },
+    (o) => {
+      o.dice3d.dice.push(o.dice3d.dice[0]);
+    },
+    (o) => {
+      o.dice3d.dice[0].values.pop();
+    },
+    (o) => {
+      o.dice3d.presentation = { shapes: [6, 6] };
+    }
+  ]);
+  for (const extra of [
+    { choose: true, table: "abc" },
+    { table: "x", firstOf: ["y"] },
+    { fromPacket: "abc" },
+    { table: "x", column: "x", columnFirstOf: ["y"] },
+    {}
+  ]) {
+    const input = structuredClone(d);
+    input.characterCreation.steps.find((step) => step.kind === "roll-table").tables = [extra];
+    await compare("system", input, false);
+  }
+  const cube = diceGeometry(6);
+  const custom = {
+    id: "solid",
+    name: " Prism ",
+    values: [-1, 0, 1, 2, 3, 4],
+    geometry: { faces: cube.faces, vertices: cube.vertices },
+    resultFaces: [0, 1, 2, 3, 4, 5]
+  };
+  const full = { ...d, dice3d: { version: 1, dice: [custom] } };
+  await compare("system", full, true);
+  await vary(
+    "system",
+    full,
+    [
+      (x) => {
+        x.shape = 6;
+      },
+      (x) => {
+        delete x.geometry;
+      },
+      (x) => {
+        x.resultFaces[0] = 1;
+      },
+      (x) => {
+        x.resultFaces[0] = 6;
+      },
+      (x) => {
+        x.resultFaces.pop();
+      },
+      (x) => {
+        x.geometry.faces.pop();
+      },
+      (x) => {
+        x.geometry.faces[0].reverse();
+      },
+      (x) => {
+        x.geometry.faces.push(x.geometry.faces[0]);
+      },
+      (x) => {
+        x.geometry.vertices[0][0] += 0.1;
+      },
+      (x) => {
+        x.geometry.vertices[0] = x.geometry.vertices[1];
+      },
+      (x) => {
+        x.geometry.vertices[0][1] = 11;
+      },
+      (x) => {
+        x.geometry.faces[0][0] = 60;
+      },
+      (x) => {
+        x.geometry.faces[0][0] = x.geometry.faces[0][1];
+      }
+    ].map((fn) => (doc) => fn(doc.dice3d.dice[0]))
+  );
+}
+try {
+  const meta = { id: "installed-papyrus", version: "1.0", name: " Papyrus " };
+  const listing = { ...meta, url: "https://example.invalid/demo", sha256: "f".repeat(64) };
+  await generic("listing", listing);
+  for (const url of ["http://example.invalid", "///", "https://", "https://example.invalid/é", "https://[::1]:99999"])
+    await compare("listing", { ...listing, url });
+  const theme = {
+    ...meta,
+    format: 1,
+    effects: { scanlines: 0.09, vignette: 0.25 },
+    dice: { body: "#010203", ink: "#ffffee", accent: "#ffff00", finish: "matte" }
+  };
+  await generic("theme", theme);
+  await vary("theme", theme, [
+    (t) => {
+      t.effects.scanlines = 0.1;
+    },
+    (t) => {
+      t.effects.vignette = -1;
+    },
+    (t) => {
+      t.dice.body = "black";
+    },
+    (t) => {
+      t.assets = [{ path: "../invalid" }];
+    }
+  ]);
+  let index = 0;
+  for (const root of ["fixtures/toybox", "fixtures/plainbox", ...roots]) {
+    const doc = JSON.parse(await readFile(path.join(root, "system.json"), "utf8"));
+    await generic("system", doc);
+    for (const defaultTheme of ["heroic", "digital"]) await compare("system", { ...doc, defaultTheme }, true);
+    if (index++ === 0) await fixtures(doc);
+    if (doc.sounds?.length)
+      await vary("system", doc, [
+        (s) => {
+          s.sounds.push(s.sounds[0]);
+        },
+        (s) => {
+          s.sounds[0].file = "../bad.wav";
+        }
+      ]);
+    if (doc.dccAdvancement) await checkDcc(doc);
+  }
+  console.log(
+    "Compared",
+    count,
+    "complete definition documents across",
+    index,
+    "systems and themes including",
+    valid,
+    "accepted and",
+    negative,
+    "rejected."
+  );
+} finally {
+  bin.stdin.end();
+  await close;
+}

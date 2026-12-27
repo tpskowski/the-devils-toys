@@ -144,6 +144,16 @@ async function test(root, d, native) {
         }
         async function compare(sheet, b, round) {
           setSheet(sheet);
+          // Reading a legacy inventory initializes armor and its fumble die.
+          // Replay against the same effective sheet the attack receives.
+          if (sheet.dccInventory) {
+            const { characters } = await request(prefix + "/characters", { headers: gm.headers }, 200);
+            assertions++;
+            const visible = characters.find(({ id }) => id === pc.id);
+            const armor = sheet.dccInventory.find((item) => item.kind === "armor" && item.equipped);
+            assert.equal(visible.sheet.fumbleDie, armor.fumble);
+            sheet = visible.sheet;
+          }
           const { messages, diceAnimations } = await send(attack, b);
           const faces = messages.map((m) => Number(/\[(\d+)\]/.exec(m.detail)?.[1]));
           assert(faces.every((x) => x >= 1));

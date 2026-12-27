@@ -66,8 +66,7 @@ impl Registry {
             existing.signature.clear();
         }
     }
-    // Lazily load the existing Zod definition validator and CSS compiler only
-    // when content requires them. Reusing them preserves their cross-field checks.
+    // Load the isolated text and reference helpers only for operations that need them.
     pub fn validate(&self, op: &str, value: &Value) -> Result<Value> {
         if self.validators.get().is_none() {
             let _ = self.validators.set(bridge::validators()?);
@@ -168,10 +167,8 @@ impl Registry {
             files.push((name, meta));
             Ok(fs::read(path)?)
         };
-        let definition = self.validate(
-            "checkDefinition",
-            &serde_json::from_slice(&read("system.json")?)?,
-        )?;
+        let definition =
+            crate::contract::definition("system", &serde_json::from_slice(&read("system.json")?)?)?;
         ensure!(definition["id"] == id, "System id mismatch");
         let traits: Value = serde_json::from_slice(&read("traits.json")?)?;
         let status = system_status(&definition, &traits["traits"]);

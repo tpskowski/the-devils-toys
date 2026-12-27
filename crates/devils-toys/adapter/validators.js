@@ -1,6 +1,5 @@
 // Shared declarative validation for systems and for stale theme revisions.
 // This compartment has no host bindings for SQL, paths, networking or events.
-import { gameSystemSchema } from "../../../server/src/system-schema.js";
 import { compileThemeDesign, themeCompilerRevision } from "../../../server/src/theme-bundle.js";
 
 globalThis.Buffer = { byteLength: utf8Length };
@@ -12,11 +11,6 @@ globalThis.URL = class {
     return this.href;
   }
 };
-globalThis.checkDefinition = (value) => {
-  const result = gameSystemSchema.safeParse(value);
-  if (!result.success) throw new Error("Invalid definition at " + result.error.issues[0].path.join("."));
-  return JSON.stringify(result.data);
-};
 globalThis.recompileDesign = ({ source, hash, notices }) => JSON.stringify(compileThemeDesign(source, hash, notices));
 globalThis.compilerRevision = () => JSON.stringify(themeCompilerRevision);
 
@@ -24,7 +18,7 @@ globalThis.compilerRevision = () => JSON.stringify(themeCompilerRevision);
 import { refuseUninstallableBundle, refuseUninstallableCreation } from "../../../server/src/system-install.js";
 import { parseSetJson } from "../../../server/src/table-json.js";
 import { renameSystem } from "../../../server/src/system-bundles.js";
-import { resolveSystemConfiguration, classifyItem } from "@devils-toys/shared";
+import { classifyItem } from "@devils-toys/shared";
 globalThis.checkReferences = (content) => {
   refuseUninstallableBundle(content);
   refuseUninstallableCreation(content);
@@ -37,13 +31,9 @@ globalThis.checkReferences = (content) => {
   return "true";
 };
 globalThis.renameSystem = ({ content, id, name }) => JSON.stringify(renameSystem(content, id, name ?? undefined));
-globalThis.contentModules = (composition) => JSON.stringify(resolveSystemConfiguration(composition).contentModuleIds);
 globalThis.classify = (inputs) => JSON.stringify(inputs.map(classifyItem));
 
-import { listingSchema, manifestSchema } from "../../../server/src/theme-manifest.js";
 import { themeSample } from "@devils-toys/shared";
-globalThis.checkManifest = (value) => JSON.stringify(manifestSchema.parse(value));
-globalThis.checkListing = (value) => JSON.stringify(listingSchema.parse(value));
 globalThis.renderPreview = ({ theme, variant }) =>
   JSON.stringify(themeSample(theme, { variant: variant ?? undefined }));
 

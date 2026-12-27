@@ -1,15 +1,41 @@
-//! Native evaluator for the request contracts emitted by scripts/rust/inputs.ts.
+//! Native evaluator for the request, system and theme contracts emitted at build time.
 //! Schema order determines error priority and the key order of canonical JSON.
 //! A missing field, an explicit null and a default have distinct meanings.
+mod mesh;
+mod semantic;
 use devils_archives::wire::compact;
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::LazyLock};
 
+pub(crate) fn space(c: char) -> bool {
+    c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'
+}
+#[derive(Deserialize)]
+struct Catalog {
+    roots: HashMap<String, Shape>,
+    definitions: Vec<Shape>,
+    retired: HashMap<String, String>,
+}
+static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+    serde_json::from_slice(include_bytes!(concat!(env!("OUT_DIR"), "/CATALOG")))
+        .expect("checked definition contracts")
+});
+
 #[derive(Deserialize)]
 #[serde(tag = "type", deny_unknown_fields)]
 enum Shape {
+    Ref {
+        index: usize,
+    },
+    Tuple {
+        items: Vec<Shape>,
+    },
+    Semantic {
+        rule: semantic::Constraint,
+        inner: Box<Shape>,
+    },
     Unknown,
     Boolean,
     String {
@@ -72,11 +98,11 @@ fn pattern<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Regex, D::Error> {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Check {
     Min {
-        value: i64,
+        value: f64,
         inclusive: Option<bool>,
     },
     Max {
-        value: i64,
+        value: f64,
         inclusive: Option<bool>,
     },
     Length {
@@ -86,6 +112,7 @@ enum Check {
     Trim,
     Finite,
     Uuid,
+    Url,
     Regex {
         #[serde(deserialize_with = "pattern")]
         pattern: Regex,
@@ -156,6 +183,7 @@ static UUID: LazyLock<Regex> =
 #[derive(Default)]
 struct Reader {
     first: Option<String>,
+    path: Vec<String>,
     aborted: bool,
     deck: usize,
 }
@@ -189,17 +217,15 @@ impl Reader {
                 Check::Min {
                     value,
                     inclusive: Some(false),
-                } if n <= *value as f64 => {
-                    self.issue(format!("Number must be greater than {value}"))
-                }
-                Check::Min { value, .. } if n < *value as f64 => {
+                } if n <= *value => self.issue(format!("Number must be greater than {value}")),
+                Check::Min { value, .. } if n < *value => {
                     self.issue(format!("Number must be greater than or equal to {value}"))
                 }
                 Check::Max {
                     value,
                     inclusive: Some(false),
-                } if n >= *value as f64 => self.issue(format!("Number must be less than {value}")),
-                Check::Max { value, .. } if n > *value as f64 => {
+                } if n >= *value => self.issue(format!("Number must be less than {value}")),
+                Check::Max { value, .. } if n > *value => {
                     self.issue(format!("Number must be less than or equal to {value}"))
                 }
                 Check::Finite if !n.is_finite() => self.issue("Number must be finite"),
@@ -216,7 +242,7 @@ impl Reader {
         let mut s = raw.as_str();
         for c in checks {
             match c {
-                Check::Trim => s = s.trim_matches(super::space),
+                Check::Trim => s = s.trim_matches(space),
                 Check::Min { value, .. } if s.encode_utf16().count() < *value as usize => {
                     self.issue(format!("String must contain at least {value} character(s)"))
                 }
@@ -226,6 +252,7 @@ impl Reader {
                 Check::Length { value } if s.encode_utf16().count() != *value => {
                     self.issue(format!("String must contain exactly {value} character(s)"))
                 }
+                Check::Url if url::Url::parse(s).is_err() => self.issue("Invalid url"),
                 Check::Uuid if !UUID.is_match(s) => self.issue("Invalid uuid"),
                 Check::Regex { pattern } if !pattern.is_match(s) => self.issue("Invalid"),
                 _ => {}
@@ -238,12 +265,59 @@ impl Reader {
         }
     }
 
+    // Build the field path only when an error unwinds through the schema.
+    fn field(&mut self, k: impl ToString, shape: &Shape, input: Option<Value>) -> Value {
+        let clean = self.first.is_none();
+        let out = self.read(shape, input);
+        if clean && self.first.is_some() {
+            self.path.push(k.to_string())
+        }
+        out
+    }
     fn read(&mut self, shape: &Shape, input: Option<Value>) -> Value {
         use Shape::*;
         if self.aborted {
             return Value::Null;
         }
         match shape {
+            Ref { index } => self.read(&CATALOG.definitions[*index], input),
+            Tuple { items } => {
+                let Some(Value::Array(values)) = input else {
+                    return self.wrong("array", input.as_ref());
+                };
+                if values.len() < items.len() {
+                    return self.fail(format!(
+                        "Array must contain at least {} element(s)",
+                        items.len()
+                    ));
+                }
+                if values.len() > items.len() {
+                    self.issue(format!(
+                        "Array must contain at most {} element(s)",
+                        items.len()
+                    ))
+                }
+                Value::Array(
+                    items
+                        .iter()
+                        .zip(values)
+                        .enumerate()
+                        .map(|(i, (s, v))| self.field(i, s, Some(v)))
+                        .collect(),
+                )
+            }
+            Semantic { rule, inner } => {
+                let mut data = self.read(inner, input);
+                if self.first.is_none()
+                    && let Err(issue) = rule.check(&mut data)
+                {
+                    if !issue.key.is_empty() {
+                        self.path.push(issue.key);
+                    }
+                    self.issue(issue.reason);
+                }
+                data
+            }
             Unknown => input.unwrap_or_default(),
             Boolean => match input {
                 Some(v @ Value::Bool(_)) => v,
@@ -284,7 +358,7 @@ impl Reader {
                     if field.is_none() && matches!(rule, Optional { .. }) {
                         continue;
                     }
-                    out[name] = self.read(rule, field);
+                    out[name] = self.field(name, rule, field);
                     if self.aborted {
                         break;
                     }
@@ -303,8 +377,8 @@ impl Reader {
                 };
                 let mut out = json!({});
                 for (k, v) in obj {
-                    let name = self.read(key, Some(Value::String(k)));
-                    let field = self.read(value, Some(v));
+                    let name = self.field(&k, key, Some(Value::String(k.clone())));
+                    let field = self.field(&k, value, Some(v));
                     if self.aborted {
                         break;
                     }
@@ -339,8 +413,8 @@ impl Reader {
                 {
                     self.issue(format!("Array must contain at most {n} element(s)"))
                 }
-                for v in &mut items {
-                    *v = self.read(inner, Some(v.take()));
+                for (i, v) in items.iter_mut().enumerate() {
+                    *v = self.field(i, inner, Some(v.take()));
                     if self.aborted {
                         break;
                     }
@@ -357,6 +431,9 @@ impl Reader {
                 {
                     self.read(schema, input)
                 } else {
+                    if self.first.is_none() {
+                        self.path.push(key.clone())
+                    }
                     self.fail(format!(
                         "Invalid discriminator value. Expected {}",
                         choices(options.iter().map(|(k, _)| k), " | ")
@@ -372,10 +449,13 @@ impl Reader {
                         return result;
                     }
                     if !branch.aborted && first.is_none() {
-                        first = branch.first
+                        first = Some((branch.first.unwrap(), branch.path))
                     }
                 }
-                if let Some(message) = first {
+                if let Some((message, path)) = first {
+                    if self.first.is_none() {
+                        self.path = path;
+                    }
                     self.issue(message);
                     Value::Null
                 } else {
@@ -411,18 +491,32 @@ impl Reader {
 }
 
 pub(crate) fn parse(name: &str, v: &Value, deck: Option<u64>) -> Result<Value, String> {
-    let shape = SCHEMAS
-        .get(name)
-        .ok_or_else(|| format!("Unknown input contract: {name}"))?;
+    let catalog = matches!(name, "system" | "theme" | "listing");
+    let shape = if catalog {
+        CATALOG.roots.get(name)
+    } else {
+        SCHEMAS.get(name)
+    }
+    .ok_or_else(|| format!("Unknown input contract: {name}"))?;
     let mut r = Reader {
         deck: deck.unwrap_or_default() as usize,
         ..Reader::default()
     };
     let out = r.read(shape, Some(v.clone()));
     match r.first {
+        Some(reason) if catalog => {
+            r.path.reverse();
+            Err(format!("{}: {reason}", r.path.join("."))
+                .trim_start_matches(": ")
+                .to_owned())
+        }
         Some(reason) => Err(reason),
         None => Ok(out),
     }
+}
+
+pub fn definition(name: &str, v: &Value) -> anyhow::Result<Value> {
+    parse(name, v, None).map_err(|e| anyhow::anyhow!("Invalid {name} definition at {e}"))
 }
 
 #[cfg(test)]

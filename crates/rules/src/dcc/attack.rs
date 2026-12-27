@@ -174,3 +174,37 @@ pub(super) fn evaluate(sheet: &Value, rules: &Value, input: &Value, d: &Value) -
     )?;
     Ok(json!({"records":records,"deed":p.deed,"reuse":p.reuse,"limited":p.limited}))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fumble_uses_the_effective_die_or_the_zero_armor_entry() {
+        let rules = json!({"combat":{"dice":[20],"baseDie":20,"fumbleFace":1,"fumbleTable":"missteps"},
+            "creation":{"fumbleDice":{"0":"1d8","1":"1d10"}}});
+        let action =
+            json!({"weapon":"Blade","damage":"1d6","sides":20,"mode":"melee","adjustment":0});
+        for (saved, die) in [
+            (Value::Null, "1d8"),
+            (json!(""), "1d8"),
+            (json!("1d4"), "1d4"),
+        ] {
+            let mut sheet = json!({"weapons":"Blade"});
+            if !saved.is_null() {
+                sheet["fumbleDie"] = saved
+            }
+            let result = evaluate(
+                &sheet,
+                &rules,
+                &action,
+                &json!({"faces":[1],"id":1,"name":"Test"}),
+            )
+            .unwrap();
+            assert_eq!(
+                result["records"][0]["record"]["actions"]["fumble"]["expression"],
+                die
+            );
+        }
+    }
+}

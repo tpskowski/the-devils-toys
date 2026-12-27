@@ -249,16 +249,16 @@ impl Attack<'_> {
         }
         let base = &self.rules["creation"]["baseCombat"];
         let saved = |key: &str, fallback: &Value| {
-            if truthy(&s[key]) {
-                s[key].clone()
-            } else {
-                fallback.clone()
-            }
+            let value = if truthy(&s[key]) { &s[key] } else { fallback };
+            value
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| value.to_string())
         };
         if outcome.starts_with("Critical") {
             actions["critical"] = json!({"expression":saved("criticalDie",&base["criticalDie"]),"modifier":luck+augur.critical,"table":saved("criticalTable",&base["criticalTable"])})
         } else if outcome == "Fumble" {
-            actions["fumble"] = json!({"expression":saved("fumbleDie",&self.rules["creation"]["fumbleDice"][0]),"modifier":-luck+augur.fumble,"table":c["fumbleTable"]})
+            actions["fumble"] = json!({"expression":saved("fumbleDie",&self.rules["creation"]["fumbleDice"]["0"]),"modifier":-luck+augur.fumble,"table":c["fumbleTable"]})
         }
         let mut record = json!({"label":label,"targetAc":ac,"outcome":outcome,"actions":actions});
         if let Some(d) = b.get("mightyDeed") {
