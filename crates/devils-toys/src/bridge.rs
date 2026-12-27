@@ -1,11 +1,7 @@
 //! Host services used by the transitional, build-time-compiled game handlers.
 //! All scripts come from this repository. No dynamic imports, filesystem
 //! loader, eval of request data, or shell invocation is exposed.
-use crate::{
-    config::Config,
-    jobs::{Job, Turn},
-    store::Store,
-};
+use crate::{config::Config, store::Store};
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{
     Engine as _,
@@ -14,7 +10,7 @@ use base64::{
 use devils_archives::{CheckedZip, Limits, open_file};
 use hmac::{Hmac, Mac};
 use rquickjs::{
-    CatchResultExt, Context, Ctx, Function, IntoJs, Promise, Runtime, TypedArray, Value as JsValue,
+    CatchResultExt, Context, Ctx, Function, IntoJs, Runtime, TypedArray, Value as JsValue,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -34,9 +30,7 @@ pub struct Host {
     pub config: Config,
     pub store: Store,
     pub events: Vec<Value>,
-    pub timers: Vec<(u64, u64)>,
     pub online: BTreeMap<i64, Vec<i64>>,
-    jobs: Vec<Job>,
 }
 fn s(arg: &Value) -> Result<&str> {
     arg.as_str().context("Expected string")
@@ -142,19 +136,9 @@ impl Host {
                     Sha256::digest(bytes).to_vec()
                 }));
             }
-            "defer" => {
-                ensure!(self.jobs.len() < 512, "Too many background jobs");
-                self.jobs.push(serde_json::from_value(args.clone())?);
-                Value::Null
-            }
             "encode" => return Ok(Reply::Bytes(encode(args)?)),
             "decode" => json!(decode(args, bytes)?),
             "url" => url_info(args)?,
-            "timer" => {
-                self.timers
-                    .push((n(&args[0])?, args[1].as_u64().unwrap_or(0)));
-                Value::Null
-            }
             "broadcast" => {
                 self.events.push(args.clone());
                 Value::Null
@@ -312,7 +296,6 @@ pub fn simulate(data: &Value, seed: Option<u32>) -> Result<Value> {
         &ctx,
         "simulate",
         &json!({"dice":data["dice"],"fixed":data["fixed"],"seed":seed}),
-        false,
     );
     ensure!(
         std::time::Instant::now() < deadline,
@@ -380,16 +363,11 @@ fn bind<'js>(js: &Ctx<'js>, host: Rc<RefCell<Host>>) -> rquickjs::Result<()> {
     )?;
     js.globals().set("__call", callback)
 }
-pub fn invoke(ctx: &Context, name: &str, arg: &Value, async_fn: bool) -> Result<Value> {
+pub fn invoke(ctx: &Context, name: &str, arg: &Value) -> Result<Value> {
     ctx.with(|js| {
         let fun: Function = js.globals().get(name)?;
         let input = js.json_parse(arg.to_string())?;
-        let result = if async_fn {
-            fun.call::<_, Promise>((input,))
-                .and_then(|p| p.finish::<String>())
-        } else {
-            fun.call::<_, String>((input,))
-        };
+        let result = fun.call::<_, String>((input,));
         let output = result
             .catch(&js)
             .map_err(|e| anyhow::anyhow!("{name}: {e}"))?;
@@ -403,9 +381,7 @@ impl Engine {
             store: Store::open(&config.paths)?,
             config,
             events: Vec::new(),
-            timers: Vec::new(),
             online: BTreeMap::new(),
-            jobs: Vec::new(),
         }));
         let ctx = context()?;
         ctx.with(|js| -> Result<()> {
@@ -418,56 +394,5 @@ impl Engine {
             Ok(())
         })?;
         Ok(Self { ctx, host })
-    }
-    pub fn manifest(&self) -> Result<Value> {
-        invoke(&self.ctx, "routeManifest", &Value::Null, false)
-    }
-    pub fn leave(&self, id: u64, done: bool) -> Result<()> {
-        self.ctx.with(|js| -> Result<()> {
-            let leave: Function = js.globals().get("leaveRequest")?;
-            leave.call::<_, ()>((id, done))?;
-            Ok(())
-        })
-    }
-    pub fn step(&self, id: u64, turn: Turn<'_>) -> Result<(Option<Value>, Vec<Job>)> {
-        let result = self.ctx.with(|js| -> Result<Option<Value>> {
-            let promise = match turn {
-                Turn::Start(input) => {
-                    let fun: Function = js.globals().get("beginRequest")?;
-                    fun.call::<_, Promise>((id, js.json_parse(input.to_string())?))
-                }
-                Turn::Resume(job) => {
-                    let fun: Function = js.globals().get("resumeRequest")?;
-                    let (err, data) = match job.value {
-                        Ok(Reply::Data(value)) => (None, js.json_parse(value.to_string())?),
-                        Ok(Reply::Bytes(bytes)) => {
-                            (None, TypedArray::<u8>::new(js.clone(), bytes)?.into_value())
-                        }
-                        Err(e) => (Some(e.to_string()), JsValue::new_null(js.clone())),
-                    };
-                    fun.call::<_, Promise>((id, job.id, err, data))
-                }
-            }
-            .catch(&js)
-            .map_err(|e| anyhow::anyhow!("Request rejected: {e}"))?;
-            match promise.finish::<String>() {
-                Err(rquickjs::Error::WouldBlock) => Ok(None),
-                other => {
-                    let encoded = other
-                        .catch(&js)
-                        .map_err(|e| anyhow::anyhow!("Handler failed: {e}"))?;
-                    Ok(Some(serde_json::from_str(&encoded)?))
-                }
-            }
-        });
-        self.leave(id, false)?;
-        let mut host = self.host.borrow_mut();
-        let jobs = std::mem::take(&mut host.jobs);
-        let db = host.store.main()?;
-        if !db.is_autocommit() {
-            db.execute_batch("ROLLBACK")?;
-            bail!("Handler yielded with an incomplete transaction");
-        }
-        Ok((result?, jobs))
     }
 }

@@ -4,12 +4,13 @@
 mod network;
 mod release;
 pub mod swap;
+mod upgrade;
 use crate::{
     api::{self, Request, bad, missing, reject},
     app::Output,
     auth::Account,
     author::{content::Content, metadata::Release},
-    bridge::{self, Engine},
+    bridge::Engine,
     registry::Registry,
 };
 use anyhow::{Context, Result, ensure};
@@ -97,8 +98,6 @@ pub fn handle(
     data: &Value,
     task: Result<Prepared>,
 ) -> Result<Output> {
-    // Release the RefCell borrow before calling a compatibility reader. It
-    // shares this exact connection and must see writes before commit.
     let (config, db) = {
         let host = engine.host.borrow();
         (host.config.clone(), host.store.connection())
@@ -108,14 +107,9 @@ pub fn handle(
         db: &db,
         data,
     };
-    api::finish(dispatch(engine, registry, &r, task))
+    api::finish(dispatch(registry, &r, task))
 }
-fn dispatch(
-    engine: &Engine,
-    registry: &mut Registry,
-    r: &Request,
-    task: Result<Prepared>,
-) -> Result<Output> {
+fn dispatch(registry: &mut Registry, r: &Request, task: Result<Prepared>) -> Result<Output> {
     if r.resource() == "/api/systems/schema" {
         return Ok(Output::bytes(
             "application/schema+json; charset=utf-8",
@@ -125,7 +119,7 @@ fn dispatch(
     require_admin(r)?;
     match task? {
         Prepared::Reply(out) => return Ok(*out),
-        Prepared::Install(pkg) => return install(engine, registry, r, *pkg),
+        Prepared::Install(pkg) => return install(registry, r, *pkg),
         Prepared::Local => {}
     }
     if r.resource() == "/api/admin/systems" && r.method() == "GET" {
@@ -171,16 +165,11 @@ fn dispatch(
         let result = (|| -> Result<()> {
             op.apply()?;
             tx.execute("DELETE FROM systems WHERE id=?", [id])?;
-            bridge::invoke(
-                &engine.ctx,
-                "refreshSystem",
-                &json!({"id":id,"remove":true}),
-                false,
-            )?;
             Ok(tx.commit()?)
         })();
-        settle(engine, r, id, true, &op, result)?;
+        settle(r, id, &op, result)?;
         registry.invalidate(id);
+        registry.systems(r)?;
         r.config.log(
             "info",
             "System deleted",
@@ -215,12 +204,7 @@ fn reported(r: &Request, registry: &mut Registry, id: &str) -> Result<Value> {
         .public(registry.systems(r)?))
 }
 
-fn install(
-    engine: &Engine,
-    registry: &mut Registry,
-    r: &Request,
-    package: Installation,
-) -> Result<Output> {
+fn install(registry: &mut Registry, r: &Request, package: Installation) -> Result<Output> {
     let id = package.system["id"].as_str().context("Missing system id")?;
     let name = package.system["name"]
         .as_str()
@@ -253,14 +237,15 @@ fn install(
         }
         accepted = true;
     }
-    let plan = bridge::invoke(&engine.ctx, "planSystemChange", &package.system, false)?;
-    if let Some(reason) = plan["error"].as_str() {
-        return Err(bad(reason));
-    }
+    let current = registry
+        .systems(r)?
+        .iter()
+        .find(|s| s.id == id)
+        .map(|s| s.definition.as_ref());
+    let changes = upgrade::plan(r, current, &package.system).map_err(|e| bad(e.to_string()))?;
     let op = swap::Change::prepare(&r.config.paths, &tx, id, true, |dir| package.stage(dir))?;
-    let mut replaced = false;
-    let result = (|| -> Result<()> {
-        replaced = op.apply()?;
+    let result = (|| -> Result<_> {
+        let replaced = op.apply()?;
         tx.execute(
             "INSERT INTO systems (id,name,origin,retired,manifest_json,installed_by)
              VALUES (?,?,'installed',0,?,?)
@@ -269,16 +254,13 @@ fn install(
              updated_at=CURRENT_TIMESTAMP",
             params![id, name, package.manifest.to_string(), user.id],
         )?;
-        bridge::invoke(
-            &engine.ctx,
-            "refreshSystem",
-            &json!({"id":id,"changes":plan["changes"]}),
-            false,
-        )?;
-        Ok(tx.commit()?)
+        let staged = registry.staged(r, id)?;
+        upgrade::apply(r, &staged.definition, changes)?;
+        tx.commit()?;
+        Ok((staged, replaced))
     })();
-    settle(engine, r, id, previous.is_some(), &op, result)?;
-    registry.invalidate(id);
+    let (staged, replaced) = settle(r, id, &op, result)?;
+    registry.publish(staged);
     let update = package.previous_source.is_some();
     let mut body = json!({"system":reported(r,registry,id)?,"replaced":replaced,"breakingAcknowledged":accepted,"licenses":package.licenses});
     if let Some(source) = package.manifest.get("source") {
@@ -298,32 +280,22 @@ fn install(
     ))
 }
 
-fn settle(
-    engine: &Engine,
-    r: &Request,
-    id: &str,
-    installed: bool,
-    op: &swap::Change,
-    result: Result<()>,
-) -> Result<()> {
-    if let Err(cause) = result {
-        op.settle(r.db)
-            .context("System rollback failed. Restart to recover the interrupted operation.")?;
-        bridge::invoke(
-            &engine.ctx,
-            "restoreSystem",
-            &json!({"id":id,"installed":installed}),
-            false,
-        )?;
-        r.config.log(
-            "warn",
-            "System change rolled back",
-            json!({"system":id,"error":cause.to_string()}),
-        );
-        return Err(bad(
-            "That change could not be applied. The previous installation was restored.",
-        ));
-    }
+fn settle<T>(r: &Request, id: &str, op: &swap::Change, result: Result<T>) -> Result<T> {
+    let value = match result {
+        Ok(value) => value,
+        Err(cause) => {
+            op.settle(r.db)
+                .context("System rollback failed. Restart to recover the interrupted operation.")?;
+            r.config.log(
+                "warn",
+                "System change rolled back",
+                json!({"system":id,"error":cause.to_string()}),
+            );
+            return Err(bad(
+                "That change could not be applied. The previous installation was restored.",
+            ));
+        }
+    };
     // A committed operation is durable. Cleanup failure must never be reported
     // as failure to install, as it can safely be retried by the next opener.
     if let Err(cause) = op.settle(r.db) {
@@ -333,5 +305,5 @@ fn settle(
             json!({"system":id,"error":cause.to_string()}),
         );
     }
-    Ok(())
+    Ok(value)
 }

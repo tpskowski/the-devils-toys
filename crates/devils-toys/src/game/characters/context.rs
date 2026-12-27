@@ -14,6 +14,13 @@ impl World {
         let state = composition::current(g.db, &def, g.room())?;
         Ok(Self { def, state })
     }
+    pub fn for_room(db: &Connection, registry: &Registry, room: i64) -> Result<Self> {
+        let id: String =
+            db.query_row("SELECT system FROM rooms WHERE id=?", [room], |r| r.get(0))?;
+        let def = registry.registered(&id)?.definition.clone();
+        let state = composition::current(db, &def, room)?;
+        Ok(Self { def, state })
+    }
     pub fn fresh(&self) -> Result<Value> {
         character::new_context(&self.def, &self.state, None)
     }
@@ -47,7 +54,7 @@ impl World {
         let mut selected = if let Some(c) = context {
             c.clone()
         } else if let Some(saved) = row["rule_context_json"].as_str().filter(|s| !s.is_empty()) {
-            serde_json::from_str::<Value>(saved)?
+            input::character_context(serde_json::from_str::<Value>(saved)?)?
         } else {
             character::inferred(&self.def, sheet)
         };

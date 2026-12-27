@@ -42,16 +42,13 @@ pub(super) fn modules(
     };
     Ok(api::strings(&world["moduleIds"]).into_iter().collect())
 }
-pub(super) fn initial(engine: &Engine, d: &Value, input: Option<&Value>) -> Result<Value> {
+pub(super) fn initial(d: &Value, input: Option<&Value>) -> Result<Value> {
     let config = if let Some(v) = input {
-        let mut parsed = bridge::invoke(&engine.ctx, "bookInput", v, false)?;
-        if let Some(err) = parsed["error"].as_str() {
-            return Err(bad(err));
-        }
+        let parsed = input::config(v.clone(), "").map_err(input::reject)?;
         if d.get("composition").is_none() {
             return Err(bad("This system does not offer book configuration."));
         }
-        parsed["data"].take()
+        parsed
     } else {
         Value::Null
     };
@@ -157,8 +154,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         return Err(refused());
     }
     let revision = api::integer(&input["revision"], 0, i64::MAX - 1).map_err(|_| refused())?;
-    let parse = g.invoke("bookInput", &input["configuration"])?;
-    let next = parse.get("data").ok_or_else(refused)?;
+    let next = &input::config(input["configuration"].clone(), "").map_err(|_| refused())?;
     if d.is_null() {
         return Err(bad(no));
     }

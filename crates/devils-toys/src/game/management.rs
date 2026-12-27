@@ -453,22 +453,35 @@ fn characters(g: &mut Game) -> Result<Output> {
         if assign(g, system, player, room)? {
             return Err(reject(409, "Restore the room before creating a character."));
         }
-        let definition = g.invoke(
-            "initialCharacter",
-            &api::select(body, &["system", "roomId", "ruleContext"]),
-        )?;
-        if let Some(error) = definition["error"].as_str() {
+        let world = characters::World::for_room(db, g.registry, room)?;
+        let ctx = if let Some(input) = body.get("ruleContext") {
+            let value = input::character_context(input.clone()).map_err(input::reject)?;
+            if world.state.is_null() {
+                return Err(bad("This system does not offer character rule contexts."));
+            }
+            value
+        } else {
+            world.fresh().map_err(input::reject)?
+        };
+        let rules = devils_rules::composition::character::resolve_sheet(
+            &world.def,
+            &world.state,
+            &json!({}),
+            &ctx,
+        )
+        .map_err(input::reject)?;
+        if rules["missingModules"]
+            .as_array()
+            .is_some_and(|v| !v.is_empty())
+        {
             return Err(reject(
-                if definition["missing"] == true {
-                    409
-                } else {
-                    400
-                },
-                error,
+                409,
+                "Enable this character’s required rules in the target room first.",
             ));
         }
+        let sheet = devils_rules::composition::sheets::defaults(&rules["sheetDefinition"]);
         tx.execute("INSERT INTO characters(system,owner_account_id,pool_room_id,created_by,name,sheet_json,rule_context_json)
-            VALUES(?,?,?,?,?,?,?)",params![system,player,room,g.user.id,name,definition["sheet"].to_string(),definition.get("context").map(Value::to_string)])?;
+            VALUES(?,?,?,?,?,?,?)",params![system,player,room,g.user.id,name,sheet.to_string(),rules.get("context").map(Value::to_string)])?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
         (id, 201)
@@ -507,17 +520,13 @@ fn characters(g: &mut Game) -> Result<Output> {
             )
             .optional()?
             .unwrap_or_else(|| vec![id]);
+        let world = characters::World::for_room(db, g.registry, room)?;
         for &linked in &ids {
             let row = managed_character(g, linked)?
                 .ok_or_else(|| reject(403, "You must be able to manage both linked sheets."))?;
-            let admission = g.invoke("activeAdmission", &json!({"row":row,"room":room}))?;
-            if admission["allowed"] != true {
-                return Err(reject(
-                    409,
-                    admission["reason"]
-                        .as_str()
-                        .unwrap_or("Character unavailable."),
-                ));
+            let link = links::read(db, linked)?.unwrap_or_default();
+            if let Some(reason) = world.admission(&row, &link) {
+                return Err(reject(409, reason));
             }
         }
         for linked in ids {

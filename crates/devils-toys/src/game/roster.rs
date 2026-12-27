@@ -1,5 +1,4 @@
 use super::*;
-use std::collections::HashSet;
 pub(super) const SEATABLE:&str="SELECT a.id,a.username,a.account_role FROM accounts a WHERE NOT EXISTS(
     SELECT 1 FROM invitations i WHERE i.account_id=a.id AND i.redeemed_at IS NULL AND i.revoked_at IS NULL
     AND julianday(i.expires_at)>julianday('now'))";
@@ -34,7 +33,12 @@ struct Seat {
     role: String,
     admin: bool,
 }
-pub(crate) fn members(engine: &Engine, room: i64, presence: bool) -> Result<Value> {
+pub(crate) fn members(
+    engine: &Engine,
+    registry: &Registry,
+    room: i64,
+    presence: bool,
+) -> Result<Value> {
     let db = engine.host.borrow().store.connection();
     let mut stmt=db.prepare_cached("SELECT m.account_id,a.username,m.active_character_id,c.name,m.role,a.is_admin
         FROM memberships m JOIN accounts a ON a.id=m.account_id LEFT JOIN characters c ON c.id=m.active_character_id
@@ -52,16 +56,7 @@ pub(crate) fn members(engine: &Engine, room: i64, presence: bool) -> Result<Valu
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let ids = rows.iter().filter_map(|s| s.character).collect::<Vec<_>>();
-    let admitted: HashSet<i64> = if ids.is_empty() {
-        HashSet::new()
-    } else {
-        serde_json::from_value(bridge::invoke(
-            &engine.ctx,
-            "admittedIds",
-            &json!({"room":room,"ids":ids}),
-            false,
-        )?)?
-    };
+    let admitted = characters::admitted(&db, registry, room, &ids)?;
     let host = engine.host.borrow();
     let online = host.online.get(&room);
     Ok(Value::Array(rows.into_iter().map(|seat|{
@@ -77,7 +72,7 @@ pub(super) fn refresh(g: &Game, room: i64, access: bool) -> Result<()> {
     g.send(
         if access { "access" } else { "presence" },
         room,
-        members(g.engine, room, true)?,
+        members(g.engine, g.registry, room, true)?,
     );
     Ok(())
 }

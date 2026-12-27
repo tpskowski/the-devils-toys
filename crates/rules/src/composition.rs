@@ -237,6 +237,68 @@ pub fn supplements<'a>(d: &'a Value, config: &Value) -> Result<Vec<&'a Value>> {
 
 /// Resolve a previously validated system. New declarations go through
 /// validate before installation. A null input selects the published default.
+fn offered(modules: &[&Value]) -> (Map<String, Value>, Map<String, Value>) {
+    let mut variants = Map::new();
+    let mut personal = Map::new();
+    for m in modules {
+        for entry in array(&m["mechanics"]) {
+            let target = if entry["scope"] == "room" {
+                &mut variants
+            } else {
+                &mut personal
+            };
+            let choices = target
+                .entry(id(entry))
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap();
+            if !choices.contains(&entry["variant"]) {
+                choices.push(entry["variant"].clone())
+            }
+        }
+    }
+    (variants, personal)
+}
+
+/// Resolve an existing world on a replacement release. Only a previously used
+/// rule (or the declared base default) can break a newly introduced tie.
+pub fn upgrade(old: &Value, incoming: &Value) -> Result<Value> {
+    let mut config = old["configuration"].clone();
+    let base = base(incoming, &config)?;
+    let by_id = index(incoming);
+    let selected = required(
+        &by_id,
+        strings(&base["modules"]).chain(strings(&config["modules"])),
+        "module",
+    )?;
+    let modules = ordered(selected)
+        .into_iter()
+        .map(|key| by_id[key])
+        .collect::<Vec<_>>();
+    for (key, choices) in offered(&modules).0 {
+        if array(&choices).len() < 2 || config["resolutions"].get(&key).is_some() {
+            continue;
+        }
+        if let Some(used) = old["mechanics"]
+            .get(&key)
+            .or_else(|| old["base"]["mechanics"].get(&key))
+            .or_else(|| base["mechanics"].get(&key))
+            .filter(|v| array(&choices).contains(v))
+        {
+            config["resolutions"][key] = used.clone();
+        }
+    }
+    let result = resolve(incoming, &config, &Value::Null, false)?;
+    for (key, variant) in pairs(&old["mechanics"]) {
+        ensure!(
+            result["mechanics"][key] == *variant,
+            "System update would change the existing {key} rule from {}. Retain that variant for existing rooms.",
+            text(variant)
+        );
+    }
+    Ok(result)
+}
+
 pub fn resolve(d: &Value, config: &Value, previous: &Value, allow_removal: bool) -> Result<Value> {
     if d.is_null() {
         return Ok(Value::Null);
@@ -276,25 +338,7 @@ pub fn resolve(d: &Value, config: &Value, previous: &Value, allow_removal: bool)
             }
         }
     }
-    let mut variants = Map::new();
-    let mut personal = Map::new();
-    for m in &modules {
-        for entry in array(&m["mechanics"]) {
-            let target = if entry["scope"] == "room" {
-                &mut variants
-            } else {
-                &mut personal
-            };
-            let choices = target
-                .entry(id(entry))
-                .or_insert_with(|| json!([]))
-                .as_array_mut()
-                .unwrap();
-            if !choices.contains(&entry["variant"]) {
-                choices.push(entry["variant"].clone())
-            }
-        }
-    }
+    let (variants, mut personal) = offered(&modules);
     let resolutions = &config["resolutions"];
     let mut mechanics = json!({});
     for (key, list) in &variants {
@@ -444,5 +488,71 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
             }
         }
         _ => bail!("Unknown composition operation."),
+    }
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn existing_rooms_keep_their_rules() {
+        let mut first = json!({
+            "defaultBase":"core",
+            "bases":[{"id":"core","modules":["home"],"mechanics":{"rest":"standard"}}],
+            "modules":[
+                {"id":"home","kind":"base","mechanics":[{"id":"rest","variant":"standard","scope":"room"}]},
+                {"id":"add","kind":"book"}
+            ]
+        });
+        let mut next = first.clone();
+        next["modules"][1]["mechanics"] = json!([{"id":"rest","variant":"short","scope":"room"}]);
+        let expanded = json!({"base":"core","modules":["add"],"resolutions":{}});
+        let old = resolve(&first, &expanded, &Value::Null, false).unwrap();
+        let plain = resolve(&first, &Value::Null, &Value::Null, false).unwrap();
+        assert_eq!(
+            upgrade(&plain, &next).unwrap()["configuration"],
+            plain["configuration"]
+        );
+        let updated = upgrade(&old, &next).unwrap();
+        assert_eq!(
+            updated["configuration"]["resolutions"],
+            json!({"rest":"standard"})
+        );
+        assert_eq!(upgrade(&updated, &next).unwrap(), updated);
+
+        first["modules"][0]["mechanics"] = json!([]);
+        let unlabelled = resolve(&first, &expanded, &Value::Null, false).unwrap();
+        assert_eq!(upgrade(&unlabelled, &next).unwrap(), updated);
+        first["bases"][0]["mechanics"] = json!({});
+        let unlabelled = resolve(&first, &expanded, &Value::Null, false).unwrap();
+        assert_eq!(upgrade(&unlabelled, &next).unwrap(), updated);
+        next["bases"][0]["mechanics"] = json!({});
+        assert!(
+            upgrade(&unlabelled, &next)
+                .unwrap_err()
+                .to_string()
+                .starts_with("Resolve rest")
+        );
+        next["modules"][0]["mechanics"] = json!([]);
+        assert!(
+            upgrade(&old, &next)
+                .unwrap_err()
+                .to_string()
+                .contains("would change")
+        );
+        assert!(
+            upgrade(&updated, &next)
+                .unwrap_err()
+                .to_string()
+                .contains("Invalid resolution")
+        );
+        next["modules"][1]["mechanics"] = json!([]);
+        assert!(
+            upgrade(&old, &next)
+                .unwrap_err()
+                .to_string()
+                .contains("would change")
+        );
     }
 }

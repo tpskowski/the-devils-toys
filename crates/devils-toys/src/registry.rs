@@ -72,12 +72,7 @@ impl Registry {
         if self.validators.is_none() {
             self.validators = Some(bridge::validators()?);
         }
-        bridge::invoke(
-            self.validators.as_ref().context("No validator")?,
-            op,
-            value,
-            false,
-        )
+        bridge::invoke(self.validators.as_ref().context("No validator")?, op, value)
     }
     pub fn systems(&mut self, r: &Request<'_>) -> Result<&[System]> {
         // At startup both services load in id order. A running game appends
@@ -132,6 +127,29 @@ impl Registry {
         }
         self.installed.retain(|s| live.contains(&s.id));
         Ok(&self.installed)
+    }
+    /// Validate the actual files inside the swap transaction. Keep the old
+    /// registration live until commit, including on a late SQLite failure.
+    pub(crate) fn staged(&mut self, r: &Request, id: &str) -> Result<System> {
+        let signature = r.db.query_row(
+            "SELECT updated_at,manifest_json FROM systems WHERE id=?",
+            [id],
+            |row| {
+                Ok(format!(
+                    "{}\0{}",
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?
+                ))
+            },
+        )?;
+        self.load(&r.config.paths, id, signature, false)
+    }
+    pub(crate) fn publish(&mut self, next: System) {
+        if let Some(slot) = self.installed.iter_mut().find(|row| row.id == next.id) {
+            *slot = next;
+        } else {
+            self.installed.push(next);
+        }
     }
     fn load(
         &mut self,

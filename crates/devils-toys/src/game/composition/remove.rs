@@ -3,11 +3,11 @@ use crate::uploads::Batch;
 use books::group::{assets as kinds, page};
 
 fn admitted(g: &Game, characters: &[Value]) -> Result<HashSet<i64>> {
-    let ids = characters.iter().map(|row| &row["id"]).collect::<Vec<_>>();
-    Ok(serde_json::from_value(g.invoke(
-        "admittedIds",
-        &json!({"room":g.room(),"ids":ids}),
-    )?)?)
+    let ids = characters
+        .iter()
+        .filter_map(|r| r["id"].as_i64())
+        .collect::<Vec<_>>();
+    characters::admitted(g.db, g.registry, g.room(), &ids)
 }
 pub(super) fn snapshot(g: &Game) -> Result<Vec<Value>> {
     let mut characters=api::rows(g.db,"SELECT id,owner_account_id IS NULL AND pool_room_id=?1 AS pool,portrait_stored_name FROM characters

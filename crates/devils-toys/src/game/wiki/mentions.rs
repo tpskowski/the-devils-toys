@@ -60,20 +60,13 @@ impl Wiki<'_, '_> {
         if let Some(items) = self.items.get() {
             return Ok(items);
         }
-        let system =
-            self.db
-                .query_row("SELECT system FROM rooms WHERE id=?", [self.room], |r| {
-                    r.get::<_, String>(0)
-                })?;
-        let labels = self
-            .g
-            .invoke("itemLabels", &json!({"system":system,"room":self.room}))?;
+        let world = characters::World::for_room(self.db, self.g.registry, self.room)?;
+        let stock = items::overlay(self.g, &world.def, &world.state)?;
         let mut items = serde_json::Map::new();
-        for pair in labels.as_array().context("Invalid item labels")? {
-            items.insert(
-                pair[0].as_str().context("Missing item ID")?.into(),
-                pair[1].clone(),
-            );
+        for (_, item) in items::catalog(&stock) {
+            if let Some(id) = item["id"].as_str() {
+                items.insert(id.into(), item["label"].clone());
+            }
         }
         Ok(self.items.get_or_init(|| items))
     }

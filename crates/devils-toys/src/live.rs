@@ -121,9 +121,14 @@ impl Hub {
         }
         Ok(())
     }
-    fn members(&self, engine: &Engine, room: i64) -> Result<Value> {
+    fn members(
+        &self,
+        engine: &Engine,
+        registry: &crate::registry::Registry,
+        room: i64,
+    ) -> Result<Value> {
         engine.host.borrow_mut().online = self.online();
-        crate::game::members(engine, room, true)
+        crate::game::members(engine, registry, room, true)
     }
     fn display(members: &Value, user: i64, default: &str) -> String {
         members
@@ -185,7 +190,13 @@ impl Hub {
         }
         Ok(())
     }
-    pub fn on_message(&mut self, engine: &Engine, id: Uuid, input: Value) -> Result<()> {
+    pub fn on_message(
+        &mut self,
+        engine: &Engine,
+        registry: &crate::registry::Registry,
+        id: Uuid,
+        input: Value,
+    ) -> Result<()> {
         let Some(client) = self.clients.get_mut(&id) else {
             return Ok(());
         };
@@ -212,7 +223,7 @@ impl Hub {
                 return Ok(());
             }
             self.ping += 1;
-            let members = self.members(engine, room)?;
+            let members = self.members(engine, registry, room)?;
             let display = Self::display(&members, user.id, &user.username);
             let ping =
                 json!({"id":self.ping,"x":x,"y":y,"username":user.username,"displayName":display});
@@ -250,7 +261,7 @@ impl Hub {
         let first = !self.seated(room, user.id);
         self.clients.get_mut(&id).context("Missing client")?.state = State::Joined(room);
         if let State::Joined(old) = previous {
-            let members = self.members(engine, old)?;
+            let members = self.members(engine, registry, old)?;
             let host = engine.host.borrow();
             let db = host.store.main()?;
             if !self.seated(old, user.id) {
@@ -258,7 +269,7 @@ impl Hub {
             }
             self.presence(db, old, &members)?;
         }
-        let members = self.members(engine, room)?;
+        let members = self.members(engine, registry, room)?;
         let host = engine.host.borrow();
         let db = host.store.main()?;
         if self.departures.remove(&(room, user.id)).is_none() && first {
@@ -266,7 +277,12 @@ impl Hub {
         }
         self.presence(db, room, &members)
     }
-    pub fn close(&mut self, engine: &Engine, id: Uuid) -> Result<Option<Departure>> {
+    pub fn close(
+        &mut self,
+        engine: &Engine,
+        registry: &crate::registry::Registry,
+        id: Uuid,
+    ) -> Result<Option<Departure>> {
         let Some(client) = self.clients.remove(&id) else {
             return Ok(None);
         };
@@ -274,7 +290,7 @@ impl Hub {
             return Ok(None);
         };
         let user = client.user;
-        let members = self.members(engine, room)?;
+        let members = self.members(engine, registry, room)?;
         self.presence(engine.host.borrow().store.main()?, room, &members)?;
         if self.seated(room, user.id) {
             return Ok(None);
@@ -287,7 +303,12 @@ impl Hub {
             name: user.username,
         }))
     }
-    pub fn confirm(&mut self, engine: &Engine, item: Departure) -> Result<()> {
+    pub fn confirm(
+        &mut self,
+        engine: &Engine,
+        registry: &crate::registry::Registry,
+        item: Departure,
+    ) -> Result<()> {
         let Departure {
             id,
             room,
@@ -298,7 +319,7 @@ impl Hub {
             return Ok(());
         }
         self.departures.remove(&(room, account));
-        let members = self.members(engine, room)?;
+        let members = self.members(engine, registry, room)?;
         let host = engine.host.borrow();
         let db = host.store.main()?;
         if !self.seated(room, account) && role(db, account, room, "")?.is_some() {

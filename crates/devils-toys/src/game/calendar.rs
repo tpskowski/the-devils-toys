@@ -12,7 +12,7 @@ pub(super) fn message(g: &Game, room: i64, text: &str) -> Result<Value> {
         g.db.query_row("SELECT created_at FROM messages WHERE id=?", [id], |r| {
             r.get::<_, String>(0)
         })?;
-    let members = roster::members(g.engine, room, false)?;
+    let members = roster::members(g.engine, g.registry, room, false)?;
     let name = members
         .as_array()
         .into_iter()

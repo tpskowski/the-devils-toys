@@ -15,8 +15,9 @@ mod dcc;
 mod encounters;
 mod group;
 mod guide;
+pub(crate) mod input;
 mod items;
-mod library;
+pub(crate) mod library;
 mod links;
 mod management;
 mod maps;
@@ -282,7 +283,7 @@ impl Game<'_> {
         self.registry.systems(&self.r)
     }
     fn invoke(&self, name: &str, arg: &Value) -> Result<Value> {
-        bridge::invoke(&self.engine.ctx, name, arg, false)
+        bridge::invoke(&self.engine.ctx, name, arg)
     }
     fn send_to(&self, account: i64, room: i64, event: Value) {
         self.engine

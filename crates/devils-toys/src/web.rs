@@ -18,7 +18,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::{
@@ -265,12 +264,11 @@ impl Server {
             None
         };
         let lookup = preview.as_deref().unwrap_or(&path);
-        let Some((index, route, params)) = self
+        let Some((route, params)) = self
             .routes
             .iter()
-            .enumerate()
-            .filter(|(_, r)| r.method == method)
-            .find_map(|(i, r)| match_path(&r.path, lookup).map(|p| (i, r, p)))
+            .filter(|r| r.method == method)
+            .find_map(|r| match_path(&r.path, lookup).map(|p| (r, p)))
         else {
             if preview.is_some() {
                 return Ok(error(403, "Player preview is limited to this room."));
@@ -289,7 +287,7 @@ impl Server {
             .and_then(|h| h.to_str().ok())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let mut data = json!({"route":index,"resource":route.path,"preview":preview.is_some(),"method":method,"path":path,"url":url,"params":params,"query":fields,"session":session});
+        let mut data = json!({"resource":route.path,"preview":preview.is_some(),"method":method,"path":path,"url":url,"params":params,"query":fields,"session":session});
         let mut file = None;
         let _stream;
         if content.starts_with("multipart/form-data")
@@ -493,8 +491,6 @@ impl Server {
         }
         let body = if let Some(bytes) = output.raw.take() {
             Body::from(bytes)
-        } else if let Some(encoded) = output.bytes.take() {
-            Body::from(STANDARD.decode(encoded)?)
         } else {
             Body::from(output.body.take().unwrap_or_default())
         };

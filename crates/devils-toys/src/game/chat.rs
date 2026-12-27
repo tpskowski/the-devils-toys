@@ -107,7 +107,7 @@ pub(super) fn by_id(g: &Game, id: i64) -> Result<Value> {
     )?;
     public(
         rows.first().context("Missing message")?,
-        &members(g.engine, g.room(), false)?,
+        &members(g.engine, g.registry, g.room(), false)?,
     )
 }
 pub(super) fn record(g: &Game, expr: &str, r: &Value) -> Result<Value> {
@@ -122,13 +122,13 @@ pub(super) fn record(g: &Game, expr: &str, r: &Value) -> Result<Value> {
     )?;
     private(
         rows.first().context("Missing private message")?,
-        &members(g.engine, g.room(), false)?,
+        &members(g.engine, g.registry, g.room(), false)?,
     )
 }
 fn history(g: &Game) -> Result<Output> {
     let room = g.room();
     let role = g.member()?;
-    let seats = members(g.engine, room, false)?;
+    let seats = members(g.engine, g.registry, room, false)?;
     let mut messages = Vec::new();
     for row in api::rows(
         g.db,

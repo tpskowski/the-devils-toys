@@ -119,7 +119,7 @@ pub(super) fn visible(g: &Game, room: i64, id: i64, role: &str, edit: bool) -> R
     if !found {
         return Ok(false);
     }
-    Ok(g.invoke("admittedIds", &json!({"room":room,"ids":[id]}))?[0] == id)
+    Ok(admitted(g.db, g.registry, room, &[id])?.contains(&id))
 }
 
 pub(super) fn row(g: &Game, id: i64) -> Result<Value> {
@@ -142,4 +142,39 @@ pub(super) fn changed(g: &Game, row: &Value) -> Result<()> {
         roster::refresh(g, room, false)?;
     }
     Ok(())
+}
+
+/// Evaluate room scope and the linked avatar's current rule dependencies.
+/// The query mirrors the legacy roomCharacterScope, including characters
+/// with no single home. Never reveal the name of an inadmissible character.
+pub(super) fn admitted(
+    db: &Connection,
+    registry: &Registry,
+    room: i64,
+    ids: &[i64],
+) -> Result<std::collections::HashSet<i64>> {
+    let mut admitted = std::collections::HashSet::new();
+    if ids.is_empty() {
+        return Ok(admitted);
+    }
+    let candidates=api::rows(db,&format!("WITH links AS ({}) SELECT c.id,c.sheet_json,c.rule_context_json
+ FROM characters c JOIN rooms r ON c.system=r.system
+ WHERE r.id=? AND c.id IN (SELECT value FROM json_each(?)) AND (
+ COALESCE(c.pool_room_id,c.origin_room_id)=r.id
+ OR (c.pool_room_id IS NULL AND c.origin_room_id IS NULL AND EXISTS(SELECT 1 FROM links WHERE character_id=c.id AND room_id=r.id))
+ OR (r.show_other_room_characters AND EXISTS(SELECT 1 FROM links l JOIN rooms home ON home.id=l.room_id WHERE l.character_id=c.id AND home.archived=0)))",roster::LINKS),params![room,serde_json::to_string(ids)?])?;
+    if candidates.is_empty() {
+        return Ok(admitted);
+    }
+    let Ok(world) = World::for_room(db, registry, room) else {
+        return Ok(admitted);
+    };
+    for row in candidates {
+        let id = row["id"].as_i64().context("Missing character ID")?;
+        let link = links::read(db, id)?.unwrap_or_default();
+        if world.admission(&row, &link).is_none() {
+            admitted.insert(id);
+        }
+    }
+    Ok(admitted)
 }

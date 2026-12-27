@@ -7,7 +7,7 @@ use percent_encoding::utf8_percent_encode;
 use std::collections::HashMap;
 use std::fs;
 
-fn read(g: &Game, def: &Value, dir: &str, name: &str) -> Result<Vec<u8>> {
+fn read(g: &Request, def: &Value, dir: &str, name: &str) -> Result<Vec<u8>> {
     let id = def["id"].as_str().context("Missing system")?;
     anyhow::ensure!(
         !name.is_empty() && !name.contains(['/', '\\']),
@@ -73,7 +73,7 @@ fn substitute(markdown: String, system: &str, tables: &[Table]) -> Result<String
     Ok(lines.join("\n"))
 }
 pub(super) fn markdown(
-    g: &Game,
+    g: &Request,
     d: &Value,
     enabled: &Value,
     gm: bool,
@@ -130,14 +130,14 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         md.into_bytes(),
     ))
 }
-pub(super) fn npc_key(npc: &Value) -> String {
+pub(crate) fn npc_key(npc: &Value) -> String {
     if let Some(id) = npc["id"].as_str().filter(|s| !s.is_empty()) {
         format!("id:{id}")
     } else {
         format!("name:{}", npc["name"].as_str().unwrap_or_default())
     }
 }
-pub(super) fn npcs(g: &Game, d: &Value, state: &Value) -> Result<Vec<Value>> {
+pub(crate) fn npcs(g: &Request, d: &Value, state: &Value) -> Result<Vec<Value>> {
     let meta = &d["npcCatalog"];
     if let Some(entries) = meta["entries"].as_array() {
         let modules = api::strings(&state["moduleIds"]);

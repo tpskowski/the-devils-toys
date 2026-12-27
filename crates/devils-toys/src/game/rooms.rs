@@ -1,4 +1,5 @@
 use super::*;
+mod sections;
 use devils_rules::calendar::Calendar;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 
@@ -169,6 +170,7 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
     let calendar = Calendar::read(saved.as_ref().and_then(Value::as_str));
     let system = room["system"].as_str().context("No system")?.to_owned();
     let db = g.r.db;
+    let admin = g.user.is_admin;
     let definition = g
         .systems()?
         .iter()
@@ -180,8 +182,9 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
         .unwrap_or_else(|| json!([]));
     room["rules"] = effective(db, id, &rules)?;
     if configuration {
+        let def = definition.ok_or_else(|| missing("System not found."))?;
         let mut fields = api::select(
-            definition.ok_or_else(|| missing("System not found."))?,
+            def,
             &[
                 "id",
                 "name",
@@ -192,8 +195,8 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
             ],
         );
         fields["optionalRules"] = rules;
-        room["access"] = json!(if g.user.is_admin { "admin" } else { "gm" });
-        let sections = g.invoke("roomSections", &room)?;
+        room["access"] = json!(if admin { "admin" } else { "gm" });
+        let sections = sections::read(db, id, def, &room)?;
         return Ok(Output::ok(
             json!({"room":room,"system":fields,"sections":sections,"calendar":calendar}),
         ));
@@ -216,7 +219,7 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
     if gm {
         room["affectedCharacterCount"] = json!(roster::impact(db, id)?);
     }
-    let mut members = roster::members(g.engine, id, false)?;
+    let mut members = roster::members(g.engine, g.registry, id, false)?;
     if g.preview.is_some() {
         let host = g.engine.host.borrow();
         let users = host.online.get(&id);
@@ -292,7 +295,7 @@ pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Re
     } else {
         None
     };
-    let config = composition::initial(g.engine, &def.definition, input)?;
+    let config = composition::initial(&def.definition, input)?;
     let rules = def.definition["optionalRules"].clone();
     let (room, slug) = insert(
         g.r.db,
@@ -418,19 +421,16 @@ fn patch(g: &mut Game) -> Result<Output> {
         data["mapNotationEnabled"] == true && !map,
     ];
     if claims.iter().any(|v| *v) {
-        let eggs = g.invoke("roomEggs", &Value::Null)?;
+        let eggs: [[String; 2]; 2] =
+            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/ROOM_MESSAGES")))?;
         for (i, claim) in claims.into_iter().enumerate() {
             if claim
                 && tx.execute(
                     "INSERT OR IGNORE INTO room_easter_eggs(room_id,egg_id) VALUES(?,?)",
-                    params![id, eggs[i][0].as_str().context("Missing egg")?],
+                    params![id, eggs[i][0]],
                 )? > 0
             {
-                messages.push(calendar::message(
-                    g,
-                    id,
-                    eggs[i][1].as_str().context("Missing message")?,
-                )?);
+                messages.push(calendar::message(g, id, &eggs[i][1])?);
             }
         }
     }

@@ -3,9 +3,9 @@
 //! backpressure before another upload or socket can consume unbounded memory.
 use crate::{
     auth,
-    bridge::{Engine, invoke},
+    bridge::Engine,
     config::Config,
-    exports::{Export, Snapshot},
+    exports::Snapshot,
     live::{Departure, Hub, Sender},
 };
 use anyhow::Result;
@@ -30,21 +30,15 @@ pub struct Route {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upload: Option<Upload>,
 }
-#[derive(Deserialize, Default)]
+#[derive(Default)]
 pub struct Output {
     pub status: u16,
     pub headers: BTreeMap<String, String>,
     pub body: Option<String>,
-    pub bytes: Option<String>,
-    #[serde(skip)]
     pub raw: Option<Vec<u8>>,
-    #[serde(skip)]
     pub thumbnail: Option<crate::thumbnails::Job>,
-    #[serde(skip)]
     pub throw: Option<Box<crate::game::Pending>>,
     pub file: Option<String>,
-    pub export: Option<Export>,
-    #[serde(skip)]
     pub snapshot: Option<Snapshot>,
 }
 
@@ -79,9 +73,7 @@ pub enum Task {
     Message(Uuid, Value),
     Close(Uuid),
     Departure(Departure),
-    Timer(u64),
     AutoKeep(crate::game::Alarm),
-    Resume(crate::jobs::Completed),
     Logout(String, oneshot::Sender<Result<axum::response::Response>>),
 }
 #[derive(Clone)]
@@ -109,14 +101,22 @@ impl App {
                         return;
                     }
                 };
-                let routes = engine
-                    .manifest()
-                    .and_then(|v| Ok(serde_json::from_value::<Vec<Route>>(v)?));
+                // Presence and visibility can be the first actions after a restart.
+                // They must resolve installed rules even before a room has been read.
+                let routes = (|| {
+                    let host = engine.host.borrow();
+                    let r = crate::api::Request {
+                        config: &config,
+                        db: host.store.main()?,
+                        data: &Value::Null,
+                    };
+                    registry.systems(&r)?;
+                    crate::routes::game(&config)
+                })();
                 if ready.send(routes).is_err() {
                     return;
                 }
                 let mut hub = Hub::default();
-                let mut scheduler = crate::jobs::Scheduler::new(runtime.clone(), weak.clone());
                 let schedule = |delay, task| {
                     let weak = weak.clone();
                     runtime.spawn(async move {
@@ -127,14 +127,7 @@ impl App {
                     });
                 };
                 while let Some(task) = rx.blocking_recv() {
-                    let result = process(
-                        task,
-                        &engine,
-                        &mut scheduler,
-                        &mut registry,
-                        &mut hub,
-                        &schedule,
-                    );
+                    let result = process(task, &engine, &mut registry, &mut hub, &schedule);
                     if let Err(err) = result {
                         config.log(
                             "error",
@@ -146,9 +139,6 @@ impl App {
                         schedule(alarm.delay(), Task::AutoKeep(alarm));
                     }
                     let mut host = engine.host.borrow_mut();
-                    for (id, delay) in host.timers.drain(..) {
-                        schedule(delay, Task::Timer(id));
-                    }
                     for delivery in std::mem::take(&mut host.events) {
                         if let Ok(db) = host.store.main()
                             && let Err(error) = hub.publish(db, &delivery)
@@ -162,18 +152,7 @@ impl App {
                     }
                 }
             })?;
-        let mut routes = started.await??;
-        // Theme preview wraps the upload middleware to translate its errors.
-        if let Some(route) = routes
-            .iter_mut()
-            .find(|r| r.path == "/api/management/themes/preview")
-        {
-            route.upload = Some(Upload {
-                field: "bundle".into(),
-                limit: 8 * 1024 * 1024,
-                max_fields: Some(0),
-            });
-        }
+        let routes = started.await??;
         Ok((Self { tx }, routes))
     }
     pub async fn request(&self, data: Value, file: Option<tempfile::TempPath>) -> Result<Output> {
@@ -188,17 +167,16 @@ impl App {
 fn process(
     task: Task,
     engine: &Engine,
-    scheduler: &mut crate::jobs::Scheduler,
     registry: &mut crate::registry::Registry,
     hub: &mut Hub,
     schedule: &impl Fn(u64, Task),
 ) -> Result<()> {
     match task {
-        Task::Request(data, file, send) => {
+        Task::Request(data, _file, send) => {
             if send.is_closed() {
                 return Ok(());
             }
-            if crate::game::supports(&data) {
+            if data["preview"] == true || crate::game::supports(&data) {
                 engine.host.borrow_mut().online = hub.online();
                 let _ = send.send(crate::game::handle(engine, registry, &data));
                 return Ok(());
@@ -213,8 +191,7 @@ fn process(
                 ));
                 return Ok(());
             }
-            engine.host.borrow_mut().online = hub.online();
-            scheduler.start(engine, &data, file, send);
+            let _ = send.send(Err(anyhow::anyhow!("Missing native handler")));
         }
         Task::Campaign(data, work, send) => {
             if !send.is_closed() {
@@ -258,28 +235,20 @@ fn process(
                 let _ = send.send(crate::systems::handle(engine, registry, &data, *task));
             }
         }
-        Task::Resume(value) => {
-            engine.host.borrow_mut().online = hub.online();
-            scheduler.resume(engine, value);
-        }
         Task::Connect(id, session, tx, reply) => {
             let _ = reply.send(hub.connect(engine.host.borrow().store.main()?, id, session, tx));
         }
         Task::Check(id) => hub.check(engine.host.borrow().store.main()?, id)?,
-        Task::Message(id, data) => hub.on_message(engine, id, data)?,
+        Task::Message(id, data) => hub.on_message(engine, registry, id, data)?,
         Task::Close(id) => {
-            if let Some(item) = hub.close(engine, id)? {
+            if let Some(item) = hub.close(engine, registry, id)? {
                 schedule(10_000, Task::Departure(item));
             }
         }
-        Task::Departure(item) => hub.confirm(engine, item)?,
+        Task::Departure(item) => hub.confirm(engine, registry, item)?,
         Task::AutoKeep(alarm) => {
             engine.host.borrow_mut().online = hub.online();
             crate::game::auto_keep(engine, registry, alarm)?;
-        }
-        Task::Timer(id) => {
-            engine.host.borrow_mut().online = hub.online();
-            invoke(&engine.ctx, "fireTimer", &json!(id), true)?;
         }
         Task::Logout(session, send) => {
             let host = engine.host.borrow();

@@ -13,13 +13,13 @@ mod game;
 mod id3;
 mod identity;
 mod images;
-mod jobs;
 mod live;
 mod migrations;
 mod multipart;
 mod physics;
 mod receipts;
 mod registry;
+mod routes;
 mod store;
 mod systems;
 mod theme;
@@ -137,18 +137,9 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string(&editor::routes())?)
         }
         Command::Routes { tables: false } => {
-            std::thread::Builder::new()
-                .stack_size(16 * 1024 * 1024)
-                .spawn(move || -> Result<()> {
-                    let temp = tempfile::tempdir()?;
-                    let config =
-                        Config::load(Mode::Game, Some(temp.path().to_owned()), None, None)?;
-                    let engine = bridge::Engine::open(config)?;
-                    println!("{}", engine.manifest()?);
-                    Ok(())
-                })?
-                .join()
-                .map_err(|_| anyhow::anyhow!("Engine thread stopped"))??;
+            let temp = tempfile::tempdir()?;
+            let config = Config::load(Mode::Game, Some(temp.path().to_owned()), None, None)?;
+            println!("{}", serde_json::to_string(&routes::game(&config)?)?);
         }
     }
     Ok(())
