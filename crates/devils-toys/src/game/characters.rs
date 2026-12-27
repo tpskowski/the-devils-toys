@@ -4,7 +4,9 @@
 use super::*;
 
 pub(super) fn visible(g: &Game, room: i64, id: i64, role: &str, edit: bool) -> Result<bool> {
-    if role == "gm" && g.role(room)?.as_deref() != Some("gm") {
+    // Wiki reads admit configuration access for an unseated GM.
+    // Editing a character always requires a seat.
+    if edit && role == "gm" && g.role(room)?.as_deref() != Some("gm") {
         return Ok(false);
     }
     let found: bool = g.db.prepare_cached(&format!("WITH links AS ({}), scope AS (

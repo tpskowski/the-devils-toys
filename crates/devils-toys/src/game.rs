@@ -15,6 +15,7 @@ mod preview;
 mod rooms;
 mod roster;
 mod tags;
+mod wiki;
 pub(crate) use roster::members;
 
 use crate::{
@@ -55,6 +56,7 @@ pub fn supports(data: &Value) -> bool {
             path,
             "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
         )
+        || wiki::supports(path)
         || media::supports(path)
         || management::supports(path)
         || rooms::supports(method, path)
@@ -133,6 +135,7 @@ impl Game<'_> {
             "/api/rooms/:roomId/audio/:mediaId/tags" => playlists::tags(self),
             "/api/rooms/:roomId/characters/:characterId/portrait"
             | "/api/rooms/:roomId/group/:kind/:rowId/image" => portraits::handle(self),
+            path if wiki::supports(path) => wiki::handle(self),
             path if media::supports(path) => media::handle(self),
             path if management::supports(path) => management::handle(self),
             _ => rooms::handle(self),

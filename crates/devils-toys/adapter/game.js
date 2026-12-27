@@ -98,3 +98,14 @@ import { systemForRoom } from "../../../server/src/system-composition.js";
 import { publicCharacter } from "../../../server/src/characters.js";
 globalThis.composedGroup = (room) => JSON.stringify(systemForRoom(room).groupPage ?? null);
 globalThis.describeCharacter = ({ row, room }) => JSON.stringify(publicCharacter(row, room));
+
+import { wikiMentionSpans, plainWikiDirectives } from "@devils-toys/shared";
+import { characterItemsFor } from "../../../server/src/character-items.js";
+globalThis.wikiSpans = (markdown) => JSON.stringify(wikiMentionSpans(markdown));
+globalThis.wikiSearchText = (markdown) => JSON.stringify(plainWikiDirectives(markdown));
+globalThis.itemLabels = ({ room, system }) =>
+  JSON.stringify(
+    Object.values(characterItemsFor(system, room))
+      .flat()
+      .map(({ id, label }) => [id, label])
+  );

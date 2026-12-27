@@ -4,6 +4,7 @@ pub mod book;
 pub mod calendar;
 pub mod tables;
 pub mod warnings;
+pub mod wiki;
 
 use regex::Regex;
 use std::sync::LazyLock;
