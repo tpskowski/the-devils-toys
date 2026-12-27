@@ -289,7 +289,10 @@ async function test(root, d, native) {
               assert.equal(second.deed.reused, true);
               assert.equal(second.deed.total, first.deed.total);
             }
+            await send(route + "/dcc-next-round", { expectedRound: 1 }, 403, player);
+            await send(route + "/dcc-next-round", {}, 400);
             await send(route + "/dcc-next-round", { expectedRound: 1 }, 204);
+            await send(route + "/dcc-next-round", { expectedRound: 1 }, 409);
             await compare(fighter, input, 2);
             if (native) {
               stage = "round rollback";

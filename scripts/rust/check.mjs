@@ -7,6 +7,8 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { createCore } from "./synthetic-core.mjs";
+import { createDcc } from "./synthetic-dcc.mjs";
 
 const string = { type: "string" };
 const { values: opts } = parseArgs({
@@ -24,7 +26,7 @@ const { values: opts } = parseArgs({
   }
 });
 assert.equal(process.platform, "linux", "Use Linux for the interruption and file tests");
-assert(!opts.expiry || opts.core, "--expiry requires --core");
+
 const bin = path.resolve(opts.binary ?? "target/release/devils-toys");
 const reference = path.resolve(opts.reference ?? ".");
 const out = path.resolve(opts.coverage ?? "target/http-coverage.json");
@@ -126,6 +128,7 @@ try {
     "roll",
     "theme",
     "chat",
+    "live",
     "book",
     "campaign",
     "wiki",
@@ -137,13 +140,25 @@ try {
     "shared"
   ])
     run(scenario + "-contract");
-  for (const name of ["campaign-errors", "campaign-books", "room-actions", "campaign-interrupt", "export-pressure"])
+  for (const name of [
+    "campaign-errors",
+    "campaign-books",
+    "room-actions",
+    "campaign-interrupt",
+    "export-pressure",
+    "shutdown"
+  ])
     run(name);
   run("campaign-restart", [bin, reference]);
   if (opts.source) run("source-contract");
   run("archive-parity", [bin, ...(opts.importer ? [path.resolve(opts.importer)] : [])], tsx);
   for (const name of ["repository-contract", "css-parity", "input-parity", "dice-parity"]) run(name, [bin], tsx);
   const local = external.length > 0;
+  // Use installed Toybox variants for optional mechanics when the caller
+  // hasn't supplied their own repositories. Exercise the same HTTP cases.
+  const core = opts.core ? path.resolve(opts.core) : await createCore(path.join(temp, "core"));
+  const dcc = opts.dcc ? path.resolve(opts.dcc) : await createDcc(path.join(temp, "levels"));
+  const trials = [...new Set([core, dcc, ...external])];
   for (const name of [
     "definition",
     "reference",
@@ -152,35 +167,37 @@ try {
     "inventory",
     "composition",
     "creation",
-    ...(opts.core ? ["core"] : []),
-    ...(opts.dcc ? ["level", "spell"] : [])
+    "core",
+    "level",
+    "spell"
   ])
-    run(name + "-parity", [bin, ...external], { tsx: true, local });
+    run(name + "-parity", [bin, ...(["core", "level", "spell"].includes(name) ? trials : external)], {
+      tsx: true,
+      local
+    });
   run("editor-parity", [tables, ...external], { tsx: true, local });
   run("author-parity", [bin, ...external], { local });
   if (opts.importer) run("importer-contract", [bin, path.resolve(opts.importer), ...external], { local });
-  if (local) for (const name of ["systems-parity", "campaign-systems"]) run(name, [bin, ...external], { local });
-  if (opts.dcc)
-    for (const scenario of ["dcc", "level", "spell"])
-      run(scenario + "-contract", [bin, path.resolve(opts.dcc)], { tsx: true, local });
-  if (opts.core)
-    for (const scenario of [
-      "hero",
-      "support",
-      "growth",
-      "feats",
-      "time",
-      "chase",
-      "matching",
-      "combat",
-      "pursuit",
-      "recovery",
-      "tactics",
-      "arsenal",
-      "decision",
-      ...(opts.expiry ? ["expiry"] : [])
-    ])
-      run(scenario + "-contract", [bin, path.resolve(opts.core)], { tsx: true, local });
+  run("systems-parity", [bin, ...trials], { local });
+  if (local) run("campaign-systems", [bin, ...external], { local });
+  for (const scenario of ["dcc", "level", "spell"]) run(scenario + "-contract", [bin, dcc], { tsx: true, local });
+  for (const scenario of [
+    "hero",
+    "support",
+    "growth",
+    "feats",
+    "time",
+    "chase",
+    "matching",
+    "combat",
+    "pursuit",
+    "recovery",
+    "tactics",
+    "arsenal",
+    "decision",
+    ...(opts.expiry ? ["expiry"] : [])
+  ])
+    run(scenario + "-contract", [bin, core], { tsx: true, local });
   mkdirSync(path.dirname(out), { recursive: true });
   run("coverage", ["report", hits, out]);
   const result = JSON.parse(readFileSync(out, "utf8"));
@@ -191,8 +208,22 @@ try {
     assert.deepEqual(successes("rust"), paired, role + " HTTP coverage differs");
     console.log(role, paired.length, "of", rows.length, "routes observed with 2xx on both hosts");
     const missing = rows.filter((r) => !paired.includes(r.route)).map((r) => r.route);
-    if (role === "editor" || (opts.source && opts.core && opts.dcc)) assert.deepEqual(missing, []);
-    else if (missing.length) console.log("Outside this run", missing);
+    // The network source cases require the isolated local TLS server.
+    // All gameplay, including optional mechanics, must run in public CI.
+    const needsSource = [
+      "POST /api/management/themes/image",
+      "GET /api/admin/systems/updates",
+      "POST /api/admin/systems/import",
+      "POST /api/admin/systems/:systemId/update"
+    ];
+    const exempt = role === "game" && !opts.source ? needsSource : [];
+    assert.deepEqual(
+      missing.filter((route) => !exempt.includes(route)),
+      []
+    );
+    if (missing.length) console.log("Use --source to include", missing);
+    const unpaired = rows.filter((r) => paired.includes(r.route) && !r.pairedTests.length).map((r) => r.route);
+    if (unpaired.length) console.log("Successes came from different test files", unpaired);
   }
   console.log("All", total, "acceptance commands passed.");
 } finally {

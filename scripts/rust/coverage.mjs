@@ -72,13 +72,15 @@ function summarize(dir, out) {
   const map = load(registered(dir));
   const groups = { game: new Map(), editor: new Map() };
   for (const [name, routes] of Object.entries(map)) {
-    for (const route of routes) groups[name].set(route, { node: {}, rust: {}, tests: new Set() });
+    for (const route of routes)
+      groups[name].set(route, { node: {}, rust: {}, tests: new Set(), success: { node: new Set(), rust: new Set() } });
   }
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".observed.json"))) {
     const { script, rows } = load(path.join(dir, file));
     for (const [service, mode, route, status, n] of rows) {
       const r = groups[service].get(route);
       r.tests.add(script);
+      if (status.startsWith("2")) r.success[mode].add(script);
       r[mode][status] = (r[mode][status] ?? 0) + n;
     }
   }
@@ -96,7 +98,13 @@ function summarize(dir, out) {
       ).length;
       console.log(name, host, { total, seen, ok, denied, both });
     }
-    report[name] = all.map(([route, { node, rust, tests }]) => ({ route, node, rust, tests: [...tests].sort() }));
+    report[name] = all.map(([route, { node, rust, tests, success }]) => ({
+      route,
+      node,
+      rust,
+      pairedTests: [...success.node].filter((file) => success.rust.has(file)).sort(),
+      tests: [...tests].sort()
+    }));
   }
   writeFileSync(out, JSON.stringify(report, null, 2) + "\n");
 }
