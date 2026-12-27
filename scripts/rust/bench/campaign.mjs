@@ -1,13 +1,13 @@
 // Linux live-campaign stress. Generate valid image fixtures with near-
-// incompressible contents. Reuse a fixed number of equal-sized files and
-// check every resulting upload against its source. Never sample live data.
-import { withSeed, withHost, measure, api, quick, report, MiB, round } from "./common.mjs";
+// incompressible contents. Keep the file count fixed and generate distinct
+// images so a mix-up between equally sized uploads fails the restore check.
+import { withSeed, withHost, measure, quick, report, MiB, round } from "./common.mjs";
 import { activeTable } from "./live.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createWriteStream, createReadStream } from "node:fs";
 import { request as post } from "node:http";
 import { once } from "node:events";
-import { mkdir, stat, writeFile, link, unlink, statfs } from "node:fs/promises";
+import { mkdir, stat, writeFile, unlink, statfs } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -44,15 +44,8 @@ async function fixture(seed, mb) {
     const height = Math.floor(((mb * MiB) / count - 8192) / (width * 3));
     const raw = Buffer.alloc(width * height * 3);
     let state = 1234567;
-    for (let i = 0; i < raw.length; i += 4) {
-      state ^= state << 13;
-      state ^= state >>> 17;
-      state ^= state << 5;
-      raw.writeUInt32LE(state >>> 0, i);
-    }
-    const bytes = await sharp(raw, { raw: { width, height, channels: 3 } })
-      .png({ compressionLevel: 0 })
-      .toBuffer();
+    const expected = new Map();
+    let total = 0;
     const add = db.prepare(
       "INSERT INTO media(room_id,uploaded_by,kind,category,filename,display_name,stored_name,mime_type,size) VALUES(?,?,'scene','map',?,?,?,'image/png',?)"
     );
@@ -61,8 +54,24 @@ async function fixture(seed, mb) {
       await unlink(target).catch((e) => {
         if (e.code !== "ENOENT") throw e;
       });
-      if (i === 0) await writeFile(target, bytes, { flag: "wx" });
-      else await link(file(seed.dataDir, 0), target);
+      // Advance one deterministic stream across the whole set. All fixture
+      // work, including compression and hashing, is outside the timers.
+      for (let pos = 0; pos < raw.length; pos += 4) {
+        state ^= state << 13;
+        state ^= state >>> 17;
+        state ^= state << 5;
+        raw.writeUInt32LE(state >>> 0, pos);
+      }
+      const bytes = await sharp(raw, { raw: { width, height, channels: 3 } })
+        .png({ compressionLevel: 0 })
+        .toBuffer();
+      await writeFile(target, bytes, { flag: "wx" });
+      total += bytes.length;
+      expected.set("Map " + i, {
+        filename: "map-" + i + ".png",
+        digest: createHash("sha256").update(bytes).digest("hex"),
+        size: bytes.length
+      });
       add.run(
         roomId(seed.room),
         seed.gm.account.id,
@@ -72,28 +81,34 @@ async function fixture(seed, mb) {
         bytes.length
       );
     }
-    return {
-      files: count,
-      width,
-      height,
-      bytes: count * bytes.length,
-      digest: createHash("sha256").update(bytes).digest("hex")
-    };
+    assert.equal(new Set([...expected.values()].map((file) => file.digest)).size, count);
+    return { files: count, bytes: total, expected };
   } finally {
     db.close();
   }
 }
-async function check(ctx, target, digest) {
+async function check(ctx, target, expected) {
   const db = database(ctx.dataDir);
   try {
-    const rows = db.prepare("SELECT stored_name AS name FROM media WHERE room_id=?").all(roomId(target));
+    const rows = db
+      .prepare("SELECT stored_name AS name,display_name AS label,filename,size,category FROM media WHERE room_id=?")
+      .all(roomId(target));
     assert.equal(rows.length, count);
-    for (const { name } of rows) {
+    assert.equal(new Set(rows.map((r) => r.name)).size, count);
+    const remaining = new Map(expected);
+    for (const { name, label, filename, size, category } of rows) {
+      const source = remaining.get(label);
+      assert(source, "Missing or repeated map label");
+      remaining.delete(label);
+      assert.equal(category, "map");
+      assert.equal(filename, source.filename);
+      assert.equal(size, source.size);
       assert.equal(name, path.basename(name));
       const hash = createHash("sha256");
       for await (const block of createReadStream(path.join(ctx.dataDir, "uploads", name))) hash.update(block);
-      assert.equal(hash.digest("hex"), digest);
+      assert.equal(hash.digest("hex"), source.digest);
     }
+    assert.equal(remaining.size, 0);
     assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
   } finally {
@@ -176,7 +191,7 @@ async function load(ctx, target, fixture) {
     if (stopLive) run.live = await stopLive();
   }
   execFileSync("unzip", ["-tq", output], { stdio: "ignore" });
-  await check(ctx, target, fixture.digest);
+  await check(ctx, target, fixture.expected);
   run.verified = true;
   return run;
 }
@@ -187,7 +202,7 @@ await withSeed(
   async (seed) => {
     for (const size of sizes) {
       const space = await statfs(seed.dataDir);
-      assert(space.bavail * space.bsize > (size * 5 + 1024) * MiB, "Not enough space for this comparison");
+      assert(space.bavail * space.bsize > (size * 6 + 1024) * MiB, "Not enough space for this comparison");
       const media = await fixture(seed, size);
       const sample = { requestedMiB: size, files: media.files, bytes: media.bytes, runs: [] };
       for (const mode of onlyRust ? ["rust"] : quick || large ? ["node", "rust"] : ["node", "rust", "rust", "node"]) {
