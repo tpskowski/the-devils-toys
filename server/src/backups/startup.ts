@@ -28,8 +28,7 @@ export function waitingForBackup() {
 // Both entry points must observe the same decision, including in Compose.
 export function beforeDatabaseOpen() {
   if (fs.existsSync(interrupted)) startupWorker("recover-switch");
-  if (serverStarting && fs.existsSync(path.join(control, "pending.json"))) startupWorker("apply-pending");
-  const lock = serviceLock(data);
+  let lock = serviceLock(data);
   try {
     if (fs.existsSync(interrupted))
       throw Error("Unfinished restore. Run backup recover-switch with both servers stopped.");
@@ -41,9 +40,18 @@ export function beforeDatabaseOpen() {
     ) {
       startupWorker("before-upgrade");
     }
+    // The safety copy must see the original database, even if this restart
+    // also applies a queued restore. The worker needs the exclusive lease.
+    if (serverStarting && fs.existsSync(path.join(control, "pending.json"))) {
+      lock.close();
+      startupWorker("apply-pending");
+      lock = serviceLock(data);
+      if (fs.existsSync(interrupted))
+        throw Error("Unfinished restore. Run backup recover-switch with both servers stopped.");
+    }
     return lock;
   } catch (error) {
-    lock.close();
+    if (lock.isOpen) lock.close();
     throw error;
   }
 }

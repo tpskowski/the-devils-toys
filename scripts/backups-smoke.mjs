@@ -57,6 +57,23 @@ let room, other, oldCookie, rollId, point, full, saved, character, handout, port
 try {
   fs.mkdirSync(location("offsite"));
   await cli(["keygen", location("secret.key")]);
+  // A failed schedule must signal failure to cron even with no completed jobs.
+  const emptySite = { DEVILS_TOYS_DATA_DIR: location("no-points") };
+  const policy = await cli(["settings"]);
+  fs.mkdirSync(location("no-points/backup-control"), { recursive: true });
+  fs.writeFileSync(
+    location("no-points/backup-control/settings.json"),
+    JSON.stringify({
+      ...policy,
+      enabled: true,
+      jobs: policy.jobs.filter((j) => j.profile === "test")
+    })
+  );
+  const failures = await cli(["run-due"], 2, emptySite);
+  assert.equal(failures[0].job, "test");
+  assert.equal(failures[0].ok, false);
+  assert.match(failures[0].problem, /No recovery point/);
+  assert.deepEqual(await cli(["run-due"], 0, emptySite), []);
   await runSmoke(
     "Create encrypted checkpoints with both services live",
     async ({ request, login, setup, upload, bytes, stopGameServer }) => {
@@ -266,6 +283,15 @@ try {
 
   const [beforeRoom] = fs.readdirSync(location("live/backup-rollback"));
   assert.ok(beforeRoom);
+  for (const [flag, value] of [
+    ["--room", String(room)],
+    ["--to", location("unexpected")],
+    ["--base", archive(full.id)]
+  ]) {
+    assert.match(await cli(["rollback", beforeRoom, "--replace", flag, value], 1), /does not accept/);
+    assert.equal(sql(file, "SELECT name FROM characters")[0].name, "Recover me");
+  }
+  assert.ok(!fs.existsSync(location("unexpected")));
   const installed = location("live/systems/toybox/system.json");
   const original = fs.readFileSync(installed);
   const replacement = location("live/systems/toybox/new-system.json");
@@ -299,15 +325,25 @@ try {
   const configured = location("settings.json");
   fs.writeFileSync(configured, JSON.stringify({ ...(await cli(["settings"])), beforeUpgrade: true }));
   await cli(["configure", configured]);
+  const admin = sql(file, "SELECT id FROM accounts WHERE account_role='admin'")[0].id;
+  const review = await cli(["verify", full.id]);
+  await cli(["queue", full.id, "--by", String(admin), "--digest", review.digest]);
   const upgraded = { ...options, env: { ...options.env, DEVILS_TOYS_BUILD: "test-upgrade" } };
   await runSmoke(
-    "Exactly one checkpoint before upgrading two services",
+    "Exactly one safety copy before a queued restore and two-service upgrade",
     async ({ login, request }) => {
       const { headers } = await login("BackupAdmin", password);
       const { entries } = await request(api, { headers });
       const upgrades = entries.filter((e) => e.reason === "upgrade");
       assert.equal(upgrades.length, 1);
       assert.equal((await cli(["verify", upgrades[0].id])).build, "test-original");
+      assert.equal(sql(file, "SELECT * FROM messages WHERE room_id=" + other).length, 0);
+      const trial = location("before-upgrade");
+      await cli(["restore", upgrades[0].id, "--to", trial]);
+      assert.equal(
+        sql(path.join(trial, "devils-toys.sqlite"), "SELECT * FROM messages WHERE room_id=" + other)[0].body,
+        later
+      );
     },
     upgraded
   );
@@ -345,6 +381,10 @@ try {
       const foreign = await post(api + "/" + saved.id + "/verify", { roomId: room });
       assert.equal(foreign.status, "invalid");
       assert.match(foreign.problem, /same server identity/);
+      const afterConflict = await request(api, { headers });
+      assert.equal(afterConflict.history[0].ok, false);
+      assert.match(afterConflict.history[0].message, /same server identity/);
+      assert.equal(afterConflict.entries.find((entry) => entry.id === saved.id).status, "complete");
       await post(api + "/" + saved.id + "/restore", { digest: report.digest, password }, 202);
     },
     { env: rescue }

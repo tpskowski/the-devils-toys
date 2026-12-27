@@ -36,7 +36,6 @@ const byRoom = [
   "room_easter_eggs",
   "core_roll_spends",
   "core_spotlight_actions",
-  "core_advancement_grants",
   "core_time_outs",
   "core_roulette_outcomes"
 ];
@@ -71,6 +70,7 @@ export const roomTables = [
   "initiative_slot_members",
   "encounter_attack_history",
   "characters",
+  "core_advancement_grants",
   "character_links",
   "rooms",
   "legacy_character_rooms",
@@ -95,6 +95,8 @@ function scopes(r: number, schema: "main" | "saved") {
     ...byEncounter.map((t) => [t, `encounter_id IN (${encounters})`] as [string, string]),
     ...byRoom.map((t) => [t, `room_id=${r}`] as [string, string]),
     ...byCharacter.map((t) => [t, `character_id IN (${owned})`] as [string, string]),
+    // A consumed grant and the advancement on its sheet must travel together.
+    ["core_advancement_grants", `room_id=${r} AND character_id IN (${owned})`],
     ["legacy_character_rooms", `room_id=${r}`],
     ["character_links", `real_character_id IN (${owned}) AND avatar_character_id IN (${owned})`],
     ["characters", `id IN (${owned})`],
@@ -294,7 +296,7 @@ export function separateRoomFiles(root: string) {
 export async function prepareRoom(saved: string, current: string, roomId: number, report: BackupPreview) {
   report.room = report.rooms.find((r) => r.id === roomId);
   if (!report.room) throw Error("This backup has no such room.");
-  capture(current);
+  capture(current, { allowMissingUploads: true });
   const id = report.room.system;
   const expected = report.systems.find((s) => s.id === id);
   if (
@@ -305,14 +307,14 @@ export async function prepareRoom(saved: string, current: string, roomId: number
     throw Error(
       "This room needs the exact backed-up system files. Restore the full backup separately or install the matching version."
     );
-  const required = withDatabase(
+  const { required, retained } = withDatabase(
     path.join(current, database),
     (db) => {
       const currentSystem = installed(db).find((s) => s.id === id);
       if (!currentSystem || currentSystem.version !== expected.version)
         throw Error("The room system version differs. Install the backed-up release first.");
       transferRoom(db, path.join(saved, database), roomId, report);
-      return uploads(db);
+      return { required: uploads(db), retained: uploads(db, roomId) };
     },
     false
   );
@@ -324,7 +326,12 @@ export async function prepareRoom(saved: string, current: string, roomId: number
   for (const file of required.keys()) {
     const dest = path.join(current, file),
       src = path.join(saved, file);
-    if (!fs.existsSync(dest)) copyFile(src, dest, true);
+    if (!retained.has(file)) {
+      // Only unlink the private staging pin. Use the verified original even
+      // when the damaged live copy happens to have the correct byte count.
+      fs.rmSync(dest, { force: true });
+      copyFile(src, dest, true);
+    } else if (!fs.existsSync(dest)) throw Error("Missing or incomplete retained " + file);
     else if (fs.existsSync(src) && (await fileHash(dest)) !== (await fileHash(src)))
       throw Error("Conflicting upload names. No files were replaced.");
   }

@@ -13,6 +13,8 @@ import {
   control,
   data,
   directory,
+  fileHash,
+  fileSize,
   fileTotals,
   filename,
   inside,
@@ -195,13 +197,38 @@ export function retained(entries: RecordEntry[], policy: BackupSettings, now: nu
   return keep;
 }
 
-export function prune(state: Catalog, policy: BackupSettings, now = Date.now()) {
-  const keep = retained(
-    state.entries.map((e) => ({ ...e, missing: !fs.existsSync(fileFor(e)) })),
-    policy,
-    now,
-    pending()?.id
-  );
+const serverFull = (entry: RecordEntry) => entry.profile === "full" && !entry.room;
+
+// A catalogue records the last rehearsal. Files can have changed since then.
+// Check the actual bytes before trusting a replacement for a full backup.
+async function intact(state: Catalog, entry: RecordEntry) {
+  try {
+    const file = fileFor(entry);
+    if (fileSize(file) === entry.size && (await fileHash(file)) === entry.checksum) return true;
+    throw Error("The stored archive failed its checksum.");
+  } catch (error) {
+    entry.status = "invalid";
+    entry.problem = publicError(error);
+    history(state, "verify", false, entry.id + " " + entry.problem);
+    return false;
+  }
+}
+
+export async function prune(state: Catalog, policy: BackupSettings, now = Date.now()) {
+  const queued = pending()?.id;
+  const entries = state.entries.map((e) => ({ ...e, missing: !fs.existsSync(fileFor(e)) }));
+  let keep = retained(entries, policy, now, queued);
+  if (entries.some((e) => serverFull(e) && !keep.has(e.id))) {
+    const candidates = entries
+      .filter((e) => serverFull(e) && e.status === "complete" && !e.missing)
+      .sort((a, b) => b.created.localeCompare(a.created));
+    for (const candidate of candidates) {
+      if (await intact(state, lookup(state, candidate.id))) break;
+      candidate.status = "invalid";
+    }
+    // Recompute the floor and its dependants after excluding damaged archives.
+    keep = retained(entries, policy, now, queued);
+  }
   // Remove children before parents. A partial failure can only retain extra
   // archives, never strand an existing differential.
   const expired = state.entries.filter((e) => !keep.has(e.id)).sort((a, b) => Number(!!b.base) - Number(!!a.base));
@@ -213,20 +240,25 @@ export function prune(state: Catalog, policy: BackupSettings, now = Date.now()) 
   return expired.length;
 }
 
-export function removeEntry(state: Catalog, id: string) {
+export async function removeEntry(state: Catalog, id: string) {
   const entry = lookup(state, id);
   if (pending()?.id === id || state.entries.some((e) => e.base === id))
     throw Error("This recovery point is required by another backup or pending restore.");
-  if (
-    !entry.room &&
-    entry.profile === "full" &&
-    entry.status === "complete" &&
-    fs.existsSync(fileFor(entry)) &&
-    !state.entries.some(
-      (e) => e.id !== id && !e.room && e.profile === "full" && e.status === "complete" && fs.existsSync(fileFor(e))
-    )
-  )
-    throw Error("Keep at least one verified full backup.");
+  if (serverFull(entry) && fs.existsSync(fileFor(entry))) {
+    let replacement = false;
+    for (const other of state.entries) {
+      if (other.id === id || !serverFull(other) || other.status !== "complete" || !fs.existsSync(fileFor(other)))
+        continue;
+      if (await intact(state, other)) {
+        replacement = true;
+        break;
+      }
+    }
+    // A transient rehearsal failure (wrong key, low space) must not unlock
+    // the last intact archive. Still allow an operator to remove corrupt bytes.
+    if (!replacement && (entry.status === "complete" || (await fileHash(fileFor(entry))) === entry.checksum))
+      throw Error("Keep at least one verified full backup.");
+  }
   fs.rmSync(fileFor(entry), { force: true });
   state.entries = state.entries.filter((e) => e.id !== id);
   save(state);

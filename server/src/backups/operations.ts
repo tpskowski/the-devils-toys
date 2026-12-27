@@ -208,7 +208,7 @@ export async function create(
     // Rehearse from the actual archive and base, never the source tree.
     fs.rmSync(root, { recursive: true, force: true });
     const entry = await register(state, { file: partial }, scratch, reason, keepDays, digest);
-    if (entry.status !== "invalid") prune(state, settings());
+    if (entry.status !== "invalid") await prune(state, settings());
     return entry;
   } finally {
     fs.rmSync(partial, { force: true });
@@ -222,10 +222,23 @@ export function recordVerification(state: Catalog, entry: RecordEntry, report: B
   history(state, "verify", report.status === "complete", entry.id + " " + (report.problem ?? "Test restore passed."));
 }
 
-export async function verifyEntry(state: Catalog, entry: RecordEntry, source: Source, root: string, scratch: string) {
+export async function verifyEntry(
+  state: Catalog,
+  entry: RecordEntry,
+  source: Source,
+  root: string,
+  scratch: string,
+  roomId?: number
+) {
+  if (entry.room && roomId !== undefined && entry.room.id !== roomId)
+    throw Error("This restore point belongs to a different room.");
   try {
-    const result = await rehearse(source, root, scratch);
-    recordVerification(state, entry, result.details);
+    const result = await rehearse(source, root, scratch, roomId);
+    // A room conflict blocks a named point's only recovery path. A general
+    // archive remains usable for the whole server and other rooms.
+    if (result.roomFailed && !entry.room)
+      history(state, "verify", false, entry.id + " room " + roomId + ": " + result.details.problem);
+    else recordVerification(state, entry, result.details);
     return result;
   } catch (error) {
     entry.status = "invalid";
@@ -235,18 +248,22 @@ export async function verifyEntry(state: Catalog, entry: RecordEntry, source: So
   }
 }
 
+export type JobResult = { job: string; ok: true; entry?: BackupSummary } | { job: string; ok: false; problem: string };
+
 export async function runDue(state: Catalog, parent: string, now = Date.now()) {
   const policy = settings();
-  const reports: BackupSummary[] = [];
+  const reports: JobResult[] = [];
   if (pending()) return reports;
   if (mirror && state.retryMirror && state.retryMirror <= now) {
     try {
       for (const entry of state.entries.filter((e) => e.mirrored === false)) await mirrorArchive(state, entry);
       delete state.retryMirror;
       history(state, "mirror", true, "Mirror is up to date.");
+      reports.push({ job: "mirror", ok: true });
     } catch (error) {
       state.retryMirror = now + 900000;
       history(state, "mirror", false, publicError(error));
+      reports.push({ job: "mirror", ok: false, problem: publicError(error) });
     }
   }
   if (!policy.enabled) return reports;
@@ -266,16 +283,25 @@ export async function runDue(state: Catalog, parent: string, now = Date.now()) {
           scratch
         );
         requireComplete(details);
-        reports.push(latest);
-      } else
-        reports.push(
-          await create(state, scratch, { profile: j.profile, label: j.id, logs: j.logs }, "scheduled", j.keepDays)
+        reports.push({ job: j.id, ok: true, entry: latest });
+      } else {
+        const entry = await create(
+          state,
+          scratch,
+          { profile: j.profile, label: j.id, logs: j.logs },
+          "scheduled",
+          j.keepDays
         );
+        reports.push({ job: j.id, ok: true, entry });
+        if (entry.mirrored === false)
+          reports.push({ job: "mirror", ok: false, problem: "Mirror pending for " + entry.id + ". See Activity." });
+      }
       markRun(j, state, now, true);
       save(state);
     } catch (error) {
       markRun(j, state, now, false);
       history(state, j.id, false, publicError(error));
+      reports.push({ job: j.id, ok: false, problem: publicError(error) });
     } finally {
       fs.rmSync(scratch, { recursive: true, force: true });
     }

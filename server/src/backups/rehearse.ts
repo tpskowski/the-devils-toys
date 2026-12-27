@@ -20,6 +20,7 @@ import {
 import { instance } from "./identity.js";
 import { checkInventory, type Manifest } from "./manifest.js";
 import { buildId, probe } from "./runtime.js";
+import { prepareRoom } from "./room.js";
 
 export interface Source {
   file: string;
@@ -43,19 +44,24 @@ function baseFile(source: Source, id: string) {
 
 async function openBase(source: Source, scratch: string, archive: Archive) {
   const base = archive.manifest.base;
-  if (!base) return;
-  const file = baseFile(source, base.id);
+  // A database snapshot can have lost originals. Only a full archive of
+  // this installation can attest to an otherwise unknown upload digest.
+  if (!base && !archive.manifest.files.some((f) => f.hash === "unavailable")) return;
+  const file = base ? baseFile(source, base.id) : source.base;
   if (!file || !fs.existsSync(file)) return;
   const opened = await openArchive(file, scratch, archive.encrypted);
   if (
-    opened.digest !== base.digest ||
-    opened.manifest.id !== base.id ||
+    (base ? opened.digest !== base.digest || opened.manifest.id !== base.id : !archive.manifest.instance) ||
     opened.manifest.profile !== "full" ||
     opened.manifest.roomId ||
     opened.manifest.instance !== archive.manifest.instance
   ) {
     opened.close();
-    throw Error("This is not the exact full backup required by this differential.");
+    throw Error(
+      base
+        ? "This is not the exact full backup required by this differential."
+        : "Supply a full backup from the same server for lost uploads."
+    );
   }
   return opened;
 }
@@ -92,13 +98,20 @@ async function unpack(archive: Archive, source: Source, root: string, scratch: s
     const originals = new Map(
       base?.manifest.files.filter((f) => f.path.startsWith("uploads/") && f.from === "archive").map((f) => [f.hash, f])
     );
+    const byName = new Map(m.profile === "database" ? base?.manifest.files.map((f) => [f.path, f]) : []);
     const missing: string[] = [];
+    const unavailable: string[] = [];
     const uploaded = new Map<string, string>();
     if (m.base && !base) missing.push("full backup " + m.base.id);
     checkSpace(
       root,
       m.files
-        .filter((f) => f.from === "archive" || f.from === "duplicate" || (f.from === "base" ? base : source.assets))
+        .filter(
+          (f) =>
+            f.from === "archive" ||
+            f.from === "duplicate" ||
+            (f.from === "base" || f.hash === "unavailable" ? base : source.assets)
+        )
         .reduce((n, f) => n + f.size, 0)
     );
     for (const file of m.files) {
@@ -121,6 +134,16 @@ async function unpack(archive: Archive, source: Source, root: string, scratch: s
           break;
         }
         case "external": {
+          if (file.hash === "unavailable") {
+            const match = byName.get(file.path);
+            const original = match && originals.get(match.hash);
+            if (!base || !original || (file.size && original.size !== file.size)) {
+              unavailable.push(file.path);
+              break;
+            }
+            await base.extract(original, target);
+            break;
+          }
           const location = source.assets && path.join(source.assets, file.path);
           if (!location || !fs.existsSync(location)) {
             missing.push(file.path);
@@ -140,6 +163,16 @@ async function unpack(archive: Archive, source: Source, root: string, scratch: s
         throw Error("Database identity or schema checksum mismatch.");
       checkInventory(db, m);
     });
+    if (unavailable.length) {
+      result.status = "partial";
+      result.problem =
+        "Missing " +
+        unavailable.length +
+        " uploads unavailable at capture, including " +
+        unavailable.slice(0, 3).join(", ") +
+        ". Supply a matching full backup with --base and other files with --assets.";
+      return;
+    }
     if (missing.length) {
       result.status = "partial";
       result.problem = "Missing " + missing.length + " dependencies including " + missing.slice(0, 3).join(", ") + ".";
@@ -153,7 +186,7 @@ async function unpack(archive: Archive, source: Source, root: string, scratch: s
   }
 }
 
-export async function rehearse(source: Source, root: string, scratch: string) {
+export async function rehearse(source: Source, root: string, scratch: string, requestedRoom?: number) {
   directory(root);
   if (source.checksum && (await fileHash(source.file)) !== source.checksum)
     throw Error("The stored archive failed its checksum.");
@@ -167,7 +200,19 @@ export async function rehearse(source: Source, root: string, scratch: string) {
       details.status = "invalid";
       details.problem = publicError(error);
     }
-    return { details, manifest: archive.manifest, encrypted: archive.encrypted };
+    const roomId = archive.manifest.roomId ?? requestedRoom;
+    const active = roomId ? path.join(scratch, "merged") : root;
+    let roomFailed = false;
+    if (details.status === "complete" && roomId) {
+      try {
+        await prepareRoom(root, active, roomId, details);
+      } catch (error) {
+        roomFailed = true;
+        details.status = "invalid";
+        details.problem = publicError(error);
+      }
+    }
+    return { details, manifest: archive.manifest, encrypted: archive.encrypted, active, roomFailed };
   } finally {
     archive.close();
   }

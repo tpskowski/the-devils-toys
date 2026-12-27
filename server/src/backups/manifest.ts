@@ -53,7 +53,7 @@ export const manifestSchema = z
           .object({
             path: z.string().max(1024),
             size: number,
-            hash: digest,
+            hash: z.union([digest, z.literal("unavailable")]),
             from: z.enum(["archive", "base", "external", "duplicate"])
           })
           .strict()
@@ -106,6 +106,11 @@ export function validateManifest(value: unknown) {
     const name = entry.path.normalize("NFC").toLowerCase();
     if (names.has(name)) throw Error("Duplicate backup path.");
     names.add(name);
+    if (
+      entry.hash === "unavailable" &&
+      !(entry.from === "external" && m.profile === "database" && name.startsWith("uploads/"))
+    )
+      throw Error("Missing file checksum.");
     if (entry.from === "duplicate" && (!name.startsWith("uploads/") || media.get(entry.hash) !== entry.size))
       throw Error("Invalid duplicate media reference.");
     if (entry.from === "archive" && name.startsWith("uploads/")) media.set(entry.hash, entry.size);
@@ -141,14 +146,18 @@ export function configuration() {
   };
 }
 
-export function uploads(db: DatabaseSync) {
+// After a room transfer, temp.owned identifies the rewound character sheets.
+// Excluding these and the room's rows yields the files that must stay live.
+export function uploads(db: DatabaseSync, excludeRoom?: number) {
   const files = new Map<string, number | null>();
+  const otherRoom = excludeRoom === undefined ? "" : " AND room_id <> " + excludeRoom;
+  const keptSheet = excludeRoom === undefined ? "" : " AND id NOT IN (SELECT id FROM temp.owned)";
   const refs = db
     .prepare(
-      `SELECT stored_name AS name,size FROM media
-    UNION ALL SELECT portrait_stored_name,portrait_size FROM characters WHERE portrait_stored_name IS NOT NULL
-    UNION ALL SELECT portrait_stored_name,portrait_size FROM group_hirelings WHERE portrait_stored_name IS NOT NULL
-    UNION ALL SELECT portrait_stored_name,portrait_size FROM group_assets WHERE portrait_stored_name IS NOT NULL`
+      `SELECT stored_name AS name,size FROM media WHERE 1${otherRoom}
+    UNION ALL SELECT portrait_stored_name,portrait_size FROM characters WHERE portrait_stored_name IS NOT NULL${keptSheet}
+    UNION ALL SELECT portrait_stored_name,portrait_size FROM group_hirelings WHERE portrait_stored_name IS NOT NULL${otherRoom}
+    UNION ALL SELECT portrait_stored_name,portrait_size FROM group_assets WHERE portrait_stored_name IS NOT NULL${otherRoom}`
     )
     .iterate();
   for (const row of refs) {

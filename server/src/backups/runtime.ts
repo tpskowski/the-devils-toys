@@ -102,7 +102,7 @@ export function runWorker<T>(args: string[]): Promise<T> {
     child.once("error", reject);
     child.once("close", (code) => {
       try {
-        if (code !== 0 && !(code === 2 && args[0] === "verify"))
+        if (code !== 0 && !(code === 2 && ["verify", "run-due"].includes(args[0])))
           throw Error(error.trim().split("\n").at(-1) || "The backup worker stopped.");
         resolve(JSON.parse(output));
       } catch (cause) {

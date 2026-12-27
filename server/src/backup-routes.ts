@@ -10,7 +10,7 @@ import { logger } from "./logger.js";
 import { control, directory, filename, fileSize, idPattern, keyFile, maxBytes, publicError } from "./backups/files.js";
 import { profile } from "./backups/manifest.js";
 import { catalog, fileFor, history, job, lookup, setSettings } from "./backups/policy.js";
-import { due } from "./backups/operations.js";
+import { due, type JobResult } from "./backups/operations.js";
 import { runWorker } from "./backups/runtime.js";
 
 export const backupRouter = express.Router();
@@ -171,10 +171,11 @@ export function scheduleBackups() {
     active = true;
     try {
       if (!due()) return;
-      const results = await runWorker<unknown[]>(["run-due"]);
-      const latest = catalog().history[0];
-      if (latest && !latest.ok) logger.error("Scheduled backup needs attention", { message: latest.message });
-      else logger.info("Backup schedule checked", { completed: results.length });
+      const results = await runWorker<JobResult[]>(["run-due"]);
+      for (const result of results) {
+        if (!result.ok) logger.error("Scheduled backup needs attention", { job: result.job, message: result.problem });
+      }
+      logger.info("Backup schedule checked", { completed: results.filter((r) => r.ok).length });
     } catch (error) {
       logger.error("Backup schedule failed", { error: publicError(error) });
     } finally {

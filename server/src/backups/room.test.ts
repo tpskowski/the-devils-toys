@@ -35,6 +35,8 @@ beforeAll(() => {
     INSERT INTO initiative_slot_members(slot_id,combatant_id) VALUES (1,1);
     INSERT INTO encounter_attack_history(combatant_id,table_id,row_index,revision) VALUES (1,'test',3,2);
     INSERT INTO dcc_hp_rolls(character_id,current_level,sides,result) VALUES (1,1,8,7);
+    INSERT INTO core_advancement_grants(room_id,character_id,milestone,label) VALUES
+      (1,1,'turning-point','Exclusive'),(1,2,'turning-point','Shared');
     INSERT INTO room_imports(id,room_id,campaign_id,name) VALUES (1,1,'first','First');
     INSERT INTO room_import_entries(import_id,kind,path,row_id,source_digest,state_digest) VALUES (1,'wiki','secret',1,'a','b');
     INSERT INTO invitations(room_id,token_hash,account_id,expires_at) VALUES (1,'old',2,'2099-01-01');
@@ -99,6 +101,24 @@ it("restores room state, private ownership and nested history while keeping late
     expect(current.prepare("SELECT * FROM memberships WHERE room_id=1 AND account_id=2").get()).toBeUndefined();
     expect(current.prepare("SELECT * FROM invitations WHERE revoked_at IS NULL").get()).toBeUndefined();
     expect(current.prepare("SELECT * FROM accounts WHERE password_hash='hash' AND id<>3").get()).toBeUndefined();
+  });
+});
+it("rewinds grants only with their sheets so a travelling character cannot spend a milestone twice", () => {
+  withCurrent((current) => {
+    current.exec(`UPDATE characters SET sheet_json='{"score":2}';
+      UPDATE core_advancement_grants SET applied_by=2,result_json='{}';`);
+    transferRoom(current, saved, 1, { warnings: [] });
+    expect(
+      current
+        .prepare(
+          `SELECT c.sheet_json,g.applied_by,g.result_json FROM core_advancement_grants g
+      JOIN characters c ON c.id=g.character_id ORDER BY c.id`
+        )
+        .all()
+    ).toEqual([
+      { sheet_json: "{}", applied_by: null, result_json: null },
+      { sheet_json: '{"score":2}', applied_by: 2, result_json: "{}" }
+    ]);
   });
 });
 it("recovers a deleted room, retaining only its eligible original GM", () => {

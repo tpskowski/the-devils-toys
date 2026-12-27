@@ -13,7 +13,16 @@ it("catches up in dependency order, rehearses and retries only the failed slot",
   const monday = sunday + 86400000;
   const run = (at: number) => job("run-due", (state, scratch) => runDue(state, scratch, at));
   setSettings(catalog(), { ...defaults, enabled: true, jobs: defaults.jobs.slice().reverse() }, sunday - 14 * 86400000);
-  const [full, daily, test] = await run(sunday);
+  const results = await run(sunday);
+  expect(results.map((r) => [r.job, r.ok])).toEqual([
+    ["weekly", true],
+    ["daily", true],
+    ["test", true]
+  ]);
+  const [full, daily, test] = results.map((r) => {
+    if (!r.ok || !r.entry) throw Error("Expected a completed job");
+    return r.entry;
+  });
   expect(full).toMatchObject({ profile: "full", reason: "scheduled", status: "complete", protected: false });
   expect(daily).toMatchObject({ profile: "differential", base: full.id, status: "complete" });
   expect(test.id).toBe(daily.id);
@@ -31,12 +40,22 @@ it("catches up in dependency order, rehearses and retries only the failed slot",
     INSERT INTO room_state(room_id) VALUES(1);
     INSERT INTO media(room_id,uploaded_by,kind,filename,stored_name,mime_type,size)
     VALUES(1,1,'reference','memo.md','memo.md','text/markdown',4);`);
-  expect(await run(monday)).toEqual([]);
+  expect(await run(monday)).toMatchObject([{ job: "daily", ok: false, problem: expect.stringMatching(/Missing/) }]);
   expect(catalog().history[0]).toMatchObject({ ok: false, action: "daily" });
   expect(catalog().entries).toHaveLength(2);
   fs.writeFileSync(path.join(data, "uploads", "memo.md"), "text");
   expect(await run(monday + 299999)).toEqual([]);
-  expect(await run(monday + 300000)).toMatchObject([{ profile: "differential", base: full.id, status: "complete" }]);
+  expect(await run(monday + 300000)).toMatchObject([
+    { job: "daily", ok: true, entry: { profile: "differential", base: full.id, status: "complete" } }
+  ]);
   expect(catalog().jobs.daily.retry).toBeUndefined();
   expect(await run(monday + 300001)).toEqual([]);
+
+  // A later successful rehearsal must not hide failure of the backup job.
+  fs.unlinkSync(path.join(data, "uploads", "memo.md"));
+  expect(await run(sunday + 7 * 86400000)).toMatchObject([
+    { job: "weekly", ok: false },
+    { job: "daily", ok: false },
+    { job: "test", ok: true }
+  ]);
 }, 30000);

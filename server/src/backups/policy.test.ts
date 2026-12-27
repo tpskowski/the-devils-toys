@@ -1,9 +1,13 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   defaults,
+  fileFor,
   markRun,
   nextRun,
   policySchema,
+  prune,
+  removeEntry,
   retained,
   scheduleSlot,
   setSettings,
@@ -11,7 +15,7 @@ import {
   type RecordEntry
 } from "./policy.js";
 import { jobLock, serviceLock } from "./runtime.js";
-import { data } from "./files.js";
+import { data, directory, newId, repository, sha } from "./files.js";
 
 const now = Date.parse("2026-12-27T03:00:00Z"); // Sunday
 const day = 86400000;
@@ -89,6 +93,40 @@ describe("policy", () => {
     ];
     expect(retained(entries, { ...policy, monthly: 2, keepUpgrades: 1 }, now)).toEqual(
       new Set(["latest", "earliest", "nov", "manual", "invalid", "unmirrored", "upgrade"])
+    );
+  });
+  it.each(["prune", "delete"])(
+    "checks the replacement bytes before %s can remove the last healthy full",
+    async (action) => {
+      directory(repository);
+      const good = point(newId(), 90, { size: 3, checksum: sha("old") });
+      const bad = point(newId(), 1, { size: 3, checksum: sha("new") });
+      const state = { ...empty(), entries: [bad, good] };
+      fs.writeFileSync(fileFor(good), "old");
+      fs.writeFileSync(fileFor(bad), "bad");
+      if (action === "delete") await expect(removeEntry(state, good.id)).rejects.toThrow(/verified full/);
+      else expect(await prune(state, policy, now)).toBe(0);
+      expect(bad.status).toBe("invalid");
+      expect(fs.readFileSync(fileFor(good), "utf8")).toBe("old");
+      expect(state.history[0]).toMatchObject({ action: "verify", ok: false });
+      fs.writeFileSync(fileFor(bad), "new");
+      bad.status = "complete";
+      if (action === "delete") await removeEntry(state, good.id);
+      else expect(await prune(state, policy, now)).toBe(1);
+      expect(fs.existsSync(fileFor(good))).toBe(false);
+      expect(state.entries).toEqual([bad]);
+    }
+  );
+  it("retains the first scheduled full for each of the most recent twelve months", () => {
+    const entries = Array.from({ length: 18 }, (_, month) =>
+      [1, 12, 23].map((date) =>
+        point(newId(), 600, {
+          created: new Date(Date.UTC(2025, month, date)).toISOString()
+        })
+      )
+    );
+    expect(retained(entries.flat(), defaults, now)).toEqual(
+      new Set([entries[17][2].id, ...entries.slice(-12).map(([first]) => first.id)])
     );
   });
   it("serializes jobs and prevents exclusive recovery while either server holds a lease", () => {

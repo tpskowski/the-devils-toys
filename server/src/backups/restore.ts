@@ -6,7 +6,7 @@ import { verifyEntry, sourceFor } from "./operations.js";
 import { history, lookup, pending, pendingFile, type Catalog } from "./policy.js";
 import { clearSessions, promote } from "./promote.js";
 import { rehearse, requireComplete, type Source } from "./rehearse.js";
-import { prepareRoom, separateRoomFiles } from "./room.js";
+import { separateRoomFiles } from "./room.js";
 import { serviceLock } from "./runtime.js";
 
 interface RestoreOptions {
@@ -35,23 +35,14 @@ export async function restore(state: Catalog, scratch: string, source: Source, o
   try {
     if (options.to) work = fs.mkdtempSync(path.join(destination, ".restore-"));
     const recovered = path.join(work, "recovered");
-    const { manifest, details } =
+    const { manifest, details, active } =
       options.entry && !source.assets
-        ? await verifyEntry(state, lookup(state, options.entry), source, recovered, work)
-        : await rehearse(source, recovered, work);
+        ? await verifyEntry(state, lookup(state, options.entry), source, recovered, work, options.roomId)
+        : await rehearse(source, recovered, work, options.roomId);
     if (options.digest && options.digest !== details.digest) throw Error("Review the selected backup again.");
     if (manifest.roomId && options.roomId !== undefined && manifest.roomId !== options.roomId)
       throw Error("This restore point belongs to a different room.");
     const roomId = manifest.roomId ?? options.roomId;
-    const active = roomId ? path.join(work, "merged") : recovered;
-    if (details.status === "complete" && roomId) {
-      try {
-        await prepareRoom(recovered, active, roomId, details);
-      } catch (error) {
-        details.status = "invalid";
-        details.problem = publicError(error);
-      }
-    }
     if (options.queueBy !== undefined) {
       requireComplete(details);
       if (!options.entry || !options.digest || pending())

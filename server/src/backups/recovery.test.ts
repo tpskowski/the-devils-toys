@@ -10,8 +10,9 @@ import { data, database, newId, sha, withDatabase, writeJson } from "./files.js"
 import { allowedPath, validateManifest } from "./manifest.js";
 import { promote, recoverSwitch } from "./promote.js";
 import { rehearse } from "./rehearse.js";
-import { catalog, pendingFile } from "./policy.js";
-import { applyPending } from "./restore.js";
+import { catalog, fileFor, lookup, pendingFile } from "./policy.js";
+import { create, sourceFor } from "./operations.js";
+import { applyPending, restore } from "./restore.js";
 
 const child = (prefix = "stage-") => fs.mkdtempSync(path.join(data, prefix));
 const location = (file: string) => path.join(data, file);
@@ -124,6 +125,55 @@ it("refuses a substituted base even when the same system versions are installed"
   await writeArchive(base, root, manifest);
   expect((await rehearse({ file, base }, child(), scratch)).details.problem).toMatch(/exact full backup/);
 });
+it("repairs the selected room's lost originals and reports a failed merge if another room is damaged", async () => {
+  const state = catalog();
+  const point = await create(state, child(), { profile: "full", roomId: 1 }, "room");
+  const source = sourceFor(state, point.id);
+  const image = location("uploads/same.png");
+  fs.unlinkSync(image);
+  const work = child();
+  const check = await restore(state, work, source, { entry: point.id });
+  expect(check.status, check.problem).toBe("complete");
+  expect(fs.readFileSync(path.join(work, "merged/uploads/same.png"), "utf8")).toBe("bytes");
+  expect(fs.existsSync(image)).toBe(false);
+  fs.writeFileSync(image, "wrong");
+  const second = child();
+  expect((await restore(state, second, source, { entry: point.id })).status).toBe("complete");
+  expect(fs.readFileSync(path.join(second, "merged/uploads/same.png"), "utf8")).toBe("bytes");
+  expect(fs.readFileSync(image, "utf8")).toBe("wrong");
+  db.exec(`INSERT INTO rooms(id,name,slug,system,theme,created_by) VALUES (2,'Other','other','toybox','used',1);
+    INSERT INTO room_state(room_id) VALUES (2);
+    INSERT INTO media(room_id,uploaded_by,kind,filename,stored_name,mime_type,size)
+    VALUES (2,1,'scene','lost.png','lost.png','image/png',5);`);
+  try {
+    const lastGood = lookup(catalog(), point.id).verified;
+    const failed = await restore(state, child(), source, { entry: point.id });
+    expect(failed.status).toBe("invalid");
+    expect(failed.problem).toMatch(/retained uploads\/lost.png/);
+    const saved = catalog();
+    expect(lookup(saved, point.id)).toMatchObject({ status: "invalid", verified: lastGood, problem: failed.problem });
+    expect(saved.history[0]).toMatchObject({ action: "verify", ok: false });
+    expect(saved.history[0].message).toContain(failed.problem);
+  } finally {
+    db.exec("DELETE FROM rooms WHERE id=2");
+  }
+}, 30000);
+it("still saves the database after upload loss and requires a matching full for that file", async () => {
+  const state = catalog();
+  const full = await create(state, child(), { profile: "full" });
+  fs.unlinkSync(location("uploads/same.png"));
+  const partial = await create(state, child(), { profile: "database" });
+  expect(partial.status).toBe("partial");
+  expect(partial.problem).toMatch(/unavailable at capture/);
+  const source = { ...sourceFor(state, partial.id), assets: data };
+  // An arbitrary loose file of the right size has no trustworthy checksum.
+  fs.writeFileSync(location("uploads/same.png"), "wrong");
+  expect((await restore(state, child(), source)).status).toBe("partial");
+  const work = child();
+  const recovered = await restore(state, work, { ...source, base: fileFor(full) });
+  expect(recovered.status, recovered.problem).toBe("complete");
+  expect(fs.readFileSync(path.join(work, "recovered/uploads/same.png"), "utf8")).toBe("bytes");
+}, 30000);
 it("rolls back a failed promotion, including the previous WAL, without touching the catalog", () => {
   const root = child(),
     stage = child();

@@ -79,9 +79,13 @@ A **differential** always contains a fresh database, all installed systems, Mark
 
 To save **only text and database changes between weekly media copies**, choose **Compact** for the daily job. It includes a full database, systems and Markdown, omitting other uploads. **Database only** also omits the systems and all uploads. Both record a file inventory. When anything is external, the point is marked partial until you supply all matching files with `--assets`. A Sunday media copy cannot recover a new map uploaded Wednesday. Use the differential schedule to avoid that gap.
 
+If a referenced upload is already missing or truncated, **Database only** still saves the database. Its report identifies unavailable originals. Keep a full backup from this installation that contains those files. Recovery requires that archive as well as the other matching external files. A full or differential backup requires intact originals.
+
 Change times, days, profiles, retention and optional logging per job. Saving a new schedule starts it at the next slot. The game server checks every minute and catches up once per missed job after downtime. Failures retry after five minutes with increasing delays up to six hours. Review **Activity** and server logs for errors. Pending restores suspend scheduled work.
 
-Retention keeps the first scheduled complete backup in each of the last 12 represented months by default, the latest good full and server recovery point, and every required base. Manual, named room and imported points stay until explicitly removed. Invalid and unmirrored points need attention before automatic cleanup. The optional safety copies run independently of scheduled jobs. They keep three backups before application build changes and five before system replacement by default. A failed local safety copy blocks the change. Take a manual full backup before the first upgrade and keep the old application build available.
+Retention keeps the first scheduled complete backup in each of the last 12 represented months by default, the latest good full and server recovery point, and every required differential base. Before deleting a good full backup, automatic cleanup and manual deletion check the replacement archive's checksum. Manual, named room and imported points stay until explicitly removed. Invalid and unmirrored points need attention before automatic cleanup.
+
+The optional safety copies run independently of scheduled jobs. They keep three backups before application build changes and five before system replacement by default. If a restart also has a queued restore, the upgrade safety copy captures the live data first. A failed local safety copy blocks the change. Take a manual full backup before the first upgrade and keep the old application build available.
 
 ### Recover one room
 
@@ -89,7 +93,7 @@ Retention keeps the first scheduled complete backup in each of the last 12 repre
 2. Alternatively, open an ordinary complete or differential server backup, choose **Verify & preview** and select the room under **Restore scope**. TDT rehearses the merge with current data.
 3. Review the result and use **Restore room**. Confirm your administrator password and queue the restore. Follow the restart procedure below.
 
-The merge rewinds the room's state and content, including chat and private rolls, encounters, wiki, library, group records and exclusively owned character sheets. Shared, visiting, transferred and later-created characters keep their current sheets. Current accounts, permissions, invitations, other rooms, global tables and system installations remain in place. A deleted room returns with only its original eligible GM. Re-invite its players.
+The merge rewinds the room's state and content, including chat and private rolls, encounters, wiki, library, group records and exclusively owned character sheets. Shared, visiting, transferred and later-created characters keep their current sheets and advancement grants. Recovery can repair missing or damaged originals owned exclusively by the restored room. Missing files needed by another room or a retained character block the merge. Current accounts, permissions, invitations, other rooms, global tables and system installations remain in place. A deleted room returns with only its original eligible GM. Re-invite its players.
 
 A room merge needs the same installation identity and exact system version and files. Conflicting or reused IDs, missing dependencies and incompatible systems block recovery. For a lost server, restore a complete server point first. For a conflict, inspect a separate server restored from an ordinary server backup. A room point is unsuitable for transferring a game between installations.
 
@@ -122,9 +126,10 @@ If the catalogue or host is lost, install the matching TDT build, recover your k
 npm run backup -- verify /vault/daily.tdtbackup.zip.enc --base /vault/weekly.tdtbackup.zip.enc
 npm run backup -- restore /vault/daily.tdtbackup.zip.enc --base /vault/weekly.tdtbackup.zip.enc --to /srv/tdt-new
 npm run backup -- restore COMPACT_ID --assets /srv/matching-data --to /srv/tdt-trial
+npm run backup -- restore DATABASE_ID --assets /srv/matching-data --base /vault/weekly.tdtbackup.zip.enc --to /srv/tdt-repair
 ```
 
-`--assets` expects the original directory layout, including `uploads/` and, for database-only recovery, `systems/`. Every required size and digest must match. A partial or invalid preview exits unsuccessfully. No partial restore is applied.
+`--assets` expects the original directory layout, including `uploads/` and, for database-only recovery, `systems/`. Every required size and digest must match. For uploads unavailable at capture, use `--base` to supply a trusted full archive from the same installation with the original upload names and bytes. A loose file alone cannot establish the missing digest. A partial or invalid preview exits unsuccessfully. No partial restore is applied.
 
 For an in-place restore or rollback, **stop both processes first**. Run only the command you intend. Rollback is a whole-server reversal, even after room recovery. Do it before accepting new work. The journal can undo an interrupted file switch at startup. Use `npm run backup -- recover-switch` offline if instructed. Leave the SQLite lock files in place.
 
@@ -134,7 +139,7 @@ npm run backup -- restore BACKUP_ID --room 12 --replace
 npm run backup -- rollback ROLLBACK_ID --replace
 ```
 
-Use `npm run backup -- help` for other commands. To configure jobs from a file, save `node server/backup.mjs settings > policy.json`, edit the JSON, then run `npm run backup -- configure policy.json`. Days run from 0 (Sunday) to 6 (Saturday). `run-due` checks the saved schedule, `prune` applies retention and `mirror BACKUP_ID` retries the second copy.
+Use `npm run backup -- help` for other commands. To configure jobs from a file, save `node server/backup.mjs settings > policy.json`, edit the JSON, then run `npm run backup -- configure policy.json`. Days run from 0 (Sunday) to 6 (Saturday). `run-due` returns a JSON array with each job's name, success flag and result or failure message. An empty array means nothing ran. Exit code 2 indicates at least one job or mirror operation failed, even if another succeeded. `prune` applies retention and `mirror BACKUP_ID` retries the second copy.
 
 ### Storage, encryption and disaster recovery
 

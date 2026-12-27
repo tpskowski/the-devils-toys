@@ -43,7 +43,7 @@ export interface CaptureOptions {
 // Upload names are immutable. A replacement gets a new name, and system
 // installs swap a whole directory. Pin these exact inodes (or make copies)
 // under a writer reservation, then release both servers before hashing/ZIP.
-export function capture(root: string, logs = false) {
+export function capture(root: string, { logs = false, allowMissingUploads = false } = {}) {
   directory(root);
   const live = path.join(data, database);
   checkSpace(root, fileSize(live));
@@ -58,12 +58,15 @@ export function capture(root: string, logs = false) {
         // main file or reuse the caller's connection/transaction.
         withDatabase(live, (reader) => reader.prepare("VACUUM INTO ?").run(copy));
         const media = uploads(writer);
-        if (media.size && !fs.lstatSync(path.join(data, "uploads")).isDirectory())
+        const dir = path.join(data, "uploads");
+        if (media.size && fs.existsSync(dir) && !fs.lstatSync(dir).isDirectory())
           throw Error("Invalid uploads directory.");
         for (const [name, size] of media) {
           const src = path.join(data, name);
-          if (!fs.existsSync(src) || (size !== null && fileSize(src) !== size))
+          if (!fs.existsSync(src) || (size !== null && fileSize(src) !== size)) {
+            if (allowMissingUploads) continue;
             throw Error("Missing or incomplete " + name);
+          }
           copyFile(src, path.join(root, name), true);
         }
         for (const system of installed(writer)) {
@@ -109,7 +112,7 @@ export async function installedHash(root: string, id: string) {
 }
 
 export async function snapshot(root: string, options: CaptureOptions, base?: Inventory) {
-  const created = capture(root, options.logs);
+  const created = capture(root, { logs: options.logs, allowMissingUploads: options.profile === "database" });
   // An archive must not hand out usable cookies, even before restoration.
   // Only scrub the private snapshot. Live connections and invites stay valid.
   clearSessions(root);
@@ -147,6 +150,13 @@ export async function snapshot(root: string, options: CaptureOptions, base?: Inv
         if (included.has(entry.hash)) entry.from = "duplicate";
         else included.add(entry.hash);
       }
+    }
+    if (profile === "database") {
+      // Keep the complete reference inventory even if an original was lost.
+      // Never invent a digest or trust a loose file on its size alone.
+      const present = new Set(files.map((f) => f.path));
+      for (const [name, size] of uploads(db))
+        if (!present.has(name)) files.push({ path: name, size: size ?? 0, hash: "unavailable", from: "external" });
     }
     const manifest = validateManifest({
       format: 1,

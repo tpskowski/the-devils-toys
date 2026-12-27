@@ -63,6 +63,20 @@ async function main() {
   });
   if (!command || values.help || command === "help") return help;
   if (extra.length) throw Error(help);
+  // parseArgs knows the union of all flags. Reject any that this command
+  // would ignore, especially scope and destination on an offline rollback.
+  const allowed = new Map<string, string[]>([
+    ["create", ["room", "logs", "label"]],
+    ["verify", ["room", "base", "assets", "digest"]],
+    ["restore", ["room", "base", "assets", "to", "replace", "digest"]],
+    ["queue", ["room", "digest", "by"]],
+    ["rollback", ["replace"]]
+  ]);
+  for (const key of Object.keys(values)) {
+    if (!allowed.get(command)?.includes(key)) throw Error(command + " does not accept --" + key + ".");
+  }
+  if (values.to !== undefined && (!values.to.trim() || values.replace))
+    throw Error("Choose an empty --to directory or --replace.");
   const roomId = positive(values.room);
   if (command === "list") return dashboard();
   if (command === "settings") return settings();
@@ -86,10 +100,14 @@ async function main() {
     }
     if (command === "apply-pending") return applyPending(state, scratch);
     if (command === "configure" && arg) return setSettings(state, readJson(resolve(arg), null));
-    if (command === "run-due") return runDue(state, scratch);
-    if (command === "prune") return { removed: prune(state, settings()) };
+    if (command === "run-due") {
+      const results = await runDue(state, scratch);
+      if (results.some((r) => !r.ok)) process.exitCode = 2;
+      return results;
+    }
+    if (command === "prune") return { removed: await prune(state, settings()) };
     if (command === "delete" && arg) {
-      removeEntry(state, arg);
+      await removeEntry(state, arg);
       history(state, command, true, "Removed " + arg);
       return { removed: true };
     }
@@ -140,7 +158,6 @@ async function main() {
       const entry = idPattern.test(arg) ? arg : undefined;
       if (command === "queue" && (!entry || !values.by || !values.digest))
         throw Error("Review the backup before requesting a restore.");
-      if (command !== "restore" && (values.to || values.replace)) throw Error("Only restore accepts a destination.");
       if (values.replace && pending()) throw Error("Cancel the pending restore before replacing the server.");
       const source = entry ? sourceFor(state, entry) : { file: resolve(arg) };
       const details = await restore(
