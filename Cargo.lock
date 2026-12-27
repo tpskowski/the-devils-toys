@@ -486,6 +486,7 @@ dependencies = [
  "httpdate",
  "icu_collator",
  "image",
+ "libm",
  "matchit",
  "mime_guess",
  "percent-encoding",

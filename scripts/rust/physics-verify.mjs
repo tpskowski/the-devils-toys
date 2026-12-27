@@ -1,8 +1,11 @@
-// node --import tsx scripts/rust/physics-verify.mjs <binary> [--full]
+// node --import tsx scripts/rust/physics-verify.mjs <binary> [--full] [--peer=/absolute/path/to/other/build]
 // An equivalence screen, not a proof of fairness. Decide the thresholds BEFORE
 // inspecting outcomes. Both solvers receive the same launch stream. Compare
 // against Cannon, including its non-uniform odd and asymmetric dice.
 import { spawn } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { Quaternion, Vec3 } from "cannon-es";
@@ -11,6 +14,9 @@ import { diceGeometry, DICE_SHAPES } from "../../shared/src/dice-3d.ts";
 import assert from "node:assert/strict";
 const full = process.argv.includes("--full");
 const samples = full ? 4096 : 16;
+// The quick corpus includes a 40-die throw that caught host-dependent
+// launch math. Review trajectories on each target before changing this pin.
+const quickPoses = "8123716d7015ac57991028e020739a97223e849418d49ec04e7d2137a3208055";
 const gates = {
   maxCellZ: 4.5,
   maxRepeatGap: 0.04,
@@ -26,8 +32,8 @@ function rng(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 }
 const starts = rng(2900175);
-function endpoint(engine) {
-  const child = spawn(binary, ["physics", engine], { stdio: ["pipe", "pipe", "inherit"] });
+function endpoint(engine, executable = binary) {
+  const child = spawn(executable, ["physics", engine], { stdio: ["pipe", "pipe", "inherit"] });
   const done = once(child, "close");
   const output = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   return {
@@ -59,7 +65,12 @@ function reference({ dice, fixed, seed }) {
   const start = performance.now();
   try {
     const value = simulateDice(dice, rng(seed), fixed);
-    return { value, ms: performance.now() - start };
+    const ms = performance.now() - start;
+    // Cannon's Math.round can produce -0 for a near-zero coordinate.
+    // An HTTP/WS client observes JSON.stringify, just like it does for
+    // the executables over their JSON-lines pipes. Check those actual
+    // numbers and keep serialization outside the solver time.
+    return { value: JSON.parse(JSON.stringify(value)), ms };
   } catch (error) {
     return { error: error.message, ms: performance.now() - start };
   }
@@ -165,7 +176,55 @@ function summary(values) {
   const p = (q) => round(ordered[Math.max(0, Math.ceil(q * ordered.length) - 1)]);
   return { p50: p(0.5), p95: p(0.95), p99: p(0.99) };
 }
-const report = { samples, gates, shapes: {}, scenarios: {} };
+// Fingerprint the emitted replay values, excluding timing, for comparison
+// with isolated builds where a live peer process is unavailable.
+const poses = createHash("sha256");
+const observe = (args, result) => poses.update(JSON.stringify([args.seed, result.value ?? result.error]) + "\n");
+const report = {
+  binarySha256: createHash("sha256").update(readFileSync(binary)).digest("hex"),
+  node: process.version,
+  architecture: process.arch,
+  samples,
+  gates,
+  shapes: {},
+  scenarios: {}
+};
+const peers = process.argv
+  .slice(3)
+  .filter((arg) => arg.startsWith("--peer="))
+  .map((arg) => ({
+    endpoint: endpoint("rapier", arg.slice("--peer=".length)),
+    result: { ...counts(), trials: 0, faceDifferences: 0, replayDifferences: 0, examples: [] }
+  }));
+// A peer can be a wrapper for a cross-compiled executable. Inspect its poses
+// independently and distinguish a change in a pose from a change in a face.
+async function comparePeers(args, answer) {
+  for (const { endpoint, result } of peers) {
+    const other = await endpoint.ask(args);
+    result.trials++;
+    read(args, other, result);
+    const faces = answer.value?.faces ?? answer.error;
+    const peerFaces = other.value?.faces ?? other.error;
+    if (!isDeepStrictEqual(faces, peerFaces)) result.faceDifferences++;
+    if (!isDeepStrictEqual(answer.value?.replay, other.value?.replay)) {
+      result.replayDifferences++;
+      if (result.examples.length < 5) {
+        const a = answer.value?.replay?.frames ?? [];
+        const b = other.value?.replay?.frames ?? [];
+        let frame = 0;
+        while (frame < a.length && isDeepStrictEqual(a[frame], b[frame])) frame++;
+        result.examples.push({
+          seed: args.seed,
+          dice: args.dice.map((d) => d.definition),
+          held: args.fixed?.dice.length ?? 0,
+          firstDifferentFrame: frame,
+          faces,
+          peerFaces
+        });
+      }
+    }
+  }
+}
 const rapier = endpoint("rapier"),
   embedded = endpoint("cannon");
 try {
@@ -183,6 +242,8 @@ try {
       const ref = reference(args);
       const expected = read(args, ref, node);
       const test = await rapier.ask(args);
+      observe(args, test);
+      if (peers.length) await comparePeers(args, test);
       const result = read(args, test, native);
       if (result) rs.push(result[0]);
       if (expected) js.push(expected[0]);
@@ -221,9 +282,12 @@ try {
         const start = performance.now();
         const output = await run(args);
         latency.push(output.ms);
-        if (engine === "node") JSON.parse(JSON.stringify(output));
         total.push(performance.now() - start);
         read(args, output, counter);
+        if (engine === "native") {
+          observe(args, output);
+          if (peers.length) await comparePeers(args, output);
+        }
       }
       scenario[engine] = { n: repetitions, ...counter, ms: summary(latency), includingTransport: summary(total) };
     }
@@ -265,7 +329,21 @@ try {
           (v.native.failures - v.node.failures) / v.native.n <= gates.maxExcessFailures
       )
     : null;
+  report.posesSha256 = poses.digest("hex");
+  if (peers.length) report.peers = peers.map((p) => p.result);
   console.log(JSON.stringify(report, null, 2));
+  // Always gate face decoding and geometry, even when the small sample is
+  // insufficient to evaluate the frequency and correlation thresholds.
+  for (const { native } of [...Object.values(report.shapes), ...Object.values(report.scenarios)]) {
+    assert(native.verified > 0 && !native.wrong && !native.escapes && !native.outside, "Invalid native replay");
+  }
+  for (const { result: r } of peers) {
+    assert(r.verified > 0 && !r.wrong && !r.escapes && !r.outside, "Invalid peer replay");
+    assert.equal(r.faceDifferences, 0, "Seeded Rapier outcomes differ across builds");
+    assert.equal(r.replayDifferences, 0, "Seeded Rapier poses differ across builds");
+  }
+  if (full) assert(report.pass, "Physics acceptance thresholds failed");
+  else assert.equal(report.posesSha256, quickPoses, "Seeded replay corpus changed");
 } finally {
-  await Promise.all([rapier.end(), embedded.end()]);
+  await Promise.all([rapier.end(), embedded.end(), ...peers.map((p) => p.endpoint.end())]);
 }

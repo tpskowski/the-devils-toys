@@ -66,6 +66,11 @@ jobs:
           npm run rust:editor
           npm run rust:package -- --reuse-clients
           DEVILS_TEST_REFERENCE_ROOT="$PWD" node scripts/rust/package-contract.mjs
+      - name: Verify seeded outcomes and recorded poses on each platform
+        run: |
+          binary=target/release/devils-toys
+          if [ "$RUNNER_OS" = "Windows" ]; then binary="$binary.exe"; fi
+          node --import tsx scripts/rust/physics-verify.mjs "$binary" > target/physics-quick.json
       - name: Compare migrations, account commands and installer results
         if: runner.os == 'Linux'
         run: |
@@ -83,7 +88,6 @@ jobs:
           npm run rust:rules
           npm run rust:check -- --source
           node scripts/rust/inventory.mjs
-          node --import tsx scripts/rust/physics-verify.mjs target/release/devils-toys
       - name: Run the clients against the release host
         if: runner.os == 'Linux'
         run: |
@@ -99,6 +103,7 @@ jobs:
           path: |
             target/package/*.zip
             target/package/*.zip.sha256
+            target/physics-quick.json
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4

@@ -41,9 +41,10 @@ matchit="0.8"
 hex="0.4"
 icu_collator = "2"
 same-file = "1"
+libm = { version = "0.2", optional = true }
 rapier3d-f64 = { version = "0.36.1", features = ["enhanced-determinism"], optional = true }
 fs4 = { version = "1.1.1", default-features = false }
 
 [features]
 default = ["native-physics"]
-native-physics = ["dep:rapier3d-f64"]
+native-physics = ["dep:rapier3d-f64", "dep:libm"]

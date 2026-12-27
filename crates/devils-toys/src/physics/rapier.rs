@@ -32,8 +32,10 @@ impl Random {
     }
     fn rotation(&mut self) -> Result<Rotation> {
         let u = self.unit()?;
-        let (s1, c1) = (self.unit()? * std::f64::consts::TAU).sin_cos();
-        let (s2, c2) = (self.unit()? * std::f64::consts::TAU).sin_cos();
+        // Match Rapier's enhanced-determinism math. The host C library's
+        // sin/cos can vary by one ulp, enough to change a later collision.
+        let (s1, c1) = libm::sincos(self.unit()? * std::f64::consts::TAU);
+        let (s2, c2) = libm::sincos(self.unit()? * std::f64::consts::TAU);
         let (a, b) = ((1. - u).sqrt(), u.sqrt());
         Ok(Rotation::from_xyzw(a * s1, a * c1, b * s2, b * c2))
     }
