@@ -1,3 +1,4 @@
+import { maintenanceBlocked } from "./maintenance.js";
 import express from "express";
 import { z } from "zod";
 import {
@@ -322,6 +323,7 @@ tableRouter.post("/rooms/:roomId/tables/roll", requireAuth, async (req: AuthedRe
   const sequence = await withRoomDice(roomId, req.account!.id, () =>
     rollTableSequence(found.set, found.tables, table, visibility, parsed.data.modifier)
   );
+  if (maintenanceBlocked(req, res)) return;
   const [roll, ...followUps] = sequence;
   const label = sequence.map((entry) => rollTableLabel(entry.tableName, entry.dice)).join(" → ");
   const headline = sequenceHeadline(sequence);

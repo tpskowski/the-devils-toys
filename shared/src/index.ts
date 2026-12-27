@@ -4,6 +4,18 @@ import type { CharacterCreationDefinition } from "./system-creation.js";
 import type { RoomRuleSettings, SystemOptionalRule } from "./system-rules.js";
 import { groupAssetDefinitions } from "./group-assets.js";
 
+export interface MaintenanceState {
+  enabled: boolean;
+  message: string;
+}
+
+export const MAINTENANCE_MESSAGE_LIMIT = 500;
+export const DEFAULT_MAINTENANCE_MESSAGE = "The server is temporarily unavailable for maintenance.";
+
+export function refreshMaintenance() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("maintenance-change"));
+}
+
 export * from "./character-items.js";
 export * from "./character-warnings.js";
 export * from "./item-traits.js";

@@ -1,6 +1,6 @@
 import { previewApiPath } from "./player-preview";
 import { receiveDice } from "./dice-events";
-import type { DicePresentation } from "@devils-toys/shared";
+import { refreshMaintenance, type DicePresentation } from "@devils-toys/shared";
 
 /**
  * A failed request, carrying the status beside the server's own sentence. A
@@ -28,12 +28,14 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({ error: "Request failed." }));
+    if (payload.code === "MAINTENANCE") refreshMaintenance();
     throw new ApiError(
       typeof payload?.error === "string" ? payload.error : "Request failed.",
       response.status,
       payload
     );
   }
+  if (path === "/api/logout" || path === "/api/login") refreshMaintenance();
   if (response.status === 204) return undefined as T;
   const type = response.headers.get("content-type") ?? "";
   const payload = type.includes("application/json") ? await response.json() : await response.text();

@@ -1,3 +1,4 @@
+import { maintenanceBlocked } from "./maintenance.js";
 import express from "express";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
@@ -1589,6 +1590,7 @@ encounterRouter.post(
       const actors = roster();
       if (!actors) return res.status(409).json({ error: "Encounter changed. Roll again." });
       const results = await withRoomDice(roomId, account, () => actors.map((actor) => rollDice(actor.formula)));
+      if (maintenanceBlocked(req, res)) return;
       if (!encounterForGm(account, roomId, encounterId) || JSON.stringify(actors) !== JSON.stringify(roster()))
         return res.status(409).json({ error: "Initiative changed while the dice were rolling. Roll again." });
       // Apply every roll in one statement so a partial round cannot be observed.
@@ -1627,6 +1629,7 @@ encounterRouter.post(
         return { side, rolled: rollDice(expression) };
       });
     });
+    if (maintenanceBlocked(req, res)) return;
     if (partyModifier() !== rolledModifier)
       return res.status(409).json({ error: "Party initiative changed while the dice were rolling. Roll again." });
     const update = db.prepare("UPDATE encounter_sides SET initiative = ? WHERE encounter_id = ? AND side = ?");

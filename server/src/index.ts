@@ -150,6 +150,7 @@ import {
 import { npcRouter } from "./npcs.js";
 import { DEFAULT_TABLE_ROLL_NOTICE, tableRouter } from "./tables.js";
 import { privateRollCleanupRouter } from "./private-roll-cleanup.js";
+import { maintenanceGate, maintenanceBlocked } from "./maintenance.js";
 import { tagRouter } from "./table-tags.js";
 import { roomTagRouter } from "./room-tags.js";
 import { tableSetRouter } from "./table-sets.js";
@@ -230,6 +231,7 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(authMiddleware);
+app.use("/api", maintenanceGate);
 app.use(playerPreviewMiddleware);
 app.use("/api", invitationRouter);
 app.use("/api", characterRouter);
@@ -423,6 +425,7 @@ app.patch(
     );
     if (!body) return;
     const passwordHash = await bcrypt.hash(body.password, 12);
+    if (maintenanceBlocked(req, res)) return;
     db.exec("BEGIN");
     try {
       db.prepare("UPDATE accounts SET password_hash = ? WHERE id = ?").run(passwordHash, accountId);
@@ -926,6 +929,7 @@ app.post("/api/rooms/:roomId/messages", requireAuth, async (req: AuthedRequest, 
   if (expression) {
     try {
       const rolled = await withRoomDice(roomId, req.account!.id, () => rollDice(expression));
+      if (maintenanceBlocked(req, res)) return;
       diceResult = rolled;
       kind = "roll";
       messageBody = `${rolled.expression} → ${rolled.total}`;
@@ -1513,6 +1517,7 @@ app.post(
         );
         return { rolls, result };
       });
+      if (maintenanceBlocked(req, res)) return;
       const repeated = replay();
       if (repeated) return res.json(repeated);
       const latest = findAccessibleCharacter(account, room, id);
@@ -1746,6 +1751,7 @@ app.post(
       fumble && fumbleSides
         ? await withRoomDice(room, account, () => rollDice("1d" + (fumbleSides === 2 ? 4 : fumbleSides)))
         : undefined;
+    if (maintenanceBlocked(req, res)) return;
     if (fumbleDie && casting) {
       const face = fumbleSides === 2 ? Math.ceil(fumbleDie.total / 2) : fumbleDie.total;
       const score = face + stats.luck;
@@ -3377,6 +3383,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   } catch (error) {
     return res.status(400).json({ error: (error as Error).message });
   }
+  if (maintenanceBlocked(req, res)) return;
   // Physics can yield. Only the request that still owns the current roll may advance it.
   if (accountId !== callerId && roomRole(callerId, roomId) !== "gm")
     return res.status(403).json({ error: "Only the roller or Director can continue this roll." });

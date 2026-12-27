@@ -20,6 +20,53 @@ backup. Nothing the application writes lives anywhere else. Wiki pages, folders,
 their private/shared state, and map-legend bindings are rows in that database;
 they travel with the same stopped-server backup as every other room record.
 
+## Maintenance mode
+
+Maintenance is off by default. It applies to The Devil’s Toys and The Devil’s
+Tables wherever they share the same database. The setting and message survive
+restarts. You can turn it off from either control, even if you used the other
+one to start it.
+
+1. Sign in as an administrator in The Devil’s Toys and open **Management → Maintenance**.
+2. Optionally enter a public message of up to 500 characters. Give the reason
+   and an expected return time if you know it. Anyone visiting either app can
+   see this text.
+3. Choose **Start maintenance**. Administrators retain access and see
+   **Maintenance active**. Other visitors, including GMs, see the maintenance
+   page within a few seconds.
+4. When the work is complete, choose **End maintenance**. Both apps resume
+   automatically without a restart.
+
+### From the server
+
+Run the following commands from the repository root using the same
+`DEVILS_TOYS_DATA_DIR` as the servers. The operator needs filesystem access to
+the database. The commands work with either or both servers stopped.
+
+```sh
+npm run maintenance -- enable "Replacing storage. Back at 20:00 UTC."
+npm run maintenance -- status
+npm run maintenance -- disable
+```
+
+Omit the message for the default notice. To replace a notice from the terminal,
+run `enable` again with a new message. If you lose access, use **Administrator
+sign-in** on the maintenance page, an administrator password reset link in The
+Devil’s Toys, or `npm run accounts reset <username>` on the server. If you enabled
+maintenance before creating the first account, use `disable` to finish setup.
+
+### During a pause
+
+Keep tabs open to retain unsaved work. Reloading or closing a tab can discard
+local drafts. Sessions stay signed in until they expire or are revoked. Blocked
+HTTP requests return status `503` with code `MAINTENANCE` and the public message
+in `error`. The servers reject uploads and live socket actions from non-admins.
+After access returns, review unsaved edits and save again. Rejected requests
+are never queued for later.
+
+Administrators can still change data while maintenance is active. For a
+filesystem backup, follow the shutdown procedure below.
+
 ## Configuration
 
 Set through the environment; `.env.example` in the repository lists them all.

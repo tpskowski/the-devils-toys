@@ -215,6 +215,22 @@ Maps and Scenes use `DEVILS_TOYS_SCENE_IMAGE_LIMIT_MB` (60 MB by default); image
 To provision accounts from a setup script or a production terminal, use the
 [`accounts ensure` command](docs/guide/admin/accounts.md#provisioning-accounts-from-the-command-line).
 
+## Maintenance mode
+
+An administrator can pause both apps in **Management → Maintenance**. Enter an
+optional public message and choose **Start maintenance**. Choose **End maintenance**
+to reopen the server. From the repository root, the same controls are available
+to the server operator.
+
+```sh
+npm run maintenance -- enable "Installing an update. Back at 20:00 UTC."
+npm run maintenance -- status
+npm run maintenance -- disable
+```
+
+The setting survives restarts. See [Operating the server](docs/guide/admin/operating.md#maintenance-mode)
+for session behaviour, drafts and administrator recovery.
+
 ## Accounts, when nobody can sign in
 
 An admin can reset any account's password from the application, including another admin's. If the last admin is locked out there is no way in through it, so three things can be done from the machine the database is on:

@@ -25,6 +25,8 @@ import bcrypt from "bcryptjs";
 import { createInterface } from "node:readline/promises";
 import { all, db, one } from "./db.js";
 import { config } from "./config.js";
+import { maintenanceInput, readMaintenance, setMaintenance } from "./maintenance.js";
+import { MAINTENANCE_MESSAGE_LIMIT } from "@devils-toys/shared";
 
 /** The cost the application hashes with. Kept in step deliberately. */
 const BCRYPT_COST = 12;
@@ -302,12 +304,25 @@ const usage = `Account tools — run on the machine the server's database is on.
   npm run accounts list
   npm run accounts reset <username>
   npm run accounts delete <username> [--yes]
+  npm run maintenance -- enable [message] | disable | status
 
 Reading ${config.dataDir}. Set DEVILS_TOYS_DATA_DIR to point elsewhere.
 Use --password-env to read the initial password from the named variable, or enter it when prompted.`;
 
 try {
-  if (command === "list") list();
+  if (command === "maintenance") {
+    const [action, message, ...extra] = args.slice(1);
+    if (
+      !["enable", "disable", "status"].includes(action) ||
+      extra.length ||
+      (message !== undefined && action !== "enable")
+    )
+      throw new Error("Usage: npm run maintenance -- enable [message] | disable | status");
+    const input = maintenanceInput.safeParse({ enabled: action === "enable", message });
+    if (!input.success) throw new Error(`Use a message of at most ${MAINTENANCE_MESSAGE_LIMIT} characters.`);
+    const state = action === "status" ? readMaintenance() : setMaintenance(input.data);
+    console.log(state.enabled ? `Maintenance enabled. ${state.message}` : "Maintenance disabled.");
+  } else if (command === "list") list();
   else if (command === "ensure") await ensure(args.slice(1));
   else if (command === "reset") {
     if (!target) throw new Error("Name the account to reset.\n\n" + usage);

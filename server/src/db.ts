@@ -197,6 +197,10 @@ function initializeDatabase() {
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
 
   db.exec(`
+  CREATE TABLE IF NOT EXISTS maintenance (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    message TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL COLLATE NOCASE UNIQUE,

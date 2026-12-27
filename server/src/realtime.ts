@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import type { AuthAccount } from "./auth.js";
 import { accountForSession, roomRole } from "./auth.js";
 import { all } from "./db.js";
+import { readMaintenance } from "./maintenance.js";
 import { inGameDisplayName, roomDisplayName } from "./display-name.js";
 import { logger } from "./logger.js";
 import { roomConfigAccess } from "./room-config-permissions.js";
@@ -31,6 +32,7 @@ interface Client {
    * long after leaving the table.
    */
   watchingRoomId?: number;
+  maintenanceMessage?: string;
 }
 
 const clients = new Set<Client>();
@@ -72,6 +74,11 @@ function authenticated(client: Client) {
 
 function send(client: Client, event: unknown) {
   if (authenticated(client)) client.socket.send(JSON.stringify(event));
+}
+
+function notifyMaintenance(client: Client, state: ReturnType<typeof readMaintenance>) {
+  client.maintenanceMessage = state.enabled ? state.message : undefined;
+  send(client, { type: "maintenance", ...state, code: state.enabled ? "MAINTENANCE" : undefined });
 }
 
 /**
@@ -261,6 +268,17 @@ export function attachRealtime(server: Server) {
     for (const client of clients) if (wss.clients.has(client.socket)) authenticated(client);
   }, 30_000);
   sessionCheck.unref();
+  // The CLI can change the shared database from another process. Poll once
+  // per server, and send only transitions to each open socket.
+  const maintenanceCheck = setInterval(() => {
+    if (!wss.clients.size) return;
+    const state = readMaintenance();
+    for (const client of clients) {
+      if (wss.clients.has(client.socket) && client.maintenanceMessage !== (state.enabled ? state.message : undefined))
+        notifyMaintenance(client, state);
+    }
+  }, 1000);
+  maintenanceCheck.unref();
   // Browsers answer protocol pings without application JavaScript, including
   // when a background tab's JavaScript timers are throttled.
   const heartbeat = setInterval(() => {
@@ -280,6 +298,7 @@ export function attachRealtime(server: Server) {
   server.once("close", () => {
     serverClosed = true;
     clearInterval(sessionCheck);
+    clearInterval(maintenanceCheck);
     clearInterval(heartbeat);
     for (const departure of departures.values()) clearTimeout(departure.timer);
     departures.clear();
@@ -317,12 +336,19 @@ export function attachRealtime(server: Server) {
       client.lastPongAt = Date.now();
     });
     send(client, { type: "ready" });
+    const state = readMaintenance();
+    if (state.enabled) notifyMaintenance(client, state);
 
     socket.on("message", (raw) => {
       // A revoked socket may still have buffered messages while it closes.
       if (!authenticated(client)) return;
       client.lastMessageAt = Date.now();
       const account = client.account;
+      // Check every frame, even before the next change notification.
+      if (!account.isAdmin) {
+        const current = readMaintenance();
+        if (current.enabled) return notifyMaintenance(client, current);
+      }
       try {
         const message = JSON.parse(raw.toString()) as { type?: string; roomId?: number };
         if (message.type === "scene-ping") {

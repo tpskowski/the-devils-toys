@@ -40,6 +40,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
+import { checkUploadedFile, readMaintenance, maintenanceResponse } from "./maintenance.js";
 import { z } from "zod";
 import {
   CREATION_NAME_KEY,
@@ -1808,6 +1809,9 @@ characterRouter.post(
     const rolls: DiceResult[] = [];
     const result = await withRoomDice(Number(req.params.roomId), req.account!.id, () => {
       rolls.length = 0;
+      // Physical dice can rerun this callback after a pause has begun.
+      const state = readMaintenance();
+      if (state.enabled && !req.account!.isAdmin) return { maintenance: state };
       return rollCreationStep(
         req.account!.id,
         Number(req.params.roomId),
@@ -1816,6 +1820,7 @@ characterRouter.post(
         (roll) => rolls.push(roll)
       );
     });
+    if ("maintenance" in result) return maintenanceResponse(res, result.maintenance);
     if ("error" in result) return res.status(result.status).json({ error: result.error });
     res.json({
       ...result,
@@ -1880,6 +1885,7 @@ characterRouter.post(
   "/rooms/:roomId/characters/:characterId/portrait",
   requireAuth,
   portraitUpload.single("file"),
+  checkUploadedFile,
   (req: AuthedRequest, res) => {
     const roomId = Number(req.params.roomId);
     const characterId = Number(req.params.characterId);

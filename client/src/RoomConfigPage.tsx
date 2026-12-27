@@ -1,6 +1,6 @@
 import { ThemeStyles } from "./ThemeDesign";
 import { canonicalRoomHref } from "./theme-location";
-import { handleThemeEvent } from "@devils-toys/shared";
+import { handleThemeEvent, refreshMaintenance } from "@devils-toys/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -459,11 +459,16 @@ function useRoomWatch(roomId: number | undefined, onChange: () => void) {
         socket.send(JSON.stringify({ type: "watch", roomId }));
       };
       socket.onmessage = (event) => {
-        let data: { type?: string };
+        let data: { type?: string; enabled?: boolean };
         try {
           data = JSON.parse(event.data) as { type?: string };
         } catch {
           // A frame this page cannot read is not a change it has to act on.
+          return;
+        }
+        if (data.type === "maintenance") {
+          refreshMaintenance();
+          if (!data.enabled) socket.send(JSON.stringify({ type: "watch", roomId }));
           return;
         }
         if (handleThemeEvent(data.type)) return;

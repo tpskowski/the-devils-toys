@@ -1,7 +1,13 @@
 import { canonicalRoomHref } from "./theme-location";
 import { ThemeStyles, ThemeOptions, ThemeCredits } from "./ThemeDesign";
 import { ThemeCatalog } from "./theme-catalog";
-import { THEME_IDS, watchInstalledThemes, handleThemeEvent, type InstalledTheme } from "@devils-toys/shared";
+import {
+  THEME_IDS,
+  watchInstalledThemes,
+  handleThemeEvent,
+  refreshMaintenance,
+  type InstalledTheme
+} from "@devils-toys/shared";
 import { DccAttackActions } from "./DccWeaponAttack";
 import { useDialogEscape } from "./useDialogEscape";
 import { ChristmasLights } from "./ChristmasLights";
@@ -1332,7 +1338,9 @@ function TableRoom({
             setMapNotationSyncRevision((value) => value + 1);
           }
         } catch (error) {
-          if (!stopped) setPreviewFailure(error instanceof Error ? error.message : "Preview unavailable.");
+          // An instance pause is temporary. Keep the preview alive for the next read.
+          if (!stopped && !(error instanceof ApiError && error.status === 503))
+            setPreviewFailure(error instanceof Error ? error.message : "Preview unavailable.");
         } finally {
           busy = false;
         }
@@ -1359,6 +1367,12 @@ function TableRoom({
       socket.onmessage = (event) => {
         if (stopped) return;
         const data = JSON.parse(event.data);
+        if (data.type === "maintenance") {
+          refreshMaintenance();
+          // A socket that reconnected during downtime may have missed its join.
+          if (!data.enabled) socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+          return;
+        }
         if (handleThemeEvent(data.type)) return;
         // Drop all previously loaded room state, including private rolls and hidden media,
         // when a handoff changes the seat or a reconnect finds it gone.

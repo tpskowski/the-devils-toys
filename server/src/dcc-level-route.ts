@@ -1,3 +1,4 @@
+import { maintenanceBlocked } from "./maintenance.js";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
@@ -99,6 +100,7 @@ dccLevelRouter.post(hpRoute, requireAuth, async (req: AuthedRequest, res) => {
   if (existing !== undefined) return res.json({ hpRoll: existing, diceAnimations: [] });
   const expression = "1d" + sides;
   const roll = await withRoomDice(room, account, () => rollDice(expression));
+  if (maintenanceBlocked(req, res)) return;
   const inserted = db
     .prepare(
       "INSERT INTO dcc_hp_rolls (character_id, current_level, sides, result) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING"
@@ -218,6 +220,7 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
     let advancement = calculate();
     while (pending.size) {
       const batch = await throwMercurialDice(room, account, pending);
+      if (maintenanceBlocked(req, res)) return;
       pending.clear();
       const latest = findAccessibleCharacter(account, room, character);
       if (!latest || latest.row.sheet_json !== accessible.row.sheet_json)
@@ -248,6 +251,7 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
         if (!advancement.wizard.remaining || !advancement.wizard.options[attempt.rank - 1]?.includes(attempt.name))
           throw new Error("Choose an available spell within the character’s spell capacity.");
         const die = await withRoomDice(room, account, () => rollDice("1d" + (rules.play?.spells.studySides ?? 20)));
+        if (maintenanceBlocked(req, res)) return;
         const latest = findAccessibleCharacter(account, room, character);
         if (!latest || JSON.stringify(characterSheet(latest.row)) !== JSON.stringify(sheet))
           return res.status(409).json({ error: "The character changed while rolling. Reopen the level-up review." });

@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { db, one } from "./db.js";
 import { createSession } from "./auth.js";
+import { maintenanceBlocked } from "./maintenance.js";
 import { asyncRoute, parse } from "./session-routes.js";
 
 export const setupRouter = express.Router();
@@ -22,6 +23,7 @@ setupRouter.post(
     );
     if (!body) return;
     const hash = await bcrypt.hash(body.password, 12);
+    if (maintenanceBlocked(req, res)) return;
     let accountId: number;
     db.exec("BEGIN IMMEDIATE");
     try {

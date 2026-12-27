@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./maintenance": "./src/Maintenance.tsx",
     "./theme.css": "./styles/theme.css",
     "./dice-physics": "./src/dice-physics.ts"
   },

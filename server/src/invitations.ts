@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AuthedRequest } from "./auth.js";
 import { createSession, requireAuth, roomRole } from "./auth.js";
 import { all, db, one } from "./db.js";
+import { maintenanceBlocked } from "./maintenance.js";
 import { invitationStatus, invitationTokenHash } from "./invitation-utils.js";
 
 export const invitationRouter = express.Router();
@@ -73,6 +74,7 @@ invitationRouter.post(
       const tokenHash = invitationTokenHash(token);
       const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
       const placeholderHash = await bcrypt.hash(crypto.randomBytes(32).toString("base64url"), 12);
+      if (maintenanceBlocked(req, res)) return;
       db.exec("BEGIN IMMEDIATE");
       try {
         const account = db
@@ -167,6 +169,7 @@ invitationRouter.post(
       );
       if (!invitation) return res.status(410).json({ error: "This invitation is no longer valid." });
       const passwordHash = await bcrypt.hash(body.password, 12);
+      if (maintenanceBlocked(req, res)) return;
       db.exec("BEGIN IMMEDIATE");
       try {
         const claimed = db
