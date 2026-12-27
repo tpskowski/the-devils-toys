@@ -32,6 +32,13 @@ joined a room must acknowledge viewing private content with `--view-private`.
 An admin seated as a player stays a player through the CLI, even while their
 browser temporarily has admin access in that room.
 
+On a server reporting `cli.gm` in `tdt status --json`, a key can also run
+sessions in rooms where its owner is the GM. This includes inviting and removing
+players, editing and deleting sheets, reading private notes, managing encounters,
+and rolling dice. Existing keys gain these operations when the server updates.
+Review keys before upgrading and revoke any that should no longer have access.
+Copying NPCs or items between rooms requires the GM seat in both rooms.
+
 Use `tdt auth logout` to revoke the saved key. If you lose the device, revoke
 its key from the browser. Signing out of the browser leaves keys active.
 Resetting the account password revokes all its keys.

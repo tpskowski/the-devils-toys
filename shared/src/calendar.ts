@@ -182,23 +182,16 @@ export function calendarNowMessage(calendar: RoomCalendar) {
   return `It is now ${segment}, ${date}.`;
 }
 
-/** Advance exactly one configured part of the day, rolling dates as needed. */
-export function advanceCalendar(value: RoomCalendar): RoomCalendar {
-  const calendar = { ...value };
-  if (calendar.segment + 1 < calendar.segmentsPerDay) {
-    calendar.segment += 1;
-    return calendar;
-  }
-
-  calendar.segment = 0;
-  calendar.day += 1;
-  if (calendar.day > calendar.daysPerMonth) {
-    calendar.day = 1;
-    calendar.month += 1;
-    if (calendar.month >= calendar.monthNames.length) {
-      calendar.month = 0;
-      calendar.year += 1;
-    }
-  }
-  return calendar;
+/** Advance by configured parts of the day. Only day numbers start at one. */
+export function advanceCalendar(value: RoomCalendar, segments = 1): RoomCalendar {
+  const segment = value.segment + segments;
+  const day = value.day - 1 + Math.floor(segment / value.segmentsPerDay);
+  const month = value.month + Math.floor(day / value.daysPerMonth);
+  return {
+    ...value,
+    segment: segment % value.segmentsPerDay,
+    day: (day % value.daysPerMonth) + 1,
+    month: month % value.monthNames.length,
+    year: value.year + Math.floor(month / value.monthNames.length)
+  };
 }

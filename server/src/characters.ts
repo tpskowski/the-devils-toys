@@ -4,9 +4,11 @@ import type { DccAdvancement } from "@devils-toys/shared";
 import { createHash, randomInt } from "node:crypto";
 import { tablesForSystem } from "./table-sets.js";
 import { finishFunnelLanguages, rollFunnelCharacter } from "./dcc-funnel.js";
+import { belongsToRoom } from "./character-rooms.js";
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemForRoom } from "./system-composition.js";
 import {
+  weaponOverrideKey,
   ratingSelectionError,
   recoveryOption,
   eligibleCreationEntries,
@@ -958,6 +960,47 @@ characterRouter.post(
   }
 );
 
+// Merge ordinary field edits with the stored sheet on the server. Run the full
+// sheet checks, including inventory revisions and linked character validation.
+characterRouter.patch("/rooms/:roomId/characters/:characterId/fields", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = Number(req.params.roomId);
+  const characterId = Number(req.params.characterId);
+  const access = findAccessibleCharacter(req.account!.id, roomId, characterId);
+  if (access?.context.role !== "gm") return res.status(404).json({ error: "Character not found." });
+  const fields = sheetSchema.safeParse(req.body);
+  if (!fields.success || !Object.keys(fields.data).length)
+    return res.status(400).json({ error: "Supply one or more sheet fields." });
+  const current = characterSheet(access.row);
+  if (Object.keys(fields.data).some((key) => !Object.hasOwn(current, key)))
+    return res.status(400).json({ error: "Choose existing fields from this character's sheet." });
+  const sheet = { ...current, ...fields.data };
+  // Overrides belong to the item in a slot. Do not transfer them to a
+  // replacement item when a partial edit only supplies the list.
+  for (const { key } of characterRules(access.row, roomId, current).sheetDefinition.lists) {
+    const records = weaponOverrideKey(key);
+    if (!Object.hasOwn(fields.data, key) || Object.hasOwn(fields.data, records)) continue;
+    const previous = current[key];
+    const next = sheet[key];
+    const overrides = current[records];
+    if (!Array.isArray(overrides)) continue;
+    const kept = overrides.map((record, index) =>
+      Array.isArray(previous) && Array.isArray(next) && index < next.length && next[index] === previous[index]
+        ? record
+        : null
+    );
+    while (kept.length && kept[kept.length - 1] == null) kept.pop();
+    if (kept.length) sheet[records] = kept;
+    else delete sheet[records];
+  }
+  const result = updateCharacter(req.account!.id, roomId, characterId, {
+    sheet,
+    expectedSharedFields: current,
+    expectedSheetJson: access.row.sheet_json
+  });
+  if ("error" in result) return res.status(result.status).json({ error: result.error });
+  res.json(result);
+});
+
 characterRouter.patch("/rooms/:roomId/characters/:characterId", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
   const characterId = Number(req.params.characterId);
@@ -1190,7 +1233,7 @@ export function updateCharacter(
       // A pending full-sheet autosave must never undo a completed creation or advancement.
       const stale =
         !stored ||
-        (changes.expectedSheetJson !== undefined
+        (changes.expectedSheetJson !== undefined && !changes.sheet
           ? stored.sheet_json !== changes.expectedSheetJson
           : JSON.stringify(saved?.dccLastAdvancement) !== JSON.stringify(sheet.dccLastAdvancement) ||
             JSON.stringify(saved?.dccPendingAlignment) !== JSON.stringify(sheet.dccPendingAlignment) ||
@@ -2014,6 +2057,8 @@ characterRouter.delete("/rooms/:roomId/characters/:characterId", requireAuth, (r
   if (!accessible) return res.status(404).json({ error: "Character not found." });
   if (accessible.context.role !== "gm")
     return res.status(403).json({ error: "Only the room GM can delete a character." });
+  if (linkedCharacterIds(characterId).some((id) => !belongsToRoom(id, roomId)))
+    return res.status(403).json({ error: "Only the home room can delete a character." });
   if (req.body?.confirmation !== "DELETE") return res.status(400).json({ error: "Type DELETE to confirm." });
   db.exec("BEGIN");
   try {
@@ -2099,6 +2144,8 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/unassign", requireA
   if (!accessible || accessible.context.role !== "gm")
     return res.status(403).json({ error: "Only the room GM can unassign characters." });
   const unassignIds = linkedCharacterIds(characterId);
+  if (unassignIds.some((id) => !belongsToRoom(id, roomId)))
+    return res.status(403).json({ error: "Only the home room can unassign a character." });
   if (unassignIds.some((id) => !findAccessibleCharacter(req.account!.id, roomId, id)))
     return res.status(409).json({ error: "Both linked sheets must be compatible before unassigning them." });
   db.exec("BEGIN");

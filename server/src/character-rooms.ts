@@ -1,6 +1,15 @@
 import { all, db, one } from "./db.js";
 import { detachCharacterForDeletion } from "./character-links.js";
 
+// Use the same home for management and room-scoped ownership changes.
+// An active membership alone never transfers a visiting character.
+export const characterHomeRoom = `COALESCE(c.pool_room_id, c.origin_room_id,
+  (SELECT MIN(room_id) FROM legacy_character_rooms WHERE character_id = c.id))`;
+
+export function belongsToRoom(characterId: number, roomId: number) {
+  return Boolean(one(`SELECT 1 FROM characters c WHERE c.id = ? AND ${characterHomeRoom} = ?`, characterId, roomId));
+}
+
 // A room that merely offers visiting sheets has no claim on their lifecycle.
 const characterRoomLinks = `SELECT id AS character_id, COALESCE(pool_room_id, origin_room_id) AS room_id
   FROM characters WHERE COALESCE(pool_room_id, origin_room_id) IS NOT NULL

@@ -181,6 +181,10 @@ roomItemRouter.post("/rooms/:roomId/items/:itemId/customise", requireAuth, (req:
   );
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (roomItemRows(roomId).some((row) => row.item_id === copy.id)) {
+      db.exec("ROLLBACK");
+      return res.status(409).json({ error: "This room already has an item by that name." });
+    }
     writeRoomItem(roomId, req.account!.id, found.listKey, copy);
     retireForRoom(roomId, itemId);
     db.exec("COMMIT");
@@ -201,7 +205,11 @@ roomItemRouter.post("/rooms/:roomId/items/copy-to", requireAuth, (req: AuthedReq
   const roomId = requireRoomConfig(req, res);
   if (!roomId) return;
   const parsed = z
-    .object({ roomId: z.number().int().positive(), itemIds: z.array(z.string().min(1)).min(1).max(500) })
+    .object({
+      roomId: z.number().int().positive(),
+      itemIds: z.array(z.string().min(1)).min(1).max(500),
+      replace: z.boolean().default(false)
+    })
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a room and what to copy into it." });
   const targetId = parsed.data.roomId;
@@ -225,25 +233,29 @@ roomItemRouter.post("/rooms/:roomId/items/copy-to", requireAuth, (req: AuthedReq
     return res.status(409).json({ error: "Enable the item's required modules in the destination room first." });
   db.exec("BEGIN IMMEDIATE");
   try {
-    for (const entry of chosen)
-      writeRoomItem(
+    const existing = new Set(roomItemRows(targetId).map((row) => row.item_id));
+    const copied = new Set<string>();
+    for (const entry of chosen) {
+      const item = readRoomItem(
+        system,
         targetId,
-        req.account!.id,
-        entry!.listKey,
-        readRoomItem(
-          system,
-          targetId,
-          {
-            listKey: entry!.listKey,
-            name: entry!.item.name,
-            spec: entry!.item.spec,
-            detail: entry!.item.detail,
-            cost: entry!.item.cost,
-            category: entry!.item.category
-          },
-          entry!.item.requires
-        )
+        {
+          listKey: entry!.listKey,
+          name: entry!.item.name,
+          spec: entry!.item.spec,
+          detail: entry!.item.detail,
+          cost: entry!.item.cost,
+          category: entry!.item.category
+        },
+        entry!.item.requires
       );
+      if (copied.has(item.id) || (!parsed.data.replace && existing.has(item.id))) {
+        db.exec("ROLLBACK");
+        return res.status(409).json({ error: "Duplicate destination item: " + item.id });
+      }
+      copied.add(item.id);
+      writeRoomItem(targetId, req.account!.id, entry!.listKey, item);
+    }
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
