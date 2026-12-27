@@ -13,6 +13,7 @@ export async function host(
 ) {
   const rel = path.relative(tmpdir(), path.resolve(dataDir));
   assert.match(rel, /^devils-[^/\\]+$/, "Require a private, throwaway rehearsal directory.");
+  if (process.env.DEVILS_TEST_COVERAGE_DIR) (await import("./coverage.mjs")).observeOrigin(base, executable, tables);
   const entry = tables ? "tables-server" : "index";
   const args = executable ? [tables ? "tables" : "serve"] : [path.resolve(cwd, "server", "dist", entry + ".js")];
   const child = spawn(executable || process.execPath, args, {
@@ -30,6 +31,17 @@ export async function host(
   });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (v) => (output = (output + v).slice(-6000)));
+  let waiting = 0;
+  let pending = "";
+  if (env.DEVILS_TOYS_QUEUE_STATS === "1")
+    child.stderr.on("data", (chunk) => {
+      const lines = (pending + chunk).split("\n");
+      pending = lines.pop().slice(-128);
+      for (const line of lines) {
+        const match = /^devils_queue_peak=(\d+)\r?$/.exec(line);
+        if (match) waiting = Math.max(waiting, Number(match[1]));
+      }
+    });
   const closed = once(child, "close");
   const stop = async (signal = "SIGTERM") => {
     if (child.exitCode === null && child.signalCode === null) child.kill(signal);
@@ -46,7 +58,7 @@ export async function host(
       try {
         const res = await fetch(base + "/api/status", { signal: AbortSignal.timeout(1500) });
         await res.arrayBuffer();
-        if (res.ok) return { child, stop, output: () => output };
+        if (res.ok) return { child, stop, output: () => output, maxWaitingTasks: () => waiting };
       } catch {}
       await delay(probeInterval);
     }

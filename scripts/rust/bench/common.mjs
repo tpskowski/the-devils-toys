@@ -5,6 +5,7 @@ import { runSmoke } from "../../harness.mjs";
 import { host } from "../restart.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, cp, stat, writeFile } from "node:fs/promises";
 import { tmpdir, cpus, release, arch } from "node:os";
 import path from "node:path";
@@ -51,6 +52,7 @@ export async function environment() {
     reference: git(reference),
     rust: execFileSync("rustc", ["--version"], { encoding: "utf8" }).trim(),
     binaryBytes: (await stat(binary)).size,
+    binarySha256: createHash("sha256").update(readFileSync(binary)).digest("hex"),
     additionalSystems: systems.length,
     quick
   };
@@ -125,6 +127,7 @@ export async function withHost(seed, mode, run, { tables = false, env = {} } = {
       env: {
         NODE_ENV: "production",
         DEVILS_TOYS_THEME_CATALOG_URL: "",
+        ...(mode === "node" ? {} : { DEVILS_TOYS_QUEUE_STATS: "1" }),
         DEVILS_TOYS_DICE_ENGINE: mode === "rust" ? "rapier" : "cannon",
         ...env
       }

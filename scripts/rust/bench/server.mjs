@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 const order = quick ? ["node", "rust"] : ["node", "rust", "rust", "node"];
 const modes = Object.keys(Object.fromEntries(order.map((mode) => [mode, true])));
 const trials = quick ? 1 : 4;
+const repeats = quick ? 1 : 4;
 const services = {};
 const operations = {};
 async function timed(ctx, label, n, fn) {
@@ -30,6 +31,7 @@ async function ordinary(ctx) {
   const get = (path) => () => api(ctx, path);
   const run = (label, fn, count = 160) => timed(ctx, label, count, fn);
   await run("status", get("/api/status"));
+  await run("me", get("/api/me"));
   await run("roomList", get("/api/rooms"));
   await run("room", get(room));
   await run("characters", get(room + "/characters"));
@@ -52,7 +54,7 @@ async function ordinary(ctx) {
 }
 async function physical(ctx) {
   for (const expression of ["1d20", "3d6"]) {
-    await timed(ctx, expression, ctx.mode === "embedded" ? 15 : 80, async () => {
+    await timed(ctx, expression, ctx.mode === "embedded" ? 30 : 80, async () => {
       const result = await api(ctx, ctx.room + "/rolls", { expression });
       assert.equal(result.diceAnimations.length, 1);
       assert(result.diceAnimations[0].physics.frames.length > 1);
@@ -86,7 +88,7 @@ await withSeed(
             mode,
             async (ctx) => {
               startup(label, ctx);
-              if (i === 0) await fn(ctx);
+              if (i < repeats) await fn(ctx);
             },
             { tables: label === "editor" }
           );
@@ -112,4 +114,4 @@ for (const implementations of Object.values(operations)) {
     delete impl.values;
   }
 }
-await report("Server benchmark", { order, trials, services, operations });
+await report("Server benchmark", { order, trials, repeats, services, operations });

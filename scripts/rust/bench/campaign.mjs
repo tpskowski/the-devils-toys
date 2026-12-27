@@ -4,7 +4,9 @@
 import { withSeed, withHost, measure, api, quick, report, MiB, round } from "./common.mjs";
 import { activeTable } from "./live.mjs";
 import { DatabaseSync } from "node:sqlite";
-import { openAsBlob, createWriteStream, createReadStream } from "node:fs";
+import { createWriteStream, createReadStream } from "node:fs";
+import { request as post } from "node:http";
+import { once } from "node:events";
 import { mkdir, stat, writeFile, link, unlink, statfs } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { pipeline } from "node:stream/promises";
@@ -90,12 +92,50 @@ async function check(ctx, target, digest) {
     db.close();
   }
 }
+// Sending a file-backed Blob through FormData can retain the whole upload
+// in the benchmark process. Respect socket backpressure for both hosts.
+async function stage(ctx, route, output) {
+  const boundary = "DevilsBenchmarkUpload57";
+  const start = Buffer.from(
+    "--" +
+      boundary +
+      "\r\n" +
+      'Content-Disposition: form-data; name="campaign"; filename="local.devilcampaign.zip"\r\n' +
+      "Content-Type: application/zip\r\n\r\n"
+  );
+  const end = Buffer.from("\r\n--" + boundary + "--\r\n");
+  const { size } = await stat(output);
+  const request = post(ctx.base + route, {
+    method: "POST",
+    headers: {
+      cookie: ctx.gm.cookie,
+      "content-type": "multipart/form-data; boundary=" + boundary,
+      "content-length": start.length + size + end.length
+    },
+    signal: AbortSignal.timeout(240000)
+  });
+  const response = once(request, "response").then(async ([res]) => {
+    const chunks = [];
+    for await (const chunk of res) chunks.push(chunk);
+    assert.equal(res.statusCode, 201, "stage failed");
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  });
+  async function* payload() {
+    yield start;
+    yield* createReadStream(output);
+    yield end;
+  }
+  const [body] = await Promise.all([response, pipeline(payload(), request)]);
+  return body;
+}
+
 async function load(ctx, target, fixture) {
   const run = { mode: ctx.mode };
   const output = path.join(ctx.dataDir, "download.zip");
   const stopLive = live ? await activeTable(ctx) : undefined;
   try {
     if (live) await delay(1000);
+    const stopClient = measure(process.pid);
     const stopExport = measure(ctx.pid);
     const t = performance.now();
     const response = await fetch(ctx.base + ctx.room + "/campaign/export", {
@@ -106,18 +146,9 @@ async function load(ctx, target, fixture) {
     assert.equal(response.status, 200, "export failed");
     await pipeline(response.body, createWriteStream(output, { flags: "wx" }));
     run.export = { ...stopExport(), headersMs, bytes: (await stat(output)).size };
-    const form = new FormData();
-    form.set("campaign", await openAsBlob(output, { type: "application/zip" }), "local.devilcampaign.zip");
     const root = target + "/campaign/";
     const stopStage = measure(ctx.pid);
-    const staged = await fetch(ctx.base + root + "stage", {
-      method: "POST",
-      headers: { cookie: ctx.gm.cookie },
-      body: form,
-      signal: AbortSignal.timeout(240000)
-    });
-    assert.equal(staged.status, 201, "stage failed");
-    const { token } = await staged.json();
+    const { token } = await stage(ctx, root + "stage", output);
     run.stage = stopStage();
     assert(typeof token === "string");
     const stopApply = measure(ctx.pid);
@@ -130,6 +161,8 @@ async function load(ctx, target, fixture) {
     assert.equal(applied.status, 200, "apply failed");
     await applied.json();
     run.apply = stopApply();
+    run.client = stopClient();
+    if (ctx.mode === "rust") run.maxWaitingTasks = ctx.server.maxWaitingTasks();
     if (live) await delay(1000);
   } finally {
     if (stopLive) run.live = await stopLive();

@@ -11,6 +11,19 @@ export async function activeTable(ctx) {
   const roomId = Number(ctx.room.split("/").at(-1));
   const sockets = [];
   const drops = [];
+  const failureCounts = {};
+  function failed(name) {
+    failureCounts[name] = (failureCounts[name] ?? 0) + 1;
+    failures++;
+  }
+  function httpFailure(error) {
+    if (error.name === "TimeoutError") return "timeout";
+    const status = /^Unexpected HTTP (\d{3}) during benchmark$/.exec(error.message);
+    if (status) return "http" + status[1];
+    if (error.code === "ERR_ASSERTION") return "bad-response";
+    const code = error.cause?.code;
+    return typeof code === "string" && /^[A-Z0-9_]{2,30}$/.test(code) ? code : "transport";
+  }
   let stopping = false;
   const pongs = [],
     echoes = [],
@@ -20,6 +33,8 @@ export async function activeTable(ctx) {
   const events = new Map();
   let sequence = 0,
     queued = 0,
+    maxCarriedOver = 0,
+    maxUnansweredPings = 0,
     peak = 0,
     skipped = 0,
     failures = 0,
@@ -33,7 +48,7 @@ export async function activeTable(ctx) {
       if (!stopping) drops.push(1);
     });
     socket.on("error", () => {
-      if (!stopping) failures++;
+      if (!stopping) failed("socket");
     });
     socket.on("message", (data) => {
       const frame = JSON.parse(data);
@@ -79,6 +94,8 @@ export async function activeTable(ctx) {
   const busy = new Set();
   function send() {
     rounds++;
+    maxCarriedOver = Math.max(maxCarriedOver, busy.size);
+    maxUnansweredPings = Math.max(maxUnansweredPings, pending.size);
     for (const socket of sockets) {
       if (socket.readyState !== WebSocket.OPEN) continue;
       const id = ++sequence;
@@ -104,8 +121,8 @@ export async function activeTable(ctx) {
           else assert(Array.isArray(value.messages));
           (roll ? rolls : reads).push(performance.now() - t);
         })
-        .catch(() => {
-          failures++;
+        .catch((error) => {
+          failed(httpFailure(error));
         })
         .finally(() => {
           busy.delete(index);
@@ -127,8 +144,11 @@ export async function activeTable(ctx) {
       activeMs: round(performance.now() - loadStart),
       rounds,
       peakClientRequests: peak,
+      maxCarriedOver,
+      maxUnansweredPings,
       skippedRequests: skipped,
       failed: failures,
+      failureCounts,
       connectionsLost: drops.length,
       pendingRequests: busy.size,
       pongsMissing: pending.size,

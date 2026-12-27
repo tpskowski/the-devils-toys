@@ -95,6 +95,7 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
   const wire = process.env.DEVILS_TEST_WIRE_BIN
     ? (await import("./rust/wire-parity.mjs")).observeWire(process.env.DEVILS_TEST_WIRE_BIN)
     : undefined;
+  const coverage = process.env.DEVILS_TEST_COVERAGE_DIR ? await import("./rust/coverage.mjs") : undefined;
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "devils-toys-smoke-"));
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -109,6 +110,7 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
   function start(entry, extraEnv) {
     const tables = entry.endsWith("tables-server.js");
     const binary = tables ? process.env.DEVILS_TEST_TABLES_BIN : process.env.DEVILS_TEST_GAME_BIN;
+    coverage?.observeOrigin(tables ? tablesBase : base, binary, tables);
     const child = spawn(binary ?? process.execPath, binary ? [tables ? "tables" : "serve"] : [entry], {
       cwd: binary ? process.cwd() : process.env.DEVILS_TEST_REFERENCE_ROOT || process.cwd(),
       env: {
