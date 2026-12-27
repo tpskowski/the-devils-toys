@@ -109,6 +109,8 @@ function sheetValue(sheet: Record<string, unknown>, key: string) {
 }
 
 function RatingChoices({
+  draftKey,
+  scope,
   step,
   sheet,
   saved,
@@ -116,6 +118,8 @@ function RatingChoices({
   busy,
   apply
 }: {
+  draftKey: string;
+  scope: string;
   step: CreationDeriveStep;
   sheet: Record<string, unknown>;
   saved: readonly string[];
@@ -127,8 +131,11 @@ function RatingChoices({
   const { group, count } = ratingSelectionOptions(rule, sheet);
   const specialties = Object.keys(group?.specialties ?? {});
   const allSpecialties = new Set(Object.values(rule.groups).flatMap((entry) => Object.keys(entry.specialties ?? {})));
-  const [picked, setPicked] = useState(() =>
-    saved.filter((key) => !allSpecialties.has(key) || specialties.includes(key))
+  const [picked, setPicked] = useWizardField(
+    draftKey,
+    "ratings:" + step.id,
+    saved.filter((key) => !allSpecialties.has(key) || specialties.includes(key)),
+    scope
   );
   if (!group || !count)
     return (
@@ -190,6 +197,9 @@ function RatingChoices({
 }
 
 function EntryChoices({
+  draftKey,
+  stepId,
+  scope,
   options,
   saved,
   marked,
@@ -199,6 +209,9 @@ function EntryChoices({
   busy,
   apply
 }: {
+  draftKey: string;
+  stepId: string;
+  scope: string;
   options: string[];
   saved: string[];
   marked: string[];
@@ -208,8 +221,18 @@ function EntryChoices({
   busy: boolean;
   apply: (selected: string[], marked: string[]) => void;
 }) {
-  const [selected, setSelected] = useState(saved.filter((name) => options.includes(name)));
-  const [marks, setMarks] = useState(marked.filter((name) => selected.includes(name)));
+  const [selected, setSelected] = useWizardField(
+    draftKey,
+    "entries:" + stepId,
+    saved.filter((name) => options.includes(name)),
+    scope
+  );
+  const [marks, setMarks] = useWizardField(
+    draftKey,
+    "marks:" + stepId,
+    marked.filter((name) => selected.includes(name)),
+    scope
+  );
   return (
     <fieldset disabled={busy}>
       <legend>
@@ -266,7 +289,7 @@ function EntryChoices({
 
 interface BuilderProps<C extends BuilderCharacter> {
   draftKey: string;
-  onDiscard?: () => Promise<void>;
+  onDiscard?: (revision?: string) => Promise<void>;
   roomId: number;
   system: SystemId;
   character: C;
@@ -282,6 +305,21 @@ interface BuilderProps<C extends BuilderCharacter> {
 
 export function CharacterBuilder<C extends BuilderCharacter>(props: BuilderProps<C>) {
   const [standard, setStandard] = useWizardField(props.draftKey, "standard", false);
+  // Roster refreshes can carry edits from another tab. Only advance the
+  // open crew builder's revision after its own writes succeed.
+  const [snapshot, setSnapshot] = useState(props.character);
+  if (props.system === "boy-problems") {
+    const { onCharacter, onDiscard } = props;
+    props = {
+      ...props,
+      character: snapshot,
+      onCharacter: (updated) => {
+        setSnapshot(updated);
+        onCharacter(updated);
+      },
+      onDiscard: onDiscard && (() => onDiscard(snapshot.creationRevision))
+    };
+  }
   const crew = !standard && props.system === "boy-problems" && crewSteps(props.definition);
   return crew ? (
     <CrewBuilder {...props} steps={crew} onStandard={() => setStandard(true)} />
@@ -520,7 +558,7 @@ function StandardBuilder<C extends BuilderCharacter>({
       }
       const result = await api<{ character: C }>(`${creationPath}/finish`, {
         method: "POST",
-        body: definition.guidedFinish ? JSON.stringify({ manual, revision: latest.creationRevision }) : undefined
+        body: latest.creationRevision ? JSON.stringify({ manual, revision: latest.creationRevision }) : undefined
       });
       onCharacter(result.character);
       clearWizardDraft(draftKey);
@@ -1049,15 +1087,28 @@ function StandardBuilder<C extends BuilderCharacter>({
       const rule = grant.entryChoices;
       const options = eligibleCreationEntries(rule, character.sheet, draft?.steps ?? {});
       if (!options) return <p>Available after choosing {rule.requires.value} and saving the required training.</p>;
+      const limit = creationMarkLimit(rule, character.sheet);
+      const scope = JSON.stringify([
+        step.id,
+        runs,
+        options,
+        rule.maximum,
+        limit,
+        record?.selectedEntries,
+        record?.markedEntries
+      ]);
       return (
         <EntryChoices
-          key={JSON.stringify([step.id, runs, options])}
+          key={scope}
+          draftKey={draftKey}
+          scope={scope}
+          stepId={step.id}
           options={options}
           saved={record?.selectedEntries ?? []}
           marked={record?.markedEntries ?? []}
           maximum={rule.maximum}
           markLabel={rule.marking?.label}
-          limit={creationMarkLimit(rule, character.sheet)}
+          limit={limit}
           busy={busy}
           apply={(selectedEntries, markedEntries) =>
             roll({ stepId: step.id, expectedRuns: runs, selectedEntries, markedEntries })
@@ -1297,12 +1348,25 @@ function StandardBuilder<C extends BuilderCharacter>({
         return renderGrant(step);
       case "save":
         return renderSave(step);
-      case "derive":
+      case "derive": {
+        const scope = step.selection
+          ? JSON.stringify([
+              step.id,
+              runs,
+              character.sheet[step.selection.groupField],
+              character.sheet[step.selection.countField],
+              step.selection,
+              step.derive.map(({ key }) => key),
+              record?.selectedRatings
+            ])
+          : "";
         return (
           <>
             {step.selection && (
               <RatingChoices
-                key={`${step.id}-${runs}-${character.sheet[step.selection.groupField]}-${character.sheet[step.selection.countField]}`}
+                key={scope}
+                draftKey={draftKey}
+                scope={scope}
                 step={step}
                 sheet={character.sheet}
                 saved={record?.selectedRatings ?? []}
@@ -1314,6 +1378,7 @@ function StandardBuilder<C extends BuilderCharacter>({
             {renderDerive(step.derive)}
           </>
         );
+      }
       case "set":
         return renderSet(step);
       case "text":
@@ -1348,7 +1413,16 @@ function StandardBuilder<C extends BuilderCharacter>({
           </button>
         </header>
 
-        {error && <p className="form-error cb-error">{error}</p>}
+        {error && (
+          <p className="form-error cb-error">
+            {error}{" "}
+            {system === "boy-problems" && (
+              <button type="button" onClick={onClose}>
+                Return to sheet
+              </button>
+            )}
+          </p>
+        )}
 
         <div className={`cb-workspace${showingSheet ? " showing-sheet" : ""}`}>
           <div className="cb-main">

@@ -588,7 +588,10 @@ export function CrewBuilder<C extends BuilderCharacter>({
       </div>
       {error && (
         <p className="crew-error" role="alert">
-          {error}
+          {error}{" "}
+          <button type="button" onClick={onClose}>
+            Return to sheet
+          </button>
         </p>
       )}
       <div className="crew-footer">
@@ -629,7 +632,9 @@ export function CrewBuilder<C extends BuilderCharacter>({
           roomId={roomId}
           character={character}
           role={role}
-          onCharacter={onCharacter}
+          onCharacter={({ portraitFilename, portraitUrl }) =>
+            onCharacter({ ...character, portraitFilename, portraitUrl })
+          }
           onClose={() => setPickingPortrait(false)}
         />
       )}

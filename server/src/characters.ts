@@ -277,7 +277,9 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     // steps the system no longer declares comes back as a plain sheet.
     creation,
     ...(system.characterCreation?.guidedFinish && {
-      creationIssues: guidedCreationIssues(system.characterCreation, creation ?? undefined, creationTarget(row)),
+      creationIssues: guidedCreationIssues(system.characterCreation, creation ?? undefined, creationTarget(row))
+    }),
+    ...((system.characterCreation?.guidedFinish || row.system === "boy-problems") && {
       creationRevision: creationRevision(row)
     }),
     ...(Object.keys(ratingReview).length ? { ratingReview } : {}),
@@ -1367,6 +1369,13 @@ function creationRevision(row: CharacterRow) {
     .digest("hex");
 }
 
+function staleCreation(row: CharacterRow, revision?: string) {
+  // Crew creation always starts with an explicit draft. A stale tab cannot
+  // turn a finished character back into a draft, even without a revision.
+  if (row.system === "boy-problems" && (!row.creation_json || !revision)) return true;
+  return revision !== undefined && revision !== creationRevision(row);
+}
+
 /**
  * Writes the sheet, the name, and the ledger in one statement, so a step that
  * rolled cannot land half-recorded. A character built by the wizard is
@@ -1485,8 +1494,7 @@ export function rollCreationStep(
   const { row, definition, draft } = access;
 
   const available = availableCreationSteps(definition, draft);
-  if (request.revision !== undefined && request.revision !== creationRevision(row))
-    return { error: "The draft changed. Reopen it to continue.", status: 409 };
+  if (staleCreation(row, request.revision)) return { error: "The draft changed. Reopen it to continue.", status: 409 };
   const stepId = request.stepId ?? draft.stepId;
   const step = available.find((candidate) => candidate.id === stepId);
   if (!step) return { error: "That is not a step this character can be on.", status: 400 };
@@ -1651,8 +1659,7 @@ export function updateCreationDraft(
   const { row, definition, draft } = access;
 
   const step = availableCreationSteps(definition, draft).find((candidate) => candidate.id === change.stepId);
-  if (change.revision !== undefined && change.revision !== creationRevision(row))
-    return { error: "The draft changed. Reopen it to continue.", status: 409 };
+  if (staleCreation(row, change.revision)) return { error: "The draft changed. Reopen it to continue.", status: 409 };
   if (!step) return { error: "That is not a step this character can be on.", status: 400 };
 
   const target = creationTarget(row);
@@ -1892,9 +1899,9 @@ export function finishCreation(
   const definition = systemForRoom(roomId).characterCreation;
   const draft = readCreationDraft(accessible.row.system, accessible.row.creation_json);
   let target = creationTarget(accessible.row);
+  if (staleCreation(accessible.row, request.revision) || (definition?.guidedFinish && !request.revision))
+    return { error: "Reopen the draft to finish its latest revision.", status: 409 };
   if (definition?.guidedFinish) {
-    if (request.revision !== creationRevision(accessible.row))
-      return { error: "Reopen the draft to finish its latest revision.", status: 409 };
     if (!request.manual) {
       const issues = guidedCreationIssues(definition, draft, target);
       const first = Object.keys(issues)[0];
@@ -2121,6 +2128,8 @@ characterRouter.delete("/rooms/:roomId/characters/:characterId/creation", requir
     return res.status(403).json({ error: "Only your own draft can be discarded." });
   if (req.body?.discard !== true)
     return res.status(400).json({ error: "Confirm that you want to discard this draft." });
+  if (staleCreation(row, req.body.revision))
+    return res.status(409).json({ error: "The draft changed. Reopen it before discarding." });
   const draft = readCreationDraft(row.system, row.creation_json);
   const sheet = parseSheet(row.sheet_json);
   const dcc =

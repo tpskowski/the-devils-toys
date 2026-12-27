@@ -53,3 +53,82 @@ test("only an explicit discard removes a character wizard draft", async ({ page,
   await expect(tab.locator(".character-builder")).toHaveCount(0);
   expect(await list()).toEqual([]);
 });
+
+test("Keep draft restores unapplied training, entry choices and marks after reload", async ({ page }) => {
+  const system = await prepareTable(page.request);
+  const { room } = await (await page.request.post("/api/rooms", { data: { name: "Choice drafts", system } })).json();
+  const path = "/api/rooms/" + room.id + "/characters";
+  const start = await page.request.post(path, { data: { name: "River", startCreation: true } });
+  expect(start.status()).toBe(201);
+  // Exercise both selection controls without adding a second training system to the fixture.
+  let entries = false;
+  await page.route("**" + path, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const data = await response.json();
+    const character = data.characters.find((item: { name: string }) => item.name === "River");
+    Object.assign(character.sheet, { job: "Scout", rank: "1" });
+    character.creation.stepId = "choices";
+    character.creation.steps.training = { selectedRatings: ["tracking"] };
+    const step = entries
+      ? {
+          kind: "grant",
+          id: "choices",
+          label: "Equipment",
+          entryChoices: {
+            requires: { field: "job", value: "Scout" },
+            ratingStep: "training",
+            common: [],
+            byRating: { tracking: ["Compass"] },
+            maximum: 1,
+            entryText: "Basic",
+            marking: { field: "rank", label: "Ready", ladder: [{ atLeast: 1, value: 1 }] }
+          }
+        }
+      : {
+          kind: "derive",
+          id: "choices",
+          label: "Training",
+          derive: [{ key: "tracking", op: "constant", value: 1 }],
+          selection: {
+            groupField: "job",
+            countField: "rank",
+            counts: { "1": 1 },
+            groups: { Scout: { fields: ["tracking"] } },
+            groupMinimum: 1,
+            multiplier: 2
+          }
+        };
+    data.creationDefinition.steps = [{ step }];
+    await route.fulfill({ response, json: data });
+  });
+  const wizard = page.locator(".character-builder");
+  const open = async () => {
+    await page.goto("/?room=" + room.id);
+    await page.getByTitle("Manage characters", { exact: true }).click();
+    await page.getByRole("button", { name: "Carry on with make one" }).click();
+    await expect(wizard).toBeVisible();
+  };
+  const keep = async () => {
+    await wizard.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "Keep draft" }).click();
+    await expect(wizard).toHaveCount(0);
+  };
+  await open();
+  const rating = wizard.getByRole("checkbox", { name: "tracking" });
+  await rating.check();
+  await keep();
+  await open();
+  await expect(rating).toBeChecked();
+  await keep();
+  entries = true;
+  await open();
+  const item = wizard.getByRole("checkbox", { name: "Compass" });
+  const mark = wizard.getByRole("checkbox", { name: "Ready" });
+  await item.check();
+  await mark.check();
+  await keep();
+  await open();
+  await expect(item).toBeChecked();
+  await expect(mark).toBeChecked();
+});

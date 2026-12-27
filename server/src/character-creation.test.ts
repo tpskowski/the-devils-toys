@@ -24,7 +24,7 @@ import {
   type CharacterRow
 } from "./characters.js";
 import { installToybox } from "./test-fixture.js";
-import { systemOrThrow } from "./systems.js";
+import { registerSystem, systemOrThrow } from "./systems.js";
 
 installToybox();
 
@@ -705,6 +705,42 @@ function expectCharacter(result: ReturnType<typeof rollCreationStep>) {
 }
 
 describe("the creation routes", () => {
+  it("requires the current revision for crew edits and prevents reopening a finished character", () => {
+    const system = "boy-problems";
+    registerSystem({ ...systemOrThrow("toybox"), id: system });
+    db.prepare(
+      "INSERT INTO systems (id, name, origin, retired, manifest_json) VALUES (?, ?, 'installed', 0, '{}') ON CONFLICT DO NOTHING"
+    ).run(system, system);
+    db.prepare("UPDATE rooms SET system=? WHERE id=?").run(system, roomId);
+    db.prepare("UPDATE characters SET system=?, creation_json=? WHERE id=?").run(
+      system,
+      JSON.stringify({ system, stepId: "how-it-works", steps: {} }),
+      characterId
+    );
+    const revision = publicCharacter(row(), roomId).creationRevision;
+    expect(revision).toHaveLength(64);
+    const change = { stepId: "name", text: "Latest", revision };
+    const updated = expectCharacter(updateCreationDraft(owner, roomId, characterId, change));
+    expect(updated.creationRevision).not.toBe(revision);
+    for (const token of [revision, undefined]) {
+      expect(
+        updateCreationDraft(owner, roomId, characterId, { ...change, revision: token, text: "Stale" })
+      ).toMatchObject({ status: 409 });
+      expect(rollCreationStep(owner, roomId, characterId, { stepId: "name", revision: token })).toMatchObject({
+        status: 409
+      });
+      expect(finishCreation(owner, roomId, characterId, { revision: token })).toMatchObject({ status: 409 });
+    }
+    const finished = expectCharacter(
+      finishCreation(owner, roomId, characterId, { revision: updated.creationRevision })
+    );
+    expect(finished.name).toBe("Latest");
+    expect(
+      updateCreationDraft(owner, roomId, characterId, { ...change, revision: updated.creationRevision })
+    ).toMatchObject({ status: 409 });
+    expect(draftNow()).toBeNull();
+  });
+
   it("refuses every one of them to somebody else's character", () => {
     expect(rollCreationStep(stranger, roomId, characterId)).toMatchObject({ status: 404 });
     expect(updateCreationDraft(stranger, roomId, characterId, { stepId: "abilities" })).toMatchObject({ status: 404 });

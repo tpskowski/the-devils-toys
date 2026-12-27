@@ -802,12 +802,12 @@ export function CharacterModal({
     setBuildingId(characterId);
   }
 
-  async function discardBuild(id: number) {
+  async function discardBuild(id: number, revision?: string) {
     window.clearTimeout(autosaveTimerRef.current);
     await saveChainRef.current;
     await api(`/api/rooms/${roomId}/characters/${id}/creation`, {
       method: "DELETE",
-      body: JSON.stringify({ discard: true })
+      body: JSON.stringify({ discard: true, revision })
     });
     clearWizardDraft(wizardKey(id));
     setBuildingId(undefined);
@@ -819,7 +819,7 @@ export function CharacterModal({
   function discardAction(character?: Character) {
     if (!character || character.ownerAccountId !== accountId || character.link || character.creation?.existingCharacter)
       return undefined;
-    return () => discardBuild(character.id);
+    return (revision?: string) => discardBuild(character.id, revision);
   }
 
   const dccExit = useWizardExit({
