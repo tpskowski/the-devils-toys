@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 export async function host(
   { dataDir, port, base },
   executable,
-  { env = {}, tables = false, cwd = process.cwd() } = {}
+  { env = {}, tables = false, cwd = process.cwd(), probeInterval = 30 } = {}
 ) {
   const rel = path.relative(tmpdir(), path.resolve(dataDir));
   assert.match(rel, /^devils-[^/\\]+$/, "Require a private, throwaway rehearsal directory.");
@@ -48,7 +48,7 @@ export async function host(
         await res.arrayBuffer();
         if (res.ok) return { child, stop, output: () => output };
       } catch {}
-      await delay(30);
+      await delay(probeInterval);
     }
     throw new Error("Rehearsal server did not start.");
   } catch (e) {

@@ -1,0 +1,144 @@
+// A GM and ten players each hold two real /ws connections. Sample both
+// protocol pongs and application-level scene ping echoes while the room
+// posts ordinary rolls and reads its history. Bound each user's in-flight
+// HTTP work so an overloaded host cannot consume the benchmark client.
+import { WebSocket } from "ws";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { api, stats, round } from "./common.mjs";
+import assert from "node:assert/strict";
+export async function activeTable(ctx) {
+  const roomId = Number(ctx.room.split("/").at(-1));
+  const sockets = [];
+  const drops = [];
+  let stopping = false;
+  const pongs = [],
+    echoes = [],
+    reads = [],
+    rolls = [];
+  const pending = new Map();
+  const events = new Map();
+  let sequence = 0,
+    queued = 0,
+    peak = 0,
+    skipped = 0,
+    failures = 0,
+    rounds = 0;
+  const started = performance.now();
+  async function join(user) {
+    const socket = new WebSocket(ctx.base.replace("http:", "ws:") + "/ws", { headers: { cookie: user.cookie } });
+    sockets.push(socket);
+    const ready = Promise.withResolvers();
+    socket.on("close", () => {
+      if (!stopping) drops.push(1);
+    });
+    socket.on("error", () => {
+      if (!stopping) failures++;
+    });
+    socket.on("message", (data) => {
+      const frame = JSON.parse(data);
+      if (frame.type === "presence" && frame.members.some((m) => m.accountId === user.account.id && m.online))
+        ready.resolve();
+      if (frame.type === "scene-ping" && socket === sockets[0]) {
+        const id = Math.round(frame.ping.x * 1_000_000);
+        if (events.has(id)) {
+          echoes.push(performance.now() - events.get(id));
+          events.delete(id);
+        }
+      }
+    });
+    socket.on("pong", (data) => {
+      const id = Number(data.toString());
+      if (pending.has(id)) {
+        pongs.push(performance.now() - pending.get(id));
+        pending.delete(id);
+      }
+    });
+    await once(socket, "open", { signal: AbortSignal.timeout(10000) });
+    socket.send(JSON.stringify({ type: "join", roomId }));
+    const timer = setTimeout(() => ready.reject(Error("Presence timeout")), 10000);
+    try {
+      await ready.promise;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const close = () => {
+    stopping = true;
+    for (const s of sockets) s.terminate();
+  };
+  try {
+    for (const user of ctx.users) {
+      await join(user);
+      await join(user);
+    }
+  } catch (e) {
+    close();
+    throw e;
+  }
+  const busy = new Set();
+  function send() {
+    rounds++;
+    for (const socket of sockets) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      const id = ++sequence;
+      pending.set(id, performance.now());
+      socket.ping(String(id));
+    }
+    if (sockets[0].readyState === WebSocket.OPEN) {
+      events.set(sequence, performance.now());
+      sockets[0].send(JSON.stringify({ type: "scene-ping", x: sequence / 1_000_000, y: 0.5 }));
+    }
+    for (const [index, user] of ctx.users.entries()) {
+      if (busy.has(index)) {
+        skipped++;
+        continue;
+      }
+      const roll = (index + rounds) % 5 === 0;
+      busy.add(index);
+      peak = Math.max(peak, ++queued);
+      const t = performance.now();
+      api(ctx, ctx.room + (roll ? "/rolls" : "/messages"), roll ? { expression: "2d6" } : undefined, user)
+        .then((value) => {
+          if (roll) assert.equal(value.diceAnimations.length, 0);
+          else assert(Array.isArray(value.messages));
+          (roll ? rolls : reads).push(performance.now() - t);
+        })
+        .catch(() => {
+          failures++;
+        })
+        .finally(() => {
+          busy.delete(index);
+          queued--;
+        });
+    }
+  }
+  const loadStart = performance.now();
+  send();
+  const timer = setInterval(send, 200);
+  return async () => {
+    clearInterval(timer);
+    const deadline = performance.now() + 10000;
+    while ((events.size || pending.size || busy.size) && performance.now() < deadline) await delay(10);
+    const summary = {
+      users: ctx.users.length,
+      tabs: sockets.length,
+      joinMs: round(loadStart - started),
+      activeMs: round(performance.now() - loadStart),
+      rounds,
+      peakClientRequests: peak,
+      skippedRequests: skipped,
+      failed: failures,
+      connectionsLost: drops.length,
+      pendingRequests: busy.size,
+      pongsMissing: pending.size,
+      echoesMissing: events.size,
+      pongMs: stats(pongs),
+      sceneMs: stats(echoes),
+      historyMs: stats(reads),
+      rollMs: stats(rolls)
+    };
+    close();
+    return summary;
+  };
+}
