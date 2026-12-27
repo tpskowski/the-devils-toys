@@ -181,20 +181,30 @@ pub async fn authenticate(
     .await?
 }
 
+pub fn require_browser(
+    session: &str,
+    browser: &Value,
+    user: &Account,
+) -> std::result::Result<(), (u16, &'static str)> {
+    if session.is_empty() || browser.is_null() {
+        return Err((403, "Manage CLI keys from your account page."));
+    }
+    let expected = user.id.to_string();
+    if browser.as_str() != Some(expected.as_str()) {
+        return Err((
+            409,
+            "Your signed-in account changed. Reload the CLI keys page.",
+        ));
+    }
+    Ok(())
+}
 pub fn handle(r: &Request, user: &Account) -> Result<Output> {
     if r.resource() == CURRENT {
         let grant = Grant::read(r.data)?.ok_or_else(|| reject(403, "A CLI key is required."))?;
         return revoke(r, user.id, grant.key);
     }
-    if r.session().is_empty() || r.data["cliBrowser"].is_null() {
-        return Err(reject(403, "Manage CLI keys from your account page."));
-    }
-    let expected = user.id.to_string();
-    if r.data["cliBrowser"].as_str() != Some(expected.as_str()) {
-        return Err(reject(
-            409,
-            "Your signed-in account changed. Reload the CLI keys page.",
-        ));
+    if let Err((code, message)) = require_browser(r.session(), &r.data["cliBrowser"], user) {
+        return Err(reject(code, message));
     }
     match r.method() {
         "GET" => {

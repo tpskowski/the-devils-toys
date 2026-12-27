@@ -114,6 +114,10 @@ await runSmoke(
     const head = await read(map.url, player, { method: "HEAD" });
     assert.equal(Number(head.headers.get("content-length")), image.length);
     assert.equal((await head.arrayBuffer()).byteLength, 0);
+    const tag = head.headers.get("etag");
+    assert(tag);
+    const revalidate = { headers: { "if-none-match": tag, "cache-control": "max-age=0" } };
+    assert.equal((await read(map.url, player, revalidate)).status, 304);
     const partial = await read(map.url, player, { headers: { range: "bytes=1-21" } });
     assert.equal(partial.status, 206);
     assert.deepEqual(Buffer.from(await partial.arrayBuffer()), image.subarray(1, 22));
@@ -134,6 +138,9 @@ await runSmoke(
     assert.equal((await get(player, root + "/media")).map, null);
     await get(player, map.url, 404);
     await get(player, map.thumbnailUrl, 404);
+    const denied = await read(map.url, player, revalidate);
+    assert.equal(denied.status, 404, "Rechecking a cached map must recheck access");
+    await denied.arrayBuffer();
     await get(gm, preview, 404);
     await bulk({ ids: [map.id], category: "map", visible: true });
     assert.deepEqual((await get(player, marks)).notations, []);

@@ -273,6 +273,8 @@ const GAME: &[(&str, &str)] = &[
     ("POST", "/api/rooms/:roomId/members"),
     ("DELETE", "/api/rooms/:roomId/members/:accountId"),
     ("DELETE", "/api/rooms/:roomId"),
+];
+const OTHER_MOUNTS: &[(&str, &str)] = &[
     ("POST", "/api/management/themes/preview"),
     ("POST", "/api/management/themes/image"),
     ("POST", "/api/management/themes"),
@@ -364,6 +366,8 @@ const GAME: &[(&str, &str)] = &[
     ("POST", "/api/admin/systems/:systemId/restore"),
     ("DELETE", "/api/admin/systems/:systemId"),
     ("POST", "/api/setup"),
+];
+const DIRECT: &[(&str, &str)] = &[
     ("GET", "/api/project/:document"),
     ("GET", "/api/accounts"),
     ("POST", "/api/accounts"),
@@ -448,8 +452,23 @@ fn upload(config: &Config, method: &str, path: &str) -> Result<Option<Upload>> {
         max_fields,
     }))
 }
+/// OPTIONS answers stop at a matching mounted router. The room admin
+/// route for /rooms/:roomId precedes both campaign creation and the
+/// direct room handlers. Direct routes share a GET fallback with the SPA.
+pub fn mount(index: usize) -> usize {
+    if index < GAME.len() {
+        0
+    } else if index < GAME.len() + OTHER_MOUNTS.len() {
+        1
+    } else {
+        2
+    }
+}
+fn handlers() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    GAME.iter().chain(OTHER_MOUNTS).chain(DIRECT)
+}
 pub fn game(config: &Config) -> Result<Vec<Route>> {
-    GAME.iter()
+    handlers()
         .map(|&(method, path)| {
             Ok(Route {
                 method: method.into(),
@@ -466,7 +485,7 @@ mod tests {
     #[test]
     fn all_game_routes_have_native_handlers() {
         let mut missing = vec![];
-        for &(method, path) in GAME {
+        for &(method, path) in handlers() {
             let input = json!({"method":method,"resource":path,"body":{}});
             if !crate::game::supports(&input)
                 && !crate::editor::shared(&input)

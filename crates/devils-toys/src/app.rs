@@ -94,8 +94,31 @@ pub enum Task {
     Close(Uuid),
     Departure(Departure),
     AutoKeep(crate::game::Alarm),
+    Account(String, oneshot::Sender<Result<Option<auth::Account>>>),
     Logout(String, oneshot::Sender<Result<axum::response::Response>>),
 }
+/// Record waiting game operations separately from active jobs. Opt-in
+/// diagnostics contain counts only, never room, user or request data.
+pub(crate) struct Backlog {
+    peak: Option<usize>,
+}
+impl Backlog {
+    pub fn new(config: &Config) -> Self {
+        Self {
+            peak: (config.settings["DEVILS_TOYS_QUEUE_STATS"] == "1").then_some(0),
+        }
+    }
+    pub fn observe(&mut self, tasks: &mpsc::Receiver<Task>) {
+        if let Some(old) = self.peak.as_mut() {
+            let waiting = tasks.len();
+            if waiting > *old {
+                *old = waiting;
+                eprintln!("devils_queue_peak={waiting}");
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct App {
     pub tx: mpsc::Sender<Task>,
@@ -145,7 +168,9 @@ impl App {
                         }
                     });
                 };
+                let mut backlog = Backlog::new(&config);
                 while let Some(task) = rx.blocking_recv() {
+                    backlog.observe(&rx);
                     let result = process(task, &engine, &mut registry, &mut hub, &schedule);
                     if let Err(err) = result {
                         config.log(
@@ -262,6 +287,11 @@ fn process(
         Task::AutoKeep(alarm) => {
             *engine.online.borrow_mut() = hub.online();
             crate::game::auto_keep(engine, registry, alarm)?;
+        }
+        Task::Account(session, send) => {
+            if !send.is_closed() {
+                let _ = send.send(auth::lookup(&engine.db, &session));
+            }
         }
         Task::Logout(session, send) => {
             let db = &engine.db;

@@ -88,7 +88,11 @@ impl Config {
                 ))
                 || matches!(
                     name.as_str(),
-                    "PORT" | "NODE_ENV" | "DEVILS_TABLES_PORT" | "DEVILS_TABLES_URL"
+                    "PORT"
+                        | "NODE_ENV"
+                        | "DEVILS_TABLES_PORT"
+                        | "DEVILS_TABLES_URL"
+                        | "DEVILS_TABLES_COMPOSE"
                 )
             {
                 settings[name] = json!(value);

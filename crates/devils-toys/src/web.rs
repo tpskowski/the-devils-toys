@@ -1,3 +1,5 @@
+mod options;
+mod representation;
 use crate::{
     app::{App, Output, Route, Task},
     auth::{self, error},
@@ -5,12 +7,11 @@ use crate::{
     config::{Config, Mode},
     files::asset,
     live::Frame,
-    store::{DB, connect},
 };
 use anyhow::Result;
 use axum::{
     Json, Router,
-    body::{Body, Bytes, to_bytes},
+    body::{Body, Bytes, HttpBody, to_bytes},
     extract::{
         DefaultBodyLimit, Request, State, WebSocketUpgrade,
         ws::{CloseFrame, Message, WebSocket},
@@ -79,7 +80,8 @@ pub async fn run(config: Config) -> Result<()> {
     config.log(
         "info",
         label,
-        json!({"port":listener.local_addr()?.port(),"dataDir":config.data_dir()}),
+        json!({"port":listener.local_addr()?.port(),"dataDir":config.data_dir(),
+            "diceEngine":(config.mode==Mode::Game).then(crate::physics::selected).transpose()?}),
     );
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown())
@@ -98,9 +100,20 @@ async fn shutdown() {
 async fn handle(State(server): State<Server>, req: Request) -> Response {
     let head = req.method() == Method::HEAD;
     let game = server.config.mode == Mode::Game;
-    let api = game && req.uri().path().starts_with("/api/");
+    let api = game
+        && req
+            .uri()
+            .path()
+            .get(..5)
+            .is_some_and(|base| base.eq_ignore_ascii_case("/api/"));
     let bearer = api && cli_keys::bearer(req.headers());
-    let no_store = bearer || (api && req.uri().path().starts_with(cli_keys::PATH));
+    let no_store = bearer
+        || (api
+            && req
+                .uri()
+                .path()
+                .get(..cli_keys::PATH.len())
+                .is_some_and(|p| p.eq_ignore_ascii_case(cli_keys::PATH)));
     let mut response = match server.authorized(req, bearer).await {
         Ok(res) => res,
         Err(err) => {
@@ -116,7 +129,28 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
             header::HeaderValue::from_static("no-store"),
         );
     }
+    if response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v == "application/json")
+    {
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("application/json; charset=utf-8"),
+        );
+    }
     if head {
+        if !response.headers().contains_key(header::CONTENT_LENGTH)
+            && !matches!(
+                response.status(),
+                StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED
+            )
+            && let Some(len) = response.body().size_hint().exact()
+        {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_LENGTH, len.into());
+        }
         *response.body_mut() = Body::empty();
     }
     response
@@ -171,7 +205,7 @@ fn query(raw: &str) -> Value {
     }
     fields
 }
-fn static_file(config: &Config, path: &str) -> Response {
+fn static_file(config: &Config, path: &str, headers: &HeaderMap) -> Result<Response> {
     let name = decode(path).unwrap_or_default();
     let root = config.mode.client();
     let target = format!("{root}/{}", name.trim_start_matches('/'));
@@ -180,23 +214,35 @@ fn static_file(config: &Config, path: &str) -> Response {
     } else {
         let index = format!("{root}/index.html");
         let Some(body) = asset(&index) else {
-            return error(
+            return Ok(error(
                 404,
                 "Build the client assets before compiling this executable.",
-            );
+            ));
         };
         (index, body)
     };
-    (
-        [(
-            header::CONTENT_TYPE,
-            mime_guess::from_path(name)
-                .first_or_octet_stream()
-                .to_string(),
-        )],
-        Bytes::from_static(body),
-    )
-        .into_response()
+    let mut mime = mime_guess::from_path(name)
+        .first_or_octet_stream()
+        .to_string();
+    if mime.starts_with("text/") {
+        mime.push_str("; charset=utf-8");
+    }
+    let output = Output::empty(200)
+        .header("content-type", mime)
+        .header("cache-control", "public, max-age=0");
+    representation::bytes(output, Bytes::from_static(body), headers, true)
+}
+
+fn invalid_path(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.contains('%')
+        && (path.match_indices('%').any(|(i, _)| {
+            bytes
+                .get(i + 1..i + 3)
+                .is_none_or(|hex| !hex.iter().all(u8::is_ascii_hexdigit))
+        }) || percent_encoding::percent_decode_str(path)
+            .decode_utf8()
+            .is_err())
 }
 
 // Reply to ordinary rejected uploads cleanly even if the client is still
@@ -220,9 +266,15 @@ impl Server {
         if token.is_empty() {
             return Ok(None);
         }
-        let db = self.config.paths.data(DB)?;
-        let id = token.to_owned();
-        tokio::task::spawn_blocking(move || auth::lookup(&connect(&db)?, &id)).await?
+        // Look up the live session on the service connection. This never
+        // caches a grant, and avoids opening a fresh SQLite handle per tab.
+        let (send, result) = oneshot::channel();
+        self.app
+            .tx
+            .send(Task::Account(token.to_owned(), send))
+            .await
+            .map_err(|_| anyhow::anyhow!("Application unavailable"))?;
+        result.await?
     }
     async fn editor(&self, token: &str) -> Result<Response> {
         let Some(user) = self.account(token).await? else {
@@ -237,6 +289,16 @@ impl Server {
             .as_str()
             .unwrap_or("4100")
             .parse::<u16>()?;
+        // A public editor URL may be behind a proxy and must never become
+        // a server-side request target. Compose has a fixed service alias.
+        let (probe, command) = if env["DEVILS_TABLES_COMPOSE"] == "1" {
+            (
+                "tables",
+                "docker compose -f docker-compose.yml -f docker-compose.rust.yml up -d tables",
+            )
+        } else {
+            ("127.0.0.1", "devils-toys tables")
+        };
         let mut state = self.tables.lock().await;
         let running = if let Some((time, ok)) = *state
             && time.elapsed() < Duration::from_secs(2)
@@ -249,7 +311,7 @@ impl Server {
                 .no_proxy()
                 .build()?;
             let ok = client
-                .get(format!("http://127.0.0.1:{port}/api/status"))
+                .get(format!("http://{probe}:{port}/api/status"))
                 .send()
                 .await
                 .is_ok_and(|r| r.status().is_success());
@@ -257,7 +319,7 @@ impl Server {
             ok
         };
         Ok(
-            Json(json!({"url":url,"port":port,"running":running,"command":"devils-toys tables"}))
+            Json(json!({"url":url,"port":port,"running":running,"command":command}))
                 .into_response(),
         )
     }
@@ -301,6 +363,18 @@ impl Server {
         } else {
             None
         };
+        if invalid_path(&path) {
+            return Ok(error(400, "Invalid URL encoding."));
+        }
+        if method == "OPTIONS" {
+            if preview.is_some() {
+                return Ok(error(
+                    403,
+                    "Player preview is read-only. Changes must be made from the GM tab.",
+                ));
+            }
+            return options::reply(self, &path, request.headers()).await;
+        }
         let lookup = preview.as_deref().unwrap_or(&path);
         let Some((route, params)) = self
             .routes
@@ -312,7 +386,7 @@ impl Server {
                 return Ok(error(403, "Player preview is limited to this room."));
             }
             if method == "GET" {
-                return Ok(static_file(&self.config, &path));
+                return static_file(&self.config, &path, request.headers());
             }
             return Ok(error(404, "Not found."));
         };
@@ -399,12 +473,6 @@ impl Server {
                         auth::authenticate(&cfg, setup, &data["body"])
                     })
                     .await?;
-                }
-                "/api/me" if cli.is_none() => {
-                    return Ok(match self.account(&session).await? {
-                        Some(user) => Json(json!({"account":user})).into_response(),
-                        None => error(401, "Sign in required."),
-                    });
                 }
                 "/api/logout" => {
                     let (tx, rx) = oneshot::channel();
@@ -529,7 +597,7 @@ impl Server {
                 let Some(bytes) = asset(key) else {
                     return Ok(error(404, "File not found."));
                 };
-                return response(output, Body::from(Bytes::from_static(bytes)));
+                return representation::bytes(output, Bytes::from_static(bytes), &headers, true);
             }
             let file_path = self.config.paths.resolve(&path)?;
             let Ok(source) = File::open(file_path).await else {
@@ -537,12 +605,15 @@ impl Server {
             };
             return serve_file(source, output, &headers, None).await;
         }
-        let body = if let Some(bytes) = output.raw.take() {
-            Body::from(bytes)
-        } else {
-            Body::from(output.body.take().unwrap_or_default())
-        };
-        response(output, body)
+        let body = output
+            .raw
+            .take()
+            .map(Bytes::from)
+            .unwrap_or_else(|| Bytes::from(output.body.take().unwrap_or_default()));
+        if method == "GET" && cli.is_none() && !route.path.starts_with(cli_keys::PATH) {
+            return representation::bytes(output, body, &headers, false);
+        }
+        response(output, Body::from(body))
     }
 }
 fn response(out: Output, body: Body) -> Result<Response> {
@@ -581,36 +652,15 @@ async fn serve_file(
         return Ok(error(404, "File not found."));
     }
     let len = meta.len();
-    let mut count = len;
-    output
-        .headers
-        .insert("accept-ranges".into(), "bytes".into());
-    if let Ok(modified) = meta.modified() {
-        output
-            .headers
-            .insert("last-modified".into(), httpdate::fmt_http_date(modified));
+    if representation::check_file(&mut output, headers, &meta) {
+        return response(output, Body::empty());
     }
-    if let Some(value) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
-        && value.starts_with("bytes=")
-        && !value.contains(',')
-    {
-        let Some((lo, hi)) = range(value, len) else {
-            return Ok((
-                StatusCode::RANGE_NOT_SATISFIABLE,
-                [(header::CONTENT_RANGE, format!("bytes */{len}"))],
-            )
-                .into_response());
-        };
+    let Some((lo, count)) = representation::select(&mut output, headers, len) else {
+        return Ok(representation::unsatisfied(len));
+    };
+    if lo != 0 {
         file.seek(std::io::SeekFrom::Start(lo)).await?;
-        count = hi - lo + 1;
-        output.status = 206;
-        output
-            .headers
-            .insert("content-range".into(), format!("bytes {lo}-{hi}/{len}"));
     }
-    output
-        .headers
-        .insert("content-length".into(), count.to_string());
     let stream = ReaderStream::with_capacity(file.take(count), 64 * 1024).map(move |item| {
         let _ = &guard;
         item

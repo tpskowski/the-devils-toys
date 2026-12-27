@@ -80,10 +80,15 @@ pub fn run(
         return;
     }
     let mut registry = Registry::default();
+    let mut backlog = crate::app::Backlog::new(&config);
     while let Some(task) = tasks.blocking_recv() {
+        backlog.observe(&tasks);
         match task {
             Task::Request(data, _file, send) if !send.is_closed() => {
                 let _ = send.send(handle(&config, &db, &mut registry, &data));
+            }
+            Task::Account(session, send) if !send.is_closed() => {
+                let _ = send.send(auth::lookup(&db, &session));
             }
             Task::Logout(session, send) => {
                 let _ = send.send(auth::logout(&db, &session));
@@ -138,6 +143,7 @@ fn dispatch(r: &Request<'_>, registry: &mut Registry) -> Result<Output> {
         | "/api/themes"
         | "/api/theme-assets/:hash"
         | "/api/themes/:id/design/:hash/:compiler" => return themes::handle(r, registry),
+        "/api/me" => return Ok(Output::ok(json!({"account":r.account()?}))),
         "/api/guide" => {
             r.account()?;
             return Ok(Output::bytes(
