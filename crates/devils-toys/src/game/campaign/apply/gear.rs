@@ -75,7 +75,7 @@ impl Writer {
                     }
                 }
             }
-            let item = reader.read(g, key, &item, &input["requires"])?;
+            let item = reader.read(key, &item, &input["requires"])?;
             reader.write(g, key, &item)?;
             let id = text(&item["id"]);
             if let Some(path) = target {

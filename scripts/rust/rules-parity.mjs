@@ -202,6 +202,26 @@ try {
   ]) {
     await check("gear.detail", (v) => reference.slotWeapon({ kitWeapons: [v] }, "kit", 0) ?? null, record);
   }
+  // ECMAScript expressions can include backreferences, lookaround and
+  // word boundaries that don't agree with Unicode-aware regular expressions.
+  for (const [name, pattern] of [
+    ["Axe", "(?=axe)ax"],
+    ["AXEaxe", "^(axe)\\1$"],
+    ["éBlade", "\\bblade\\b"],
+    ["Spear", "(?<=s)pear"],
+    ["🏹", "^..$"],
+    ["🏹", "^.$"],
+    ["١", "\\d"],
+    ["Blade", "[a-z]+$"],
+    ["Wand", "^(?:wand|rod)$"],
+    ["ẞ", "\\w"],
+    ["Blade", "blade(?!r)"],
+    ["BLADE", "(B)l(?=a)ade"]
+  ]) {
+    const sheet = { kit: [name + " (d6, near)"] };
+    const list = { key: "kit", groupStarts: [1], weaponRange: { melee: [pattern], ranged: ["^ne(?=ar)"] } };
+    await check("gear.held", reference.weaponsInHand, sheet, list);
+  }
   for (let i = 0; i < 100; i++) {
     const list = { key: "kit", groupStarts: [i % 6], weaponRange: { melee: ["melee"], ranged: ["far", "range"] } };
     const sheet = {

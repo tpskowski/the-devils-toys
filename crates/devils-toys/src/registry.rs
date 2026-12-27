@@ -16,7 +16,7 @@ use std::{collections::HashSet, fs, path::PathBuf, sync::LazyLock, time::SystemT
 pub struct Registry {
     pub previews: crate::theme::Cache,
     pub rolls: crate::game::PendingRolls,
-    validators: std::cell::OnceCell<rquickjs::Context>,
+    parsers: std::cell::OnceCell<rquickjs::Context>,
     installed: Vec<System>,
     loaded: bool,
 }
@@ -65,12 +65,12 @@ impl Registry {
             existing.signature.clear();
         }
     }
-    // Load the isolated syntax and expression helpers only for operations that need them.
-    pub fn validate(&self, op: &str, value: &Value) -> Result<Value> {
-        if self.validators.get().is_none() {
-            let _ = self.validators.set(bridge::validators()?);
+    // Load the isolated CSS and Markdown parsers only for operations that need them.
+    pub fn syntax(&self, op: &str, value: &Value) -> Result<Value> {
+        if self.parsers.get().is_none() {
+            let _ = self.parsers.set(bridge::parsers()?);
         }
-        bridge::invoke(self.validators.get().context("No validator")?, op, value)
+        bridge::invoke(self.parsers.get().context("No parser")?, op, value)
     }
     pub fn systems(&mut self, r: &Request<'_>) -> Result<&[System]> {
         // At startup both services load in id order. A running game appends

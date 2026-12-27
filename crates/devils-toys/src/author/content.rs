@@ -5,7 +5,6 @@ use super::{
     metadata::{self, Release},
     pretty, text, write,
 };
-use crate::registry::Registry;
 use anyhow::{Context, Result, ensure};
 use devils_archives::{CheckedZip, Limits, checked_name};
 use regex::Regex;
@@ -97,7 +96,6 @@ pub struct Content {
     pub sounds: Files,
     pub release: Release,
     pub manifest: Value,
-    checker: Registry,
 }
 fn file_json(files: &Files, name: &str) -> Result<Value> {
     let bytes = files.get(name).with_context(|| format!("Missing {name}"))?;
@@ -216,7 +214,6 @@ impl Content {
     }
     fn from_files(mut files: Files, header: &Value, bundle: bool) -> Result<Self> {
         let release = metadata::parse(header, bundle)?;
-        let checker = Registry::default();
         let system = crate::contract::definition("system", &file_json(&files, "system.json")?)?;
         let id = text(&system, "id")?;
         ensure!(
@@ -327,14 +324,10 @@ impl Content {
             sounds,
             release,
             manifest: header.clone(),
-            checker,
         })
     }
     pub fn id(&self) -> Result<&str> {
         text(&self.system, "id")
-    }
-    pub fn check(&mut self, operation: &str, data: &Value) -> Result<Value> {
-        self.checker.validate(operation, data)
     }
     pub fn validate(&self) -> Result<()> {
         super::references::check(&self.system, &self.rules, &self.tables)

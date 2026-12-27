@@ -6,7 +6,7 @@ use rquickjs::{CatchResultExt, Context, Function, Runtime};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 
-const VALIDATORS: &str = include_str!(concat!(env!("OUT_DIR"), "/validators.js"));
+const PARSERS: &str = include_str!(concat!(env!("OUT_DIR"), "/parsers.js"));
 const PHYSICS: &str = include_str!(concat!(env!("OUT_DIR"), "/physics.js"));
 
 fn context() -> Result<Context> {
@@ -15,13 +15,13 @@ fn context() -> Result<Context> {
     rt.set_max_stack_size(4 * 1024 * 1024);
     Ok(Context::full(&rt)?)
 }
-pub fn validators() -> Result<Context> {
+pub fn parsers() -> Result<Context> {
     let ctx = context()?;
     ctx.with(|js| -> Result<()> {
         js.eval::<(), _>("globalThis.process={env:{}};")?;
-        js.eval::<(), _>(VALIDATORS)
+        js.eval::<(), _>(PARSERS)
             .catch(&js)
-            .map_err(|e| anyhow::anyhow!("Validator startup failed: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("Parser startup failed: {e}"))?;
         Ok(())
     })?;
     Ok(ctx)

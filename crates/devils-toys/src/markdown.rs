@@ -9,15 +9,14 @@ pub fn parse(registry: &Registry, md: &str) -> Result<Syntax> {
     if !md.contains(':') {
         return Ok(Syntax::default());
     }
-    Ok(serde_json::from_value(registry.validate(
+    Ok(serde_json::from_value(registry.syntax(
         "directiveSyntax",
         &Value::String(md.to_owned()),
     )?)?)
 }
 
 pub fn title(registry: &Registry, md: &Value) -> Result<String> {
-    let headings: Vec<Vec<String>> =
-        serde_json::from_value(registry.validate("headingSyntax", md)?)?;
+    let headings: Vec<Vec<String>> = serde_json::from_value(registry.syntax("headingSyntax", md)?)?;
     let Some(first) = headings.first() else {
         return Ok(String::new());
     };

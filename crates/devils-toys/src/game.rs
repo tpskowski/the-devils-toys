@@ -279,9 +279,6 @@ impl Game<'_> {
     fn systems(&mut self) -> Result<&[System]> {
         self.registry.systems(&self.r)
     }
-    fn invoke(&self, name: &str, arg: &Value) -> Result<Value> {
-        self.registry.validate(name, arg)
-    }
     fn send_to(&self, account: i64, room: i64, event: Value) {
         self.engine
             .events

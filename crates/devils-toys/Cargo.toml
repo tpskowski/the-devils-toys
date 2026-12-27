@@ -19,7 +19,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 tower-http = { version = "0.6", features = ["fs"] }
 futures-util = "0.3"
 rusqlite = { version = "0.44", features = ["bundled"] }
-rquickjs = "0.15"
+rquickjs.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
 bcrypt = "0.17"
 base64 = "0.22"

@@ -153,7 +153,7 @@ pub fn weapons(def: &Value, sheet: &Value, catalogue: &Value) -> Result<Vec<Valu
                 )?)
             }
             let (name, spec, notes) = book::split_label(label);
-            reading.as_ref().unwrap().classify(name, "", spec, notes)
+            reading.as_ref().unwrap().classify(name, "", spec, notes)?
         };
         let weapon = gear::merge(base, &detail);
         let mut current = shooting(label, &weapon, item);

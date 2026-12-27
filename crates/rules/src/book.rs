@@ -1,6 +1,8 @@
 //! Reading source headings, priced rows and rulebook gear in author order.
 //! Keep written damage and range labels, even when no single roll can express them.
+mod matcher;
 use anyhow::{Context, Result};
+use matcher::Pattern;
 use regex::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::LazyLock};
@@ -231,8 +233,8 @@ pub fn damage_expression(damage: &str, highest: bool) -> Option<String> {
 #[derive(Default)]
 pub struct Reading {
     categories: HashSet<String>,
-    melee: Vec<Regex>,
-    ranged: Vec<Regex>,
+    melee: Vec<Pattern>,
+    ranged: Vec<Pattern>,
 }
 impl Reading {
     pub fn new(input: &Value) -> Result<Self> {
@@ -242,12 +244,9 @@ impl Reading {
                 .into_iter()
                 .flatten()
                 .map(|pattern| {
-                    Ok(
-                        RegexBuilder::new(pattern.as_str().context("Invalid weapon pattern")?)
-                            .case_insensitive(true)
-                            .size_limit(1 << 20)
-                            .build()?,
-                    )
+                    Ok(Pattern::new(
+                        pattern.as_str().context("Invalid weapon pattern")?,
+                    ))
                 })
                 .collect::<Result<Vec<_>>>()
         };
@@ -262,22 +261,29 @@ impl Reading {
             ranged: patterns("ranged")?,
         })
     }
-    pub fn range<'a>(&self, name: &str, traits: &[&'a str]) -> &'a str {
-        let melee = |s| self.melee.iter().any(|r| r.is_match(s));
-        if !name.is_empty() && melee(name) {
-            return "Melee";
-        }
-        for t in traits {
-            if melee(t) {
-                return "Melee";
+    pub fn range<'a>(&self, name: &str, traits: &[&'a str]) -> Result<&'a str> {
+        let matches = |patterns: &[Pattern], value: &str| -> Result<bool> {
+            for p in patterns {
+                if p.matches(value)? {
+                    return Ok(true);
+                }
             }
-            if self.ranged.iter().any(|r| r.is_match(t)) {
-                return t;
+            Ok(false)
+        };
+        if !name.is_empty() && matches(&self.melee, name)? {
+            return Ok("Melee");
+        }
+        for value in traits {
+            if matches(&self.melee, value)? {
+                return Ok("Melee");
+            }
+            if matches(&self.ranged, value)? {
+                return Ok(value);
             }
         }
-        "unknown"
+        Ok("unknown")
     }
-    pub fn classify(&self, name: &str, category: &str, spec: &str, detail: &str) -> Value {
+    pub fn classify(&self, name: &str, category: &str, spec: &str, detail: &str) -> Result<Value> {
         static STATED: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(&format!(r"(?-u:\b)({DICE})\s+(?:damage|dmg)(?-u:\b)")).unwrap()
         });
@@ -286,7 +292,7 @@ impl Reading {
         let in_spec = damage(spec);
         let damage = in_spec.or_else(|| STATED.captures(detail)?.get(1).map(|m| m.as_str()));
         if !by_category && damage.is_none() {
-            return json!({"weapon":false});
+            return Ok(json!({"weapon":false}));
         }
         let traits = if by_category || in_spec.is_some() {
             traits(spec)
@@ -300,8 +306,8 @@ impl Reading {
         if !traits.is_empty() {
             result["traits"] = json!(traits);
         }
-        result["range"] = json!(self.range(name, &traits));
-        result
+        result["range"] = json!(self.range(name, &traits)?);
+        Ok(result)
     }
 }
 
@@ -334,7 +340,9 @@ mod tests {
         assert_eq!(damage_expression("D6+D6", true).as_deref(), Some("2d6kh1"));
         assert!(damage_expression("D6+D4", true).is_none());
         assert_eq!(
-            Reading::default().classify("Oil", "", "d6 hours", ""),
+            Reading::default()
+                .classify("Oil", "", "d6 hours", "")
+                .unwrap(),
             json!({"weapon":false})
         );
     }

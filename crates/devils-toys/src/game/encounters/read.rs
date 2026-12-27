@@ -147,15 +147,14 @@ fn payload(held: &Value, name: &str) -> Value {
     }
     weapon
 }
-fn equipped(g: &Game, d: &Value, source: &Value, sheet: &Value, out: &mut Value) -> Result<()> {
+fn equipped(d: &Value, source: &Value, sheet: &Value, out: &mut Value) -> Result<()> {
     let key = ["armorCurrent", "armor"]
         .into_iter()
         .find(|k| gear::fields(source).any(|f| f["key"] == *k));
     traits(out, d, sheet, key);
     let slots = &source["lists"][0];
     if slots.is_object() {
-        let held = gear::held(sheet, slots)
-            .or_else(|_| g.invoke("encounterHeld", &json!({"sheet":sheet,"list":slots})))?;
+        let held = gear::held(sheet, slots)?;
         for (from, to) in [("main", "weapon"), ("offhand", "offhand")] {
             if let Some(v) = held.get(from) {
                 out[to] = payload(&v["held"], text(&v["name"]))
@@ -189,7 +188,7 @@ pub(super) struct View<'a> {
     ctx: &'a ContextRoom,
     pub(super) stock: Value,
     heat: i64,
-    reader: Option<book::Reading>,
+    reader: book::Reading,
 }
 impl<'a> View<'a> {
     pub(super) fn new(g: &Game, ctx: &'a ContextRoom) -> Result<Self> {
@@ -205,10 +204,10 @@ impl<'a> View<'a> {
             ctx,
             stock,
             heat,
-            reader: book::Reading::new(&def["npcStatblock"]).ok(),
+            reader: book::Reading::new(&def["npcStatblock"])?,
         })
     }
-    fn weapon(&self, g: &Game, raw: &Value) -> Result<Option<Value>> {
+    fn weapon(&self, raw: &Value) -> Result<Option<Value>> {
         let attacks = if raw.is_null() {
             return Ok(None);
         } else if let Some(s) = raw.as_str() {
@@ -237,14 +236,10 @@ impl<'a> View<'a> {
         let damage = book::damage(&attacks);
         let bare = damage.map(|d| attacks.replacen(d, "", 1));
         let bare = bare.as_deref().unwrap_or(&attacks).trim();
-        let mut reading = if let Some(reader) = &self.reader {
-            if !spec.is_empty() {
-                reader.classify(name, "", spec, trailing)
-            } else {
-                json!({"range":reader.range(bare,&[])})
-            }
+        let mut reading = if spec.is_empty() {
+            json!({"range":self.reader.range(bare,&[])?})
         } else {
-            g.invoke("encounterAttack",&json!({"attacks":attacks,"bare":bare,"weaponRange":self.ctx.world.def["npcStatblock"]["weaponRange"]}))?
+            self.reader.classify(name, "", spec, trailing)?
         };
         if spec.is_empty()
             && let Some(d) = damage
@@ -257,7 +252,7 @@ impl<'a> View<'a> {
             &api::clip(if label.is_empty() { &attacks } else { label }, 60),
         )))
     }
-    fn npc(&self, g: &Game, row: &Value, out: &mut Value) -> Result<Value> {
+    fn npc(&self, row: &Value, out: &mut Value) -> Result<Value> {
         let def = &self.ctx.world.def;
         let rules = &def["npcStatblock"];
         let stats = npcs::fields(&row["statblock_json"]);
@@ -297,7 +292,7 @@ impl<'a> View<'a> {
         }
         traits(out, def, &stats, rules["armorKey"].as_str());
         for (key, hand) in list(&rules["weaponKeys"]).iter().zip(["weapon", "offhand"]) {
-            if let Some(weapon) = self.weapon(g, &stats[text(key)])? {
+            if let Some(weapon) = self.weapon(&stats[text(key)])? {
                 out[hand] = weapon
             }
         }
@@ -338,7 +333,7 @@ impl<'a> View<'a> {
                         }
                     }
                     v["resources"] = gear::resources(effective, sheet);
-                    equipped(g, def, &def["characterSheet"], sheet, &mut v)?;
+                    equipped(def, &def["characterSheet"], sheet, &mut v)?;
                     let values = tie_values(rules, sheet);
                     v["character"] = character;
                     values
@@ -365,16 +360,10 @@ impl<'a> View<'a> {
                         merge(&mut entry, sheet)?;
                         v["hireling"] = entry;
                     }
-                    equipped(
-                        g,
-                        def,
-                        &def["groupPage"]["hirelings"]["sheet"],
-                        sheet,
-                        &mut v,
-                    )?;
+                    equipped(def, &def["groupPage"]["hirelings"]["sheet"], sheet, &mut v)?;
                     tie_values(rules, sheet)
                 }
-                _ => tie_values(rules, &self.npc(g, &row, &mut v)?),
+                _ => tie_values(rules, &self.npc(&row, &mut v)?),
             };
             out.push(v);
             ties.push(tie);

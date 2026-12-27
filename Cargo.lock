@@ -434,6 +434,7 @@ dependencies = [
  "anyhow",
  "icu_collator",
  "regex",
+ "rquickjs",
  "serde",
  "serde_json",
  "unicode-normalization",

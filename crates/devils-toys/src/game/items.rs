@@ -174,7 +174,7 @@ pub(super) struct Classifier<'a> {
     room: i64,
     def: &'a Value,
     sheet: Value,
-    lists: HashMap<String, Option<Reading>>,
+    lists: HashMap<String, Reading>,
 }
 impl<'a> Classifier<'a> {
     pub(super) fn new(room: i64, def: &'a Value, state: &Value) -> Result<Self> {
@@ -185,13 +185,7 @@ impl<'a> Classifier<'a> {
             lists: HashMap::new(),
         })
     }
-    pub(super) fn read(
-        &mut self,
-        g: &mut Game,
-        key: &str,
-        input: &Value,
-        required: &Value,
-    ) -> Result<Value> {
+    pub(super) fn read(&mut self, key: &str, input: &Value, required: &Value) -> Result<Value> {
         let name = text(&input["name"]);
         let spec = text(&input["spec"]);
         let category = text(&input["category"]);
@@ -203,20 +197,13 @@ impl<'a> Classifier<'a> {
                 .unwrap_or(&Value::Null);
             json!({"weaponCategories":def["weaponCategories"],"weaponRange":self.def["npcStatblock"]["weaponRange"]})
         };
-        let reading = match self
-            .lists
-            .entry(key.to_owned())
-            .or_insert_with(|| Reading::new(&settings()).ok())
-        {
-            Some(r) => r.classify(name, category, spec, detail),
-            None => {
-                let mut value = settings();
-                for k in ["name", "category", "spec", "detail"] {
-                    value[k] = input[k].clone()
-                }
-                g.registry.validate("classify", &json!([value]))?[0].take()
+        let reader = match self.lists.entry(key.to_owned()) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(Reading::new(&settings())?)
             }
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
         };
+        let reading = reader.classify(name, category, spec, detail)?;
         let mut item = json!({"id":room_item_id(self.room,name,spec)});
         if !list(required).is_empty() {
             item["requires"] = required.clone()
@@ -309,7 +296,7 @@ fn copy(g: &mut Game, def: &Value) -> Result<(i64, Output)> {
     }
     let mut classifier = Classifier::new(target, def, &state)?;
     for (key, entry) in &chosen {
-        let item = classifier.read(g, key, entry, &entry["requires"])?;
+        let item = classifier.read(key, entry, &entry["requires"])?;
         classifier.write(g, key, &item)?;
     }
     Ok((target, Output::json(201, json!({"copied":chosen.len()}))))
@@ -337,7 +324,7 @@ fn write(g: &mut Game, def: &Value, state: &Value, id: &str) -> Result<Output> {
         return Err(bad("That is not a list this system's sheet has."));
     }
     let mut classifier = Classifier::new(g.room(), def, state)?;
-    let item = classifier.read(g, key, input, &old["requires"])?;
+    let item = classifier.read(key, input, &old["requires"])?;
     let next = text(&item["id"]);
     if (!edit || next != id) && owned(next).is_some() {
         return Err(reject(409, "This room already has an item by that name."));
@@ -393,7 +380,7 @@ fn change(g: &mut Game, def: &Value, state: &Value) -> Result<Output> {
             )?;
             if customise {
                 let mut classifier = Classifier::new(room, def, state)?;
-                let item = classifier.read(g, key, entry, &entry["requires"])?;
+                let item = classifier.read(key, entry, &entry["requires"])?;
                 classifier.write(g, key, &item)?;
                 return Ok(Output::json(201, json!({"item":item,"retired":id})));
             }

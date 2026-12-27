@@ -114,7 +114,7 @@ pub fn held(sheet: &Value, slots: &Value) -> Result<Value> {
         }
         let (name, spec, detail_text) = book::split_label(label);
         let item = merge(
-            reader.classify(name, "", spec, detail_text),
+            reader.classify(name, "", spec, detail_text)?,
             &detail(&overrides[i]),
         );
         if item["weapon"] != true {

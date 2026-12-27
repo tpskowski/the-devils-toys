@@ -5,7 +5,7 @@ use devils_rules::book::{self, Reading};
 use regex::Regex;
 use std::{collections::HashMap, sync::LazyLock};
 
-fn markdown(data: &mut Content) -> Result<String> {
+fn markdown(data: &Content) -> Result<String> {
     let enabled = if data.system["composition"].is_object() {
         let composition = &data.system["composition"];
         devils_rules::composition::validate(composition, &Value::Null)?;
@@ -75,10 +75,10 @@ fn traits(lines: &[&str], headings: &[String]) -> Vec<Value> {
     }
     results
 }
-fn offers(data: &mut Content, lines: &[&str], list: &Value) -> Result<Vec<Value>> {
+fn offers(lines: &[&str], list: &Value) -> Result<Vec<Value>> {
     static BULKY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)(?-u:\b)bulky(?-u:\b)").unwrap());
-    let reading = Reading::new(list);
+    let reading = Reading::new(list)?;
     let skipped = api::strings(&list["skipCategories"])
         .into_iter()
         .map(|s| s.to_lowercase())
@@ -103,14 +103,7 @@ fn offers(data: &mut Content, lines: &[&str], list: &Value) -> Result<Vec<Value>
                 continue;
             }
             let mut item = json!({"id":"","category":row.category,"name":name,"spec":spec,"detail":detail,"cost":row.cost,"bulky":BULKY.is_match(&spec)});
-            let classified = if let Ok(ref rules) = reading {
-                rules.classify(&name, &row.category, &spec, &detail)
-            } else {
-                // JS-only expressions such as lookahead are part of existing
-                // authors' data. Keep the original matcher for those patterns.
-                data.check("classify",&json!([{"category":row.category,"name":name,"spec":spec,"detail":detail,
-                     "weaponCategories":list["weaponCategories"],"weaponRange":list["weaponRange"]}]))?[0].take()
-            };
+            let classified = reading.classify(&name, &row.category, &spec, &detail)?;
             for (field, value) in classified.as_object().context("Invalid gear")? {
                 item[field] = value.clone();
             }
@@ -124,7 +117,7 @@ fn offers(data: &mut Content, lines: &[&str], list: &Value) -> Result<Vec<Value>
     }
     Ok(items)
 }
-fn items(data: &mut Content, lines: &[&str]) -> Result<Vec<(String, Vec<Value>)>> {
+fn items(data: &Content, lines: &[&str]) -> Result<Vec<(String, Vec<Value>)>> {
     let lists = data.system["characterSheet"]["lists"]
         .as_array()
         .context("Missing lists")?
@@ -135,7 +128,7 @@ fn items(data: &mut Content, lines: &[&str]) -> Result<Vec<(String, Vec<Value>)>
         if api::strings(&list["itemHeadings"]).is_empty() {
             continue;
         }
-        let group = offers(data, lines, &list)?;
+        let group = offers(lines, &list)?;
         for item in &group {
             *counts.entry(text(item, "name")?.into()).or_default() += 1;
         }
@@ -163,11 +156,11 @@ fn items(data: &mut Content, lines: &[&str]) -> Result<Vec<(String, Vec<Value>)>
 pub fn generate(repo: &Path, check: bool) -> Result<()> {
     ensure!(repo.is_dir(), "Specify a system directory");
     let root = Paths::new(repo)?;
-    let mut data = Content::read(repo)?;
+    let data = Content::read(repo)?;
     let source = text(&data.system["sourceDocuments"][0], "markdownFile")?.to_owned();
-    let markdown = markdown(&mut data)?;
+    let markdown = markdown(&data)?;
     let lines = markdown.split('\n').collect::<Vec<_>>();
-    let fresh = items(&mut data, &lines)?;
+    let fresh = items(&data, &lines)?;
     let fresh_traits = traits(
         &lines,
         &api::strings(&data.system["traitCatalog"]["headings"]),

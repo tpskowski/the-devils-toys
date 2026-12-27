@@ -75,7 +75,7 @@ impl Compiler<'_> {
                 !css.contains('\\') && !css.contains("/*#") && !css.contains("/*@"),
                 "CSS escapes and source maps are unsupported."
             );
-            let parsed = self.registry.validate("cssSyntax", source)?;
+            let parsed = self.registry.syntax("cssSyntax", source)?;
             if let Some(reason) = parsed["error"].as_str() {
                 bail!("{reason}");
             }

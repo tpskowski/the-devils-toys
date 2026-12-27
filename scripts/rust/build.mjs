@@ -1,4 +1,4 @@
-// Bundle the trusted migration adapters at compile time. No node/npm, dynamic
+// Bundle the trusted syntax and dice helpers at compile time. No node/npm, dynamic
 // module loader or executable extension point is shipped with the service.
 import { build } from "esbuild";
 import path from "node:path";
@@ -7,7 +7,7 @@ import fs from "node:fs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const outdir = path.resolve(process.argv[2]);
 const outputs = {
-  validators: "crates/devils-toys/adapter/validators.js",
+  parsers: "crates/devils-toys/adapter/parsers.js",
   physics: "crates/devils-toys/adapter/physics.js"
 };
 const result = await build({
@@ -24,33 +24,11 @@ const result = await build({
   charset: "utf8",
   minifySyntax: true,
   metafile: true,
-  // Only reach pure exports of server modules. Everything else must shake
-  // out completely, including imports of Node and third-party services.
-  plugins: [
-    {
-      name: "native",
-      setup(builder) {
-        builder.onResolve({ filter: /.*/ }, ({ path: request, importer }) => {
-          if (request === "decode-named-character-reference")
-            return { path: path.join(root, "node_modules", request, "index.js") };
-          if (
-            request === "./paths.js" ||
-            request.startsWith("node:") ||
-            ["sharp", "express", "multer", "bcryptjs", "cookie-parser"].includes(request)
-          ) {
-            return { path: request, external: true, sideEffects: false };
-          }
-          if (
-            importer.startsWith(path.join(root, "server", "src") + path.sep) &&
-            request.startsWith("./") &&
-            request.endsWith(".js")
-          ) {
-            return { path: path.resolve(path.dirname(importer), request.slice(0, -3) + ".ts"), sideEffects: false };
-          }
-        });
-      }
-    }
-  ]
+  // QuickJS has no DOM. Use the bundled entity map in place of the
+  // browser implementation which constructs an HTML element.
+  alias: {
+    "decode-named-character-reference": path.join(root, "node_modules", "decode-named-character-reference", "index.js")
+  }
 });
 for (const [file, output] of Object.entries(result.metafile.outputs)) {
   if (output.imports.length) throw Error(file + " requires runtime imports: " + JSON.stringify(output.imports));
