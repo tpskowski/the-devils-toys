@@ -1,5 +1,6 @@
 //! Deterministic rules used on the server, command line and in browser builds.
 //! No SQLite handles, credentials, I/O or random draws live here.
+pub mod book;
 pub mod tables;
 
 use regex::Regex;

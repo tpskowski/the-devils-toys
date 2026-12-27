@@ -2,6 +2,7 @@ mod accounts;
 mod api;
 mod app;
 mod auth;
+mod author;
 mod bridge;
 mod config;
 mod download;
@@ -32,6 +33,9 @@ enum Command {
     /// Evaluate a stream of deterministic rule fixtures.
     #[command(hide = true)]
     Rules,
+    /// Validate, build and export declarative game systems.
+    #[command(subcommand)]
+    Systems(author::Systems),
     /// Local account provisioning and recovery.
     Accounts(accounts::Accounts),
     /// Apply any missing schema upgrades to the specified data directory.
@@ -71,6 +75,11 @@ fn serve(mode: Mode, opts: Serve) -> Result<()> {
 }
 fn main() -> Result<()> {
     match Options::parse().command {
+        Command::Systems(cmd) => std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || cmd.run())?
+            .join()
+            .map_err(|_| anyhow::anyhow!("System command aborted"))??,
         Command::Rules => {
             use std::io::{BufRead, Write};
             let mut out = std::io::stdout().lock();

@@ -20,3 +20,22 @@ globalThis.checkDefinition = (value) => {
 globalThis.recompileDesign = ({ source, hash, notices }) => JSON.stringify(compileThemeDesign(source, hash, notices));
 globalThis.checkPalette = (value) => JSON.stringify(readInstalledTheme(value));
 globalThis.compilerRevision = () => JSON.stringify(themeCompilerRevision);
+
+// Keep validation of declarative mechanics and namespace rewrites in lockstep
+// with the editor while the catalog reader and storage are ported.
+import {
+  refuseUninstallableBundle,
+  refuseUninstallableCreation,
+  verifySystemTables
+} from "../../../server/src/system-install.js";
+import { renameSystem } from "../../../server/src/system-bundles.js";
+import { resolveSystemConfiguration, classifyItem } from "@devils-toys/shared";
+globalThis.checkReferences = (content) => {
+  refuseUninstallableBundle(content);
+  refuseUninstallableCreation(content);
+  verifySystemTables(content.system.id, content.system, content.tables);
+  return "true";
+};
+globalThis.renameSystem = ({ content, id, name }) => JSON.stringify(renameSystem(content, id, name ?? undefined));
+globalThis.contentModules = (composition) => JSON.stringify(resolveSystemConfiguration(composition).contentModuleIds);
+globalThis.classify = (inputs) => JSON.stringify(inputs.map(classifyItem));

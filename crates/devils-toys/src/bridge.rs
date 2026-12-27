@@ -279,6 +279,7 @@ pub fn validators() -> Result<Context> {
                     .map_err(|_| rquickjs::Error::Unknown)
             })?,
         )?;
+        js.eval::<(),_>("globalThis.process={env:{}};globalThis.structuredClone=v=>v===undefined?v:JSON.parse(JSON.stringify(v));")?;
         js.eval::<(), _>(VALIDATORS)
             .catch(&js)
             .map_err(|e| anyhow::anyhow!("Validator startup failed: {e}"))?;

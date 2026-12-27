@@ -1,3 +1,4 @@
+import { renderSystemJsonSchema } from "../../server/src/system-schema-json.js";
 import * as schema from "../../server/src/schema-sql.js";
 import { retiredThemes, retiredDiceThemes } from "../../server/src/retired-themes.js";
 import { builtinSystems } from "../../server/src/builtin-systems.js";
@@ -9,7 +10,13 @@ import { SAMPLE_CSV, THEME_IDS, BUILTIN_TABLE_TAGS, defaultTagLabel } from "@dev
 
 // Only immutable schema inputs are exported. Keep the DB-opening module out
 // of the build, even if a developer sets DEVILS_TOYS_DATA_DIR.
-export const resources = { REPOSITORY_TABLE_IMPORT_SCRIPT, REPOSITORY_TABLE_README, SAMPLE_CSV, THEME_IDS };
+export const resources = {
+  SYSTEM_SCHEMA: renderSystemJsonSchema(),
+  REPOSITORY_TABLE_IMPORT_SCRIPT,
+  REPOSITORY_TABLE_README,
+  SAMPLE_CSV,
+  THEME_IDS
+};
 export const data = {
   ...schema,
   themes: [...retiredThemes],
