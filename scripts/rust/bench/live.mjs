@@ -1,13 +1,18 @@
 // A GM and ten players each hold two real /ws connections. Sample both
 // protocol pongs and application-level scene ping echoes while the room
-// posts ordinary rolls and reads its history. Bound each user's in-flight
+// posts rolls and reads its history. Bound each user's in-flight
 // HTTP work so an overloaded host cannot consume the benchmark client.
 import { WebSocket } from "ws";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { api, stats, round } from "./common.mjs";
 import assert from "node:assert/strict";
-export async function activeTable(ctx) {
+export async function activeTable(ctx, { physical = false } = {}) {
+  const expected = new Map();
+  const delivered = [];
+  const signature = (animation) => [animation.total, animation.physics.frames.length].join("/");
+  let deliveries = 0;
+  let duplicates = 0;
   const roomId = Number(ctx.room.split("/").at(-1));
   const sockets = [];
   const drops = [];
@@ -43,6 +48,8 @@ export async function activeTable(ctx) {
   async function join(user) {
     const socket = new WebSocket(ctx.base.replace("http:", "ws:") + "/ws", { headers: { cookie: user.cookie } });
     sockets.push(socket);
+    const received = new Map();
+    if (physical) delivered.push(received);
     const ready = Promise.withResolvers();
     socket.on("close", () => {
       if (!stopping) drops.push(1);
@@ -52,6 +59,15 @@ export async function activeTable(ctx) {
     });
     socket.on("message", (data) => {
       const frame = JSON.parse(data);
+      if (physical && frame.type === "dice-roll") {
+        const { animation } = frame;
+        if (received.has(animation.id)) duplicates++;
+        else if (!animation.physics?.frames?.length) failed("bad-replay");
+        else {
+          received.set(animation.id, signature(animation));
+          deliveries++;
+        }
+      }
       if (frame.type === "presence" && frame.members.some((m) => m.accountId === user.account.id && m.online))
         ready.resolve();
       if (frame.type === "scene-ping" && socket === sockets[0]) {
@@ -117,8 +133,16 @@ export async function activeTable(ctx) {
       const t = performance.now();
       api(ctx, ctx.room + (roll ? "/rolls" : "/messages"), roll ? { expression: "2d6" } : undefined, user)
         .then((value) => {
-          if (roll) assert.equal(value.diceAnimations.length, 0);
-          else assert(Array.isArray(value.messages));
+          if (roll) {
+            assert.equal(value.diceAnimations.length, physical ? 1 : 0);
+            if (physical) {
+              const [animation] = value.diceAnimations;
+              assert.equal(animation.total, value.roll.total);
+              assert.equal(animation.physics.frames.at(-1).length, 14);
+              assert(!expected.has(animation.id));
+              expected.set(animation.id, signature(animation));
+            }
+          } else assert(Array.isArray(value.messages));
           (roll ? rolls : reads).push(performance.now() - t);
         })
         .catch((error) => {
@@ -136,7 +160,11 @@ export async function activeTable(ctx) {
   return async () => {
     clearInterval(timer);
     const deadline = performance.now() + 10000;
-    while ((events.size || pending.size || busy.size) && performance.now() < deadline) await delay(10);
+    while (
+      (events.size || pending.size || busy.size || deliveries < expected.size * sockets.length) &&
+      performance.now() < deadline
+    )
+      await delay(10);
     const summary = {
       users: ctx.users.length,
       tabs: sockets.length,
@@ -158,6 +186,19 @@ export async function activeTable(ctx) {
       historyMs: stats(reads),
       rollMs: stats(rolls)
     };
+    if (physical) {
+      let missing = 0,
+        unexpected = 0,
+        mismatched = 0;
+      for (const received of delivered) {
+        for (const [id, replay] of expected) {
+          if (!received.has(id)) missing++;
+          else if (received.get(id) !== replay) mismatched++;
+        }
+        for (const id of received.keys()) if (!expected.has(id)) unexpected++;
+      }
+      summary.replays = { deliveries, missing, duplicates, unexpected, mismatched };
+    }
     close();
     return summary;
   };
