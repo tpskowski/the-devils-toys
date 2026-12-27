@@ -3,6 +3,7 @@
 //! can only read a single room. The real session is never changed to a player.
 mod audio;
 mod calendar;
+mod campaign;
 mod characters;
 mod chat;
 mod dice;
@@ -76,6 +77,7 @@ pub fn supports(data: &Value) -> bool {
             path,
             "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
         )
+        || campaign::supports(path)
         || core::supports(path)
         || dcc::supports(path)
         || encounters::supports(path)
@@ -178,6 +180,7 @@ impl Game<'_> {
             "/api/me/dice" | "/api/rooms/:roomId/dice" => dice::handle(self),
             _ if characters::supports(self.data) => characters::handle(self),
             _ if rolls::supports(self.data) => rolls::handle(self),
+            path if campaign::supports(path) => campaign::handle(self),
             path if core::supports(path) => core::handle(self),
             path if dcc::supports(path) => dcc::handle(self),
             path if encounters::supports(path) => encounters::handle(self),

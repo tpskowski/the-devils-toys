@@ -19,8 +19,8 @@ use tempfile::TempDir;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Export {
-    files: Plan,
-    room_id: i64,
+    pub files: Plan,
+    pub room_id: i64,
 }
 pub struct Snapshot {
     pub directory: TempDir,

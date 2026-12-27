@@ -74,6 +74,8 @@ globalThis.initialCharacter = ({ system, roomId, ruleContext }) => {
 
 import { wikiMentionSpans, plainWikiDirectives } from "@devils-toys/shared";
 import { characterItemsFor } from "../../../server/src/character-items.js";
+import { campaignWikiDirectives } from "../../../server/src/campaign-wiki-mentions.js";
+globalThis.campaignSpans = ({ markdown, attribute }) => JSON.stringify(campaignWikiDirectives(markdown, attribute));
 globalThis.wikiSpans = (markdown) => JSON.stringify(wikiMentionSpans(markdown));
 globalThis.wikiSearchText = (markdown) => JSON.stringify(plainWikiDirectives(markdown));
 globalThis.itemLabels = ({ room, system }) =>

@@ -14,3 +14,4 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 tar = { version = "0.4", default-features = false }
 walkdir = "2"
+ryu-js = "1.0.4"

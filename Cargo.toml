@@ -10,7 +10,7 @@ publish = false
 [workspace.dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order","float_roundtrip"] }
 tempfile = "3"
 sha2 = "0.10"
 regex = "1"

@@ -11,6 +11,8 @@ use std::io::{self, BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+pub mod wire;
+
 const CHUNK: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy)]
