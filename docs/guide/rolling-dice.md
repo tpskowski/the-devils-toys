@@ -135,6 +135,10 @@ in chat, check the room name and the counts of private and invisible results, th
 This permanently deletes both kinds of results. Public messages, including roll notices,
 stay in chat. Spent resources stay spent.
 
+If a private or invisible roll is waiting for someone to keep it, cleanup will
+ask you to wait. Once the roll is kept, review the updated counts and confirm again.
+Pending public rolls and rolls in other rooms do not block cleanup.
+
 Which one you picked is marked on the message, so nobody has to wonder later
 whether a result was the whole story.
 

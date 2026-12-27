@@ -1,7 +1,7 @@
 import { canonicalRoomHref } from "./theme-location";
 import { ThemeStyles, ThemeOptions, ThemeCredits } from "./ThemeDesign";
 import { ThemeCatalog } from "./theme-catalog";
-import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
+import { useInitialGet, useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import {
   THEME_IDS,
   watchInstalledThemes,
@@ -1029,7 +1029,7 @@ function TableRoom({
   const socketRef = useRef<WebSocket | null>(null);
   const readKey = useMaintenanceReadKey();
   const paused = readKey === null;
-  const pausedRef = useRef(paused);
+  const lastReadKey = useRef(readKey);
   const preview = previewSelection();
   const previewing = Boolean(preview);
   const matchingEnabled = Boolean(systemDefinition.dice.matchingPool);
@@ -1296,6 +1296,7 @@ function TableRoom({
   }, [room.id, accountId, canPromptForHero, rosterRevision, dccChat]);
 
   useEffect(() => {
+    if (paused) return;
     let current = true;
     api<{ definition?: { hirelings?: { sheet?: CharacterSheetDefinition } } }>(`/api/rooms/${room.id}/group`)
       .then(({ definition }) => {
@@ -1307,7 +1308,7 @@ function TableRoom({
     return () => {
       current = false;
     };
-  }, [room.id]);
+  }, [room.id, readKey]);
 
   async function updatePlayback(state: Omit<AudioPlaybackState, "updatedAt">) {
     const result = await api<{ playback: AudioPlaybackState }>(`/api/rooms/${room.id}/audio/playback`, {
@@ -1368,8 +1369,10 @@ function TableRoom({
     setDetail((current) => (current ? { ...current, room: { ...current.room, calendar } } : current));
   }
   useEffect(() => {
-    const resuming = pausedRef.current && !paused;
-    pausedRef.current = paused;
+    // A blocked GET can arrive after the pause has ended. The read key
+    // advances in that case even though this tab never saw a null key.
+    const resuming = lastReadKey.current !== readKey;
+    lastReadKey.current = readKey;
     if (paused) return;
     void load();
     void loadMedia();
@@ -1408,7 +1411,7 @@ function TableRoom({
       // scoped read boundary, including rechecking GM and player membership.
       let busy = false;
       const refreshPreview = async () => {
-        if (busy || stopped || pausedRef.current) return;
+        if (busy || stopped || lastReadKey.current === null) return;
         busy = true;
         try {
           await load();
@@ -1443,7 +1446,7 @@ function TableRoom({
         if (stopped) return;
         setConnection("success");
         socket.send(JSON.stringify({ type: "join", roomId: room.id }));
-        if (pausedRef.current) return;
+        if (lastReadKey.current === null) return;
         refreshPendingRolls();
         setMapNotationSyncRevision((current) => current + 1);
       };
@@ -1461,7 +1464,8 @@ function TableRoom({
         // when a handoff changes the seat or a reconnect finds it gone.
         if (data.type === "room-access-removed" || (data.type === "presence" && data.role && data.role !== room.role))
           return onAccessChange();
-        if (pausedRef.current && (data.type?.endsWith("-updated") || data.type === "matching-rolls-changed")) return;
+        if (lastReadKey.current === null && (data.type?.endsWith("-updated") || data.type === "matching-rolls-changed"))
+          return;
         if (data.type === "dice-roll") receiveDice(data.animation);
         if (data.type === "matching-rolls-changed" && data.roomId === room.id) {
           if (typeof data.closedToken === "string")
@@ -1483,7 +1487,7 @@ function TableRoom({
           // Reconcile once per socket, including its very first join.
           if (awaitingPresence) {
             awaitingPresence = false;
-            if (!pausedRef.current) void load();
+            if (lastReadKey.current !== null) void load();
           }
         }
         if (data.type === "characters-updated") {
@@ -2559,29 +2563,11 @@ function Chat({
 }
 
 const Rules = memo(function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isGm: boolean }) {
-  const [markdown, setMarkdown] = useState("");
+  const { data, error: loadError } = useInitialGet<string>(api, `/api/rooms/${roomId}/rules`);
+  const loading = data === undefined && !loadError;
+  const markdown = data ?? "";
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const rulesReading = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError("");
-    api<string>(`/api/rooms/${roomId}/rules`)
-      .then((value) => {
-        if (active) setMarkdown(value);
-      })
-      .catch((cause) => {
-        if (active) setLoadError((cause as Error).message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [roomId]);
 
   const { markdown: filtered, headings } = useMemo(() => filterRuleReference(markdown, query), [markdown, query]);
   const toc = headings.filter((heading) => heading.level <= 2);

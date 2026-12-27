@@ -64,6 +64,11 @@ in `error`. The servers reject uploads and live socket actions from non-admins.
 After access returns, review unsaved edits and save again. Rejected requests
 are never queued for later.
 
+If a matching roll accepted before maintenance reaches its automatic keep
+deadline during the pause, the running server waits for maintenance to end
+before applying the result. Pending rolls are held in memory and do not
+survive a server restart.
+
 Administrators can still change data while maintenance is active. For a
 filesystem backup, follow the shutdown procedure below.
 

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
+import { useInitialGet } from "@devils-toys/shared/maintenance";
 import { ArrowUpRight } from "lucide-react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -20,17 +21,10 @@ function textOf(children: ReactNode): string {
  * restated here, so the page and the file cannot drift apart.
  */
 export function GuidePage({ standalone = false }: { standalone?: boolean }) {
-  const [markdown, setMarkdown] = useState("");
-  const [error, setError] = useState("");
+  const { data: markdown = "", error } = useInitialGet<string>(api, "/api/guide");
   const reading = useRef<HTMLElement>(null);
 
   const headings = useMemo(() => guideHeadings(markdown), [markdown]);
-
-  useEffect(() => {
-    api<string>("/api/guide")
-      .then(setMarkdown)
-      .catch((cause: Error) => setError(cause.message));
-  }, []);
 
   function jumpTo(id: string) {
     reading.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`)?.scrollIntoView({

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { runSmoke } from "./harness.mjs";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { bundleSystemRepo, runSmoke, FIXTURE_SYSTEM } from "./harness.mjs";
 
 function expectedPass(roll, target) {
   return roll === 1 || (roll !== 20 && roll <= target);
@@ -343,4 +344,51 @@ await runSmoke("System-defined dice smoke test", async (harness) => {
     after.body.messages,
     history.body.messages.filter((message) => !message.private)
   );
+
+  // A pending matching roll can produce a second history entry when kept.
+  // Enable that dice mode only in this throwaway copy of the fixture.
+  const files = unzipSync((await bundleSystemRepo(FIXTURE_SYSTEM)).zip);
+  const system = JSON.parse(strFromU8(files["system.json"]));
+  system.dice.matchingPool = "directors-cut";
+  files["system.json"] = strToU8(JSON.stringify(system));
+  await harness.upload(
+    "/api/admin/systems",
+    gm.cookie,
+    {
+      bundle: new File([zipSync(files)], "toybox.devilsystem.zip", { type: "application/zip" })
+    },
+    200
+  );
+  const rollPool = async (flags) =>
+    (
+      await json(
+        `/api/rooms/${roomId}/rolls`,
+        {
+          method: "POST",
+          headers: session.headers,
+          body: JSON.stringify({ matchingPool: { turn: "action" }, count: 6, ...flags })
+        },
+        201
+      )
+    ).body.matchingProgress.nextToken;
+  const keep = (token) =>
+    json(`/api/rooms/${roomId}/rolls/keep`, {
+      method: "POST",
+      headers: session.headers,
+      body: JSON.stringify({ token })
+    });
+  const currentPreview = async () => (await json(preview, { headers: session.headers })).body;
+  const token = await rollPool({ invisible: true });
+  const pending = await currentPreview();
+  assert.equal(pending.invisibleCount, 1);
+  const refused = await json(rolls, clear(session.headers, pending), 409);
+  assert.match(refused.body.error, /pending/);
+  assert.deepEqual(await currentPreview(), pending);
+  await json(otherRolls, clear(headers, (await json(otherRolls + "/clear-preview", { headers })).body), 204);
+  await keep(token);
+  await json(rolls, clear(session.headers, pending), 409);
+  const publicToken = await rollPool({});
+  await json(rolls, clear(session.headers, await currentPreview()), 204);
+  await keep(publicToken);
+  assert.deepEqual((await json(rolls, { headers: session.headers })).body.rolls, []);
 });

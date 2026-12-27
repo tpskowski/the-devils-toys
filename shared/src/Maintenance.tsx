@@ -20,6 +20,30 @@ export function useMaintenanceReadKey() {
   return enabled && !isAdmin ? null : readRevision;
 }
 
+/** Retry an interrupted first GET, but leave a loaded document or form in
+ * place. Each app supplies its usual API client, including its access checks. */
+export function useInitialGet<T>(api: (path: string, init: RequestInit) => Promise<T>, path: string) {
+  const readKey = useMaintenanceReadKey();
+  const [result, setResult] = useState<{ path: string; data: T }>();
+  const [error, setError] = useState("");
+  const loaded = result?.path === path;
+  useEffect(() => {
+    if (readKey === null || loaded) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setError("");
+    api(path, { signal })
+      .then((data) => {
+        if (!signal.aborted) setResult({ path, data });
+      })
+      .catch((cause: Error) => {
+        if (!signal.aborted) setError(cause.message);
+      });
+    return () => controller.abort();
+  }, [api, path, readKey, loaded]);
+  return { data: loaded ? result.data : undefined, error };
+}
+
 /** Covers standalone pages too. Keep an open editor mounted so a pause
  * neither discards its draft nor resubmits its last request on recovery. */
 export function MaintenanceBoundary({

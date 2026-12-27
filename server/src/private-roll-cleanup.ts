@@ -5,7 +5,7 @@ import { requireAuth, roomRole, type AuthedRequest } from "./auth.js";
 import { all, db, one } from "./db.js";
 import { notifyPrivateRollClear } from "./realtime.js";
 
-export const privateRollCleanupRouter = express.Router();
+type PendingRolls = ReadonlyMap<string, { roomId: number; private: boolean }>;
 const path = "/rooms/:roomId/private-rolls";
 
 /** A reconnect can miss the live clear. Return only the boundary this seat
@@ -32,12 +32,17 @@ function preview(roomId: number) {
   );
 }
 
-privateRollCleanupRouter.get(`${path}/clear-preview`, requireAuth, (req: AuthedRequest, res) => {
-  const roomId = Number(req.params.roomId);
-  if (roomRole(req.account!.id, roomId) !== "gm")
-    return res.status(403).json({ error: "Only the room GM can review private roll history." });
-  res.set("Cache-Control", "no-store").json(preview(roomId));
-});
+export function privateRollCleanupRouter(pending: PendingRolls) {
+  const router = express.Router();
+  router.get(`${path}/clear-preview`, requireAuth, (req: AuthedRequest, res) => {
+    const roomId = Number(req.params.roomId);
+    if (roomRole(req.account!.id, roomId) !== "gm")
+      return res.status(403).json({ error: "Only the room GM can review private roll history." });
+    res.set("Cache-Control", "no-store").json(preview(roomId));
+  });
+  router.delete(path, requireAuth, (req: AuthedRequest, res) => clearPrivateRolls(req, res, pending));
+  return router;
+}
 
 const confirmation = z
   .object({
@@ -50,7 +55,7 @@ const confirmation = z
   })
   .strict();
 
-privateRollCleanupRouter.delete(path, requireAuth, (req: AuthedRequest, res) => {
+function clearPrivateRolls(req: AuthedRequest, res: express.Response, pending: PendingRolls) {
   const roomId = Number(req.params.roomId);
   db.exec("BEGIN IMMEDIATE");
   let lastId: number;
@@ -75,6 +80,16 @@ privateRollCleanupRouter.delete(path, requireAuth, (req: AuthedRequest, res) => 
     ) {
       db.exec("ROLLBACK");
       return res.status(409).json({ error: "The room or its roll history changed. Review the counts again." });
+    }
+    // A keep (including a timeout) would write the same dice back to history.
+    // Leave the pending decision and its game effects with the roller.
+    for (const roll of pending.values()) {
+      if (roll.roomId === roomId && roll.private) {
+        db.exec("ROLLBACK");
+        return res.status(409).json({
+          error: "A private or invisible roll is still pending. Wait for it to be kept, then review the counts again."
+        });
+      }
     }
     lastId = current.lastId;
     // Match privateHistoryQuery, including a push made on the original roller's behalf.
@@ -107,4 +122,4 @@ privateRollCleanupRouter.delete(path, requireAuth, (req: AuthedRequest, res) => 
   }
   notifyPrivateRollClear(roomId, lastId, recipients);
   res.status(204).end();
-});
+}

@@ -152,6 +152,7 @@ import { npcRouter } from "./npcs.js";
 import { DEFAULT_TABLE_ROLL_NOTICE, tableRouter } from "./tables.js";
 import { privateRollCleanupRouter, privateRollClearBoundary } from "./private-roll-cleanup.js";
 import { maintenanceGate, maintenanceBlocked } from "./maintenance.js";
+import { scheduleMatchingKeep } from "./matching-roll-timer.js";
 import { tagRouter } from "./table-tags.js";
 import { roomTagRouter } from "./room-tags.js";
 import { tableSetRouter } from "./table-sets.js";
@@ -253,7 +254,6 @@ app.use("/api", systemSoundRouter);
 
 app.use("/api", npcRouter);
 app.use("/api", tableRouter);
-app.use("/api", privateRollCleanupRouter);
 app.use("/api", tableSetRouter);
 app.use("/api", tagRouter);
 app.use("/api", roomTagRouter);
@@ -1203,6 +1203,8 @@ const matchingRolls = new Map<
   }
 >();
 type PendingRoll = NonNullable<ReturnType<typeof matchingRolls.get>>;
+
+app.use("/api", privateRollCleanupRouter(matchingRolls));
 
 function publishMatchingRoll(roll: PendingRoll, closedToken?: string) {
   const event = { type: "matching-rolls-changed", roomId: roll.roomId, closedToken };
@@ -3442,7 +3444,11 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
       diceContinuation: moves.length ? keepDiceOnTray(animation, matchingProgress) : undefined
     };
     matchingRolls.set(matchingKey, entry);
-    setTimeout(() => autoKeepMatchingRoll(matchingKey, nextToken), Math.max(0, expiresAt - Date.now())).unref();
+    scheduleMatchingKeep(
+      expiresAt,
+      () => matchingRolls.get(matchingKey)?.token === nextToken,
+      () => autoKeepMatchingRoll(matchingKey, nextToken)
+    );
     publishMatchingRoll(entry, previous?.token);
   };
   const rollLabel = coverEffect?.automatic

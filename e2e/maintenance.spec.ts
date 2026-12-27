@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { runSmoke } from "../scripts/harness.mjs";
 
 interface MaintenanceHarness {
@@ -71,6 +71,101 @@ test("blocked first reads recover even if a pause ends before the next status ch
         await pause(false);
         await expect(dialog).toHaveCount(0, { timeout: 12000 });
         await expect(editor.getByLabel("Set name")).toHaveValue("Recovery set");
+      } finally {
+        await context.close();
+      }
+    },
+    { withTablesServer: true }
+  );
+});
+
+test("room panels and standalone pages retry interrupted reads without reopening the page", async ({
+  browser,
+  page
+}) => {
+  test.setTimeout(120_000);
+  await runSmoke(
+    "Maintenance interrupted reads",
+    async ({ base, tablesBase, setup }: MaintenanceHarness) => {
+      const password = "maintenance-test-password";
+      const admin = { username: "ReadAdmin", password };
+      await setup(admin.username, password);
+      expect((await page.request.post(base + "/api/login", { data: admin })).ok()).toBe(true);
+      const gm = { username: "Reader", password, role: "gm" };
+      expect((await page.request.post(base + "/api/accounts", { data: gm })).ok()).toBe(true);
+      const context = await browser.newContext();
+      try {
+        expect((await context.request.post(base + "/api/login", { data: gm })).ok()).toBe(true);
+        const created = await context.request.post(base + "/api/rooms", {
+          data: { name: "Read test", system: "toybox" }
+        });
+        const { room } = await created.json();
+        const path = base + "/api/rooms/" + room.id;
+        const invited = await context.request.post(path + "/invitations", { data: { username: "NewPlayer" } });
+        const { token } = (await invited.json()).invitation;
+        const pause = async (enabled: boolean) => {
+          const response = await page.request.put(base + "/api/management/maintenance", {
+            data: { enabled, message: "Paused during read" }
+          });
+          expect(response.ok()).toBe(true);
+        };
+        // Return a real maintenance failure after service has resumed. No
+        // status check or socket notification will have observed this pause.
+        await pause(true);
+        const rejected = await context.request.get(path + "/group");
+        expect(rejected.status()).toBe(503);
+        await pause(false);
+        const interrupt = (tab: Page, url: string, times = 1) =>
+          tab.route(url, (route) => route.fulfill({ response: rejected }), { times });
+        const toy = await context.newPage();
+        // Both the sheet definitions and the Group panel request this endpoint.
+        await interrupt(toy, path + "/group", 2);
+        await toy.goto(base + "/?room=" + room.id);
+        await toy.getByRole("button", { name: "Group", exact: true }).click();
+        await expect(toy.locator(".group-save-status")).toHaveText("Read only", { timeout: 15000 });
+        await toy.close();
+
+        const reader = await context.newPage();
+        await interrupt(reader, path + "/rules");
+        await reader.goto(base + "/rules/toybox?room=" + room.id);
+        await expect(reader.locator(".rules-reading :is(h1,h2)").first()).toBeVisible();
+        await interrupt(reader, base + "/api/help");
+        await reader.goto(base + "/help");
+        await expect(reader.locator(".help-menu button").first()).toBeVisible();
+        await interrupt(reader, tablesBase + "/api/guide");
+        await reader.goto(tablesBase + "/guide");
+        await expect(reader.locator(".guide-toc button").first()).toBeVisible();
+        await reader.close();
+
+        // This time the dialog actually opens. A second pause must leave the
+        // password in the form and must not submit the invitation.
+        const guest = await browser.newPage();
+        try {
+          await guest.route(
+            base + "/api/invitations/" + token,
+            async (route) => {
+              await pause(true);
+              await route.continue();
+            },
+            { times: 1 }
+          );
+          await guest.goto(base + "/invite/" + token);
+          const dialog = guest.getByRole("dialog", { name: "Maintenance in progress" });
+          const resume = async () => {
+            await expect(dialog).toBeVisible({ timeout: 12000 });
+            await pause(false);
+            await expect(dialog).toHaveCount(0, { timeout: 12000 });
+          };
+          await resume();
+          const chosen = guest.getByLabel("Choose a password");
+          await chosen.fill(password);
+          await pause(true);
+          await resume();
+          await expect(chosen).toHaveValue(password);
+          await expect(guest.getByLabel("Username", { exact: true })).toHaveValue("NewPlayer");
+        } finally {
+          await guest.close();
+        }
       } finally {
         await context.close();
       }
