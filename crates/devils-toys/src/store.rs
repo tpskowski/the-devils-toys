@@ -33,7 +33,7 @@ fn parameter(value: &Value) -> Result<DbValue> {
         _ => bail!("Invalid SQLite value"),
     })
 }
-fn cell(value: ValueRef<'_>) -> Result<Value> {
+pub(crate) fn cell(value: ValueRef<'_>) -> Result<Value> {
     Ok(match value {
         ValueRef::Null => Value::Null,
         ValueRef::Text(v) => json!(std::str::from_utf8(v)?),

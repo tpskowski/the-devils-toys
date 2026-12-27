@@ -2,7 +2,7 @@
 //! on delivery, using the recipient's session (including per-tab elevation).
 use crate::{
     auth::{Account, can_configure, lookup, role},
-    bridge::{Engine, invoke},
+    bridge::Engine,
 };
 use anyhow::{Context, Result};
 use rusqlite::Connection;
@@ -123,7 +123,7 @@ impl Hub {
     }
     fn members(&self, engine: &Engine, room: i64) -> Result<Value> {
         engine.host.borrow_mut().online = self.online();
-        invoke(&engine.ctx, "getMembers", &json!(room), false)
+        crate::game::members(engine, room, true)
     }
     fn display(members: &Value, user: i64, default: &str) -> String {
         members

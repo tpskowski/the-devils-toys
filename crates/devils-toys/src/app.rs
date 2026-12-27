@@ -180,6 +180,11 @@ fn process(
             if send.is_closed() {
                 return Ok(());
             }
+            if crate::game::supports(&data) {
+                engine.host.borrow_mut().online = hub.online();
+                let _ = send.send(crate::game::handle(engine, registry, &data));
+                return Ok(());
+            }
             if crate::editor::shared(&data) {
                 let host = engine.host.borrow();
                 let _ = send.send(crate::editor::handle(

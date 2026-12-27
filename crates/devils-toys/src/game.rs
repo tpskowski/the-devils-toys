@@ -1,0 +1,134 @@
+//! Dispatch authenticated game operations on the same thread as SQLite and
+//! the WebSocket hub. Scoped previews have a separate effective account and
+//! can only read a single room. The real session is never changed to a player.
+mod calendar;
+mod guide;
+mod preview;
+mod rooms;
+mod roster;
+pub(crate) use roster::members;
+
+use crate::{
+    api::{self, Request, bad, missing, reject},
+    app::Output,
+    auth::{self, Account},
+    bridge::{self, Engine},
+    registry::{Registry, System},
+};
+use anyhow::{Context, Result};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+use std::ops::Deref;
+
+pub fn supports(data: &Value) -> bool {
+    let path = data["resource"].as_str().unwrap_or_default();
+    let method = data["method"].as_str().unwrap_or_default();
+    matches!(
+        path,
+        "/api/help"
+            | "/api/help/images/:name"
+            | "/api/project/:document"
+            | "/api/theme-assets/:hash"
+    ) || data["preview"] == true
+        && matches!(
+            path,
+            "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
+        )
+        || rooms::supports(method, path)
+}
+pub fn handle(engine: &Engine, registry: &mut Registry, data: &Value) -> Result<Output> {
+    let (config, db) = {
+        let host = engine.host.borrow();
+        (host.config.clone(), host.store.connection())
+    };
+    let r = Request {
+        config: &config,
+        db: &db,
+        data,
+    };
+    api::finish((|| {
+        let preview = preview::authorize(&r)?;
+        let user = match &preview {
+            Some(p) => p.player.clone(),
+            None => r.account()?,
+        };
+        let mut game = Game {
+            r,
+            engine,
+            registry,
+            user,
+            preview,
+        };
+        let output = api::finish(game.dispatch())?;
+        if let Some(scope) = &game.preview {
+            scope.rewrite(output)
+        } else {
+            Ok(output)
+        }
+    })())
+}
+struct Game<'a> {
+    r: Request<'a>,
+    engine: &'a Engine,
+    registry: &'a mut Registry,
+    user: Account,
+    preview: Option<preview::Scope>,
+}
+impl<'a> Deref for Game<'a> {
+    type Target = Request<'a>;
+    fn deref(&self) -> &Self::Target {
+        &self.r
+    }
+}
+impl Game<'_> {
+    fn dispatch(&mut self) -> Result<Output> {
+        match self.resource() {
+            "/api/me" => Ok(Output::ok(json!({"account":self.user}))),
+            "/api/status" | "/api/theme-assets/:hash" => {
+                crate::editor::handle(self.r.config, self.r.db, self.registry, self.r.data)
+            }
+            "/api/help" | "/api/help/images/:name" | "/api/project/:document" => {
+                guide::handle(self)
+            }
+            "/api/rooms/:roomId/invitations" => {
+                Err(reject(403, "Only the room GM can manage invitations."))
+            }
+            _ => rooms::handle(self),
+        }
+    }
+    fn room(&self) -> i64 {
+        self.id("roomId")
+    }
+    fn id(&self, key: &str) -> i64 {
+        self.param(key).parse().unwrap_or_default()
+    }
+    fn role(&self, room: i64) -> Result<Option<String>> {
+        if let Some(preview) = &self.preview {
+            return Ok((preview.room == room).then(|| "player".to_owned()));
+        }
+        auth::role(self.db, self.user.id, room, self.session())
+    }
+    fn member(&self) -> Result<String> {
+        self.role(self.room())?
+            .ok_or_else(|| missing("Room not found."))
+    }
+    fn can_configure(&self, room: i64) -> Result<bool> {
+        if self.preview.is_some() {
+            return Ok(false);
+        }
+        auth::can_configure(self.db, &self.user, room, self.session())
+    }
+    fn systems(&mut self) -> Result<&[System]> {
+        self.registry.systems(&self.r)
+    }
+    fn invoke(&self, name: &str, arg: &Value) -> Result<Value> {
+        bridge::invoke(&self.engine.ctx, name, arg, false)
+    }
+    fn send(&self, target: &str, room: i64, event: Value) {
+        self.engine
+            .host
+            .borrow_mut()
+            .events
+            .push(json!({"target":target,"roomId":room,"event":event}));
+    }
+}

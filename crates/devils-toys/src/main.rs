@@ -9,6 +9,7 @@ mod download;
 mod editor;
 mod exports;
 mod files;
+mod game;
 mod id3;
 mod identity;
 mod images;

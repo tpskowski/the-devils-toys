@@ -1,0 +1,533 @@
+use super::*;
+use devils_rules::calendar::Calendar;
+use rusqlite::{Transaction, TransactionBehavior::Immediate};
+use std::fs;
+
+const FIELDS:&str="r.id,r.name,r.system,r.theme,r.archived,r.calendar_enabled AS calendarEnabled,
+r.map_notation_enabled AS mapNotationEnabled,r.music_enabled AS musicEnabled,r.wiki_enabled AS wikiEnabled";
+const EXTENDED: &str = "r.slug,r.show_other_room_characters AS showOtherRoomCharacters,r.dice_3d_enabled AS dice3dEnabled,r.dice_3d_theme AS dice3dTheme";
+const FLAGS: &[&str] = &[
+    "archived",
+    "calendarEnabled",
+    "mapNotationEnabled",
+    "musicEnabled",
+    "wikiEnabled",
+    "dice3dEnabled",
+    "showOtherRoomCharacters",
+];
+const SETTINGS: &[(&str, &str)] = &[
+    ("archived", "archived"),
+    ("calendarEnabled", "calendar_enabled"),
+    ("mapNotationEnabled", "map_notation_enabled"),
+    ("musicEnabled", "music_enabled"),
+    ("wikiEnabled", "wiki_enabled"),
+    ("dice3dEnabled", "dice_3d_enabled"),
+    ("showOtherRoomCharacters", "show_other_room_characters"),
+];
+pub(super) fn supports(_method: &str, path: &str) -> bool {
+    matches!(
+        path,
+        "/api/rooms"
+            | "/api/rooms/:roomId"
+            | "/api/room-config/rooms"
+            | "/api/room-config/:roomId"
+            | "/api/rooms/:roomId/admin-access"
+            | "/api/rooms/:roomId/member-options"
+            | "/api/rooms/:roomId/members"
+            | "/api/rooms/:roomId/members/:accountId"
+            | "/api/rooms/:roomId/active-character"
+            | "/api/rooms/:roomId/calendar"
+            | "/api/rooms/:roomId/calendar/events"
+            | "/api/rooms/:roomId/calendar/set-time"
+            | "/api/rooms/:roomId/calendar/advance"
+    )
+}
+pub(super) fn handle(g: &mut Game) -> Result<Output> {
+    match (g.resource(), g.method()) {
+        ("/api/rooms", "GET") => list(g, false),
+        ("/api/rooms", "POST") => create(g),
+        ("/api/rooms/:roomId", "GET") => read(g, false),
+        ("/api/rooms/:roomId", "PATCH") => patch(g),
+        ("/api/rooms/:roomId", "DELETE") => delete(g),
+        ("/api/room-config/rooms", _) => list(g, true),
+        ("/api/room-config/:roomId", _) => read(g, true),
+        (path, _) if path.contains("/calendar") => calendar::handle(g),
+        _ => roster::change(g),
+    }
+}
+fn missing_room() -> anyhow::Error {
+    missing("Room not found.")
+}
+fn may_configure(g: &Game) -> Result<()> {
+    if g.user.role == "player" {
+        return Err(reject(
+            403,
+            "Room configuration is reserved for GMs and admins.",
+        ));
+    }
+    Ok(())
+}
+fn effective(db: &Connection, id: i64, rules: &Value) -> Result<Value> {
+    let mut result = json!({});
+    let Some(rules) = rules.as_array().filter(|rules| !rules.is_empty()) else {
+        return Ok(result);
+    };
+    let mut stmt =
+        db.prepare_cached("SELECT rule_id,enabled FROM room_system_rules WHERE room_id=?")?;
+    let settings = stmt
+        .query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?
+        .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
+    for rule in rules {
+        let key = rule["id"].as_str().context("Unknown rule")?;
+        result[key] = json!(
+            rule["required"] == true
+                || settings
+                    .get(key)
+                    .copied()
+                    .unwrap_or(rule["default"] == true)
+        );
+    }
+    Ok(result)
+}
+fn list(g: &mut Game, configuration: bool) -> Result<Output> {
+    let admin = g.user.is_admin;
+    if configuration {
+        may_configure(g)?;
+    }
+    let sql = if configuration {
+        format!("SELECT {FIELDS},m.role FROM rooms r LEFT JOIN memberships m ON m.room_id=r.id AND m.account_id=?
+            WHERE {} ORDER BY r.archived,r.name",if admin{"1"}else{"m.role='gm'"})
+    } else {
+        format!(
+            "SELECT {FIELDS},{EXTENDED},s.name AS systemName,m.role FROM rooms r
+            JOIN memberships m ON m.room_id=r.id JOIN systems s ON s.id=r.system
+            WHERE m.account_id=? ORDER BY r.archived,r.name"
+        )
+    };
+    let db = g.r.db;
+    let mut rooms = api::rows(db, &sql, [g.user.id])?;
+    let systems = g.registry.systems(&g.r)?;
+    for record in &mut rooms {
+        let id = record["id"].as_i64().context("No room id")?;
+        if record["role"] == "player"
+            && auth::role(db, g.user.id, id, g.r.session())?.as_deref() == Some("gm")
+        {
+            record["role"] = json!("gm");
+            if !configuration {
+                record["assumedAdmin"] = json!(true);
+            }
+        }
+        if configuration {
+            if record["role"] == "player" {
+                continue;
+            }
+            if admin {
+                record["requiresPrivacyScreen"] = json!(record["role"].is_null());
+            }
+            record["access"] = json!(if admin { "admin" } else { "gm" });
+            record.as_object_mut().unwrap().remove("role");
+        }
+        api::booleans(record, FLAGS);
+        let rules = systems
+            .iter()
+            .find(|s| s.id == record["system"])
+            .map(|s| &s.definition["optionalRules"])
+            .unwrap_or(&Value::Null);
+        record["rules"] = effective(db, id, rules)?;
+    }
+    if configuration {
+        rooms.retain(|r| r["role"] != "player");
+        return Ok(Output::ok(json!({"rooms":rooms,"viewerIsAdmin":admin})));
+    }
+    Ok(Output::ok(json!({"rooms":rooms})))
+}
+fn read(g: &mut Game, configuration: bool) -> Result<Output> {
+    let id = g.room();
+    let role = if configuration {
+        may_configure(g)?;
+        if !g.can_configure(id)? {
+            return Err(missing_room());
+        }
+        "gm".to_owned()
+    } else {
+        g.member()?
+    };
+    let gm = role == "gm";
+    let extra = if configuration {
+        String::new()
+    } else {
+        format!(",{EXTENDED}")
+    };
+    let mut room = api::rows(
+        g.db,
+        &format!("SELECT {FIELDS}{extra},r.calendar_json AS saved FROM rooms r WHERE r.id=?"),
+        [id],
+    )?
+    .pop()
+    .ok_or_else(missing_room)?;
+    api::booleans(&mut room, FLAGS);
+    let saved = room.as_object_mut().unwrap().remove("saved");
+    let calendar = Calendar::read(saved.as_ref().and_then(Value::as_str));
+    let system = room["system"].as_str().context("No system")?.to_owned();
+    let db = g.r.db;
+    let definition = g
+        .systems()?
+        .iter()
+        .find(|s| s.id == system)
+        .map(|s| &s.definition);
+    let rules = definition
+        .and_then(|d| d.get("optionalRules"))
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    room["rules"] = effective(db, id, &rules)?;
+    if configuration {
+        let mut fields = api::select(
+            definition.ok_or_else(|| missing("System not found."))?,
+            &[
+                "id",
+                "name",
+                "shortName",
+                "glyph",
+                "partyLabel",
+                "npcStatblock",
+            ],
+        );
+        fields["optionalRules"] = rules;
+        room["access"] = json!(if g.user.is_admin { "admin" } else { "gm" });
+        let sections = g.invoke("roomSections", &room)?;
+        return Ok(Output::ok(
+            json!({"room":room,"system":fields,"sections":sections,"calendar":calendar}),
+        ));
+    }
+    let mut extras = json!({"hasSupplements":false});
+    if let Some(def) = definition {
+        if let Some(presentation) = def["dice3d"].get("presentation") {
+            room["dice3dPresentation"] = presentation.clone();
+        }
+        if def["composition"].is_object() {
+            extras = g.invoke("roomBooks", &json!({"id":system,"room":id,"gm":gm}))?;
+        } else if let Some(free) = def["dice"].get("freeRoll") {
+            extras["freeRoll"] = free.clone();
+        } else {
+            extras["freeRoll"] = json!({});
+        }
+    }
+    room["role"] = json!(role);
+    room["calendar"] = calendar.view(gm);
+    if gm {
+        room["affectedCharacterCount"] = json!(roster::impact(db, id)?);
+    }
+    let mut members = roster::members(g.engine, id, false)?;
+    if g.preview.is_some() {
+        let host = g.engine.host.borrow();
+        let users = host.online.get(&id);
+        let mut present = Vec::new();
+        for m in members
+            .as_array_mut()
+            .unwrap()
+            .iter()
+            .filter(|v| v["role"] == "player")
+        {
+            let mut item = m.clone();
+            item.as_object_mut().unwrap().remove("isAdmin");
+            item["online"] =
+                json!(users.is_some_and(|u| u.iter().any(|user| item["accountId"] == *user)));
+            present.push(item);
+        }
+        extras["presence"] = Value::Array(present);
+    }
+    extras["room"] = room;
+    extras["members"] = members;
+    extras["optionalRules"] = rules;
+    Ok(Output::ok(extras))
+}
+fn check_theme(db: &Connection, theme: &Value, dice: bool) -> Result<()> {
+    let table = if dice { "dice_themes" } else { "themes" };
+    if let Some(name) = theme.as_str()
+        && db.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=?)"),
+            [name],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Ok(());
+    }
+    Err(bad(if dice {
+        "Unknown dice theme."
+    } else {
+        "Unknown room theme."
+    }))
+}
+fn create(g: &mut Game) -> Result<Output> {
+    if g.user.role == "player" {
+        return Err(reject(403, "A GM or admin account is required."));
+    }
+    let data = g.r.body();
+    let name = api::bounded(&data["name"], 2, 80)?;
+    let system = data["system"].as_str().ok_or_else(|| bad("Required"))?;
+    let def = g
+        .registry
+        .systems(&g.r)?
+        .iter()
+        .find(|s| s.id == system)
+        .ok_or_else(|| bad(format!("No such system: {system}.")))?;
+    let title = def.definition["name"].as_str().context("No system title")?;
+    let theme = data.get("theme").unwrap_or(&def.definition["defaultTheme"]);
+    if data.get("theme").is_some() {
+        check_theme(g.r.db, theme, false)?;
+    }
+    if def.retired {
+        return Err(reject(
+            409,
+            format!("{title} is retired and cannot take new rooms."),
+        ));
+    }
+    let mut spec = api::select(data, &["configuration"]);
+    spec["id"] = json!(system);
+    let config = bridge::invoke(&g.engine.ctx, "roomBase", &spec, false)?;
+    if let Some(message) = config["error"].as_str() {
+        return Err(bad(message));
+    }
+    let rules = def.definition["optionalRules"].clone();
+    let (room, slug) = insert(
+        g.r.db,
+        name,
+        system,
+        theme.as_str().context("Missing theme")?,
+        g.user.id,
+        &config,
+    )?;
+    Ok(Output::json(
+        201,
+        json!({"room":{
+            "id":room,"name":name,"slug":slug,"system":system,"systemName":title,"theme":theme,"role":"gm","archived":false,
+            "calendarEnabled":false,"mapNotationEnabled":false,"musicEnabled":false,"showOtherRoomCharacters":false,"wikiEnabled":true,
+            "dice3dEnabled":true,"dice3dTheme":"room","rules":effective(g.r.db,room,&rules)?
+        }}),
+    ))
+}
+pub(super) fn insert(
+    db: &Connection,
+    name: &str,
+    system: &str,
+    theme: &str,
+    gm: i64,
+    config: &Value,
+) -> Result<(i64, String)> {
+    let tx = Transaction::new_unchecked(db, Immediate)?;
+    let slug = crate::migrations::available_slug(&tx, name)?;
+    tx.execute(
+        "INSERT INTO rooms(name,slug,system,theme,created_by,dice_3d_enabled) VALUES(?,?,?,?,?,1)",
+        params![name, slug, system, theme, gm],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO memberships(room_id,account_id,role) VALUES(?,?,'gm')",
+        [id, gm],
+    )?;
+    tx.execute("INSERT INTO room_state(room_id) VALUES(?)", [id])?;
+    if !config.is_null() {
+        tx.execute(
+            "INSERT INTO room_system_configuration(room_id,configuration_json) VALUES(?,?)",
+            params![id, config.to_string()],
+        )?;
+    }
+    tx.commit()?;
+    Ok((id, slug))
+}
+
+fn patch(g: &mut Game) -> Result<Output> {
+    let id = g.room();
+    if !g.can_configure(id)? && g.role(id)?.as_deref() != Some("gm") {
+        return Err(reject(403, "Only the room GM can change room settings."));
+    }
+    let data = g.r.body();
+    if !FLAGS
+        .iter()
+        .chain(["theme", "dice3dTheme", "rules"].iter())
+        .any(|k| data.get(*k).is_some())
+    {
+        return Err(bad("Invalid input"));
+    }
+    for &field in FLAGS {
+        if data.get(field).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad("Expected a boolean."));
+        }
+    }
+    if let Some(theme) = data.get("theme") {
+        check_theme(g.r.db, theme, false)?;
+    }
+    if let Some(theme) = data.get("dice3dTheme") {
+        check_theme(g.r.db, theme, true)?;
+    }
+    let tx = Transaction::new_unchecked(g.r.db, Immediate)?;
+    let (system,calendar,map,music):(String,bool,bool,bool)=tx.query_row(
+        "SELECT system,calendar_enabled,map_notation_enabled,music_enabled FROM rooms WHERE id=?",[id],
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?.ok_or_else(missing_room)?;
+    if let Some(value) = data.get("expectedCharacterCount") {
+        let expected = api::integer(value, 0, i64::MAX)?;
+        if data["archived"] == true && expected != roster::impact(&tx, id)? {
+            return Err(reject(
+                409,
+                "The character count changed. Reopen Room settings to review it.",
+            ));
+        }
+    }
+    if let Some(changes) = data.get("rules") {
+        let def = &g
+            .registry
+            .systems(&g.r)?
+            .iter()
+            .find(|s| s.id == system)
+            .ok_or_else(|| missing("System not found."))?
+            .definition;
+        set_rules(&tx, id, def, changes)?;
+    }
+    for (key, col) in SETTINGS {
+        if let Some(value) = data[key].as_bool() {
+            tx.execute(
+                &format!("UPDATE rooms SET {col}=? WHERE id=?"),
+                params![value, id],
+            )?;
+        }
+    }
+    for (key, col) in [("theme", "theme"), ("dice3dTheme", "dice_3d_theme")] {
+        if let Some(value) = data[key].as_str() {
+            tx.execute(
+                &format!("UPDATE rooms SET {col}=? WHERE id=?"),
+                params![value, id],
+            )?;
+        }
+    }
+    let mut messages = Vec::new();
+    let claims = [
+        data["calendarEnabled"] == true && !calendar,
+        data["mapNotationEnabled"] == true && !map,
+    ];
+    if claims.iter().any(|v| *v) {
+        let eggs = g.invoke("roomEggs", &Value::Null)?;
+        for (i, claim) in claims.into_iter().enumerate() {
+            if claim
+                && tx.execute(
+                    "INSERT OR IGNORE INTO room_easter_eggs(room_id,egg_id) VALUES(?,?)",
+                    params![id, eggs[i][0].as_str().context("Missing egg")?],
+                )? > 0
+            {
+                messages.push(calendar::message(
+                    g,
+                    id,
+                    eggs[i][1].as_str().context("Missing message")?,
+                )?);
+            }
+        }
+    }
+    if data["musicEnabled"] == false && music {
+        g.invoke("pauseAudio", &json!(id))?;
+    }
+    tx.commit()?;
+    if data.get("archived").is_some() {
+        roster::rosters(g, &system)?;
+    }
+    if data.get("showOtherRoomCharacters").is_some() {
+        g.send("room", id, json!({"type":"characters-updated"}));
+        roster::refresh(g, id, false)?;
+    }
+    g.send("room", id, json!({"type":"room-updated"}));
+    for message in messages {
+        g.send("room", id, json!({"type":"message","message":message}));
+    }
+    Ok(Output::empty(204))
+}
+fn set_rules(db: &Connection, room: i64, def: &Value, changes: &Value) -> Result<()> {
+    let name = def["name"].as_str().context("Missing system name")?;
+    for (id, flag) in changes
+        .as_object()
+        .ok_or_else(|| bad("Expected a set of rules."))?
+    {
+        let enabled = flag.as_bool().ok_or_else(|| bad("Expected a boolean."))?;
+        let rule = def["optionalRules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["id"] == *id)
+            .ok_or_else(|| bad(format!("{name} has no optional rule called {id}.")))?;
+        if rule["required"] == true {
+            return Err(bad(format!(
+                "{} is required by {name}.",
+                rule["label"].as_str().unwrap_or(id)
+            )));
+        }
+        db.execute("INSERT INTO room_system_rules(room_id,rule_id,enabled) VALUES(?,?,?)
+            ON CONFLICT(room_id,rule_id) DO UPDATE SET enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP",params![room,id,enabled])?;
+    }
+    Ok(())
+}
+pub(super) fn delete(g: &Game) -> Result<Output> {
+    if g.user.role != "admin" {
+        return Err(reject(403, "Server admin access required."));
+    }
+    let id = g.room();
+    let tx = Transaction::new_unchecked(g.db, Immediate)?;
+    if g.role(id)?.as_deref() == Some("player") {
+        return Err(reject(403, "Players cannot delete their room."));
+    }
+    if let Some(count) = g.body().get("expectedCharacterCount")
+        && *count != roster::impact(&tx, id)?
+    {
+        return Err(reject(
+            409,
+            "The character count changed. Refresh the room before deleting it.",
+        ));
+    }
+    let system = tx
+        .query_row("SELECT system FROM rooms WHERE id=?", [id], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?
+        .ok_or_else(missing_room)?;
+    let mut files=tx.prepare_cached("SELECT stored_name FROM media WHERE room_id=?1
+        UNION ALL SELECT portrait_stored_name FROM group_hirelings WHERE room_id=?1 AND portrait_stored_name IS NOT NULL
+        UNION ALL SELECT portrait_stored_name FROM group_assets WHERE room_id=?1 AND portrait_stored_name IS NOT NULL")?
+        .query_map([id],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let characters = tx
+        .prepare_cached(&format!(
+            "WITH links AS ({}) {}",
+            roster::LINKS,
+            roster::AFFECTED
+        ))?
+        .query_map([id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if !characters.is_empty() {
+        g.invoke(
+            "detachCharacters",
+            &json!(characters.iter().map(|(id, _)| id).collect::<Vec<_>>()),
+        )?;
+        for (character, portrait) in characters {
+            tx.execute(
+                "UPDATE memberships SET active_character_id=NULL WHERE active_character_id=?",
+                [character],
+            )?;
+            tx.execute("DELETE FROM characters WHERE id=?", [character])?;
+            if let Some(file) = portrait {
+                files.push(file);
+            }
+        }
+    }
+    tx.execute(&format!("WITH links AS MATERIALIZED ({}) UPDATE characters AS c SET origin_room_id=(
+        SELECT link.room_id FROM links link JOIN rooms r ON r.id=link.room_id WHERE link.character_id=c.id AND r.id<>?1
+        ORDER BY r.archived,r.id LIMIT 1) WHERE COALESCE(c.pool_room_id,c.origin_room_id)=?1",roster::LINKS),[id])?;
+    tx.execute("DELETE FROM rooms WHERE id=?", [id])?;
+    tx.commit()?;
+    for name in files {
+        if !name.contains(['/', '\\'])
+            && let Ok(path) = g.config.paths.data(&format!("uploads/{name}"))
+        {
+            let _ = fs::remove_file(path);
+        }
+    }
+    roster::rosters(g, &system)?;
+    roster::refresh(g, id, true)?;
+    Ok(Output::empty(204))
+}

@@ -1,11 +1,30 @@
 //! Deterministic rules used on the server, command line and in browser builds.
 //! No SQLite handles, credentials, I/O or random draws live here.
 pub mod book;
+pub mod calendar;
 pub mod tables;
 
 use regex::Regex;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
+
+pub fn section_slug(name: &str) -> String {
+    let lowered = name
+        .nfkd()
+        .filter(|ch| !('\u{300}'..='\u{36f}').contains(ch))
+        .collect::<String>()
+        .to_lowercase();
+    let slug = lowered
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() {
+        "section".into()
+    } else {
+        slug
+    }
+}
 
 pub fn room_slug(name: &str) -> String {
     static MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{M}+").unwrap());
@@ -34,6 +53,7 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     };
     let tables = || -> Result<Vec<tables::Table>> { Ok(serde_json::from_value(args[0].clone())?) };
     Ok(match op {
+        op if op.starts_with("calendar.") => calendar::evaluate(op, args)?,
         "tables.parse" => {
             let exclude: Vec<String> = if args[1].is_null() {
                 Vec::new()

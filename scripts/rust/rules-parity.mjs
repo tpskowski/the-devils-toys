@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
+import { defaultCalendar, readCalendar } from "../../server/src/calendar.ts";
 import * as reference from "../../shared/src/index.ts";
 import { pathToFileURL } from "node:url";
 const [binary, ...extra] = process.argv.slice(2);
@@ -31,8 +32,9 @@ function different(a, b) {
   return "type";
 }
 async function check(op, fn, ...args) {
+  const name = op.includes(".") ? op : "tables." + op;
   const expected = JSON.parse(JSON.stringify(fn(...args)));
-  child.stdin.write(JSON.stringify(["tables." + op, args]) + "\n");
+  child.stdin.write(JSON.stringify([name, args]) + "\n");
   const line = await lines.next();
   if (line.done) throw new Error("Rule process stopped early");
   const result = JSON.parse(line.value);
@@ -43,7 +45,7 @@ async function check(op, fn, ...args) {
     if (failures < 10) console.error("Mismatch", count, op, "document", documents, "at", different(expected, actual));
   }
   if (wasm) {
-    const web = JSON.parse(wasm("tables." + op, JSON.stringify(args)));
+    const web = JSON.parse(wasm(name, JSON.stringify(args)));
     if (!isDeepStrictEqual(actual, web)) throw new Error("Wasm/native divergence at " + count);
   }
   return expected;
@@ -107,6 +109,45 @@ try {
     await compareDocument(
       "## Test\n| d" + sides + " | Value |\n| -- | -- |\n| 01 | First |\n| " + sides + " | Last |\n"
     );
+  }
+  const calendar = defaultCalendar();
+  calendar.events = ["once", "weekly", "biweekly", "holiday", "monthly", "interval"].map((cadence, i) => ({
+    name: "Event " + i,
+    id: String(i),
+    cadence,
+    day: i + 1,
+    startYear: 0,
+    month: 0,
+    intervalDays: i + 7,
+    durationDays: i * 3 + 2,
+    hidden: i % 2 === 1
+  }));
+  for (const week of [1, 7, 13]) {
+    const c = {
+      ...calendar,
+      daysPerWeek: week,
+      daysPerMonth: week + 9,
+      segmentsPerDay: 3,
+      segmentNames: ["Dawn", "Day"]
+    };
+    for (const n of [-922, -400, -64, -14, -7, -2, -1, 0, 1, 2, 3, 4, 8, 15, 21, 39, 63, 90, 120, 415]) {
+      const date = reference.calendarDateAt(c, n);
+      const value = { ...c, ...date, segment: Math.abs(n) % 3 };
+      await check("calendar.events", reference.calendarEventsOn, value, date.year, date.month, date.day);
+      await check("calendar.message", reference.calendarNowMessage, value);
+      await check("calendar.advance", reference.advanceCalendar, value);
+      await check("calendar.view", reference.calendarForRole, value, "player");
+    }
+    const legacy = structuredClone(c);
+    delete legacy.segmentsPerDay;
+    delete legacy.revision;
+    for (const item of legacy.events) {
+      delete item.durationDays;
+      delete item.intervalDays;
+      delete item.startYear;
+      delete item.hidden;
+    }
+    await check("calendar.read", (v) => readCalendar(JSON.stringify(v)), legacy);
   }
   for (const dir of ["fixtures/toybox", "fixtures/plainbox", ...extra]) {
     const definition = JSON.parse(await readFile(path.join(dir, "system.json"), "utf8"));

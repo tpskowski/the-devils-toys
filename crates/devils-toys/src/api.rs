@@ -157,3 +157,50 @@ pub fn iso_now() -> Result<String> {
         ))?,
     )
 }
+
+/// Queries name their public columns explicitly. Keep optional NULLs until
+/// the endpoint decides whether the wire representation is null or absent.
+pub fn rows(db: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Value>> {
+    let mut stmt = db.prepare_cached(sql)?;
+    let fields = stmt.column_names().map(str::to_owned).collect::<Vec<_>>();
+    let mut cursor = stmt.query(params)?;
+    let mut result = Vec::new();
+    while let Some(row) = cursor.next()? {
+        let mut record = serde_json::Map::new();
+        for (i, name) in fields.iter().enumerate() {
+            record.insert(name.clone(), crate::store::cell(row.get_ref(i)?)?);
+        }
+        result.push(Value::Object(record));
+    }
+    Ok(result)
+}
+pub fn booleans(value: &mut Value, fields: &[&str]) {
+    for &name in fields {
+        if let Some(v) = value.get_mut(name)
+            && let Some(n) = v.as_i64()
+        {
+            *v = json!(n != 0);
+        }
+    }
+}
+pub fn bounded(value: &Value, min: usize, max: usize) -> Result<&str> {
+    let s = value.as_str().ok_or_else(|| bad("Required"))?.trim();
+    let len = s.encode_utf16().count();
+    if len < min {
+        return Err(bad(format!(
+            "String must contain at least {min} character(s)"
+        )));
+    }
+    if len > max {
+        return Err(bad(format!(
+            "String must contain at most {max} character(s)"
+        )));
+    }
+    Ok(s)
+}
+pub fn integer(value: &Value, min: i64, max: i64) -> Result<i64> {
+    value
+        .as_i64()
+        .filter(|v| (min..=max).contains(v))
+        .ok_or_else(|| bad(format!("Expected an integer between {min} and {max}.")))
+}
