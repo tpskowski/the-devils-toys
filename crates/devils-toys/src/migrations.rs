@@ -39,6 +39,7 @@ pub fn open(paths: &Paths) -> Result<Connection> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     migrate(&tx).context("Database upgrade rolled back")?;
     crate::systems::swap::recover(paths, &tx)?;
+    crate::uploads::recover(paths, &tx)?;
     tx.commit()?;
     db.pragma_update(None, "foreign_keys", true)?;
     Ok(db)

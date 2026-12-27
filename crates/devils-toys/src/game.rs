@@ -1,12 +1,16 @@
 //! Dispatch authenticated game operations on the same thread as SQLite and
 //! the WebSocket hub. Scoped previews have a separate effective account and
 //! can only read a single room. The real session is never changed to a player.
+mod audio;
 mod calendar;
+mod characters;
 mod guide;
 mod management;
+mod playlists;
 mod preview;
 mod rooms;
 mod roster;
+mod tags;
 pub(crate) use roster::members;
 
 use crate::{
@@ -28,6 +32,14 @@ pub fn supports(data: &Value) -> bool {
         path,
         "/api/management/themes"
             | "/api/management/themes/:id"
+            | "/api/rooms/:roomId/playlists"
+            | "/api/rooms/:roomId/playlists/:playlistId"
+            | "/api/rooms/:roomId/audio"
+            | "/api/rooms/:roomId/audio/playback"
+            | "/api/rooms/:roomId/audio/:mediaId"
+            | "/api/rooms/:roomId/audio/:mediaId/tags"
+            | "/api/rooms/:roomId/tags"
+            | "/api/rooms/:roomId/tags/:subject/:subjectId"
             | "/api/help"
             | "/api/help/images/:name"
             | "/api/project/:document"
@@ -102,6 +114,16 @@ impl Game<'_> {
             "/api/rooms/:roomId/invitations" => {
                 Err(reject(403, "Only the room GM can manage invitations."))
             }
+            "/api/rooms/:roomId/tags" | "/api/rooms/:roomId/tags/:subject/:subjectId" => {
+                tags::handle(self)
+            }
+            "/api/rooms/:roomId/playlists" | "/api/rooms/:roomId/playlists/:playlistId" => {
+                playlists::handle(self)
+            }
+            "/api/rooms/:roomId/audio"
+            | "/api/rooms/:roomId/audio/playback"
+            | "/api/rooms/:roomId/audio/:mediaId" => audio::handle(self),
+            "/api/rooms/:roomId/audio/:mediaId/tags" => playlists::tags(self),
             path if management::supports(path) => management::handle(self),
             _ => rooms::handle(self),
         }
@@ -118,6 +140,19 @@ impl Game<'_> {
         }
         auth::role(self.db, self.user.id, room, self.session())
     }
+    // Routes using roomAccessRole include configuration access for an
+    // unseated admin. Live room actions instead require role()/member().
+    fn access(&self, room: i64) -> Result<Option<String>> {
+        let seat = self.role(room)?;
+        if seat.is_none() && self.user.is_admin && self.can_configure(room)? {
+            return Ok(Some("gm".into()));
+        }
+        Ok(seat)
+    }
+    fn access_room(&self) -> Result<String> {
+        self.access(self.room())?
+            .ok_or_else(|| missing("Room not found."))
+    }
     fn member(&self) -> Result<String> {
         self.role(self.room())?
             .ok_or_else(|| missing("Room not found."))
@@ -127,6 +162,40 @@ impl Game<'_> {
             return Ok(false);
         }
         auth::can_configure(self.db, &self.user, room, self.session())
+    }
+    fn feature(&mut self, room: i64, name: &str, default: bool) -> Result<bool> {
+        let Some(system) = self
+            .db
+            .query_row("SELECT system FROM rooms WHERE id=?", [room], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+        else {
+            return Ok(false);
+        };
+        let Some(rules) = self
+            .registry
+            .systems(&self.r)?
+            .iter()
+            .find(|s| s.id == system)
+            .map(|s| &s.definition["optionalRules"])
+        else {
+            return Ok(default);
+        };
+        let state = rooms::effective(self.r.db, room, rules)?;
+        let mut found = false;
+        for item in rules
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["feature"] == name)
+        {
+            found = true;
+            if state[item["id"].as_str().context("Missing rule ID")?] == true {
+                return Ok(true);
+            }
+        }
+        Ok(!found && default)
     }
     fn systems(&mut self) -> Result<&[System]> {
         self.registry.systems(&self.r)

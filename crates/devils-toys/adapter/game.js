@@ -37,7 +37,6 @@ import { freeRollForRoom, roomHasSupplements } from "../../../server/src/system-
 import { sectionsFor } from "../../../server/src/room-config.js";
 import { characterIsAdmitted, characterAdmission } from "../../../server/src/character-context.js";
 import { detachCharacterForDeletion } from "../../../server/src/character-links.js";
-import { pauseRoomAudio } from "../../../server/src/audio.js";
 import * as eggs from "../../../server/src/easter-eggs.js";
 
 // Composition and sheet validation share state with the remaining domain
@@ -66,10 +65,6 @@ globalThis.admittedIds = ({ room, ids }) => JSON.stringify(ids.filter((id) => ch
 globalThis.activeAdmission = ({ row, room }) => JSON.stringify(characterAdmission(row, room));
 globalThis.detachCharacters = (ids) => {
   ids.forEach((id) => detachCharacterForDeletion(id));
-  return "true";
-};
-globalThis.pauseAudio = (room) => {
-  pauseRoomAudio(room);
   return "true";
 };
 globalThis.roomEggs = () =>

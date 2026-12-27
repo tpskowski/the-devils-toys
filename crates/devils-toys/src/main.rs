@@ -21,6 +21,7 @@ mod registry;
 mod store;
 mod systems;
 mod theme;
+mod uploads;
 mod web;
 use anyhow::Result;
 use clap::{Parser, Subcommand};

@@ -58,7 +58,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
 fn missing_room() -> anyhow::Error {
     missing("Room not found.")
 }
-fn may_configure(g: &Game) -> Result<()> {
+pub(super) fn may_configure(g: &Game) -> Result<()> {
     if g.user.role == "player" {
         return Err(reject(
             403,
@@ -67,7 +67,7 @@ fn may_configure(g: &Game) -> Result<()> {
     }
     Ok(())
 }
-fn effective(db: &Connection, id: i64, rules: &Value) -> Result<Value> {
+pub(super) fn effective(db: &Connection, id: i64, rules: &Value) -> Result<Value> {
     let mut result = json!({});
     let Some(rules) = rules.as_array().filter(|rules| !rules.is_empty()) else {
         return Ok(result);
@@ -428,10 +428,13 @@ fn patch(g: &mut Game) -> Result<Output> {
             }
         }
     }
-    if data["musicEnabled"] == false && music {
-        g.invoke("pauseAudio", &json!(id))?;
-    }
+    let pause = (data["musicEnabled"] == false && music)
+        .then(|| audio::pause(g, id))
+        .transpose()?;
     tx.commit()?;
+    if let Some(event) = pause {
+        g.send("room", id, event);
+    }
     if data.get("archived").is_some() {
         roster::rosters(g, &system)?;
     }

@@ -125,6 +125,15 @@ impl Request<'_> {
         )
     }
 }
+pub fn collator() -> icu_collator::CollatorBorrowed<'static> {
+    icu_collator::Collator::try_new(Default::default(), Default::default())
+        .expect("compiled collation data")
+}
+/// JavaScript form limits are in UTF-16 code units. SQLite stores text in
+/// UTF-8, so replace an unpaired surrogate at the cut as the Node driver does.
+pub fn clip(text: &str, length: usize) -> String {
+    String::from_utf16_lossy(&text.encode_utf16().take(length).collect::<Vec<_>>())
+}
 pub fn slug(s: &str) -> bool {
     s.split('-').all(|part| {
         !part.is_empty()
