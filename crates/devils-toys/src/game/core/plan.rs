@@ -264,7 +264,7 @@ fn change(g: &Game, world: &World, gm: bool, b: &Value, s: &mut State) -> Result
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     const MESSAGE: &str = "Core Plan B is unavailable here.";
     let (world, gm) = page(g, MESSAGE)?;
-    if !g.feature(g.room(), "core-plan-b", true)? {
+    if !g.feature(g.room(), devils_contracts::SystemRuleFeature::PlanB)? {
         return Err(missing(MESSAGE));
     }
     if g.method() == "GET" {

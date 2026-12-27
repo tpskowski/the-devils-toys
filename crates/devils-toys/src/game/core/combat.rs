@@ -30,7 +30,7 @@ impl Field {
     pub(super) fn new(g: &mut Game, world: &World, account: i64, hero: i64) -> Result<Self> {
         let mut targets = vec![];
         if group::core(&world.def, &world.state)
-            && g.feature(g.room(), "core-combat-rolls", true)?
+            && g.feature(g.room(), devils_contracts::SystemRuleFeature::CombatRolls)?
         {
             let rows=api::rows(g.db,
  "SELECT e.id AS encounterId, e.core_reaction_round AS reactionRound, t.id, t.name,

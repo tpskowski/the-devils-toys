@@ -250,7 +250,7 @@ pub(in crate::game) fn begin(g: &mut Game, caller: &str, b: &Value) -> Result<Ou
     }
     let m = &b["matchingPool"];
     if (m["targetId"].is_number() || action.entry["attack"].is_object())
-        && !g.feature(g.room(), "core-combat-rolls", true)?
+        && !g.feature(g.room(), devils_contracts::SystemRuleFeature::CombatRolls)?
     {
         if m["targetId"].is_number() {
             return Err(conflict(

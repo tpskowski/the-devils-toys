@@ -53,7 +53,7 @@ fn choices(g: &mut Game, world: &World, r: &Value) -> Result<Vec<Value>> {
 }
 pub(in crate::game::core) fn protect(g: &mut Game) -> Result<Output> {
     g.member()?;
-    if !g.feature(g.room(), "core-combat-rolls", true)? {
+    if !g.feature(g.room(), devils_contracts::SystemRuleFeature::CombatRolls)? {
         return Err(conflict("Automated combat rolls are off in this room."));
     }
     let body = validate(g, "protection", g.body())?;

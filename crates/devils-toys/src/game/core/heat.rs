@@ -8,7 +8,7 @@ pub(super) fn raise(
     options: Options,
 ) -> Result<Vec<Value>> {
     let mut affected = vec![];
-    if !g.feature(g.room(), "core-mission-heat", true)? {
+    if !g.feature(g.room(), devils_contracts::SystemRuleFeature::MissionHeat)? {
         return Ok(affected);
     }
     let (mut state, revision, _) = group::stored(g.db, g.room())?;

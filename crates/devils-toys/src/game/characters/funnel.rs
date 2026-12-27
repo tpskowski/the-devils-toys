@@ -172,7 +172,8 @@ pub(super) fn insta(g: &mut Game, world: &World, role: &str) -> Result<Output> {
     let c = &d["creation"];
     let raw = g.r.data;
     let available = tables(g, world, role)?;
-    if c["instafunnel"] != true || available.is_empty() {
+    // The optional object supplies monster, trap and event prompts.
+    if !c["instafunnel"].is_object() || available.is_empty() {
         return Err(reject(403, "Instafunnel is unavailable in this room."));
     }
     let target = raw["body"].get("level").map_or(Some(1), Value::as_i64);

@@ -71,4 +71,15 @@ await compare("combat", async (ctx) => {
   }
   save("after rollback", await cover({ actionTurn: 3, level: "none" }));
   save("final", await panel());
+  step("reaction turn compare-and-set");
+  const path = ctx.prefix + "/encounters/" + encounter + "/core-reaction-turn";
+  const open = { open: true, expectedRound: -3 },
+    close = { open: false, expectedRound: 4 };
+  await ctx.post(path, open, 403, ctx.player);
+  save("bad round", await ctx.post(path, { ...open, extra: true }, 400));
+  save("opened", await ctx.post(path, open));
+  save("stale opening", await ctx.post(path, open, 409));
+  save("already open", await ctx.post(path, { ...open, expectedRound: 4 }, 409));
+  save("closed", await ctx.post(path, close));
+  save("stale closing", await ctx.post(path, close, 409));
 });

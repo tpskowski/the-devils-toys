@@ -1,4 +1,5 @@
 use super::*;
+use devils_contracts::{CoreRoulettePending, RouletteRescuer};
 fn eligible(g: &Game, world: &World, account: i64) -> Result<Option<Hero>> {
     let Some(row)=api::rows(g.db,"SELECT c.* FROM memberships m JOIN characters c ON c.id=m.active_character_id WHERE m.room_id=?1 AND m.account_id=?2 AND c.owner_account_id=?2 AND c.system='outgunned' AND c.creation_json IS NULL",params![g.room(),account])?.pop() else{return Ok(None)};
     let h = Hero::new(g, world, row)?;
@@ -28,36 +29,39 @@ pub(super) fn list_pending(g: &mut Game) -> Result<Output> {
                 [g.room()],
             )? {
                 if let Some(h) = eligible(g, &world, n(&seat["account_id"]))? {
-                    options.push(json!({"characterId":h.id(),"name":h.row["name"]}))
+                    options.push(RouletteRescuer {
+                        character_id: h.id(),
+                        name: text(&h.row["name"]).to_owned(),
+                    })
                 }
             }
             let collator = api::collator();
             options.sort_by(|a, b| {
                 collator
-                    .compare(text(&a["name"]), text(&b["name"]))
-                    .then(n(&a["characterId"]).cmp(&n(&b["characterId"])))
+                    .compare(&a.name, &b.name)
+                    .then(a.character_id.cmp(&b.character_id))
             });
         }
         for row in rows {
-            let cid = &row["character_id"];
-            let mut out = json!({"checkId":row["check_id"],"characterId":cid});
-            if !row["message_id"].is_null() {
-                out["messageId"] = row["message_id"].clone()
-            }
-            if let Some(ref h) = mine
-                && h.row["id"] != *cid
-            {
-                out["rescuerName"] = h.row["name"].clone()
-            }
-            if gm {
-                out["rescuers"] = json!(
-                    options
-                        .iter()
-                        .filter(|o| o["characterId"] != *cid)
-                        .collect::<Vec<_>>()
-                )
-            }
-            results.push(out);
+            let character_id = n(&row["character_id"]);
+            let rescuer_name = mine
+                .as_ref()
+                .filter(|h| h.id() != character_id)
+                .map(|h| text(&h.row["name"]).to_owned());
+            let rescuers = gm.then(|| {
+                options
+                    .iter()
+                    .filter(|h| h.character_id != character_id)
+                    .cloned()
+                    .collect()
+            });
+            results.push(CoreRoulettePending {
+                check_id: text(&row["check_id"]).to_owned(),
+                character_id,
+                message_id: row["message_id"].as_i64(),
+                rescuer_name,
+                rescuers,
+            });
         }
     }
     Ok(Output::ok(json!({"pending":results})))

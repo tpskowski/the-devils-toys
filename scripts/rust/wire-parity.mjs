@@ -57,6 +57,12 @@ export function observeWire(binary) {
       add("MapNotation", body.notation);
       many("MapNotation", body.notations);
     }
+    many("SystemOptionalRule", body.optionalRules);
+    if (path.endsWith("/roulette")) many("CoreRoulettePending", body.pending);
+    if (path.endsWith("/rolls/pending")) many("PendingMatchingResult", body.rolls);
+    if (body.roll?.matchingPool?.successes) add("MatchingPoolResult", body.roll.matchingPool);
+    add("MatchingRollProgress", body.matchingProgress);
+    add("KeptMatchingResult", body.message?.keptMatchingResult);
     many("PresenceMember", body.presence);
     if (path.includes("/calendar") || /^\/api\/rooms\/\d+$/.test(path))
       add("Calendar", body.calendar ?? body.room?.calendar);

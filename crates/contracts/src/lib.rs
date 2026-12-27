@@ -7,9 +7,11 @@ use std::collections::BTreeMap;
 use ts_rs::TS;
 
 pub mod events;
+pub mod matching;
 pub mod media;
 pub mod rolls;
 pub use events::*;
+pub use matching::*;
 pub use media::*;
 pub use rolls::*;
 
@@ -40,6 +42,43 @@ symbols!(RoomConfigSectionId{
     Books="books", Cleanup="module-cleanup", Library="library",Wiki="wiki",Npcs="npcs",Items="items",Calendar="calendar",
     Playlists="playlists",Hirelings="hirelings",Assets="assets",Campaign="campaign"
 });
+symbols!(SystemRuleFeature{
+    Tags="tags", MissionHeat="core-mission-heat", PlanB="core-plan-b", CombatRolls="core-combat-rolls"
+});
+impl SystemRuleFeature {
+    /// Legacy CORE systems predate configurable switches. Tags require an explicit declaration.
+    pub const fn when_undeclared(self) -> bool {
+        match self {
+            Self::Tags => false,
+            Self::MissionHeat | Self::PlanB | Self::CombatRolls => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(optional_fields)]
+pub struct SystemOptionalRule {
+    /// Stable key for this room setting, unique within the system.
+    pub id: String,
+    pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    pub feature: SystemRuleFeature,
+    /// A room follows the current default until it records its own setting.
+    pub default: bool,
+    /// Required rules are always enabled and have no switch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+    /// Heading used by the reference link in the book.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules_query: Option<String>,
+}
+impl SystemOptionalRule {
+    pub fn enabled(&self, setting: Option<bool>) -> bool {
+        self.required.unwrap_or(false) || setting.unwrap_or(self.default)
+    }
+}
 symbols!(HelpGuideId{Player="player", Gm="gm", Admin="admin", Tables="tables"});
 symbols!(NpcStatblockParser{Inline="inline",Labelled="labelled"});
 symbols!(SavePosition{Normal="normal",Advantage="advantage",Disadvantage="disadvantage"});
@@ -164,8 +203,8 @@ pub struct RoomConfigSystem {
     pub party_label: String,
     #[ts(type = r#"import("./index.js").NpcStatblockDefinition"#)]
     pub npc_statblock: Value,
-    #[ts(type = r#"readonly import("./system-rules.js").SystemOptionalRule[]"#)]
-    pub optional_rules: Vec<Value>,
+    #[ts(type = "readonly SystemOptionalRule[]")]
+    pub optional_rules: Vec<SystemOptionalRule>,
 }
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

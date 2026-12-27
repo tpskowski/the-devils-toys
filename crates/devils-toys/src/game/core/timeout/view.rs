@@ -127,7 +127,7 @@ pub(super) fn read(g: &mut Game, world: &World, director: bool) -> Result<Output
         .find(|h| h.row["owner_account_id"] == g.user.id);
     let buyer = hero.filter(|h| can_act(&scene, h.id()));
     let heat = heat_status(g)?;
-    let mut out = json!({"heatEnabled":g.feature(g.room(),"core-mission-heat",true)?,"heatLocked":heat["locked"],"hasSupportingTreatment":false,"hasRideRepair":false,"hasHeroHealingRoll":false});
+    let mut out = json!({"heatEnabled":g.feature(g.room(), devils_contracts::SystemRuleFeature::MissionHeat)?,"heatLocked":heat["locked"],"hasSupportingTreatment":false,"hasRideRepair":false,"hasHeroHealingRoll":false});
     if let Some(v) = heat.get("heat") {
         out["heat"] = v.clone()
     }

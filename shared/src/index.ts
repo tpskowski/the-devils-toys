@@ -10,7 +10,6 @@ import {
   type NpcStatblockParser,
   type InitiativeModel,
   type CharacterFieldKind,
-  type MatchingRollMove,
   type ServerEvent
 } from "./wire.js";
 export * from "./wire.js";
@@ -53,13 +52,6 @@ export * from "./core-hero-feats.js";
 export * from "./core-advancement.js";
 export * from "./core-combat.js";
 
-export interface CoreRoulettePending {
-  checkId: string;
-  characterId: number;
-  messageId?: number;
-  rescuerName?: string;
-  rescuers?: { characterId: number; name: string }[];
-}
 export * from "./wiki-markdown.js";
 
 /**
@@ -575,61 +567,6 @@ export function savePoolExpression(success: "equal-or-under" | "equal-or-over", 
   if (!net) return "1d20";
   const keepLow = (success === "equal-or-under") === net > 0;
   return `${1 + Math.abs(net)}d20${keepLow ? "kl1" : "kh1"}`;
-}
-
-export interface MatchingPoolResult {
-  successes: { face: number; count: number; level: string }[];
-  label: string;
-  snakeEyes: number;
-}
-
-export interface MatchingRollProgress extends MatchingPoolResult {
-  pool: number[];
-  moves: MatchingRollMove[];
-  nextToken?: string;
-  expiresAt?: number;
-  gamble: boolean;
-  improved?: boolean;
-  lostFace?: number;
-  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
-  gambleHero?: string;
-  shootingGamble?: { melee: string[]; nearby: string[] };
-  dangerous?: boolean;
-  dangerHero?: string;
-  attackTarget?: import("./core-combat.js").CoreAttackTarget & {
-    defenseDifficulty: import("./core-difficulty.js").CoreDifficulty;
-  };
-  encounterReaction?: boolean;
-  combatFeats?: { combo?: boolean; punchReload?: boolean };
-  coverMove?: { actionTurn: number; budget: number; options: import("./core-combat.js").CoreCoverOptions };
-  protection?: boolean;
-  chase?: { turn: import("./core-chase.js").CoreChaseTurn; actionTurn: number; special?: string };
-  treatment?: { name: string };
-  heroHealing?: { name: string; condition: string };
-  repair?: { name: string };
-  supporting?: { name: string };
-}
-
-export interface PendingMatchingResult extends MatchingPoolResult {
-  token: string;
-  accountId: number;
-  displayName: string;
-  turn: "action" | "reaction";
-  pool: number[];
-  moves: MatchingRollMove[];
-  expiresAt: number;
-  gamble: boolean;
-  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
-}
-
-export interface KeptMatchingResult extends MatchingPoolResult {
-  turn: "action" | "reaction";
-  pool: number[];
-  gamble: boolean;
-  automatic: boolean;
-  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
-  remaining?: string[];
-  notes?: string;
 }
 
 export interface FreeRollRules {

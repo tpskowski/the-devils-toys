@@ -47,6 +47,32 @@ async function test(root, d, native) {
         const prefix = "/api/rooms/" + room;
         const invite = (await send(prefix + "/invitations", { username: "Scout" }, 201)).invitation;
         const player = await redeem(invite.token, "example-visitor-password");
+        if (d.creation.instafunnel) {
+          stage = "instafunnel";
+          const funnel = prefix + "/instafunnel";
+          await send(funnel, { level: 3 }, 400);
+          for (const [input, user] of [
+            [{}, gm],
+            [{ level: 1 }, player],
+            [{ level: 2 }, gm]
+          ]) {
+            const level = input.level ?? 1;
+            const enabled = Object.values(d.classes).every(
+              (c) => c.startingGold && (level === 1 || c.startingGold.levelTwoBonus !== undefined)
+            );
+            const result = await send(funnel, input, enabled ? 200 : 400, user);
+            if (!enabled) continue;
+            assert.equal(result.candidates.length, 4);
+            for (const sheet of result.candidates) {
+              assert.equal(sheet.dccBuildLevel, level);
+              assert.equal(sheet.level, 0);
+              assert.equal(sheet.xp, d.xp[0]);
+              assert(Object.hasOwn(d.creation.alignmentDescriptions, sheet.alignment));
+              assert.equal(sheet.hpCurrent, sheet.hpMax);
+              assert(sheet.occupation);
+            }
+          }
+        }
         const pc = (await send(prefix + "/characters", { name: "Test Hero" }, 201)).character;
         const c = prefix + "/characters/" + pc.id;
         const check = c + "/check",

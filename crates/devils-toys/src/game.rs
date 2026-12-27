@@ -235,7 +235,7 @@ impl Game<'_> {
         }
         auth::can_configure(self.db, &self.user, room, self.session())
     }
-    fn feature(&mut self, room: i64, name: &str, default: bool) -> Result<bool> {
+    fn feature(&mut self, room: i64, name: devils_contracts::SystemRuleFeature) -> Result<bool> {
         let Some(system) = self
             .db
             .query_row("SELECT system FROM rooms WHERE id=?", [room], |r| {
@@ -245,29 +245,19 @@ impl Game<'_> {
         else {
             return Ok(false);
         };
-        let Some(rules) = self
+        let rules = self
             .registry
             .systems(&self.r)?
             .iter()
             .find(|s| s.id == system)
-            .map(|s| &s.definition["optionalRules"])
-        else {
-            return Ok(default);
-        };
-        let state = rooms::effective(self.r.db, room, rules)?;
-        let mut found = false;
-        for item in rules
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|item| item["feature"] == name)
-        {
-            found = true;
-            if state[item["id"].as_str().context("Missing rule ID")?] == true {
-                return Ok(true);
-            }
+            .map(|s| s.rules.as_slice())
+            .unwrap_or_default();
+        let mut matching = rules.iter().filter(|rule| rule.feature == name).peekable();
+        if matching.peek().is_none() {
+            return Ok(name.when_undeclared());
         }
-        Ok(!found && default)
+        let state = rooms::effective(self.r.db, room, rules)?;
+        Ok(matching.any(|rule| state[&rule.id] == true))
     }
     fn definition(&mut self, id: &str) -> Result<std::sync::Arc<Value>> {
         self.systems()?

@@ -74,7 +74,7 @@ fn read(g: &Game, role: &str, enabled: bool) -> Result<Output> {
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     let role = g.access_room()?;
     let room = g.room();
-    let enabled = g.feature(room, "tags", false)?;
+    let enabled = g.feature(room, devils_contracts::SystemRuleFeature::Tags)?;
     if g.method() == "GET" {
         return read(g, &role, enabled);
     }

@@ -1,5 +1,6 @@
 use super::*;
 mod sections;
+use devils_contracts::SystemOptionalRule;
 use devils_rules::calendar::Calendar;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 
@@ -67,25 +68,18 @@ pub(super) fn may_configure(g: &Game) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn effective(db: &Connection, id: i64, rules: &Value) -> Result<Value> {
+pub(super) fn effective(db: &Connection, id: i64, rules: &[SystemOptionalRule]) -> Result<Value> {
     let mut result = json!({});
-    let Some(rules) = rules.as_array().filter(|rules| !rules.is_empty()) else {
+    if rules.is_empty() {
         return Ok(result);
-    };
+    }
     let mut stmt =
         db.prepare_cached("SELECT rule_id,enabled FROM room_system_rules WHERE room_id=?")?;
     let settings = stmt
         .query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?
         .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?;
     for rule in rules {
-        let key = rule["id"].as_str().context("Unknown rule")?;
-        result[key] = json!(
-            rule["required"] == true
-                || settings
-                    .get(key)
-                    .copied()
-                    .unwrap_or(rule["default"] == true)
-        );
+        result[&rule.id] = json!(rule.enabled(settings.get(&rule.id).copied()));
     }
     Ok(result)
 }
@@ -131,8 +125,8 @@ fn list(g: &mut Game, configuration: bool) -> Result<Output> {
         let rules = systems
             .iter()
             .find(|s| s.id == record["system"])
-            .map(|s| &s.definition["optionalRules"])
-            .unwrap_or(&Value::Null);
+            .map(|s| s.rules.as_slice())
+            .unwrap_or_default();
         record["rules"] = effective(db, id, rules)?;
     }
     if configuration {
@@ -174,16 +168,11 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
     let system = room["system"].as_str().context("No system")?.to_owned();
     let db = g.r.db;
     let admin = g.user.is_admin;
-    let definition = g
-        .systems()?
-        .iter()
-        .find(|s| s.id == system)
-        .map(|s| s.definition.as_ref());
-    let rules = definition
-        .and_then(|d| d.get("optionalRules"))
-        .cloned()
-        .unwrap_or_else(|| json!([]));
-    room["rules"] = effective(db, id, &rules)?;
+    let registered = g.systems()?.iter().find(|s| s.id == system);
+    let definition = registered.map(|s| s.definition.as_ref());
+    let rules = registered.map(|s| s.rules.as_slice()).unwrap_or_default();
+    room["rules"] = effective(db, id, rules)?;
+    let rules = json!(rules);
     if configuration {
         let def = definition.ok_or_else(|| missing("System not found."))?;
         let mut fields = api::select(
@@ -303,7 +292,6 @@ pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Re
         None
     };
     let config = composition::initial(&def.definition, input)?;
-    let rules = def.definition["optionalRules"].clone();
     let (room, slug) = insert(
         g.r.db,
         name,
@@ -315,7 +303,7 @@ pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Re
     Ok(json!({
         "id":room,"name":name,"slug":slug,"system":system,"systemName":title,"theme":theme,"role":"gm","archived":false,
         "calendarEnabled":false,"mapNotationEnabled":false,"musicEnabled":false,"showOtherRoomCharacters":false,"wikiEnabled":true,
-        "dice3dEnabled":true,"dice3dTheme":"room","rules":effective(g.r.db,room,&rules)?
+        "dice3dEnabled":true,"dice3dTheme":"room","rules":effective(g.r.db,room,&def.rules)?
     }))
 }
 pub(super) fn insert(
@@ -397,13 +385,12 @@ fn patch(g: &mut Game) -> Result<Output> {
         }
     }
     if let Some(changes) = data.get("rules") {
-        let def = &g
+        let def = g
             .registry
             .systems(&g.r)?
             .iter()
             .find(|s| s.id == system)
-            .ok_or_else(|| missing("System not found."))?
-            .definition;
+            .ok_or_else(|| missing("System not found."))?;
         set_rules(&tx, id, def, changes)?;
     }
     for (key, col) in SETTINGS {
@@ -461,24 +448,22 @@ fn patch(g: &mut Game) -> Result<Output> {
     }
     Ok(Output::empty(204))
 }
-fn set_rules(db: &Connection, room: i64, def: &Value, changes: &Value) -> Result<()> {
-    let name = def["name"].as_str().context("Missing system name")?;
+fn set_rules(db: &Connection, room: i64, def: &System, changes: &Value) -> Result<()> {
+    let name = def.definition["name"]
+        .as_str()
+        .context("Missing system name")?;
     for (id, flag) in changes
         .as_object()
         .ok_or_else(|| bad("Expected a set of rules."))?
     {
         let enabled = flag.as_bool().ok_or_else(|| bad("Expected a boolean."))?;
-        let rule = def["optionalRules"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|r| r["id"] == *id)
+        let rule = def
+            .rules
+            .iter()
+            .find(|r| r.id == *id)
             .ok_or_else(|| bad(format!("{name} has no optional rule called {id}.")))?;
-        if rule["required"] == true {
-            return Err(bad(format!(
-                "{} is required by {name}.",
-                rule["label"].as_str().unwrap_or(id)
-            )));
+        if rule.required.unwrap_or(false) {
+            return Err(bad(format!("{} is required by {name}.", rule.label)));
         }
         db.execute("INSERT INTO room_system_rules(room_id,rule_id,enabled) VALUES(?,?,?)
             ON CONFLICT(room_id,rule_id) DO UPDATE SET enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP",params![room,id,enabled])?;

@@ -175,7 +175,7 @@ fn party(g: &Game, world: &World) -> Result<Vec<Hero>> {
     Ok(roster)
 }
 fn heat_status(g: &mut Game) -> Result<Value> {
-    let enabled = g.feature(g.room(), "core-mission-heat", true)?;
+    let enabled = g.feature(g.room(), devils_contracts::SystemRuleFeature::MissionHeat)?;
     Ok(rules::heat::status(
         &group::stored(g.db, g.room())?.0,
         enabled,

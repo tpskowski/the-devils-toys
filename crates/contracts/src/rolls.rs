@@ -103,8 +103,7 @@ pub struct ChatMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meter_check: Option<MeterCheckResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, type = r#"import("./index.js").KeptMatchingResult"#)]
-    pub kept_matching_result: Option<Value>,
+    pub kept_matching_result: Option<KeptMatchingResult>,
     pub created_at: String,
 }
 

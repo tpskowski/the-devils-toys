@@ -137,30 +137,25 @@ pub(super) fn list_pending(g: &Game) -> Result<Output> {
         {
             continue;
         }
-        let mut v = r["result"].clone();
-        merge(
-            &mut v,
-            api::select(
-                r,
-                &[
-                    "token",
-                    "accountId",
-                    "displayName",
-                    "turn",
-                    "pool",
-                    "gamble",
-                    "moves",
-                ],
-            ),
-        );
-        v["expiresAt"] = r["expires"].clone();
-        if waiting(r) {
-            v["moves"] = json!([])
-        }
-        if r["difficulty"].is_string() {
-            v["assessment"] = protected(r, &assess(r, &r["difficulty"]))
-        }
-        rolls.push(v)
+        // List only public pool state and the viewer's permitted actions.
+        rolls.push(devils_contracts::PendingMatchingResult {
+            result: serde::Deserialize::deserialize(&r["result"])?,
+            turn: serde::Deserialize::deserialize(&r["turn"])?,
+            token: text(&r["token"]).to_owned(),
+            account_id: n(&r["accountId"]),
+            display_name: text(&r["displayName"]).to_owned(),
+            pool: serde::Deserialize::deserialize(&r["pool"])?,
+            moves: if waiting(r) {
+                vec![]
+            } else {
+                serde::Deserialize::deserialize(&r["moves"])?
+            },
+            expires_at: n(&r["expires"]),
+            gamble: r["gamble"] == true,
+            assessment: r["difficulty"]
+                .is_string()
+                .then(|| protected(r, &assess(r, &r["difficulty"]))),
+        });
     }
     Ok(Output::ok(json!({"rolls":rolls})))
 }
@@ -189,7 +184,7 @@ pub(super) fn panel(g: &mut Game) -> Result<Output> {
     let character = combat::active(g, &world, g.user.id)?;
     let hero = character.as_ref().and_then(Hero::options);
     let core = group::core(&world.def, &world.state);
-    let mut response = json!({"hero":hero,"corePlanB":core&&g.feature(g.room(),"core-plan-b",true)?,"targets":[],"reactionTargets":[]});
+    let mut response = json!({"hero":hero,"corePlanB":core&&g.feature(g.room(), devils_contracts::SystemRuleFeature::PlanB)?,"targets":[],"reactionTargets":[]});
     if let Some(h) = character.as_ref().filter(|_| hero.is_some()) {
         let ready = core && h.sheet["left-for-dead"] != true;
         if ready {

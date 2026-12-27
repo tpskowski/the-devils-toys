@@ -21,6 +21,7 @@ export const BUILTIN_TABLE_TAGS = [
   "gear",
   "loot"
 ] as const;
+export const SYSTEM_RULE_FEATURES = ["tags", "core-mission-heat", "core-plan-b", "core-combat-rolls"] as const;
 export const ROOM_CONFIG_SECTIONS = [
   "books",
   "module-cleanup",
@@ -68,6 +69,28 @@ export function newRoomCalendar(): RoomCalendar {
     events: []
   };
 }
+export type SystemRuleFeature = "tags" | "core-mission-heat" | "core-plan-b" | "core-combat-rolls";
+export type SystemOptionalRule = {
+  /**
+   * Stable key for this room setting, unique within the system.
+   */
+  id: string;
+  label: string;
+  hint?: string;
+  feature: SystemRuleFeature;
+  /**
+   * A room follows the current default until it records its own setting.
+   */
+  default: boolean;
+  /**
+   * Required rules are always enabled and have no switch.
+   */
+  required?: boolean;
+  /**
+   * Heading used by the reference link in the book.
+   */
+  rulesQuery?: string;
+};
 export type RoomRole = "gm" | "player";
 export type AccountRole = "admin" | "gm" | "player";
 export type Account = { id: number; username: string; isAdmin: boolean; role: AccountRole };
@@ -151,7 +174,7 @@ export type RoomConfigSystem = {
   glyph: string;
   partyLabel: string;
   npcStatblock: import("./index.js").NpcStatblockDefinition;
-  optionalRules: readonly import("./system-rules.js").SystemOptionalRule[];
+  optionalRules: readonly SystemOptionalRule[];
 };
 export type RoomConfigPayload = {
   room: RoomConfigRoom;
@@ -375,6 +398,98 @@ export type TableRollResult = {
   visibility: TableRollVisibility;
 };
 export type MatchingRollMove = "reroll" | "free-reroll" | "all-in";
+export type MatchingTurn = "action" | "reaction";
+export type MatchingSuccess = { face: number; count: number; level: string };
+export type MatchingPoolResult = {
+  successes: Array<MatchingSuccess>;
+  label: string;
+  snakeEyes: number;
+  /**
+   * Continuations carry these two fields into both the pending list and chat.
+   */
+  improved?: boolean;
+  lostFace?: number;
+};
+export type ShootingGamble = { melee: Array<string>; nearby: Array<string> };
+export type CombatFeatHints = { combo?: boolean; punchReload?: boolean };
+export type MatchingSubject = { name: string };
+export type HealingSubject = { name: string; condition: string };
+export type MatchingRollProgress = {
+  pool: Array<number>;
+  moves: Array<MatchingRollMove>;
+  nextToken?: string;
+  expiresAt?: number;
+  gamble: boolean;
+  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
+  gambleHero?: string;
+  shootingGamble?: ShootingGamble;
+  dangerous?: boolean;
+  dangerHero?: string;
+  attackTarget?: import("./core-combat.js").CoreAttackTarget & {
+    defenseDifficulty: import("./core-difficulty.js").CoreDifficulty;
+  };
+  encounterReaction?: boolean;
+  combatFeats?: CombatFeatHints;
+  coverMove?: { actionTurn: number; budget: number; options: import("./core-combat.js").CoreCoverOptions };
+  protection?: boolean;
+  chase?: { turn: import("./core-chase.js").CoreChaseTurn; actionTurn: number; special?: string };
+  treatment?: MatchingSubject;
+  heroHealing?: HealingSubject;
+  repair?: MatchingSubject;
+  supporting?: MatchingSubject;
+  successes: Array<MatchingSuccess>;
+  label: string;
+  snakeEyes: number;
+  /**
+   * Continuations carry these two fields into both the pending list and chat.
+   */
+  improved?: boolean;
+  lostFace?: number;
+};
+export type PendingMatchingResult = {
+  token: string;
+  accountId: number;
+  displayName: string;
+  turn: MatchingTurn;
+  pool: Array<number>;
+  moves: Array<MatchingRollMove>;
+  expiresAt: number;
+  gamble: boolean;
+  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
+  successes: Array<MatchingSuccess>;
+  label: string;
+  snakeEyes: number;
+  /**
+   * Continuations carry these two fields into both the pending list and chat.
+   */
+  improved?: boolean;
+  lostFace?: number;
+};
+export type KeptMatchingResult = {
+  turn: MatchingTurn;
+  pool: Array<number>;
+  gamble: boolean;
+  automatic: boolean;
+  assessment?: import("./core-difficulty.js").CoreDifficultyAssessment;
+  remaining?: Array<string>;
+  notes?: string;
+  successes: Array<MatchingSuccess>;
+  label: string;
+  snakeEyes: number;
+  /**
+   * Continuations carry these two fields into both the pending list and chat.
+   */
+  improved?: boolean;
+  lostFace?: number;
+};
+export type RouletteRescuer = { characterId: number; name: string };
+export type CoreRoulettePending = {
+  checkId: string;
+  characterId: number;
+  messageId?: number;
+  rescuerName?: string;
+  rescuers?: Array<RouletteRescuer>;
+};
 export type ChatKind = "chat" | "roll" | "system";
 export type PrivateRollVisibility = "private" | "invisible";
 export type MeterCheckResult = {
@@ -418,7 +533,7 @@ export type ChatMessage = {
   dccAttack?: import("./dcc-attack.js").DccAttackRecord;
   dccCast?: CastRecord;
   meterCheck?: MeterCheckResult;
-  keptMatchingResult?: import("./index.js").KeptMatchingResult;
+  keptMatchingResult?: KeptMatchingResult;
   createdAt: string;
 };
 export type ScenePing = { id: number; x: number; y: number; username: string; displayName: string };

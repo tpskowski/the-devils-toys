@@ -38,17 +38,12 @@ export async function compare(scenario, exercise) {
     await runSmoke((native ? "Rust" : "Node") + " " + scenario, async (harness) => {
       let db;
       try {
-        const { base, setup, redeem, installSystem, dataDir } = harness;
+        const { request, setup, redeem, installSystem, dataDir } = harness;
         const gm = await setup("Director", "example-keeper-password");
         const system = await installSystem(gm.cookie, root);
         const action = async (method, route, body, status = 200, user = gm) => {
           requests++;
-          const r = await fetch(base + route, { method, headers: user.headers, body: JSON.stringify(body) });
-          const v = await r.json();
-          if (process.env.DEVILS_TEST_VERBOSE === "1" && status !== r.status)
-            console.error("Unexpected", route, r.status, v.error);
-          assert.equal(r.status, status, "HTTP status during " + stage);
-          return v;
+          return request(route, { method, headers: user.headers, body: JSON.stringify(body) }, status);
         };
         const post = (route, ...args) => action("POST", route, ...args);
         const get = (route, user = gm, status = 200) => action("GET", route, undefined, status, user);

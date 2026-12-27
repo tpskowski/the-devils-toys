@@ -108,8 +108,8 @@ impl Page {
             return Err(invalid());
         }
         let core = core(&def, &state);
-        let heat = core && g.feature(g.room(), "core-mission-heat", true)?;
-        let plan = core && g.feature(g.room(), "core-plan-b", true)?;
+        let heat = core && g.feature(g.room(), devils_contracts::SystemRuleFeature::MissionHeat)?;
+        let plan = core && g.feature(g.room(), devils_contracts::SystemRuleFeature::PlanB)?;
         let mut hidden = HashSet::new();
         if core && !heat {
             hidden.insert("heat".to_owned());

@@ -9,35 +9,11 @@
  * setting, and there would be nothing for a room to turn on.
  */
 
-/**
- * What a system's optional rule may switch on. Deliberately short: this is the
- * list of behaviours the application can withhold, not a list of house rules.
- */
-export const SYSTEM_RULE_FEATURES = ["tags", "core-mission-heat", "core-plan-b", "core-combat-rolls"] as const;
-
-export type SystemRuleFeature = (typeof SYSTEM_RULE_FEATURES)[number];
+import type { SystemOptionalRule, SystemRuleFeature } from "./wire.js";
+export { SYSTEM_RULE_FEATURES, type SystemOptionalRule, type SystemRuleFeature } from "./wire.js";
 
 /** Lower-case words joined by single hyphens, like every other id a system writes. */
 export const SYSTEM_RULE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export interface SystemOptionalRule {
-  /** Unique within the system. It is what a room's setting is recorded against. */
-  id: string;
-  label: string;
-  hint?: string;
-  /** The application behaviour this rule turns on. */
-  feature: SystemRuleFeature;
-  /** Where a room starts. A required rule is on whatever this says. */
-  default: boolean;
-  /**
-   * True where the system's own rules need the feature rather than offering it.
-   * The room is told about it and is not offered a switch, because there is
-   * nothing a GM could do about it and a switch that cannot move is a lie.
-   */
-  required?: boolean;
-  /** The heading in the book that explains the rule, for the reference link. */
-  rulesQuery?: string;
-}
 
 /** What a room has recorded against its system's rules: rule id to switch position. */
 export type RoomRuleSettings = Record<string, boolean>;

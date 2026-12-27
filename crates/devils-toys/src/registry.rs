@@ -9,6 +9,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use devils_rules::tables::Table;
 use regex::Regex;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashSet, fs, path::PathBuf, sync::LazyLock, time::SystemTime};
 
@@ -24,6 +25,7 @@ pub struct System {
     pub id: String,
     pub retired: bool,
     pub definition: std::sync::Arc<Value>,
+    pub rules: Vec<devils_contracts::SystemOptionalRule>,
     pub status: Value,
     pub tables: Vec<Table>,
     // The usage report in the original editor counts only the first book.
@@ -230,6 +232,11 @@ impl Registry {
         Ok(System {
             id: id.into(),
             retired,
+            rules: definition
+                .get("optionalRules")
+                .map(Vec::deserialize)
+                .transpose()?
+                .unwrap_or_default(),
             definition: definition.into(),
             status,
             tables,

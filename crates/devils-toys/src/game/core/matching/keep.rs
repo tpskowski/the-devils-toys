@@ -164,7 +164,9 @@ pub(super) fn resolve(
 ) -> Result<Output> {
     let tx = Transaction::new_unchecked(g.r.db, Immediate)?;
     let world = World::new(g)?;
-    if r["attack"].is_object() && !g.feature(g.room(), "core-combat-rolls", true)? {
+    if r["attack"].is_object()
+        && !g.feature(g.room(), devils_contracts::SystemRuleFeature::CombatRolls)?
+    {
         decision::manual(&mut r, &mut b)
     }
     let decision = Decision::new(role, &r, &mut b)?;

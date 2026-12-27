@@ -33,19 +33,14 @@ async function run(root, d, native) {
   };
   await runSmoke(
     (native ? "Rust" : "Node") + " casting",
-    async ({ base, dataDir, setup, installSystem, redeem, connect, waitFor }) => {
+    async ({ request, dataDir, setup, installSystem, redeem, connect, waitFor }) => {
       let db;
       try {
         const gm = await setup("Keeper", "example-host-password");
         const system = await installSystem(gm.cookie, root);
         const send = async (route, body, status = 200, user = gm) => {
           requests++;
-          const r = await fetch(base + route, { method: "POST", headers: user.headers, body: JSON.stringify(body) });
-          const v = await r.json();
-          if (status !== r.status && process.env.DEVILS_TEST_VERBOSE === "1")
-            console.error("Unexpected", r.status, v.error);
-          assert.equal(r.status, status);
-          return v;
+          return request(route, { method: "POST", headers: user.headers, body: JSON.stringify(body) }, status);
         };
         const room = (await send("/api/rooms", { system, name: "Casting" }, 201)).room.id;
         const prefix = "/api/rooms/" + room;
