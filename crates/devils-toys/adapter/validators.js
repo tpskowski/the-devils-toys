@@ -1,4 +1,4 @@
-// Shared declarative validation for systems and for stale theme revisions.
+// Shared parsers, CSS compilation, preview and JS-specific regular expressions.
 // This compartment has no host bindings for SQL, paths, networking or events.
 import { compileThemeDesign, themeCompilerRevision } from "../../../server/src/theme-bundle.js";
 
@@ -14,21 +14,7 @@ globalThis.URL = class {
 globalThis.recompileDesign = ({ source, hash, notices }) => JSON.stringify(compileThemeDesign(source, hash, notices));
 globalThis.compilerRevision = () => JSON.stringify(themeCompilerRevision);
 
-// Use the same reference checks as the editor.
-import { refuseUninstallableBundle, refuseUninstallableCreation } from "../../../server/src/system-install.js";
-import { parseSetJson } from "../../../server/src/table-json.js";
 import { classifyItem } from "@devils-toys/shared";
-globalThis.checkReferences = (content) => {
-  refuseUninstallableBundle(content);
-  refuseUninstallableCreation(content);
-  for (const source of content.system.sourceDocuments) {
-    if (!source.tablesFile) continue;
-    const table = content.tables[source.tablesFile];
-    if (table === undefined) throw Error("The bundle is missing a declared table file.");
-    parseSetJson(table, source.tablesFile);
-  }
-  return "true";
-};
 globalThis.classify = (inputs) => JSON.stringify(inputs.map(classifyItem));
 
 import { themeSample } from "@devils-toys/shared";

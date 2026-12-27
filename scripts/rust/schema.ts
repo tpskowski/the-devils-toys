@@ -30,6 +30,7 @@ import {
 // of the build, even if a developer sets DEVILS_TOYS_DATA_DIR.
 export const resources = {
   CATALOG: compileDefinitions(),
+  BUILTIN_SYSTEM_IDS: Object.keys(builtinSystems),
   CONTRACTS: compileContracts(),
   ROOM_MESSAGES: [
     [eggs.CALENDAR_STRICT_TIME_EGG_ID, eggs.CALENDAR_STRICT_TIME_EGG_MESSAGE],

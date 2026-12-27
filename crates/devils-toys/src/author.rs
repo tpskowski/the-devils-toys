@@ -4,6 +4,7 @@
 mod catalog;
 pub(crate) mod content;
 pub(crate) mod metadata;
+pub(crate) mod references;
 mod rename;
 use crate::{api, files::Paths, store::DB};
 use anyhow::{Context, Result, ensure};
@@ -176,13 +177,13 @@ impl Systems {
                 Ok(())
             }
             Self::Validate { input } => {
-                let mut data = Content::read(&input)?;
+                let data = Content::read(&input)?;
                 data.validate()?;
                 data.report()
             }
             Self::Bundle { repo, out } => {
                 ensure!(repo.is_dir(), "Expected a repository directory");
-                let mut data = Content::read(&repo)?;
+                let data = Content::read(&repo)?;
                 data.validate()?;
                 let output = out.unwrap_or(repo.join(format!("{}.devilsystem.zip", data.id()?)));
                 ensure!(

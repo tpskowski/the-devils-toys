@@ -33,14 +33,14 @@ pub fn cell<'a>(table: &'a Table, total: i64, wanted: Option<&str>) -> Result<Op
 fn public_table(t: &Table) -> Value {
     json!({"name":t.name,"dice":t.dice,"columns":t.columns})
 }
-struct Heading<'a> {
-    title: &'a str,
+pub struct Heading<'a> {
+    pub title: &'a str,
     depth: usize,
     start: usize,
 }
-fn headings(md: &str) -> Vec<Heading<'_>> {
+pub fn headings(md: &str) -> Vec<Heading<'_>> {
     static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(#{1,6})[ \t]+(.+?)[ \t]*$").unwrap());
+        LazyLock::new(|| Regex::new(r"^(#{1,6})[ \t]+([^\r\n\x{2028}\x{2029}]+?)[ \t]*$").unwrap());
     md.split('\n')
         .enumerate()
         .filter_map(|(start, s)| {
@@ -61,7 +61,27 @@ fn inside<'a>(values: &'a [Heading<'a>], i: usize) -> &'a [Heading<'a>] {
         .position(|h| h.depth <= depth)
         .unwrap_or(next.len())]
 }
-fn owner<'a>(table: &'a Table, section: &str) -> Option<&'a str> {
+/// Parent sections can skip heading levels. Use the shallowest level
+/// beneath this parent in both the installer and the live packet builder.
+pub fn packet_sections<'a>(
+    headings: &'a [Heading<'a>],
+    section: &str,
+) -> Vec<(&'a Heading<'a>, &'a [Heading<'a>])> {
+    let wanted = folded(section);
+    let Some(i) = headings.iter().position(|h| folded(h.title) == wanted) else {
+        return vec![];
+    };
+    let all = inside(headings, i);
+    let Some(depth) = all.iter().map(|h| h.depth).min() else {
+        return vec![];
+    };
+    all.iter()
+        .enumerate()
+        .filter(|(_, h)| h.depth == depth)
+        .map(|(j, h)| (h, inside(all, j)))
+        .collect()
+}
+pub fn owner<'a>(table: &'a Table, section: &str) -> Option<&'a str> {
     let mut path = table.section.split('·').map(str::trim);
     path.find(|v| folded(v) == folded(section))?;
     path.next()
@@ -88,18 +108,7 @@ pub fn options(md: &str, tables: &[&Table], step: &Value) -> Vec<Value> {
     let main = text(&step["under"]);
     let mut out = vec![];
     for section in std::iter::once(main).chain(strings(&step["additionalSections"])) {
-        let Some(i) = headings
-            .iter()
-            .position(|h| folded(h.title) == folded(section))
-        else {
-            continue;
-        };
-        let all = inside(&headings, i);
-        let Some(depth) = all.iter().map(|v| v.depth).min() else {
-            continue;
-        };
-        for (j, h) in all.iter().enumerate().filter(|(_, h)| h.depth == depth) {
-            let nested = inside(all, j);
+        for (h, nested) in packet_sections(&headings, section) {
             let find = |k: &str| {
                 step[k]
                     .as_str()

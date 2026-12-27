@@ -15,6 +15,7 @@ markTestDatabaseIsolated();
 // for it: that would make them slower, flakier, and dependent on what someone
 // else published. Anything testing the catalogue supplies its own.
 process.env.DEVILS_TOYS_SYSTEM_CATALOG_URL = "";
+if (process.env.DEVILS_TEST_AUTHOR_BIN) await import("./test-native-author.js");
 
 afterAll(() => {
   removeDataDir(dataDir);

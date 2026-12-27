@@ -46,7 +46,7 @@ pub struct Installation {
     previous_source: Option<Value>,
 }
 impl Installation {
-    fn prepare(mut content: Content, previous_source: Option<Value>) -> Result<Prepared> {
+    fn prepare(content: Content, previous_source: Option<Value>) -> Result<Prepared> {
         content.validate()?;
         let id = content.id()?;
         ensure!(valid_id(id), "Unusable system id.");

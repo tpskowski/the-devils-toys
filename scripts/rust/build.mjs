@@ -6,7 +6,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import fs from "node:fs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const outdir = path.resolve(process.argv[2]);
-const adapter = path.join(root, "crates/devils-toys/adapter");
 const outputs = {
   validators: "crates/devils-toys/adapter/validators.js",
   physics: "crates/devils-toys/adapter/physics.js"
@@ -46,8 +45,6 @@ const result = await build({
             request.startsWith("./") &&
             request.endsWith(".js")
           ) {
-            if (request === "./dice.js" && path.basename(importer) === "system-install.ts")
-              return { path: path.join(adapter, "dice.js"), sideEffects: false };
             return { path: path.resolve(path.dirname(importer), request.slice(0, -3) + ".ts"), sideEffects: false };
           }
         });

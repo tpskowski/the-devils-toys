@@ -117,7 +117,9 @@ fn main() -> Result<()> {
             let mut out = std::io::stdout().lock();
             for line in std::io::stdin().lock().lines() {
                 let (op, args): (String, serde_json::Value) = serde_json::from_str(&line?)?;
-                let response = if let Some(contract) = op.strip_prefix("input.") {
+                let response = if op == "input.references" {
+                    author::references::probe(args)
+                } else if let Some(contract) = op.strip_prefix("input.") {
                     contract::parse(contract, &args[0], args[1].as_u64())
                         .map_err(anyhow::Error::msg)
                 } else {

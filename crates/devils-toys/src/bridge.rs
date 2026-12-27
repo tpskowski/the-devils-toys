@@ -24,10 +24,6 @@ fn context() -> Result<Context> {
 pub fn validators() -> Result<Context> {
     let ctx = context()?;
     ctx.with(|js| -> Result<()> {
-        // Only the creation checker needs to check its declared dice.
-        js.globals().set("validateDice",Function::new(js.clone(),|input:String|{
-            devils_rules::dice::parse(&input).and_then(|dice|dice.roll(|_|Ok(1))).err().map(|e|e.to_string())
-        })?)?;
         js.globals().set("utf8Length",Function::new(js.clone(),|value:String|value.len() as u32)?)?;
         js.globals().set(
             "resolveUrl",

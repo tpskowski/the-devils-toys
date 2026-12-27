@@ -5,12 +5,12 @@ use super::{
     metadata::{self, Release},
     pretty, text, write,
 };
-use crate::registry::{Registry, stored_tables};
+use crate::registry::Registry;
 use anyhow::{Context, Result, ensure};
 use devils_archives::{CheckedZip, Limits, checked_name};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
@@ -336,25 +336,8 @@ impl Content {
     pub fn check(&mut self, operation: &str, data: &Value) -> Result<Value> {
         self.checker.validate(operation, data)
     }
-    fn document(&self) -> Value {
-        json!({"system":self.system,"items":self.items,"traits":self.traits,"rules":self.rules,"tables":self.tables})
-    }
-    pub fn validate(&mut self) -> Result<()> {
-        for source in self.system["sourceDocuments"]
-            .as_array()
-            .context("Missing documents")?
-        {
-            if let Some(file) = source["tablesFile"].as_str() {
-                stored_tables(
-                    self.tables
-                        .get(file)
-                        .context("Missing table file")?
-                        .as_bytes(),
-                )?;
-            }
-        }
-        self.check("checkReferences", &self.document())?;
-        Ok(())
+    pub fn validate(&self) -> Result<()> {
+        super::references::check(&self.system, &self.rules, &self.tables)
     }
     pub fn report(&self) -> Result<()> {
         let sheet = &self.system["characterSheet"];
