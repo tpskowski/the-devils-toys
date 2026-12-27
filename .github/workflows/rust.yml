@@ -96,6 +96,7 @@ jobs:
           export DEVILS_TEST_TABLES_BIN="$DEVILS_TEST_GAME_BIN"
           npm run test:e2e -- --timeout=90000
           node scripts/rust/editor-browser.mjs "$DEVILS_TEST_GAME_BIN"
+          node scripts/rust/browser-restart.mjs "$DEVILS_TEST_GAME_BIN"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
