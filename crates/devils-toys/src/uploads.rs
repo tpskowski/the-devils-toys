@@ -180,6 +180,52 @@ pub fn edit<T>(r: &Request, f: impl FnOnce(&mut Batch) -> Result<T>) -> Result<T
     result
 }
 
+/// Validate incrementally. A UTF-8 scalar may be split across two reads.
+pub fn markdown(source: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = fs::File::open(source) else {
+        return false;
+    };
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut pending = 0;
+    loop {
+        let Ok(n) = f.read(&mut buf[pending..]) else {
+            return false;
+        };
+        if n == 0 {
+            return pending == 0;
+        }
+        let end = pending + n;
+        if buf[..end].contains(&0) {
+            return false;
+        }
+        pending = match std::str::from_utf8(&buf[..end]) {
+            Ok(_) => 0,
+            Err(e) if e.error_len().is_none() => {
+                buf.copy_within(e.valid_up_to()..end, 0);
+                end - e.valid_up_to()
+            }
+            _ => return false,
+        };
+    }
+}
+pub fn signature(path: &Path, mime: &str) -> bool {
+    use std::io::Read;
+    let mut bytes = [0u8; 12];
+    if fs::File::open(path)
+        .and_then(|mut file| file.read(&mut bytes))
+        .is_err()
+    {
+        return false;
+    }
+    match mime {
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.starts_with(&[255, 216, 255]),
+        "image/webp" => bytes.starts_with(b"RIFF") && &bytes[8..] == b"WEBP",
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

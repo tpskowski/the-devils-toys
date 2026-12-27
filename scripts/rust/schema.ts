@@ -8,7 +8,14 @@ import {
 } from "../../server/src/repository-table-import-script.js";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { manifestSchema, listingSchema, themeApi } from "../../server/src/theme-manifest.js";
-import { SAMPLE_CSV, THEME_IDS, themeColors, BUILTIN_TABLE_TAGS, defaultTagLabel } from "@devils-toys/shared";
+import {
+  MAP_NOTATION_COLORS,
+  SAMPLE_CSV,
+  THEME_IDS,
+  themeColors,
+  BUILTIN_TABLE_TAGS,
+  defaultTagLabel
+} from "@devils-toys/shared";
 
 // Only immutable schema inputs are exported. Keep the DB-opening module out
 // of the build, even if a developer sets DEVILS_TOYS_DATA_DIR.
@@ -24,6 +31,7 @@ export const resources = {
       2
     ) + "\n",
   LISTING_SCHEMA: JSON.stringify(zodToJsonSchema(listingSchema, { $refStrategy: "none" }), null, 2) + "\n",
+  MAP_NOTATION_COLORS,
   THEME_COLORS: themeColors,
   THEME_API: themeApi,
   REPOSITORY_TABLE_IMPORT_SCRIPT,

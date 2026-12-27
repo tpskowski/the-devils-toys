@@ -78,6 +78,16 @@ pub async fn receive(
                 temp.file_name().ok_or("UPLOAD_FAILED")?.to_string_lossy()
             );
             data["upload"] = json!({"fieldname":key,"originalname":filename,"mimetype":mime,"size":size,"path":path,"encoding":"7bit"});
+            if data["resource"] == "/api/rooms/:roomId/media"
+                && filename.to_ascii_lowercase().ends_with(".md")
+            {
+                let path = temp.to_path_buf();
+                data["validMarkdown"] = json!(
+                    tokio::task::spawn_blocking(move || crate::uploads::markdown(&path))
+                        .await
+                        .map_err(|_| "UPLOAD_FAILED")?
+                );
+            }
             guard = Some(temp);
         } else {
             fields += 1;

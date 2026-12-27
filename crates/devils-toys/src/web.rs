@@ -43,6 +43,7 @@ struct Server {
     streams: Arc<Semaphore>,
     systems: Arc<crate::systems::Service>,
     themes: Arc<crate::theme::Service>,
+    thumbnails: Arc<crate::thumbnails::Service>,
     tables: Arc<Mutex<Option<(Instant, bool)>>>,
 }
 pub async fn run(config: Config) -> Result<()> {
@@ -56,6 +57,7 @@ pub async fn run(config: Config) -> Result<()> {
         streams: Arc::new(Semaphore::new(8)),
         systems: Arc::default(),
         themes: Arc::default(),
+        thumbnails: Arc::default(),
         tables: Arc::default(),
     };
     let mut router = Router::new();
@@ -404,7 +406,21 @@ impl Server {
                 .request(&self.config, &self.app, data, file)
                 .await?
         } else {
-            self.app.request(data, file).await?
+            if route.path.ends_with("/media/:mediaId/thumbnail") {
+                let mut output = self.app.request(data.clone(), None).await?;
+                if let Some(job) = output.thumbnail.take() {
+                    let generated = self.thumbnails.ensure(&self.config.paths, job).await;
+                    // Permissions and the version can change during the render.
+                    output = self.app.request(data, None).await?;
+                    if output.thumbnail.is_some() {
+                        generated?;
+                        return Ok(error(404, "Thumbnail not found."));
+                    }
+                }
+                output
+            } else {
+                self.app.request(data, file).await?
+            }
         };
         if let Some(snapshot) = output.snapshot.take() {
             let cfg = self.config.clone();

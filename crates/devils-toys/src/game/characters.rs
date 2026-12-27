@@ -27,3 +27,27 @@ pub(super) fn visible(g: &Game, room: i64, id: i64, role: &str, edit: bool) -> R
     }
     Ok(g.invoke("admittedIds", &json!({"room":room,"ids":[id]}))?[0] == id)
 }
+
+pub(super) fn row(g: &Game, id: i64) -> Result<Value> {
+    api::rows(g.db,"SELECT c.*,a.username AS owner_username FROM characters c LEFT JOIN accounts a ON a.id=c.owner_account_id WHERE c.id=?",[id])?.pop().ok_or_else(||missing("Character not found."))
+}
+pub(super) fn public(g: &Game, row: &Value) -> Result<Value> {
+    g.invoke("describeCharacter", &json!({"room":g.room(),"row":row}))
+}
+pub(super) fn changed(g: &Game, row: &Value) -> Result<()> {
+    let mut q=g.db.prepare_cached("SELECT room_id FROM memberships m JOIN rooms r ON r.id=m.room_id WHERE account_id=? AND r.system=? UNION SELECT ?3 WHERE ?3 IS NOT NULL")?;
+    let targets = q.query_map(
+        params![
+            row["owner_account_id"].as_i64(),
+            row["system"].as_str(),
+            row["pool_room_id"].as_i64()
+        ],
+        |r| r.get(0),
+    )?;
+    for id in targets {
+        let room = id?;
+        g.send("room", room, json!({"type":"characters-updated"}));
+        roster::refresh(g, room, false)?;
+    }
+    Ok(())
+}

@@ -93,3 +93,8 @@ globalThis.initialCharacter = ({ system, roomId, ruleContext }) => {
     return JSON.stringify({ error: error.issues?.[0]?.message ?? error.message });
   }
 };
+
+import { systemForRoom } from "../../../server/src/system-composition.js";
+import { publicCharacter } from "../../../server/src/characters.js";
+globalThis.composedGroup = (room) => JSON.stringify(systemForRoom(room).groupPage ?? null);
+globalThis.describeCharacter = ({ row, room }) => JSON.stringify(publicCharacter(row, room));

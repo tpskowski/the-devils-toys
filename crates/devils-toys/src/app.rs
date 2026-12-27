@@ -38,6 +38,8 @@ pub struct Output {
     pub bytes: Option<String>,
     #[serde(skip)]
     pub raw: Option<Vec<u8>>,
+    #[serde(skip)]
+    pub thumbnail: Option<crate::thumbnails::Job>,
     pub file: Option<String>,
     pub export: Option<Export>,
     #[serde(skip)]

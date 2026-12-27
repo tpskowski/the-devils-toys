@@ -4,9 +4,13 @@
 mod audio;
 mod calendar;
 mod characters;
+mod group;
 mod guide;
 mod management;
+mod maps;
+mod media;
 mod playlists;
+mod portraits;
 mod preview;
 mod rooms;
 mod roster;
@@ -32,6 +36,8 @@ pub fn supports(data: &Value) -> bool {
         path,
         "/api/management/themes"
             | "/api/management/themes/:id"
+            | "/api/rooms/:roomId/characters/:characterId/portrait"
+            | "/api/rooms/:roomId/group/:kind/:rowId/image"
             | "/api/rooms/:roomId/playlists"
             | "/api/rooms/:roomId/playlists/:playlistId"
             | "/api/rooms/:roomId/audio"
@@ -49,6 +55,7 @@ pub fn supports(data: &Value) -> bool {
             path,
             "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
         )
+        || media::supports(path)
         || management::supports(path)
         || rooms::supports(method, path)
 }
@@ -124,6 +131,9 @@ impl Game<'_> {
             | "/api/rooms/:roomId/audio/playback"
             | "/api/rooms/:roomId/audio/:mediaId" => audio::handle(self),
             "/api/rooms/:roomId/audio/:mediaId/tags" => playlists::tags(self),
+            "/api/rooms/:roomId/characters/:characterId/portrait"
+            | "/api/rooms/:roomId/group/:kind/:rowId/image" => portraits::handle(self),
+            path if media::supports(path) => media::handle(self),
             path if management::supports(path) => management::handle(self),
             _ => rooms::handle(self),
         }
