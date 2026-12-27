@@ -32,12 +32,72 @@ carries that a system does not use — README, licence, workflows, notes.
 
 **From a file.** A `.devilsystem.zip` exported from this or another server, or
 built locally from a system repository with `npm run systems:bundle -- <repo>`.
-This is useful while developing a system because it needs neither a push nor a
-running server.
+Building the file locally needs neither a push nor a running server.
 
 Installing is atomic. Open requests start using the new definition immediately
 and no restart is needed; a bundle that fails any check leaves the previous
 content and the previous registry entry exactly as they were.
+
+## Headless installs and updates
+
+Use [The Devil's CLI](https://github.com/tpskowski/the-devils-cli/releases) v0.2.0 or later
+with a running TDT game server that supports CLI system installs. Keep the server
+running throughout. It validates the system, checks existing rooms and characters,
+and updates the files and registry together. No restart or direct volume access is needed.
+
+Provision a personal key for a server admin using [CLI keys](accounts.md#personal-cli-keys).
+For automation, have a secret manager supply `TDT_KEY` and set `TDT_HOST` to the full
+game URL of the deployment. A conflicting `--host` is refused. On a workstation
+you can also use a saved login. Check the host and account before changing a server.
+
+For a native server on this computer using the default port, run
+
+```sh
+export TDT_HOST=http://127.0.0.1:4000
+tdt status
+tdt auth status
+tdt admin system list
+tdt admin system install ./example.devilsystem.zip --json
+```
+
+For a container, run the CLI on the host using the game's published port.
+For example, if container port 4000 is mapped to host port 8400, run
+
+```sh
+export TDT_HOST=http://127.0.0.1:8400
+tdt status
+tdt auth status
+tdt admin system catalog
+tdt admin system install --catalog example --json
+```
+
+For a remote deployment or a separate automation container, use the game's
+reachable HTTPS address. Loopback inside a container points to that container.
+The ZIP path belongs to the CLI machine. For a repository or catalogue entry,
+the game server downloads the files using its configured allowlist.
+
+```sh
+tdt admin system install --repo owner/repository --ref main
+tdt admin system updates
+tdt admin system update example --json
+```
+
+Replace the example ID and source with yours. Install can replace an existing
+ID immediately. Update follows the saved repository and ref. A `newer` release
+is applied. The states `current`, `pinned`, `unsourced`, `unknown` and `differs`
+leave the system unchanged. Use another ZIP for a file install, or choose a
+new ref for a pinned commit. For `differs`, only use
+`tdt admin system update example --reinstall` after reviewing a possible downgrade.
+
+Both commands run without prompts. With `--json`, success on stdout reports
+`system.id` and `system.version` after a write or `update.state` for an unchanged
+system. Errors use stderr and a nonzero exit code. A breaking replacement
+stops before writing with exit 5 and code `breaking_system_change`. Read
+`change.notes` and check the versions. Retry the same command with
+`--acknowledge-breaking FINGERPRINT`, using the reviewed `change.fingerprint`.
+If the release changes, review it again. Never automatically approve the
+latest fingerprint in a script. After a network failure, check the installed
+version before retrying.
 
 ## What a system may contain
 

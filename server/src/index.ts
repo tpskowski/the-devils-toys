@@ -220,7 +220,7 @@ import {
 loadInstalledSystems();
 
 const app = express();
-app.locals.cli = { version: 1, auth: ["key"] };
+app.locals.cli = { version: 1, auth: ["key"], systemInstall: true };
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
