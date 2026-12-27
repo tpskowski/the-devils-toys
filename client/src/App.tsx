@@ -85,7 +85,7 @@ import type {
   SystemOptionalRule,
   ThemeId
 } from "@devils-toys/shared";
-import { api, ApiError, isMaintenanceError } from "./api";
+import { api, ApiError, isMaintenanceError, isRoomAccessError } from "./api";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
 import { roomPath, roomSlugFromPath } from "./room-path";
 import { OpeningQuote } from "./OpeningQuote";
@@ -863,6 +863,8 @@ function Lobby({
   );
 }
 
+type ChatUpdate = (current: ChatMessage[]) => ChatMessage[];
+
 function TableRoom({
   room,
   systemDefinition,
@@ -910,6 +912,8 @@ function TableRoom({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const clearedPrivateThrough = useRef(0);
   const historyRequest = useRef(0);
+  const pendingHistory = useRef(new globalThis.Map<number, ChatUpdate[]>());
+  const [roomReadError, setRoomReadError] = useState("");
   const liveMeterChecks = useRef(new Set<number>());
   const playedMeterChecks = useRef(new Set<number>());
   useEffect(() => {
@@ -1079,11 +1083,18 @@ function TableRoom({
     setMessages((current) => current.filter(retainedMessage));
   }
 
+  // An HTTP snapshot may predate any live change received while it was in
+  // flight. Apply the same pure updates in order to both views of the chat.
+  function updateChat(update: ChatUpdate) {
+    for (const changes of pendingHistory.current.values()) changes.push(update);
+    setMessages(update);
+  }
+
   /** A roll arrives both in its response and over the socket; take it once. */
   function noteMessage(message: ChatMessage) {
     if (message.roomId !== room.id || !retainedMessage(message)) return;
     if (message.meterCheck) liveMeterChecks.current.add(message.id);
-    setMessages((current) => {
+    updateChat((current) => {
       if (current.some((entry) => entry.id === message.id && Boolean(entry.private) === Boolean(message.private)))
         return [...current];
       const burn = message.dccSkill;
@@ -1298,19 +1309,34 @@ function TableRoom({
 
   async function load() {
     const request = ++historyRequest.current;
+    const changes: ChatUpdate[] = [];
+    const pending = pendingHistory.current;
+    pending.set(request, changes);
     try {
       const [nextDetail, nextMessages] = await Promise.all([
         api<RoomDetail>(`/api/rooms/${room.id}`),
         api<{ messages: ChatMessage[] }>(`/api/rooms/${room.id}/messages`)
       ]);
-      if (request !== historyRequest.current) return;
+      // Only a successful newer read supersedes this one. In particular,
+      // the first join refresh can fail while the initial read is still good.
+      if (!pending.has(request)) return;
+      for (const id of pending.keys()) if (id < request) pending.delete(id);
       if (nextDetail.room.role !== room.role) return onAccessChange();
+      if (request === historyRequest.current) setRoomReadError("");
       setDetail(nextDetail);
       if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
-      setMessages(nextMessages.messages.filter(retainedMessage));
+      const history = changes.reduce((current, update) => update(current), nextMessages.messages);
+      setMessages(history.filter(retainedMessage));
     } catch (cause) {
-      // The first blocked read can arrive before the socket's pause notice.
-      if (!isMaintenanceError(cause)) throw cause;
+      if (request !== historyRequest.current || isMaintenanceError(cause)) return;
+      if (isRoomAccessError(cause)) {
+        pending.clear();
+        if (previewSelection()) return setPreviewFailure(cause.message);
+        return onAccessChange();
+      }
+      setRoomReadError(cause instanceof Error ? cause.message : "Room unavailable.");
+    } finally {
+      pending.delete(request);
     }
   }
 
@@ -1425,7 +1451,7 @@ function TableRoom({
         if (data.type === "messages-cleared") {
           liveMeterChecks.current.clear();
           playedMeterChecks.current.clear();
-          setMessages((current) => current.filter((message) => message.private));
+          updateChat((current) => current.filter((message) => message.private));
         }
         if (data.type === "presence") {
           setPresence(data.members);
@@ -1540,7 +1566,18 @@ function TableRoom({
         </a>
       </div>
     );
-  if (!detail || detail.room.id !== room.id) return <div className="table-loading">Opening {room.name}…</div>;
+  const readError = roomReadError && (
+    <section className={detail ? "room-refresh-error" : "table-loading"} role="alert">
+      <span>
+        Couldn’t refresh {room.name}. {roomReadError}
+      </span>
+      <button type="button" className="secondary-button" onClick={() => void load()}>
+        Retry
+      </button>
+    </section>
+  );
+  if (!detail || detail.room.id !== room.id)
+    return readError || <div className="table-loading">Opening {room.name}…</div>;
   const showHeroPrompt =
     canPromptForHero &&
     detail.room.role === "player" &&
@@ -1575,6 +1612,7 @@ function TableRoom({
     detail.room.dice3dTheme && detail.room.dice3dTheme !== "room" ? detail.room.dice3dTheme : detail.room.theme;
   const table = (
     <section className={`table-shell${hasAudioDock ? " has-audio-dock" : ""}`}>
+      {readError}
       <DiceOverlay
         roomId={room.id}
         enabled={Boolean(detail.room.dice3dEnabled && dicePreferences?.enabled && !preview)}

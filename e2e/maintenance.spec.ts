@@ -92,12 +92,28 @@ test("both applications cover open editors and restore drafts after maintenance"
         await expect(guest.getByText("Maintenance active")).toBeVisible();
         await expect(guest.getByRole("button", { name: "New set" })).toBeVisible();
 
+        // The server may still be warming up after the pause. A temporary
+        // failure listing rooms must not remove the open room's editor.
+        await config.route(
+          "**/api/room-config/rooms",
+          (route) =>
+            route.fulfill({
+              status: 503,
+              json: { error: "Room list unavailable" }
+            }),
+          { times: 1 }
+        );
         const roomList = toy.waitForResponse((response) => response.url() === base + "/api/rooms" && response.ok());
         await page.getByRole("button", { name: "End maintenance" }).click();
         await expect(page.getByText("Maintenance active")).toHaveCount(0);
         for (const tab of [toy, config, editor]) await expect(notice(tab)).toHaveCount(0, { timeout: 12000 });
         await roomList;
         await expect(config.getByRole("button", { name: /Wiki.*Switched off/ })).toBeVisible();
+        const alert = config.getByRole("alert");
+        await expect(alert).toContainText("Room list unavailable");
+        await expect(notes).toHaveValue("Unpublished NPC notes");
+        await alert.getByRole("button", { name: "Retry" }).click();
+        await expect(alert).toHaveCount(0);
         await expect(notes).toHaveValue("Unpublished NPC notes");
         const npcs = await gm.request.get(base + "/api/rooms/" + room.id + "/npcs");
         expect((await npcs.json()).custom[0].notes).toBe("");

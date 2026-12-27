@@ -28,6 +28,11 @@ export function isMaintenanceError(error: unknown) {
   );
 }
 
+/** A room read can fail temporarily without ending access to the open editor. */
+export function isRoomAccessError(error: unknown): error is ApiError {
+  return error instanceof ApiError && [401, 403, 404, 410].includes(error.status);
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const hasJsonBody = init?.body && !(init.body instanceof FormData);
   const response = await fetch(previewApiPath(path), {

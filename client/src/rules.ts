@@ -9,6 +9,30 @@ const rulesParser = unified().use(remarkParse).use(remarkGfm);
 const comment = /<!--[\s\S]*?-->/g;
 let lastReference: { source: string; visible: string } | undefined;
 
+function ruleCodeRanges(source: string, from = 0) {
+  const code: { start: number; end: number }[] = [];
+  function visit(node: Nodes | PhrasingContent, offset: number) {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (node.type === "code" || node.type === "inlineCode") {
+      if (start !== undefined && end !== undefined) code.push({ start: start + offset, end: end + offset });
+    } else if (offset === from && node.type === "html" && node.value.startsWith("<!--")) {
+      // A block comment owns the rest of its closing line. Parse trailing
+      // examples with a one-character prefix to force inline Markdown.
+      if (start === undefined || end === undefined) return;
+      const close = source.indexOf("-->", offset + start + 4);
+      if (close < 0) return;
+      const tailStart = close + 3;
+      const tail = source.slice(tailStart, offset + end);
+      if (tail.includes("`") && tail.includes("<!--")) visit(rulesParser.parse("." + tail), tailStart - 1);
+    } else if ("children" in node) {
+      for (const child of node.children) visit(child, offset);
+    }
+  }
+  visit(rulesParser.parse(source.slice(from)), from);
+  return code;
+}
+
 function stripRuleComments(source: string): string {
   if (!source.includes("<!--")) return source;
   if (lastReference?.source === source) return lastReference.visible;
@@ -16,38 +40,38 @@ function stripRuleComments(source: string): string {
   // are no possible code delimiters, indents or escapes, skip a second parse.
   if (!/[`\\\t]|~~~| {4}/.test(source)) return source.replace(comment, "");
 
-  // Edit only parsed HTML ranges in the original source. Reserializing the
-  // document would also rewrite fences, table cells and heading positions.
+  // Comment boundaries can cross paragraphs, headings or table cells. Find
+  // them in the complete source, skipping code and escaped opening markers.
+  let code = ruleCodeRanges(source);
   let visible = "";
   let cursor = 0;
-  const adjacentComment = /[ \t]*<!--[\s\S]*?-->/y;
-  function visit(node: Nodes | PhrasingContent) {
-    if (node.type === "html" && node.value.includes("<!--")) {
-      const start = node.position?.start.offset;
-      const end = node.position?.end.offset;
-      if (start === undefined || end === undefined || start < cursor) return;
-      visible += source.slice(cursor, start);
-      // CommonMark ends a block at the first closing line, even if the
-      // next comment starts there and continues beyond this HTML node.
-      let after = start;
-      while (after < end) {
-        adjacentComment.lastIndex = after;
-        if (!adjacentComment.test(source)) break;
-        after = adjacentComment.lastIndex;
-      }
-      if (after > start) {
-        // Trailing examples on the same line still need Markdown parsing.
-        if (after < end) visible += stripRuleComments(source.slice(after, end));
-        cursor = Math.max(after, end);
-      } else {
-        visible += source.slice(start, end).replace(comment, "");
-        cursor = end;
-      }
-    } else if ("children" in node) {
-      for (const child of node.children) visit(child);
+  let range = 0;
+  let start = source.indexOf("<!--");
+  while (start !== -1) {
+    while (range < code.length && code[range].end <= start) range++;
+    if (range < code.length && code[range].start <= start) {
+      start = source.indexOf("<!--", code[range].end);
+      continue;
     }
+    let prefix = start;
+    while (prefix > 0 && source[prefix - 1] === "\\") prefix--;
+    if ((start - prefix) % 2) {
+      start = source.indexOf("<!--", start + 4);
+      continue;
+    }
+    const end = source.indexOf("-->", start + 4);
+    if (end < 0) break;
+    visible += source.slice(cursor, start);
+    cursor = end + 3;
+    // If a fence opened inside this comment, it cannot protect anything
+    // beyond the comment. Resume parsing with that opener out of scope.
+    while (range < code.length && code[range].end <= cursor) range++;
+    if (range < code.length && code[range].start < cursor) {
+      code = ruleCodeRanges(source, cursor);
+      range = 0;
+    }
+    start = source.indexOf("<!--", cursor);
   }
-  visit(rulesParser.parse(source));
   visible += source.slice(cursor);
   // Search and sheet excerpts repeatedly query the same book. Keep only the
   // last result, never the parser's tree or a history of documents.

@@ -24,7 +24,7 @@ import type {
   RoomConfigToggle
 } from "@devils-toys/shared";
 import { switchableRules } from "@devils-toys/shared";
-import { api, isMaintenanceError } from "./api";
+import { api, isMaintenanceError, isRoomAccessError } from "./api";
 import {
   activeConfigRoomId,
   roomConfigPath,
@@ -73,47 +73,67 @@ export function RoomConfigPage() {
   const [config, setConfig] = useState<RoomConfigPayload>();
   const [section, setSection] = useState<RoomConfigSectionId>();
   const [error, setError] = useState("");
+  const [roomsError, setRoomsError] = useState("");
+  const [configError, setConfigError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [busy, setBusy] = useState(false);
   // Bumped whenever the room reports a change, so each section refetches its own
   // data rather than the shell knowing what any of them holds.
   const [revision, setRevision] = useState(0);
   const selectedRoomRef = useRef(roomId);
+  const roomsGeneration = useRef(0);
   const configGeneration = useRef(0);
 
   const loadRooms = useCallback(async () => {
+    const generation = ++roomsGeneration.current;
     try {
       const result = await api<{ rooms: RoomConfigRoom[] }>("/api/room-config/rooms");
+      if (generation !== roomsGeneration.current) return;
       setRooms(result.rooms);
+      setRoomsError("");
     } catch (cause) {
-      if (isMaintenanceError(cause)) return;
-      const message = (cause as Error).message;
-      if (message === "Sign in required.") setSignedOut(true);
-      else setError(message);
-      setRooms([]);
+      if (generation !== roomsGeneration.current || isMaintenanceError(cause)) return;
+      setRoomsError((cause as Error).message);
+      if (isRoomAccessError(cause)) {
+        if (cause.status === 401) setSignedOut(true);
+        setRooms([]);
+      }
     }
   }, []);
 
-  const loadConfig = useCallback(async (id: number) => {
-    // A completed write can request a reload after the user has switched rooms.
-    if (selectedRoomRef.current !== id) return;
-    const generation = ++configGeneration.current;
-    const isCurrent = () => selectedRoomRef.current === id && configGeneration.current === generation;
-    try {
-      const response = await api<RoomConfigPayload>(`/api/room-config/${id}`);
-      if (!isCurrent()) return;
-      setConfig(response);
-      setError("");
-    } catch (cause) {
-      // A refresh can race the first pause notification. Clearing config
-      // here would unmount the editor and discard its local draft.
-      if (!isCurrent() || isMaintenanceError(cause)) return;
-      const message = (cause as Error).message;
-      if (message === "Sign in required.") setSignedOut(true);
-      else setError(message);
-      setConfig(undefined);
-    }
+  const removeRoom = useCallback((id: number) => {
+    // A response started before revocation cannot restore the old seat.
+    roomsGeneration.current += 1;
+    configGeneration.current += 1;
+    setRooms((current) => current?.filter((room) => room.id !== id));
+    setConfig(undefined);
+    setConfigError("");
   }, []);
+
+  const loadConfig = useCallback(
+    async (id: number) => {
+      // A completed write can request a reload after the user has switched rooms.
+      if (selectedRoomRef.current !== id) return;
+      const generation = ++configGeneration.current;
+      const isCurrent = () => selectedRoomRef.current === id && configGeneration.current === generation;
+      try {
+        const response = await api<RoomConfigPayload>(`/api/room-config/${id}`);
+        if (!isCurrent()) return;
+        setConfig(response);
+        setConfigError("");
+      } catch (cause) {
+        if (!isCurrent() || isMaintenanceError(cause)) return;
+        if (isRoomAccessError(cause)) {
+          if (cause.status === 401) setSignedOut(true);
+          removeRoom(id);
+          setError(cause.message);
+        } else {
+          setConfigError((cause as Error).message);
+        }
+      }
+    },
+    [removeRoom]
+  );
 
   useEffect(() => {
     if (!paused) void loadRooms();
@@ -122,6 +142,7 @@ export function RoomConfigPage() {
   useEffect(() => {
     if (activeRoomId === undefined) {
       setConfig(undefined);
+      setConfigError("");
       return;
     }
     if (paused) return;
@@ -138,6 +159,7 @@ export function RoomConfigPage() {
     selectedRoomRef.current = id;
     configGeneration.current += 1;
     setConfig(undefined);
+    setConfigError("");
     setError("");
     setConfirmedRoom(undefined);
     setRoomId(id);
@@ -171,7 +193,7 @@ export function RoomConfigPage() {
   useRoomWatch(activeRoomId, (event) => {
     // A revoked seat must lose its private material even during a pause.
     if (event === "room-access-removed") {
-      setRooms((current) => current?.filter((room) => room.id !== activeRoomId));
+      if (activeRoomId !== undefined) removeRoom(activeRoomId);
       return;
     }
     if (paused) return;
@@ -252,6 +274,24 @@ export function RoomConfigPage() {
       </main>
     );
 
+  // List and detail refreshes run concurrently on resume. A success on
+  // one endpoint must not hide the other endpoint's failure.
+  const readError = (roomsError || configError) && (
+    <div className="room-config-error" role="alert">
+      <span>{roomsError || configError}</span>{" "}
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => {
+          if (roomsError) void loadRooms();
+          if (configError && activeRoomId !== undefined) void loadConfig(activeRoomId);
+        }}
+      >
+        Retry
+      </button>
+    </div>
+  );
+
   if (roomId === undefined || !config)
     return (
       <main className="room-config theme-used" data-theme-protected="">
@@ -265,15 +305,19 @@ export function RoomConfigPage() {
             </p>
           </header>
           {error && <p className="room-config-error">{error}</p>}
+          {readError}
           {rooms === undefined ? (
-            <p className="room-config-muted">Loading rooms…</p>
+            !roomsError && <p className="room-config-muted">Loading rooms…</p>
           ) : rooms.length === 0 ? (
             <p className="room-config-muted">You do not run any rooms yet.</p>
           ) : (
             <ul className="room-config-room-list">
               {rooms.map((room) => (
                 <li key={room.id}>
-                  <button type="button" onClick={() => openRoom(room.id)}>
+                  <button
+                    type="button"
+                    onClick={() => (room.id === activeRoomId ? void loadConfig(room.id) : openRoom(room.id))}
+                  >
                     <span className="room-config-room-name">
                       {room.name}
                       {room.archived && <em>Archived</em>}
@@ -362,6 +406,7 @@ export function RoomConfigPage() {
           </span>
         </header>
         {error && <p className="room-config-error">{error}</p>}
+        {readError}
         {current && !current.enabled && current.enabledBy ? (
           <div className="room-config-panel room-config-off">
             <p>
