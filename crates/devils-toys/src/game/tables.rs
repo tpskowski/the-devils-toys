@@ -18,23 +18,33 @@ pub(super) fn supports(path: &str) -> bool {
             | "/api/rooms/:roomId/encounters/:encounterId/combatants/:combatantId/attack-table"
     )
 }
+// Editor materialization has refreshed the registry immediately before
+// this call, so all tables in a response use the same system revision.
+fn enabled(
+    g: &Game,
+    system: &str,
+    set: &str,
+    conditional: bool,
+) -> Result<Option<HashSet<String>>> {
+    if let Some(id) = set.strip_prefix("system:")
+        && conditional
+    {
+        let def = &g.registry.registered(id)?.definition;
+        return composition::modules(g.r.db, def, (id == system).then_some(g.room())).map(Some);
+    }
+    Ok(None)
+}
 fn available(g: &mut Game, system: &str, wanted: Option<&str>) -> Result<Vec<Set>> {
     let mut sets = editor::room_sets(&g.r, g.registry, &g.user, wanted)?;
-    let room = g.room();
     for s in &mut sets {
-        if let Some(id) = s.id.strip_prefix("system:")
-            && s.tables.iter().any(|t| t.requires.is_some())
-        {
-            let def = &g
-                .registry
-                .systems(&g.r)?
-                .iter()
-                .find(|d| d.id == id)
-                .context("Missing system")?
-                .definition;
-            let enabled = composition::modules(g.r.db, def, (id == system).then_some(room))?;
+        if let Some(enabled) = enabled(
+            g,
+            system,
+            &s.id,
+            s.tables.iter().any(|t| t.requires.is_some()),
+        )? {
             s.tables
-                .retain(|t| t.requires.iter().flatten().all(|r| enabled.contains(r)));
+                .retain(|t| t.requires.iter().flatten().all(|m| enabled.contains(m)));
         }
     }
     Ok(sets)
@@ -144,12 +154,28 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         return attack(g, &system);
     }
     if g.resource().ends_with("/tables") {
-        let sets = available(g, &system, None)?;
-        let summaries = sets
-            .into_iter()
-            .map(|s| s.into_summary(false))
-            .collect::<Result<Vec<_>>>()?;
-        return Ok(Output::ok(json!({"sets":summaries,"roomSetId":room_set})));
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Listings {
+            sets: Vec<devils_contracts::RollTableSet>,
+            room_set_id: String,
+        }
+        let mut sets = editor::room_summaries(&g.r, g.registry, &g.user)?;
+        for s in &mut sets {
+            if let Some(enabled) = enabled(
+                g,
+                &system,
+                &s.id,
+                s.tables.iter().any(|t| t.requires.is_some()),
+            )? {
+                s.tables
+                    .retain(|t| t.requires.iter().flatten().all(|m| enabled.contains(m)));
+            }
+        }
+        return Output::serialized(&Listings {
+            sets,
+            room_set_id: room_set,
+        });
     }
     if g.method() == "POST" {
         return roll(g, &system);

@@ -184,6 +184,19 @@ fn dispatch(r: &Request<'_>, registry: &mut Registry) -> Result<Output> {
 /// The caller checks the room's role and filters the result using the
 /// room's selected books. Editor-level player restrictions don't apply to a
 /// seated GM, and rules-table access checks the individual classification.
+pub(crate) fn room_summaries(
+    r: &Request,
+    registry: &mut Registry,
+    account: &Account,
+) -> Result<Vec<devils_contracts::RollTableSet>> {
+    Editor {
+        r,
+        registry,
+        account: account.clone(),
+        vocab: Vocabulary::read(r.db)?,
+    }
+    .summaries(false)
+}
 pub(crate) fn room_sets(
     r: &Request,
     registry: &mut Registry,

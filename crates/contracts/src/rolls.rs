@@ -130,6 +130,24 @@ pub struct RollTableSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requires: Option<Vec<String>>,
 }
+impl RollTableSummary {
+    /// Read a catalogue without copying rulebook rows or source locations.
+    pub fn describe(t: &devils_tables::Table, tags: Vec<String>) -> Self {
+        Self {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            section: t.section.clone(),
+            category: t.category.clone(),
+            dice: t.dice.clone(),
+            columns: t.columns.clone(),
+            tags,
+            classification: t.classification.clone(),
+            requires: t.requires.clone(),
+            row_count: t.rows.len(),
+            unreachable_rows: t.unreachable(),
+        }
+    }
+}
 impl From<devils_tables::Table> for RollTableSummary {
     fn from(t: devils_tables::Table) -> Self {
         Self {

@@ -61,6 +61,13 @@ impl Output {
         }
         .header("content-type", "application/json; charset=utf-8")
     }
+    /// Serialize a typed payload directly instead of copying its nested
+    /// objects into a second, generic JSON tree.
+    pub fn serialized(value: &impl serde::Serialize) -> Result<Self> {
+        let mut out = Self::empty(200).header("content-type", "application/json; charset=utf-8");
+        out.body = Some(serde_json::to_string(value)?);
+        Ok(out)
+    }
     pub fn ok(value: Value) -> Self {
         Self::json(200, value)
     }

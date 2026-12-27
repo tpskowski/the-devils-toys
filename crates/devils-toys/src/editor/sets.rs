@@ -1,6 +1,6 @@
 use super::*;
 use crate::registry::stored_tables;
-use devils_contracts::{RollTableSet, RollTableSetOrigin};
+use devils_contracts::{RollTableSet, RollTableSetOrigin, RollTableSummary};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 
@@ -53,16 +53,16 @@ struct Entry {
     file: String,
     name: String,
 }
-pub(crate) struct Set {
+pub(crate) struct Set<T = Table> {
     pub id: String,
     pub name: String,
     pub tags: Vec<String>,
-    pub tables: Vec<Table>,
+    pub tables: Vec<T>,
     pub(super) custom: Option<Record>,
     pub usage_count: usize,
 }
-impl Set {
-    pub(crate) fn into_summary(self, editor: bool) -> Result<RollTableSet> {
+impl<T: Into<RollTableSummary>> Set<T> {
+    fn into_summary(self, editor: bool) -> Result<RollTableSet> {
         let origin = self
             .id
             .split_once(':')
@@ -96,7 +96,14 @@ impl Editor<'_> {
             custom: Some(row),
         }
     }
-    pub(super) fn sets(&mut self, wanted: Option<&str>, usage: bool) -> Result<Vec<Set>> {
+    // The roller and editor have the same catalogue and filtering rules.
+    // Project only what the caller needs while borrowing installed tables.
+    fn installed<T>(
+        &mut self,
+        wanted: Option<&str>,
+        usage: bool,
+        mut project: impl FnMut(&Table, Vec<String>) -> T,
+    ) -> Result<Vec<Set<T>>> {
         let select = |id: &str| wanted.is_none_or(|s| s == id);
         let mut sets = Vec::new();
         if wanted.is_none_or(|s| s.starts_with("system:")) {
@@ -112,10 +119,7 @@ impl Editor<'_> {
                     .tables
                     .iter()
                     .filter(|t| !restricted || t.classification.as_deref() == Some("player"))
-                    .map(|t| Table {
-                        tags: self.vocab.known(tags.iter().chain(&t.tags)),
-                        ..t.clone()
-                    })
+                    .map(|t| project(t, self.vocab.known(tags.iter().chain(&t.tags))))
                     .collect::<Vec<_>>();
                 if restricted && wanted.is_none() && tables.is_empty() {
                     continue;
@@ -133,6 +137,11 @@ impl Editor<'_> {
                 });
             }
         }
+        Ok(sets)
+    }
+    fn local_sets(&self, wanted: Option<&str>) -> Result<Vec<Set>> {
+        let select = |id: &str| wanted.is_none_or(|s| s == id);
+        let mut sets = Vec::new();
         if wanted.is_none_or(|s| s.starts_with("repository:")) {
             let registry: Repository = serde_json::from_slice(
                 asset("raw/tables/repository-sets.json").context("Missing repository registry")?,
@@ -189,16 +198,40 @@ impl Editor<'_> {
         }
         Ok(sets)
     }
+    pub(super) fn sets(&mut self, wanted: Option<&str>, usage: bool) -> Result<Vec<Set>> {
+        let mut sets = self.installed(wanted, usage, |t, tags| Table { tags, ..t.clone() })?;
+        sets.extend(self.local_sets(wanted)?);
+        Ok(sets)
+    }
+    pub(super) fn summaries(&mut self, editor: bool) -> Result<Vec<RollTableSet>> {
+        let systems = self.installed(None, !editor, RollTableSummary::describe)?;
+        systems
+            .into_iter()
+            .map(|s| s.into_summary(editor))
+            .chain(
+                self.local_sets(None)?
+                    .into_iter()
+                    .map(|s| s.into_summary(editor)),
+            )
+            .collect()
+    }
     pub(super) fn find(&mut self) -> Result<Set> {
         let id = self.r.param("setId").to_owned();
         self.sets(Some(&id), false)?.pop().ok_or_else(no_set)
     }
     pub(super) fn list(&mut self) -> Result<Output> {
-        let sets = self.sets(None, false)?;
-        Ok(Output::ok(
-            json!({"sets":sets.into_iter().map(|s|s.into_summary(true)).collect::<Result<Vec<_>>>()?,
-            "canEdit":!self.player(),"canAdminister":self.account.role==devils_contracts::AccountRole::Admin}),
-        ))
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Listings {
+            sets: Vec<RollTableSet>,
+            can_edit: bool,
+            can_administer: bool,
+        }
+        Output::serialized(&Listings {
+            sets: self.summaries(true)?,
+            can_edit: !self.player(),
+            can_administer: self.account.role == devils_contracts::AccountRole::Admin,
+        })
     }
     pub(super) fn detail(&mut self) -> Result<Output> {
         let id = self.r.param("setId");
