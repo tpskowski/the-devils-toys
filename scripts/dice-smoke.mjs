@@ -7,7 +7,8 @@ function expectedPass(roll, target) {
   return roll === 1 || (roll !== 20 && roll <= target);
 }
 
-await runSmoke("System-defined dice smoke test", async ({ json, setup, redeem, connect, sleep, dataDir, login }) => {
+await runSmoke("System-defined dice smoke test", async (harness) => {
+  const { json, setup, redeem, connect, sleep, dataDir, login, waitFor } = harness;
   const gm = await setup("DiceGM", "dice-test-password");
   const { headers } = gm;
 
@@ -250,4 +251,90 @@ await runSmoke("System-defined dice smoke test", async ({ json, setup, redeem, c
     assert.ok(log.body.rolls.some((roll) => roll.id === id));
     assert.ok(!ordinary.body.messages.some((message) => message.private && message.id === id));
   }
+
+  // Only the current GM can preview or confirm cleanup, even across a handoff.
+  const rolls = `/api/rooms/${roomId}/private-rolls`;
+  const preview = `${rolls}/clear-preview`;
+  const otherRoom = secondRoom.body.room.id;
+  const otherRolls = `/api/rooms/${otherRoom}/private-rolls`;
+  await json(
+    `/api/rooms/${otherRoom}/rolls`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ expression: "1d6", invisible: true })
+    },
+    201
+  );
+  const otherHistory = (await json(otherRolls, { headers })).body;
+  const review = (await json(preview, { headers: session.headers })).body;
+  assert.deepEqual(review, {
+    roomId,
+    roomName: "First Dice Table",
+    privateCount: 3,
+    invisibleCount: 2,
+    lastId: keptId
+  });
+  const clear = (auth, data = review) => ({
+    method: "DELETE",
+    headers: auth,
+    body: JSON.stringify({ ...data, confirm: true })
+  });
+  await json(preview, {}, 401);
+  await json(rolls, { method: "DELETE" }, 401);
+  for (const unauthorized of [playerHeaders, headers]) {
+    await json(preview, { headers: unauthorized }, 403);
+    await json(rolls, clear(unauthorized), 403);
+  }
+  await json(rolls, { method: "DELETE", headers: session.headers, body: JSON.stringify(review) }, 400);
+  await json(otherRolls, clear(headers), 400);
+  await json(rolls, clear(session.headers, { ...review, roomName: "Wrong room" }), 409);
+  assert.deepEqual((await json(rolls, { headers: session.headers })).body, log.body);
+
+  const director = await connect(session.cookie, roomId);
+  const bystander = await connect(onlooker.cookie, roomId);
+  const elsewhere = await connect(gm.cookie, otherRoom);
+  for (const client of [director, bystander, elsewhere]) await waitFor(client.events, "presence");
+
+  // Include legacy rows outside the GM log window and cached spend responses.
+  const store = new DatabaseSync(path.join(dataDir, "devils-toys.sqlite"));
+  try {
+    store
+      .prepare(
+        `INSERT INTO private_rolls (room_id, account_id, expression, result)
+      SELECT ?, ?, 'd6', '{"total":3}' FROM json_each(?)`
+      )
+      .run(roomId, session.account.id, JSON.stringify(Array(101).fill(0)));
+    const spend =
+      store.prepare(`INSERT INTO core_roll_spends (room_id, account_id, request_id, request_json, response_json)
+      VALUES (?, ?, ?, '{}', ?)`);
+    const hiddenReceipt = JSON.stringify({ private: true, message: playerPrivate.body.message });
+    const publicReceipt = JSON.stringify({ private: false, message: kept.body.message });
+    spend.run(roomId, player.account.id, "hidden", hiddenReceipt);
+    spend.run(roomId, player.account.id, "public", publicReceipt);
+    spend.run(otherRoom, gm.account.id, "other", hiddenReceipt);
+    await json(rolls, clear(session.headers), 409);
+    const updated = (await json(preview, { headers: session.headers })).body;
+    assert.equal(updated.privateCount, 104);
+    assert.equal(updated.invisibleCount, 2);
+    await json(rolls, clear(session.headers, updated), 204);
+    const receipt = store.prepare("SELECT response_json FROM core_roll_spends WHERE request_id = ?");
+    assert.deepEqual(JSON.parse(receipt.get("hidden").response_json), { cleared: true });
+    assert.equal(receipt.get("public").response_json, publicReceipt);
+    assert.equal(receipt.get("other").response_json, hiddenReceipt);
+
+    const type = "private-rolls-cleared";
+    assert.deepEqual(await waitFor(director.events, type), { type, throughId: updated.lastId });
+    assert.deepEqual(await waitFor(playerEvents, type), { type, throughId: playerPrivate.body.message.id });
+    for (const client of [bystander, elsewhere]) assert.ok(!client.events.some((event) => event.type === type));
+  } finally {
+    store.close();
+  }
+  assert.deepEqual((await json(rolls, { headers: session.headers })).body.rolls, []);
+  assert.deepEqual((await json(otherRolls, { headers })).body, otherHistory);
+  const after = await json(`/api/rooms/${roomId}/messages`, { headers: session.headers });
+  assert.deepEqual(
+    after.body.messages,
+    history.body.messages.filter((message) => !message.private)
+  );
 });

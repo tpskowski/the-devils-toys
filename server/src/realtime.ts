@@ -166,6 +166,17 @@ export function sendToRoomAccount(roomId: number, accountId: number, event: unkn
   for (const client of clients) if (client.roomId === roomId && client.accountId === accountId) send(client, event);
 }
 
+// A player only learns the boundary of their own history. Rolls visible
+// exclusively to other accounts must not generate a notification.
+export function notifyPrivateRollClear(roomId: number, lastId: number, recipients: Map<number, number>) {
+  for (const client of clients) {
+    if (client.roomId !== roomId) continue;
+    const role = roomRole(client.accountId, roomId, client.sessionId);
+    const throughId = role === "gm" ? lastId : recipients.get(client.accountId);
+    if (role && throughId) send(client, { type: "private-rolls-cleared", throughId });
+  }
+}
+
 /**
  * One event, built per reader, because what it may carry depends on who is
  * reading it. The calendar is why this exists: a hidden event is on the GM's

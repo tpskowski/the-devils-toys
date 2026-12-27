@@ -404,6 +404,14 @@ export interface MeterCheckResult {
   resultSound: string;
 }
 
+export interface PrivateRollClearPreview {
+  roomId: number;
+  roomName: string;
+  privateCount: number;
+  invisibleCount: number;
+  lastId: number;
+}
+
 export interface ChatMessage {
   pushReview?: boolean;
   pushSourceId?: number;

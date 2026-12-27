@@ -496,6 +496,35 @@ afterEach(() => {
 });
 
 describe("database migrations", () => {
+  it("keeps existing private roll IDs and never reuses a cleared check on restart", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    legacy.exec(`
+      CREATE TABLE private_rolls (
+        id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+        account_id INTEGER NOT NULL REFERENCES accounts(id), expression TEXT NOT NULL,
+        result TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX private_rolls_room ON private_rolls (room_id, id);
+      INSERT INTO private_rolls VALUES (42, 1, 1, 'd6', '{"total":4}', '2026-01-01');
+    `);
+    legacy.close();
+    const migrated = await openDatabase(directory);
+    expect(migrated.all("SELECT * FROM private_rolls")).toEqual([
+      { id: 42, room_id: 1, account_id: 1, expression: "d6", result: '{"total":4}', created_at: "2026-01-01" }
+    ]);
+    expect(migrated.all("PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }]);
+    const version = migrated.all("PRAGMA schema_version");
+    migrated.db.exec("DELETE FROM private_rolls");
+    const restarted = await openDatabase(directory);
+    expect(restarted.all("PRAGMA schema_version")).toEqual(version);
+    const next = restarted.db
+      .prepare("INSERT INTO private_rolls (room_id, account_id, expression, result) VALUES (1, 1, 'd6', '{}')")
+      .run();
+    expect(next.lastInsertRowid).toBeGreaterThan(42);
+  });
+
   it("indexes existing room history once and keeps both histories on restart", async () => {
     const directory = dataDir();
     const old = await openDatabase(directory);

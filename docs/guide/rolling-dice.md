@@ -130,6 +130,11 @@ That one is the GM's; it is how they roll behind the screen.
 When someone takes over as GM, they inherit the room’s private and invisible roll history,
 including the original dice, rerolls, and kept results. Players can read their own private rolls.
 
+Clearing public chat keeps this history. To remove it, the GM can choose **Clear private rolls**
+in chat, check the room name and the counts of private and invisible results, then confirm.
+This permanently deletes both kinds of results. Public messages, including roll notices,
+stay in chat. Spent resources stay spent.
+
 Which one you picked is marked on the message, so nobody has to wonder later
 whether a result was the whole story.
 

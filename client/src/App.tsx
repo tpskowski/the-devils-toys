@@ -29,6 +29,7 @@ import {
   Dices,
   DoorOpen,
   Eye,
+  EyeOff,
   FileText,
   LogOut,
   Map,
@@ -115,6 +116,7 @@ import { effectiveTheme, readPersonalThemeForRole, writePersonalTheme } from "./
 import { NpcModal } from "./NpcModal";
 import { SpawnedNpcModal } from "./SpawnedNpcModal";
 import { TablesModal } from "./TablesModal";
+import { PrivateRollCleanup } from "./PrivateRollCleanup";
 import { DiceModal as SystemDiceModal } from "./DiceModal";
 import type { SaveRollSetup } from "./save-roll";
 import type { CoreSupportingRollSource } from "@devils-toys/shared";
@@ -895,6 +897,8 @@ function TableRoom({
     }
   }
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const clearedPrivateThrough = useRef(0);
+  const historyRequest = useRef(0);
   const liveMeterChecks = useRef(new Set<number>());
   const playedMeterChecks = useRef(new Set<number>());
   useEffect(() => {
@@ -1053,9 +1057,18 @@ function TableRoom({
   // commands do not seek the room back to the last command's position.
   const audioPosition = useRef(0);
 
+  // A roll response or history read can arrive after the clear notification.
+  function retainedMessage(message: ChatMessage) {
+    return !message.private || message.id > clearedPrivateThrough.current;
+  }
+  function clearPrivateMessages(throughId: number) {
+    clearedPrivateThrough.current = Math.max(clearedPrivateThrough.current, throughId);
+    setMessages((current) => current.filter(retainedMessage));
+  }
+
   /** A roll arrives both in its response and over the socket; take it once. */
   function noteMessage(message: ChatMessage) {
-    if (message.roomId !== room.id) return;
+    if (message.roomId !== room.id || !retainedMessage(message)) return;
     if (message.meterCheck) liveMeterChecks.current.add(message.id);
     setMessages((current) => {
       if (current.some((entry) => entry.id === message.id && Boolean(entry.private) === Boolean(message.private)))
@@ -1267,6 +1280,7 @@ function TableRoom({
   }
 
   async function load() {
+    const request = ++historyRequest.current;
     const [nextDetail, nextMessages] = await Promise.all([
       api<RoomDetail>(`/api/rooms/${room.id}`),
       api<{ messages: ChatMessage[] }>(`/api/rooms/${room.id}/messages`)
@@ -1274,7 +1288,7 @@ function TableRoom({
     if (nextDetail.room.role !== room.role) return onAccessChange();
     setDetail(nextDetail);
     if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
-    setMessages(nextMessages.messages);
+    if (request === historyRequest.current) setMessages(nextMessages.messages.filter(retainedMessage));
   }
 
   function applyCalendar(calendar: RoomCalendar) {
@@ -1330,6 +1344,7 @@ function TableRoom({
       };
     }
     let retry: number;
+    let reconnecting = false;
     const connect = () => {
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(`${protocol}//${location.host}/ws`);
@@ -1358,12 +1373,20 @@ function TableRoom({
           refreshPendingRolls();
         }
         if (data.type === "message" || data.type === "presence-notice") noteMessage(data.message);
+        if (data.type === "private-rolls-cleared") clearPrivateMessages(data.throughId);
         if (data.type === "messages-cleared") {
           liveMeterChecks.current.clear();
           playedMeterChecks.current.clear();
           setMessages((current) => current.filter((message) => message.private));
         }
-        if (data.type === "presence") setPresence(data.members);
+        if (data.type === "presence") {
+          setPresence(data.members);
+          // Reconcile any clears missed while disconnected once the server confirms our seat.
+          if (reconnecting) {
+            reconnecting = false;
+            void load();
+          }
+        }
         if (data.type === "characters-updated") {
           setCharactersRevision((current) => current + 1);
           load();
@@ -1429,6 +1452,7 @@ function TableRoom({
       socket.onclose = () => {
         if (!stopped) {
           setConnection("warning");
+          reconnecting = true;
           retry = window.setTimeout(connect, 1500);
         }
       };
@@ -1771,6 +1795,7 @@ function TableRoom({
           {combatPicker.menu}
           <Chat
             onRolled={noteMessage}
+            onPrivateRollsCleared={clearPrivateMessages}
             roomId={room.id}
             messages={messages}
             casters={dccChat && chatRoster?.room === room.id ? chatRoster.casters : undefined}
@@ -2177,6 +2202,7 @@ function RollTraits({ traits, written }: { traits: readonly ItemTrait[]; written
 
 function Chat({
   onRolled,
+  onPrivateRollsCleared,
   casters,
   accountId,
   roomId,
@@ -2197,6 +2223,7 @@ function Chat({
   roomId: number;
   messages: ChatMessage[];
   onRolled: (message: ChatMessage) => void;
+  onPrivateRollsCleared: (throughId: number) => void;
   casters?: ChatCaster[];
   accountId: number;
   liveMeterChecks: Set<number>;
@@ -2214,6 +2241,8 @@ function Chat({
   onRouletteResolved: (message: ChatMessage, checkId: string) => void;
 }) {
   const [error, setError] = useState("");
+  const [reviewingRolls, setReviewingRolls] = useState(false);
+  const reviewButton = useRef<HTMLButtonElement>(null);
   const rolledEffects = useMemo(() => {
     const byMessage = new globalThis.Map<number, Set<string>>();
     for (const { mercurialSource } of messages) {
@@ -2263,11 +2292,28 @@ function Chat({
   }
   return (
     <div className="chat">
+      {reviewingRolls && !readOnly && director && (
+        <PrivateRollCleanup
+          roomId={roomId}
+          onCleared={onPrivateRollsCleared}
+          onClose={() => {
+            setReviewingRolls(false);
+            reviewButton.current?.focus();
+          }}
+        />
+      )}
       <div className="message-list">
-        {!readOnly && director && messages.some((message) => !message.private) && (
-          <button className="chat-clear" type="button" onClick={clearChat}>
-            <Trash2 size={13} /> Clear chat permanently
-          </button>
+        {!readOnly && director && (
+          <div className="chat-clear-actions">
+            {messages.some((message) => !message.private) && (
+              <button className="chat-clear" type="button" onClick={clearChat}>
+                <Trash2 size={13} /> Clear chat permanently
+              </button>
+            )}
+            <button ref={reviewButton} className="chat-clear" type="button" onClick={() => setReviewingRolls(true)}>
+              <EyeOff size={13} /> Clear private rolls…
+            </button>
+          </div>
         )}
         {messages.length === 0 && (
           <div className="empty-copy">

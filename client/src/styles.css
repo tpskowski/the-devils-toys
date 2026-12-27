@@ -2293,13 +2293,18 @@ input.combat-tracker-position {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
-.chat-clear {
+.chat-clear-actions {
   position: sticky;
   z-index: 1;
   top: -8px;
-  float: right;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: -8px 0 14px;
+}
+.chat-clear {
   min-height: 30px;
-  margin: -8px 0 14px 14px;
   padding: 0 9px;
   display: inline-flex;
   align-items: center;
@@ -2308,6 +2313,21 @@ input.combat-tracker-position {
   background: var(--surface);
   color: var(--muted);
   font-size: 10px;
+}
+.private-roll-cleanup {
+  padding: 0 24px 24px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.private-roll-cleanup > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+.private-roll-cleanup .danger-button {
+  padding: 8px 14px;
 }
 .message {
   margin: 0 0 22px;

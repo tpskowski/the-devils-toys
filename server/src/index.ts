@@ -149,6 +149,7 @@ import {
 } from "./realtime.js";
 import { npcRouter } from "./npcs.js";
 import { DEFAULT_TABLE_ROLL_NOTICE, tableRouter } from "./tables.js";
+import { privateRollCleanupRouter } from "./private-roll-cleanup.js";
 import { tagRouter } from "./table-tags.js";
 import { roomTagRouter } from "./room-tags.js";
 import { tableSetRouter } from "./table-sets.js";
@@ -246,6 +247,7 @@ app.use("/api", systemSoundRouter);
 
 app.use("/api", npcRouter);
 app.use("/api", tableRouter);
+app.use("/api", privateRollCleanupRouter);
 app.use("/api", tableSetRouter);
 app.use("/api", tagRouter);
 app.use("/api", roomTagRouter);
@@ -2863,10 +2865,14 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
           spendId
         )
       : undefined;
-  const replaySpend = (prior: NonNullable<ReturnType<typeof priorSpend>>) =>
-    prior.request_json === spendRequest
-      ? res.json(JSON.parse(prior.response_json))
-      : res.status(409).json({ error: "That resource request was already used for another roll." });
+  const replaySpend = (prior: NonNullable<ReturnType<typeof priorSpend>>) => {
+    if (prior.request_json !== spendRequest)
+      return res.status(409).json({ error: "That resource request was already used for another roll." });
+    const receipt = JSON.parse(prior.response_json);
+    if (receipt.cleared)
+      return res.status(409).json({ error: "The resources were already spent and the roll history has been cleared." });
+    return res.json(receipt);
+  };
   const prior = priorSpend();
   if (prior) return replaySpend(prior);
   if (body.matchingPool && pending)
