@@ -1,6 +1,7 @@
 //! Catalogue rebuilds are additive. Preserve curated fields, source order,
 //! retired gear and entries no longer offered by the book.
 use super::*;
+use devils_contracts::CharacterItem;
 use devils_rules::book::{self, Reading};
 use regex::Regex;
 use std::{collections::HashMap, sync::LazyLock};
@@ -75,7 +76,7 @@ fn traits(lines: &[&str], headings: &[String]) -> Vec<Value> {
     }
     results
 }
-fn offers(lines: &[&str], list: &Value) -> Result<Vec<Value>> {
+fn offers(lines: &[&str], list: &Value) -> Result<Vec<CharacterItem>> {
     static BULKY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)(?-u:\b)bulky(?-u:\b)").unwrap());
     let reading = Reading::new(list)?;
@@ -102,22 +103,29 @@ fn offers(lines: &[&str], list: &Value) -> Result<Vec<Value>> {
             if !seen.insert(label.clone()) {
                 continue;
             }
-            let mut item = json!({"id":"","category":row.category,"name":name,"spec":spec,"detail":detail,"cost":row.cost,"bulky":BULKY.is_match(&spec)});
-            let classified = reading.classify(&name, &row.category, &spec, &detail)?;
-            for (field, value) in classified.as_object().context("Invalid gear")? {
-                item[field] = value.clone();
-            }
+            let info = reading.classification(&name, &row.category, &spec, &detail)?;
             let slots = book::slot_types(&spec);
-            if !slots.is_empty() {
-                item["allowedSlotTypes"] = json!(slots);
-            }
-            item["label"] = json!(label);
-            items.push(item);
+            items.push(CharacterItem {
+                id: String::new(),
+                requires: None,
+                category: row.category,
+                name,
+                bulky: BULKY.is_match(&spec),
+                spec,
+                detail,
+                cost: row.cost,
+                weapon: info.weapon,
+                damage: info.damage,
+                traits: info.traits,
+                range: info.range,
+                allowed_slot_types: (!slots.is_empty()).then_some(slots),
+                label,
+            });
         }
     }
     Ok(items)
 }
-fn items(data: &Content, lines: &[&str]) -> Result<Vec<(String, Vec<Value>)>> {
+fn items(data: &Content, lines: &[&str]) -> Result<Vec<(String, Vec<CharacterItem>)>> {
     let lists = data.system["characterSheet"]["lists"]
         .as_array()
         .context("Missing lists")?
@@ -130,16 +138,16 @@ fn items(data: &Content, lines: &[&str]) -> Result<Vec<(String, Vec<Value>)>> {
         }
         let group = offers(lines, &list)?;
         for item in &group {
-            *counts.entry(text(item, "name")?.into()).or_default() += 1;
+            *counts.entry(item.name.clone()).or_default() += 1;
         }
         result.push((text(&list, "key")?.into(), group));
     }
     let mut claimed = HashSet::new();
     for (_, entries) in &mut result {
         for item in entries {
-            let name = text(item, "name")?;
+            let name = &item.name;
             let mut id = format!("{}/{}", data.id()?, book::slug(name));
-            let qualifier = book::slug(text(item, "spec")?);
+            let qualifier = book::slug(&item.spec);
             if counts[name] > 1 && !qualifier.is_empty() {
                 id.push_str("--");
                 id.push_str(&qualifier);
@@ -148,7 +156,7 @@ fn items(data: &Content, lines: &[&str]) -> Result<Vec<(String, Vec<Value>)>> {
                 claimed.insert(id.clone()),
                 "Multiple items share id {id}. Use a distinct name or parenthetical."
             );
-            item["id"] = json!(id);
+            item.id = id;
         }
     }
     Ok(result)
@@ -173,14 +181,16 @@ pub fn generate(repo: &Path, check: bool) -> Result<()> {
     let by_id = fresh
         .iter()
         .flat_map(|(_, items)| items)
-        .filter_map(|item| Some((item["id"].as_str()?, item)))
+        .map(|item| (item.id.as_str(), item))
         .collect::<HashMap<_, _>>();
     for entries in lists.as_object_mut().context("Missing lists")?.values_mut() {
         for item in entries.as_array_mut().context("Invalid list")? {
             let id = text(item, "id")?.to_owned();
             known.insert(id.clone());
             if let Some(other) = by_id.get(id.as_str()) {
-                for (field, value) in other.as_object().context("Invalid gear")? {
+                // Only seed absent fields. Keep hand edits and unknown fields intact.
+                let seed = serde_json::to_value(other)?;
+                for (field, value) in seed.as_object().context("Invalid gear")? {
                     if item.get(field).is_none() {
                         item[field] = value.clone();
                     }
@@ -192,7 +202,7 @@ pub fn generate(repo: &Path, check: bool) -> Result<()> {
     }
     for (key, entries) in fresh {
         for item in entries {
-            let id = text(&item, "id")?.to_owned();
+            let id = item.id.clone();
             if !known.insert(id.clone()) {
                 continue;
             }
@@ -202,7 +212,7 @@ pub fn generate(repo: &Path, check: bool) -> Result<()> {
             lists[&key]
                 .as_array_mut()
                 .context("Invalid list")?
-                .push(item);
+                .push(serde_json::to_value(item)?);
             added.push(id);
         }
     }

@@ -1,5 +1,6 @@
 // Validate whole documents, including malformed copies of inert installed
 // content. Print only counts and case numbers, even on a private fixture.
+import { observeWire } from "./wire-parity.mjs";
 import { gameSystemSchema } from "../../server/src/system-schema.ts";
 import { listingSchema, manifestSchema } from "../../server/src/theme-manifest.ts";
 import { storedSetSchema } from "../../server/src/table-schema.ts";
@@ -11,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import assert from "node:assert/strict";
 const [file, ...roots] = process.argv.slice(2);
+const probe = process.env.DEVILS_TEST_WIRE_BIN;
 const bin = spawn(path.resolve(file), ["rules"], { stdio: ["pipe", "pipe", "inherit"] });
 const close = once(bin, "close");
 const lines = createInterface({ input: bin.stdout })[Symbol.asyncIterator]();
@@ -324,6 +326,15 @@ try {
   for (const root of ["fixtures/toybox", "fixtures/plainbox", ...roots]) {
     const doc = JSON.parse(await readFile(path.join(root, "system.json"), "utf8"));
     await generic("system", doc);
+    if (probe) {
+      const wire = observeWire(probe);
+      wire.document("GameSystem", gameSystemSchema.parse(doc));
+      const raw = await readFile(path.join(root, "items.json"), "utf8").catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (raw) wire.document("SystemItemCatalog", JSON.parse(raw));
+      wire.finish();
+    }
     for (const source of doc.sourceDocuments) {
       if (!source.tablesFile) continue;
       assert.equal(path.basename(source.tablesFile), source.tablesFile);

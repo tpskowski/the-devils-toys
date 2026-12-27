@@ -213,7 +213,12 @@ pub(super) fn vices(sys: &System) -> Vec<Value> {
         }) {
             for r in &table.rows {
                 let cell = |i: usize| r.cells.get(i).map(String::as_str).unwrap_or_default();
-                vices.push(json!({"name":cell(0),"triggers":cell(1),"satisfying":cell(2)}));
+                vices.push(json!(devils_contracts::CharacterVice {
+                    name: cell(0).to_owned(),
+                    triggers: cell(1).to_owned(),
+                    satisfying: cell(2).to_owned(),
+                    custom: None
+                }));
             }
         }
     }

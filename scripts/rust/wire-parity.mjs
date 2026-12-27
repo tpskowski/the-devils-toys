@@ -61,6 +61,12 @@ export function observeWire(binary) {
       many("MapNotation", body.notations);
     }
     many("SystemOptionalRule", body.optionalRules);
+    if (path.endsWith("/characters")) {
+      add("CharacterSheetDefinition", body.sheetDefinition);
+      many("CharacterVice", body.viceCatalogue);
+      for (const list of Object.values(body.itemCatalogue ?? {})) many("CharacterItem", list);
+      for (const choices of Object.values(body.entryCatalogues ?? {})) many("CharacterEntryOption", choices);
+    }
     if (path.endsWith("/roulette")) many("CoreRoulettePending", body.pending);
     if (path.endsWith("/rolls/pending")) many("PendingMatchingResult", body.rolls);
     if (body.roll?.matchingPool?.successes) add("MatchingPoolResult", body.roll.matchingPool);
@@ -92,6 +98,7 @@ export function observeWire(binary) {
   }
   return {
     http,
+    document: add,
     finish,
     frame: (frame) => add("ServerEvent", frame, "ws." + frame.type),
     command: (command) => add("ClientCommand", command, "command." + command.type)

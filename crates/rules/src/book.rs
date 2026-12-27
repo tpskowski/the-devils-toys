@@ -4,6 +4,7 @@ mod matcher;
 use anyhow::{Context, Result};
 use matcher::Pattern;
 use regex::{Regex, RegexBuilder};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::LazyLock};
 
@@ -230,6 +231,29 @@ pub fn damage_expression(damage: &str, highest: bool) -> Option<String> {
     };
     Some(format!("{count}d{}{suffix}", first?))
 }
+pub const MELEE_RANGE: &str = "Melee";
+pub const UNKNOWN_RANGE: &str = "unknown";
+
+/// Classification shared by catalogue seeding and character equipment.
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(optional_fields))]
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct ItemClassification {
+    pub weapon: bool,
+    /// Damage expression as printed in the book.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub damage: Option<String>,
+    /// Other terms in the item's parenthetical.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional, type = "readonly string[]"))]
+    pub traits: Option<Vec<String>>,
+    /// Reach in the book's notation, Melee or unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<String>,
+    /// Handwritten information about an individual weapon.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
 #[derive(Default)]
 pub struct Reading {
     categories: HashSet<String>,
@@ -271,19 +295,28 @@ impl Reading {
             Ok(false)
         };
         if !name.is_empty() && matches(&self.melee, name)? {
-            return Ok("Melee");
+            return Ok(MELEE_RANGE);
         }
         for value in traits {
             if matches(&self.melee, value)? {
-                return Ok("Melee");
+                return Ok(MELEE_RANGE);
             }
             if matches(&self.ranged, value)? {
                 return Ok(value);
             }
         }
-        Ok("unknown")
+        Ok(UNKNOWN_RANGE)
     }
     pub fn classify(&self, name: &str, category: &str, spec: &str, detail: &str) -> Result<Value> {
+        Ok(json!(self.classification(name, category, spec, detail)?))
+    }
+    pub fn classification(
+        &self,
+        name: &str,
+        category: &str,
+        spec: &str,
+        detail: &str,
+    ) -> Result<ItemClassification> {
         static STATED: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(&format!(r"(?-u:\b)({DICE})\s+(?:damage|dmg)(?-u:\b)")).unwrap()
         });
@@ -292,22 +325,21 @@ impl Reading {
         let in_spec = damage(spec);
         let damage = in_spec.or_else(|| STATED.captures(detail)?.get(1).map(|m| m.as_str()));
         if !by_category && damage.is_none() {
-            return Ok(json!({"weapon":false}));
+            return Ok(ItemClassification::default());
         }
         let traits = if by_category || in_spec.is_some() {
             traits(spec)
         } else {
             Vec::new()
         };
-        let mut result = json!({"weapon":true});
-        if let Some(damage) = damage {
-            result["damage"] = json!(damage);
-        }
-        if !traits.is_empty() {
-            result["traits"] = json!(traits);
-        }
-        result["range"] = json!(self.range(name, &traits)?);
-        Ok(result)
+        let range = self.range(name, &traits)?.to_owned();
+        Ok(ItemClassification {
+            weapon: true,
+            damage: damage.map(str::to_owned),
+            range: Some(range),
+            traits: (!traits.is_empty()).then(|| traits.into_iter().map(str::to_owned).collect()),
+            notes: None,
+        })
     }
 }
 

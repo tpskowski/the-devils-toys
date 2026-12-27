@@ -6,6 +6,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
+pub mod books;
+pub use books::*;
 pub mod events;
 pub mod matching;
 pub mod media;

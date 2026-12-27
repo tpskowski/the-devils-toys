@@ -71,7 +71,787 @@ export function newRoomCalendar(): RoomCalendar {
     events: []
   };
 }
+type InitialValue = string | number | boolean;
+type StatValue = string | number;
+type SheetLayout = CharacterSheetRailsLayout | FolioLayout;
+type MeterShape = "diamond" | "box" | "circle" | "shield" | "bolt" | "dollar";
+type MeterPresentation = "badge" | "strip" | "cylinder";
+type FieldRollKind = "save";
+type SectionLayout = "paired-current-max" | "meters";
+type RailsKind = "rails";
+type FolioKind = "folio";
+type GmVisibility = "gm";
+type MatchingPool = "directors-cut";
+type SaveDirection = "equal-or-under" | "equal-or-over";
+type OpposedBest = "lower" | "higher";
+type DamageChoice = "keep-highest";
+type SkillDice = "2d6";
+type SkillDirection = "equal-or-over";
+type InitiativeOrder = "fixed" | "roll";
+type InitiativeModifier = "best-dex" | "dex";
+type EntrySide = "party";
+type EntryPenalty = "after-opponents" | "skip-first-turn";
+type InitiativeTie = "party-wins";
+type NpcFieldKind = "number" | "text";
+type StartingChoice = { step: string; rating?: string };
+type SpendOption = { label: string; cost: number };
+type EntryThreshold = { atLeast: number; value: number };
+type EntryMarking = {
+  label: string;
+  action: string;
+  categories: readonly string[];
+  field: string;
+  ladder: readonly EntryThreshold[];
+};
+type FieldChoice = { value: string; label: string; rulesQuery?: string };
+type CounterCheck = {
+  label: string;
+  sides: number;
+  successLabel: string;
+  failureLabel: string;
+  successSound: string;
+  failureSound: string;
+};
+type MeterMarker = { at: number; label: string; reminder?: string };
+type CharacterMeter = {
+  max: number;
+  /**
+   * Optional number field holding usable boxes. Missing/disabled fields leave the full track available.
+   */
+  capacityKey?: string;
+  /**
+   * Allow direct track edits while keeping the numeric editor hidden.
+   */
+  clickable?: boolean;
+  /**
+   * Hide the visible field label when the section already identifies the track.
+   */
+  hideLabel?: boolean;
+  shape: MeterShape;
+  presentation?: MeterPresentation;
+  /**
+   * Id of an imported sound to play while a cylinder spins.
+   */
+  spinSound?: string;
+  /**
+   * Roll one die above the current count, then increment the counter once.
+   */
+  check?: CounterCheck;
+  caption?: string;
+  hint?: string;
+  markers?: readonly MeterMarker[];
+};
+type FieldRoll = {
+  kind: FieldRollKind;
+  label: string;
+  /**
+   * A checked field adds one unfavorable die to a save from this sheet field.
+   */
+  unfavorableWhen?: string;
+};
+type SheetAdvancement = {
+  label: string;
+  sides: number;
+  maximum: number;
+  ratings: readonly string[];
+  markSuffix: string;
+  reportField: string;
+  rewardField: string;
+};
+type RecoveryLimit = { field: string; allow: readonly string[] };
+type RecoveryPool = { current: string; maximum: string };
+type RecoveryRoll = { current: string; sides: number; bonusDice?: readonly string[] };
+type RecoveryChoice = { label: string; usedField: string; clearOne?: boolean; rolls: readonly RecoveryRoll[] };
+type PartialRecovery = { reportField: string; options: readonly RecoveryChoice[] };
+type SheetRecovery = {
+  label: string;
+  limits?: readonly RecoveryLimit[];
+  pools: readonly RecoveryPool[];
+  clear: readonly string[];
+  partial?: PartialRecovery;
+};
+type RightRail = { sections?: readonly string[]; lists?: readonly string[] };
+type ProtectedField = { key: string; label: string };
+type FolioLayout = {
+  kind: FolioKind;
+  title: string;
+  identity: string;
+  stats: readonly string[];
+  main: readonly string[];
+  aside: readonly string[];
+};
+type GroupAssetProfile = { id: string; label: string; requires: Array<string>; sheet: StarshipSheetDefinition };
+type HirelingPool = { currentKey: string; maximumKey: string; dice: string };
+type FinishingTouches = {
+  section: string;
+  details: readonly string[];
+  firstNames: readonly string[];
+  lastName: string;
+};
+type HirelingCreation = {
+  abilities: readonly HirelingPool[];
+  hitProtection: HirelingPool;
+  weapon: string;
+  finishingTouches?: FinishingTouches;
+};
+type HirelingDefinition = {
+  label: string;
+  singularLabel: string;
+  rulesQuery: string;
+  creationHint: string;
+  creationRoll?: HirelingCreation;
+  sheet: CharacterSheetDefinition;
+  levelUpHint: string;
+};
+type ObligationDefinition = {
+  label: string;
+  singularLabel: string;
+  /**
+   * What an empty roster says, and the rules heading it points at.
+   */
+  emptyHint?: string;
+  rulesQuery?: string;
+};
+type SavePoolLabels = { favorable: string; unfavorable: string };
+type SavePush = { module: string; conditions: readonly string[]; excludedUses: Record<string, string[]> };
+type SaveType = { id: string; label: string };
+type SaveOutcomes = { normal: SaveOutcomeLabels; advantage?: SaveOutcomeLabels; disadvantage?: SaveOutcomeLabels };
+type SaveRules = {
+  sides: 20;
+  success: SaveDirection;
+  automaticSuccess: number;
+  automaticFailure: number;
+  automaticLabels?: SaveOutcomeLabels;
+  poolLabels?: SavePoolLabels;
+  opposedBest?: OpposedBest;
+  push?: SavePush;
+  /**
+   * Save choices shown by the dice builder when a roll is not launched from the sheet.
+   */
+  types: readonly SaveType[];
+  outcomes: SaveOutcomes;
+};
+type DamageRules = { impairedSides: 4; enhancedSides: 12; multipleRolls: DamageChoice };
+type SkillCheckRules = { dice: SkillDice; success: SkillDirection; defaultDifficulty: number; label: string };
+type SupplementSheet = { sections?: readonly CharacterSheetSection[]; lists?: readonly CharacterListDefinition[] };
+type InitiativeCards = {
+  size: number;
+  slotsFrom: string;
+  firstRoundPicks?: boolean;
+  waiting?: boolean;
+  npcGroups?: boolean;
+  retainLabel?: string;
+  drawTwoLabel?: string;
+};
+type InitiativeSide = { id: string; label: string };
+type InitiativeRoll = { dice: string; modifierFrom?: InitiativeModifier; label: string };
+type EntrySave = { label: string; appliesTo: EntrySide; onFailure: EntryPenalty; description: string };
+type NpcAttackTables = { preventRepeat?: boolean; field: string; byValue: Record<string, string> };
+type CriticalDamage = {
+  /**
+   * Which attribute's save leaves it.
+   */
+  attributeId: string;
+  /**
+   * The sheet field and statblock key it is recorded under.
+   */
+  key: string;
+  label: string;
+};
+type DamageAttribute = {
+  /**
+   * The API uses this stable id. The sheet and statblock keys can differ.
+   */
+  id: string;
+  label: string;
+  /**
+   * Character and hireling sheet keys. Both sheets use the same names.
+   */
+  currentKey: string;
+  maximumKey: string;
+  /**
+   * The NPC statblock field holding the same score, where there is one.
+   */
+  statblockKey?: string;
+};
+type EntryCatalogue = { fieldKey: string; options: Array<CharacterEntryOption> };
+type PhysicalDiceRules = {
+  version: 1;
+  dice?: import("./dice-3d.js").CustomDie[];
+  presentation?: import("./dice-3d.js").DicePresentationPolicy;
+};
+type SystemSound = {
+  id: string;
+  file: string;
+  title: string;
+  attribution: string;
+  sourceUrl: string;
+  license: string;
+  licenseUrl: string;
+};
+type TraitCatalog = { headings: readonly string[] };
+type NpcCatalog = {
+  heading: string;
+  entryLevel: number;
+  exclude: readonly string[];
+  entries?: Array<NpcCatalogueEntry>;
+};
+type ViceCatalog = { column: string };
+type TableCatalog = {
+  label: string;
+  exclude: readonly string[];
+  /**
+   * Tags inherited by every table parsed from this system catalog.
+   */
+  tags: readonly string[];
+};
+export const PARTY_VIEW: GroupViewOption = { id: "party", label: "Party Members" };
+export const HIRELINGS_VIEW = "group";
+export const MELEE_RANGE = "Melee";
+export const UNKNOWN_RANGE = "unknown";
+export type WeaponRangeRules = { melee: readonly string[]; ranged: readonly string[] };
+export type WeaponReading = { weaponCategories?: readonly string[]; weaponRange?: WeaponRangeRules };
+export type RangedWeaponIcon = "gun" | "bow";
+export type ItemClassification = {
+  weapon: boolean;
+  /**
+   * Damage expression as printed in the book.
+   */
+  damage?: string;
+  /**
+   * Other terms in the item's parenthetical.
+   */
+  traits?: readonly string[];
+  /**
+   * Reach in the book's notation, Melee or unknown.
+   */
+  range?: string;
+  /**
+   * Handwritten information about an individual weapon.
+   */
+  notes?: string;
+};
 export type SystemRuleFeature = "tags" | "core-mission-heat" | "core-plan-b" | "core-combat-rolls";
+export type CharacterEntry = {
+  /**
+   * Identifies a wizard grant independently of mutable text and manual copies.
+   */
+  creationGrant?: string;
+  spellSource?: string;
+  lostForDay?: boolean;
+  catalogueId?: string;
+  title: string;
+  text: string;
+};
+export type CharacterEntryOption = {
+  /**
+   * Also offer this catalogue entry during creation, optionally tied to a trained rating.
+   */
+  startingChoice?: StartingChoice;
+  id: string;
+  title: string;
+  text: string;
+  sourceLabel?: string;
+  requires?: Array<string>;
+  /**
+   * Any one listed book or Role can supply this entry.
+   */
+  providers?: Array<string>;
+};
+export type NpcCatalogueEntry = {
+  id: string;
+  name: string;
+  markdown: string;
+  statblock: Record<string, string | number>;
+  requires?: Array<string>;
+};
+export type CharacterVice = { name: string; triggers: string; satisfying: string; custom?: boolean };
+export type CharacterFieldDefinition = {
+  key: string;
+  label: string;
+  kind: CharacterFieldKind;
+  rulesQuery?: string;
+  placeholder?: string;
+  spendOptions?: readonly SpendOption[];
+  entryMarking?: EntryMarking;
+  /**
+   * The system supplies the choices. An empty value remains valid.
+   */
+  options?: readonly FieldChoice[];
+  /**
+   * Starting value for a new character, never reapplied to existing sheets.
+   */
+  defaultValue?: InitialValue;
+  /**
+   * Offer this clickable numeric meter as a manual encounter resource.
+   */
+  inEncounter?: boolean;
+  /**
+   * Draw a counter and retain direct numeric editing.
+   */
+  meter?: CharacterMeter;
+  /**
+   * A number field that can open a configured system roll with this value as its target.
+   */
+  roll?: FieldRoll;
+};
+export type CharacterSheetSection = {
+  id: string;
+  label: string;
+  rulesQuery?: string;
+  layout?: SectionLayout;
+  hideHeader?: boolean;
+  fields: readonly CharacterFieldDefinition[];
+  advancement?: SheetAdvancement;
+  recovery?: SheetRecovery;
+};
+export type CharacterListDefinition = {
+  key: string;
+  label: string;
+  rulesQuery?: string;
+  slots: readonly string[];
+  /**
+   * Stable type for each slot, used when catalogue entries name compatible slots.
+   */
+  slotTypes?: readonly string[];
+  /**
+   * Slot indexes that begin a new group of slots, drawn starting on a fresh row.
+   */
+  groupStarts?: readonly number[];
+  /**
+   * Show only filled slots on the sheet and edit the full set in a dialog.
+   */
+  editInDialog?: boolean;
+  /**
+   * Rules headings whose priced tables stock this list's picker.
+   */
+  itemHeadings?: readonly string[];
+  /**
+   * Categories under those headings that are not things a character carries.
+   */
+  skipCategories?: readonly string[];
+  /**
+   * The initial catalogue treats every entry under these headings as a weapon, even when it
+   * has no damage die. Edit the seeded catalogue to correct individual exceptions.
+   */
+  weaponCategories?: readonly string[];
+  /**
+   * How this system states a weapon's reach, for reading one off its notation.
+   */
+  weaponRange?: WeaponRangeRules;
+};
+export type CharacterItem = {
+  requires?: Array<string>;
+  /**
+   * Combat, shops and loot tables use this stable id. Changing the item's name can change
+   * the id. Reformatting the rulebook preserves it.
+   */
+  id: string;
+  category: string;
+  name: string;
+  /**
+   * The parenthetical the book gives, such as "D8, bulky" or "Armor 2".
+   */
+  spec: string;
+  detail: string;
+  cost: string;
+  bulky: boolean;
+  /**
+   * Something a character attacks with, so combat can offer it as one.
+   */
+  weapon: boolean;
+  /**
+   * The damage the item's parenthetical states, when it states any.
+   */
+  damage?: string;
+  /**
+   * What else that parenthetical says of a weapon, in the book's own words.
+   */
+  traits?: readonly string[];
+  /**
+   * Reach in the system's own notation, Melee or unknown.
+   */
+  range?: string;
+  /**
+   * Slot types named by the item's authoritative parenthetical, when present.
+   */
+  allowedSlotTypes?: readonly string[];
+  /**
+   * The slot displays the name and its parenthetical from the book.
+   */
+  label: string;
+};
+export type CharacterSheetRailsLayout = {
+  kind: RailsKind;
+  /**
+   * When declared, the sheet opens in play mode. These fields stay editable.
+   */
+  playFields?: readonly string[];
+  /**
+   * Section displayed beneath the character name beside the portrait.
+   */
+  headerSection?: string;
+  /**
+   * Entry field keys rendered as separate, full-width sections above the sheet footer.
+   */
+  fullWidthEntries?: readonly string[];
+  /**
+   * Section ids on the narrow left rail.
+   */
+  left?: readonly string[];
+  /**
+   * Section ids in the highlighted column beside the middle.
+   */
+  feature?: readonly string[];
+  /**
+   * Place these lists and sections in the right rail.
+   */
+  right?: RightRail;
+};
+export type CharacterSheetDefinition = {
+  /**
+   * Runtime-only save baselines, including optional fields that may appear between two edits.
+   */
+  protectedFields?: readonly ProtectedField[];
+  sections: readonly CharacterSheetSection[];
+  lists: readonly CharacterListDefinition[];
+  layout?: SheetLayout;
+};
+export type SystemItemCatalog = {
+  system: string;
+  /**
+   * The rulebook the entries were read out of.
+   */
+  source: string;
+  /**
+   * Items by the sheet list they stock, matching `CharacterListDefinition.key`.
+   */
+  lists: Readonly<Record<string, readonly CharacterItem[]>>;
+  /**
+   * Retired ids stay absent when rebuilding. Deleting an entry alone allows it to return on
+   * the next build.
+   */
+  retired?: readonly string[];
+};
+export type GroupFieldDefinition = CharacterFieldDefinition;
+export type GroupSheetSection = {
+  id: string;
+  label: string;
+  /**
+   * Director-only group controls. Their keys must use the reserved $director. prefix.
+   */
+  visibility?: GmVisibility;
+  fields: readonly GroupFieldDefinition[];
+};
+export type StarshipSizeDefinition = {
+  id: string;
+  label: string;
+  /**
+   * Holds of this size, which is its capacity for parts and cargo.
+   */
+  holds: number;
+  /**
+   * Sheet values the size decides, reapplied whenever the size changes.
+   */
+  fixed: Readonly<Record<string, string | number>>;
+  /**
+   * A short reminder of the class, shown once it is chosen.
+   */
+  note?: string;
+};
+export type StarshipPart = {
+  category: string;
+  name: string;
+  /**
+   * The parenthetical the book gives, such as "D10, bulky" or "+2 HUL".
+   */
+  spec: string;
+  detail: string;
+  cost: string;
+  /**
+   * Bulky parts take two holds.
+   */
+  bulky: boolean;
+  /**
+   * The hold displays the name with its parenthetical from the book.
+   */
+  label: string;
+};
+export type StarshipSheetDefinition = {
+  sizes?: readonly StarshipSizeDefinition[];
+  /**
+   * Fill blank fields for every ship size. Preserve values raised by modules when the size
+   * changes.
+   */
+  baseValues?: Readonly<Record<string, string | number>>;
+  /**
+   * Which list holds installable parts, and the parts on offer for it.
+   */
+  partsList?: string;
+  parts?: readonly StarshipPart[];
+  /**
+   * Runtime-only save baselines, including optional fields that may appear between two edits.
+   */
+  protectedFields?: readonly ProtectedField[];
+  sections: readonly CharacterSheetSection[];
+  lists: readonly CharacterListDefinition[];
+  layout?: SheetLayout;
+};
+export type GroupAssetDefinition = {
+  /**
+   * Stable, and stored on every row of this kind.
+   */
+  kind: string;
+  label: string;
+  singularLabel: string;
+  /**
+   * What an empty roster of them says.
+   */
+  emptyHint?: string;
+  rulesQuery?: string;
+  /**
+   * The sheet stores its selected set of rules in $profile.
+   */
+  profiles?: Array<GroupAssetProfile>;
+  defaultProfile?: string;
+  defaultProfilesByBase?: Record<string, string>;
+  sheet: StarshipSheetDefinition;
+};
+export type GroupViewOption = { id: string; label: string };
+export type GroupPageDefinition = {
+  label?: string;
+  sections: readonly GroupSheetSection[];
+  hirelings?: HirelingDefinition;
+  /**
+   * The group's standing debts, favours and other obligations.
+   */
+  obligations?: ObligationDefinition;
+  /**
+   * Older books can define a shared ship directly. The group view also supports the newer
+   * groupAssets collection.
+   */
+  starshipSheet?: StarshipSheetDefinition;
+  /**
+   * Every kind of shared property this system's party can own.
+   */
+  groupAssets?: readonly GroupAssetDefinition[];
+};
+export type SaveOutcomeLabels = { success: string; failure: string };
+export type FreeRollRules = { allDiceByDefault?: boolean; sides?: Record<string, boolean> };
+export type DiceRules = {
+  freeRoll?: FreeRollRules;
+  /**
+   * Default free-roll die and guidance, without interpreting a game's results.
+   */
+  defaultSides?: number;
+  rollHint?: string;
+  /**
+   * Optional d6 pool mode that reads each group of matching faces as a success.
+   */
+  matchingPool?: MatchingPool;
+  /**
+   * Omit for systems without d20 saving throws.
+   */
+  save?: SaveRules;
+  /**
+   * Cairn-family damage positions. Omit for systems that roll ordinary weapon damage.
+   */
+  damage?: DamageRules;
+  /**
+   * A named check preset in addition to the free-form dice builder.
+   */
+  skillCheck?: SkillCheckRules;
+};
+export type SystemSourceDocument = {
+  /**
+   * Stable within the owning system package.
+   */
+  id: string;
+  /**
+   * Runtime source read by the application.
+   */
+  markdownFile: string;
+  /**
+   * Canonical source used to audit the Markdown conversion.
+   */
+  canonicalFile?: string;
+  /**
+   * Human-readable ledger of intentional differences from the canonical source.
+   */
+  correctionsFile?: string;
+  /**
+   * File of extracted tables in the system repository's tables directory.
+   */
+  tablesFile?: string;
+  /**
+   * Modules required by every table in this document.
+   */
+  tablesRequires?: Array<string>;
+  license: string;
+};
+export type SystemCompatibility = { family: string; version: number };
+export type GameSystemContentModule = {
+  /**
+   * Stable id in the system's namespace.
+   */
+  id: string;
+  label: string;
+  sourceDocumentId: string;
+  /**
+   * Root headings owned by this module in its source document.
+   */
+  rootHeadings: readonly string[];
+  classification: RoomRole;
+  compatibility?: SystemCompatibility;
+  /**
+   * Namespace reserved for module-owned character data and anchors.
+   */
+  storageNamespace: string;
+  provides: readonly string[];
+  requires: readonly string[];
+  conflictsWith?: readonly string[];
+  /**
+   * Sheet sections and lists contributed by this module.
+   */
+  characterSheet?: SupplementSheet;
+};
+export type InitiativeRules = {
+  model: InitiativeModel;
+  cards?: InitiativeCards;
+  sides?: readonly InitiativeSide[];
+  sideOrder?: InitiativeOrder;
+  roll?: InitiativeRoll;
+  entrySave?: EntrySave;
+  tieBreak?: InitiativeTie;
+  allowIndividualVariant?: boolean;
+  note?: string;
+};
+export type NpcStatblockField = {
+  key: string;
+  label: string;
+  kind: NpcFieldKind;
+  inSummary?: boolean;
+  /**
+   * Allows the GM to revise this text on an individual encounter snapshot.
+   */
+  editableInEncounter?: boolean;
+};
+export type NpcStatblockDefinition = {
+  hitPointsKey: string;
+  attackTables?: NpcAttackTables;
+  armorKey?: string;
+  /**
+   * Defaults to `inline`, which is what most of these books write.
+   */
+  parser?: NpcStatblockParser;
+  /**
+   * Weapon fields in order of use, with the leading attack first and the other hand second.
+   */
+  weaponKeys?: readonly string[];
+  /**
+   * How the statblock states an attack's reach, in the system's own words.
+   */
+  weaponRange?: WeaponRangeRules;
+  fields: readonly NpcStatblockField[];
+};
+export type AttributeDamageDefinition = {
+  /**
+   * Names the dialog, in the words the system uses.
+   */
+  label: string;
+  /**
+   * One line of why, shown above the scores.
+   */
+  note?: string;
+  /**
+   * The sheet records this condition when a critical damage save fails.
+   */
+  criticalDamage?: CriticalDamage;
+  attributes: readonly DamageAttribute[];
+};
+export type GameSystem = {
+  dccAdvancement?: import("./dcc-advancement.js").DccAdvancement;
+  coreHeroCreation?: import("./core-hero-creation.js").CoreHeroCreation;
+  /**
+   * Room-scoped bases, books and dependencies, resolved without executing system content.
+   */
+  composition?: import("./system-composition.js").SystemComposition;
+  entryCatalogues?: Array<EntryCatalogue>;
+  /**
+   * Numeric custom dice, declarative and validated on install.
+   */
+  dice3d?: PhysicalDiceRules;
+  id: string;
+  name: string;
+  shortName: string;
+  glyph: string;
+  defaultTheme: string;
+  tagline: string;
+  /**
+   * Heading to focus when the dice builder links to this system's rolling rules.
+   */
+  rollRulesQuery: string;
+  sourceDocuments: readonly SystemSourceDocument[];
+  /**
+   * Inert audio assets carried by a repository or bundle, with portable credits.
+   */
+  sounds?: readonly SystemSound[];
+  contentModules: readonly GameSystemContentModule[];
+  /**
+   * Module references resolved during compilation.
+   */
+  imports: readonly string[];
+  compatibility?: SystemCompatibility;
+  /**
+   * What this system calls the group of characters at the table.
+   */
+  partyLabel: string;
+  characterSheet: CharacterSheetDefinition;
+  /**
+   * Omit this definition to remove the Group tab for a system.
+   */
+  groupPage?: GroupPageDefinition;
+  /**
+   * Advisory rules evaluated against character sheets.
+   */
+  warningRules: readonly import("./character-warnings.js").CharacterWarningRule[];
+  initiative: InitiativeRules;
+  npcStatblock: NpcStatblockDefinition;
+  /**
+   * Omit for a system where hit points are the only pool damage touches.
+   */
+  attributeDamage?: AttributeDamageDefinition;
+  /**
+   * Icon for ranged weapons.
+   */
+  rangedWeaponIcon: RangedWeaponIcon;
+  /**
+   * Book headings whose definition lists supply the trait catalogue.
+   */
+  traitCatalog?: TraitCatalog;
+  abilities: readonly string[];
+  gmOnlyHeadings: readonly string[];
+  npcCatalog: NpcCatalog;
+  /**
+   * The first column identifies the table containing the system's vices. Omit to hide the
+   * choices.
+   */
+  viceCatalog?: ViceCatalog;
+  /**
+   * Label and exclusions for the tables extracted from the source Markdown.
+   */
+  tableCatalog: TableCatalog;
+  /**
+   * Each rule names a feature and its room default. Required rules stay enabled in every
+   * room.
+   */
+  optionalRules?: readonly SystemOptionalRule[];
+  /**
+   * Steps for guided character creation. Omit to offer manual creation.
+   */
+  characterCreation?: import("./system-creation.js").CharacterCreationDefinition;
+  dice: DiceRules;
+};
 export type SystemOptionalRule = {
   /**
    * Stable key for this room setting, unique within the system.

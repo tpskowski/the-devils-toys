@@ -1,4 +1,19 @@
-import type { CharacterItem } from "./index.js";
+import {
+  type CharacterItem,
+  type ItemClassification,
+  type WeaponRangeRules,
+  type WeaponReading,
+  MELEE_RANGE,
+  UNKNOWN_RANGE
+} from "./wire.js";
+export {
+  type ItemClassification,
+  type WeaponRangeRules,
+  type WeaponReading,
+  type RangedWeaponIcon,
+  MELEE_RANGE,
+  UNKNOWN_RANGE
+} from "./wire.js";
 
 /**
  * Telling a weapon from the rest of a character's gear, and reading what it does.
@@ -149,41 +164,6 @@ export function damageExpression(damage: string, multipleRolls?: "keep-highest")
 }
 
 /**
- * How a system writes a weapon's reach, as patterns over the traits beside its
- * name. Every book states it its own way — Monolith's range bands (`S-R`,
- * `mid/long-range`), a distance in metres, or nothing at all — so the vocabulary
- * belongs to the system and only the reading is shared.
- *
- * Patterns are regular expression sources, matched case-insensitively against
- * one trait at a time.
- */
-export interface WeaponRangeRules {
-  /** Traits meaning the weapon is swung rather than aimed. */
-  melee: readonly string[];
-  /** Traits stating a range, which is then reported in the book's own words. */
-  ranged: readonly string[];
-}
-
-/**
- * Which weapon a system's ranged arms are drawn as. Melee is crossed swords
- * everywhere; what stands for the rest is the difference between a wood and a
- * sprawl, so each system says which it means.
- */
-export type RangedWeaponIcon = "gun" | "bow";
-
-/** What every system calls a weapon used in arm's reach. */
-export const MELEE_RANGE = "Melee";
-
-/** What a weapon reports where its own book never says, so the value is never absent. */
-export const UNKNOWN_RANGE = "unknown";
-
-/** What is needed to read a weapon out of free text: both come off a list definition. */
-export interface WeaponReading {
-  weaponCategories?: readonly string[];
-  weaponRange?: WeaponRangeRules;
-}
-
-/**
  * A weapon's range: `Melee`, whatever the system's own notation says, or
  * `unknown` where nothing does.
  *
@@ -203,18 +183,6 @@ export function itemRange(item: { name?: string; traits?: readonly string[] }, r
     if (matches(rules.ranged, trait)) return trait;
   }
   return UNKNOWN_RANGE;
-}
-
-export interface ItemClassification {
-  weapon: boolean;
-  /** The damage expression the item states, when it states one. */
-  damage?: string;
-  /** What else its parenthetical says, in the book's own words. */
-  traits?: readonly string[];
-  /** How far it reaches: `Melee`, the system's own notation, or `unknown`. */
-  range?: string;
-  /** Anything recorded about this particular weapon by hand. */
-  notes?: string;
 }
 
 /**
