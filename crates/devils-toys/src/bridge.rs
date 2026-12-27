@@ -1,7 +1,11 @@
 //! Host services used by the transitional, build-time-compiled game handlers.
 //! All scripts come from this repository. No dynamic imports, filesystem
 //! loader, eval of request data, or shell invocation is exposed.
-use crate::{config::Config, store::Store};
+use crate::{
+    config::Config,
+    jobs::{Job, Turn},
+    store::Store,
+};
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{
     Engine as _,
@@ -32,7 +36,7 @@ pub struct Host {
     pub events: Vec<Value>,
     pub timers: Vec<(u64, u64)>,
     pub online: BTreeMap<i64, Vec<i64>>,
-    physics: Option<Context>,
+    jobs: Vec<Job>,
 }
 fn s(arg: &Value) -> Result<&str> {
     arg.as_str().context("Expected string")
@@ -138,8 +142,11 @@ impl Host {
                     Sha256::digest(bytes).to_vec()
                 }));
             }
-            "hash" => json!(bcrypt::hash(s(&args[0])?, n(&args[1])?.try_into()?)?),
-            "verify" => json!(bcrypt::verify(s(&args[0])?, s(&args[1])?).unwrap_or(false)),
+            "defer" => {
+                ensure!(self.jobs.len() < 512, "Too many background jobs");
+                self.jobs.push(serde_json::from_value(args.clone())?);
+                Value::Null
+            }
             "encode" => return Ok(Reply::Bytes(encode(args)?)),
             "decode" => json!(decode(args, bytes)?),
             "url" => url_info(args)?,
@@ -158,17 +165,6 @@ impl Host {
                     .map(Vec::as_slice)
                     .unwrap_or_default()
             ),
-            "simulate" => {
-                if self.physics.is_none() {
-                    self.physics = Some(physics()?);
-                }
-                invoke(
-                    self.physics.as_ref().context("Missing physics runtime")?,
-                    "simulate",
-                    args,
-                    false,
-                )?
-            }
             "thumbnail" => {
                 crate::images::thumbnail(
                     &config.paths.resolve(s(&args[0])?)?,
@@ -216,15 +212,25 @@ impl Host {
                 archive.extract(&target)?;
                 json!(archive.size)
             }
-            "unzip" => {
-                let files = CheckedZip::open(
-                    Cursor::new(bytes),
-                    Limits {
-                        bytes: n(&args[0])?,
-                        entries: n(&args[1])?.try_into()?,
-                    },
-                )?
-                .into_files()?;
+            "unzip" | "repositoryTar" => {
+                let files = if op == "repositoryTar" {
+                    devils_archives::read_tar_gz(
+                        bytes,
+                        Limits {
+                            entries: 50000,
+                            bytes: n(args)?,
+                        },
+                    )?
+                } else {
+                    CheckedZip::open(
+                        Cursor::new(bytes),
+                        Limits {
+                            bytes: n(&args[0])?,
+                            entries: n(&args[1])?.try_into()?,
+                        },
+                    )?
+                    .into_files()?
+                };
                 let encoded: BTreeMap<_, _> = files
                     .into_iter()
                     .map(|(name, data)| (name, STANDARD.encode(data)))
@@ -279,6 +285,19 @@ pub fn validators() -> Result<Context> {
         Ok(())
     })?;
     Ok(ctx)
+}
+pub fn simulate(data: &Value) -> Result<Value> {
+    let ctx = physics()?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    ctx.runtime().set_interrupt_handler(Some(Box::new(move || {
+        std::time::Instant::now() >= deadline
+    })));
+    let result = invoke(&ctx, "simulate", data, false);
+    ensure!(
+        std::time::Instant::now() < deadline,
+        "The physical throw timed out. Please roll again."
+    );
+    result
 }
 fn physics() -> Result<Context> {
     let ctx = context()?;
@@ -362,7 +381,7 @@ impl Engine {
             events: Vec::new(),
             timers: Vec::new(),
             online: BTreeMap::new(),
-            physics: None,
+            jobs: Vec::new(),
         }));
         let ctx = context()?;
         ctx.with(|js| -> Result<()> {
@@ -379,14 +398,52 @@ impl Engine {
     pub fn manifest(&self) -> Result<Value> {
         invoke(&self.ctx, "routeManifest", &Value::Null, false)
     }
-    pub fn request(&self, input: &Value) -> Result<Value> {
-        let result = invoke(&self.ctx, "invoke", input, true);
-        let host = self.host.borrow();
+    pub fn leave(&self, id: u64, done: bool) -> Result<()> {
+        self.ctx.with(|js| -> Result<()> {
+            let leave: Function = js.globals().get("leaveRequest")?;
+            leave.call::<_, ()>((id, done))?;
+            Ok(())
+        })
+    }
+    pub fn step(&self, id: u64, turn: Turn<'_>) -> Result<(Option<Value>, Vec<Job>)> {
+        let result = self.ctx.with(|js| -> Result<Option<Value>> {
+            let promise = match turn {
+                Turn::Start(input) => {
+                    let fun: Function = js.globals().get("beginRequest")?;
+                    fun.call::<_, Promise>((id, js.json_parse(input.to_string())?))
+                }
+                Turn::Resume(job) => {
+                    let fun: Function = js.globals().get("resumeRequest")?;
+                    let (err, data) = match job.value {
+                        Ok(Reply::Data(value)) => (None, js.json_parse(value.to_string())?),
+                        Ok(Reply::Bytes(bytes)) => {
+                            (None, TypedArray::<u8>::new(js.clone(), bytes)?.into_value())
+                        }
+                        Err(e) => (Some(e.to_string()), JsValue::new_null(js.clone())),
+                    };
+                    fun.call::<_, Promise>((id, job.id, err, data))
+                }
+            }
+            .catch(&js)
+            .map_err(|e| anyhow::anyhow!("Request rejected: {e}"))?;
+            match promise.finish::<String>() {
+                Err(rquickjs::Error::WouldBlock) => Ok(None),
+                other => {
+                    let encoded = other
+                        .catch(&js)
+                        .map_err(|e| anyhow::anyhow!("Handler failed: {e}"))?;
+                    Ok(Some(serde_json::from_str(&encoded)?))
+                }
+            }
+        });
+        self.leave(id, false)?;
+        let mut host = self.host.borrow_mut();
+        let jobs = std::mem::take(&mut host.jobs);
         let db = host.store.main()?;
         if !db.is_autocommit() {
             db.execute_batch("ROLLBACK")?;
-            bail!("Request left an incomplete transaction");
+            bail!("Handler yielded with an incomplete transaction");
         }
-        result
+        Ok((result?, jobs))
     }
 }

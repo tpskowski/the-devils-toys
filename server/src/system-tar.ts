@@ -127,3 +127,7 @@ export function gunzip(archive: Uint8Array, maxBytes: number): Uint8Array {
   if (unpacked.byteLength > maxBytes) throw new Error("That archive expands beyond this server's size limit.");
   return unpacked;
 }
+
+export function readRepositoryTar(archive: Uint8Array, maxBytes: number) {
+  return readTar(gunzip(archive, maxBytes), maxBytes);
+}

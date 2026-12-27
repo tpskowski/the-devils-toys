@@ -1,4 +1,4 @@
 export default {
-  hash: async (text, cost) => native("hash", [text, cost]),
-  compare: async (text, hash) => native("verify", [text, hash])
+  hash: (text, cost) => deferWork("hash", [text, cost]),
+  compare: (text, hash) => deferWork("verify", [text, hash])
 };

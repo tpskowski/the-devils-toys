@@ -19,7 +19,7 @@ use std::time::SystemTime;
 use time::{Duration, OffsetDateTime, macros::format_description};
 
 pub const COOKIE: &str = "devils_session";
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
     pub id: i64,

@@ -105,3 +105,40 @@ globalThis.fireTimer = async (id) => {
   await run?.();
   return "{}";
 };
+
+// Rust drains every runnable promise on this thread before changing the
+// active request. The only promises allowed to outlive a turn are jobs
+// registered here. They carry no JavaScript references across threads.
+const active = new Map();
+let current;
+function enter(scope) {
+  current = scope;
+  globalThis.requestLocals = scope?.locals;
+}
+globalThis.deferWork = (kind, args) =>
+  new Promise((resolve, reject) => {
+    if (!current) throw new Error("Background work needs an active request");
+    const job = ++current.sequence;
+    native("defer", [job, kind, args]);
+    current.jobs.set(job, { resolve, reject });
+  });
+globalThis.beginRequest = (id, req) => {
+  const scope = { jobs: new Map(), locals: new Map(), sequence: 0 };
+  active.set(id, scope);
+  enter(scope);
+  scope.promise = globalThis.invoke(req);
+  return scope.promise;
+};
+globalThis.resumeRequest = (id, job, error, value) => {
+  const scope = active.get(id);
+  enter(scope);
+  const waiting = scope.jobs.get(job);
+  scope.jobs.delete(job);
+  if (error != null) waiting.reject(new Error(error));
+  else waiting.resolve(value);
+  return scope.promise;
+};
+globalThis.leaveRequest = (id, done) => {
+  enter(undefined);
+  if (done) active.delete(id);
+};

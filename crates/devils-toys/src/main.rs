@@ -4,11 +4,13 @@ mod app;
 mod auth;
 mod bridge;
 mod config;
+mod download;
 mod editor;
 mod exports;
 mod files;
 mod id3;
 mod images;
+mod jobs;
 mod live;
 mod migrations;
 mod multipart;
@@ -62,6 +64,7 @@ struct Serve {
 fn serve(mode: Mode, opts: Serve) -> Result<()> {
     let config = Config::load(mode, opts.data_dir, opts.port, opts.host)?;
     tokio::runtime::Builder::new_multi_thread()
+        .thread_stack_size(8 * 1024 * 1024)
         .enable_all()
         .build()?
         .block_on(web::run(config))

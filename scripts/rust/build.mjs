@@ -36,6 +36,8 @@ const replacements = new Set([
   "zip-safety",
   "zip-memory",
   "dice-worker",
+  "download",
+  "system-tar",
   "logger",
   "mp3-metadata",
   "file-digest",

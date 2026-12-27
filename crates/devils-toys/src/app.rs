@@ -8,7 +8,7 @@ use crate::{
     exports::{Export, Snapshot},
     live::{Departure, Hub, Sender},
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
@@ -56,6 +56,7 @@ pub enum Task {
     Close(Uuid),
     Departure(Departure),
     Timer(u64),
+    Resume(crate::jobs::Completed),
     Logout(String, oneshot::Sender<Result<axum::response::Response>>),
 }
 #[derive(Clone)]
@@ -90,6 +91,7 @@ impl App {
                     return;
                 }
                 let mut hub = Hub::default();
+                let mut scheduler = crate::jobs::Scheduler::new(runtime.clone(), weak.clone());
                 let schedule = |delay, task| {
                     let weak = weak.clone();
                     runtime.spawn(async move {
@@ -100,7 +102,14 @@ impl App {
                     });
                 };
                 while let Some(task) = rx.blocking_recv() {
-                    let result = process(task, &engine, &mut registry, &mut hub, &schedule);
+                    let result = process(
+                        task,
+                        &engine,
+                        &mut scheduler,
+                        &mut registry,
+                        &mut hub,
+                        &schedule,
+                    );
                     if let Err(err) = result {
                         config.log(
                             "error",
@@ -151,12 +160,13 @@ impl App {
 fn process(
     task: Task,
     engine: &Engine,
+    scheduler: &mut crate::jobs::Scheduler,
     registry: &mut crate::registry::Registry,
     hub: &mut Hub,
     schedule: &impl Fn(u64, Task),
 ) -> Result<()> {
     match task {
-        Task::Request(data, _file, send) => {
+        Task::Request(data, file, send) => {
             if send.is_closed() {
                 return Ok(());
             }
@@ -171,23 +181,11 @@ fn process(
                 return Ok(());
             }
             engine.host.borrow_mut().online = hub.online();
-            let result = engine.request(&data).and_then(|response| {
-                let mut output: Output = serde_json::from_value(response)?;
-                if let Some(export) = output.export.take() {
-                    let host = engine.host.borrow();
-                    output.snapshot = Some(Snapshot::pin(
-                        &host.config,
-                        host.store.main()?,
-                        export,
-                        data["session"].as_str().context("Missing export session")?,
-                    )?);
-                }
-                Ok(output)
-            });
-            if result.is_err() {
-                engine.host.borrow_mut().events.clear();
-            }
-            let _ = send.send(result);
+            scheduler.start(engine, &data, file, send);
+        }
+        Task::Resume(value) => {
+            engine.host.borrow_mut().online = hub.online();
+            scheduler.resume(engine, value);
         }
         Task::Connect(id, session, tx, reply) => {
             let _ = reply.send(hub.connect(engine.host.borrow().store.main()?, id, session, tx));
