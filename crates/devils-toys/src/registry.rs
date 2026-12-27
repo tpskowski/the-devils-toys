@@ -23,7 +23,7 @@ pub struct Registry {
 pub struct System {
     pub id: String,
     pub retired: bool,
-    pub definition: Value,
+    pub definition: std::sync::Arc<Value>,
     pub status: Value,
     pub tables: Vec<Table>,
     // The usage report in the original editor counts only the first book.
@@ -191,7 +191,7 @@ impl Registry {
         Ok(System {
             id: id.into(),
             retired,
-            definition,
+            definition: definition.into(),
             status,
             tables,
             first_count,

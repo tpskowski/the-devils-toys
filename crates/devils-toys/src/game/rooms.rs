@@ -174,7 +174,7 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
         .systems()?
         .iter()
         .find(|s| s.id == system)
-        .map(|s| &s.definition);
+        .map(|s| s.definition.as_ref());
     let rules = definition
         .and_then(|d| d.get("optionalRules"))
         .cloned()
@@ -205,7 +205,7 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
             room["dice3dPresentation"] = presentation.clone();
         }
         if def["composition"].is_object() {
-            extras = g.invoke("roomBooks", &json!({"id":system,"room":id,"gm":gm}))?;
+            extras = composition::extras(db, def, id, gm)?;
         } else if let Some(free) = def["dice"].get("freeRoll") {
             extras["freeRoll"] = free.clone();
         } else {
@@ -288,16 +288,12 @@ pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Re
             format!("{title} is retired and cannot take new rooms."),
         ));
     }
-    let mut spec = if allow_configuration {
-        api::select(data, &["configuration"])
+    let input = if allow_configuration {
+        data.get("configuration")
     } else {
-        json!({})
+        None
     };
-    spec["id"] = json!(system);
-    let config = bridge::invoke(&g.engine.ctx, "roomBase", &spec, false)?;
-    if let Some(message) = config["error"].as_str() {
-        return Err(bad(message));
-    }
+    let config = composition::initial(g.engine, &def.definition, input)?;
     let rules = def.definition["optionalRules"].clone();
     let (room, slug) = insert(
         g.r.db,

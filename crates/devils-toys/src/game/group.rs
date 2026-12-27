@@ -7,11 +7,8 @@ pub(super) fn definition(g: &mut Game, room: i64) -> Result<Value> {
     let Some(def) = g.registry.systems(&g.r)?.iter().find(|s| s.id == system) else {
         return Ok(Value::Null);
     };
-    if def.definition.get("composition").is_some() {
-        g.invoke("composedGroup", &json!(room))
-    } else {
-        Ok(def.definition["groupPage"].clone())
-    }
+    let world = composition::current(g.r.db, &def.definition, room)?;
+    devils_rules::composition::group::page(&def.definition, &world)
 }
 pub(super) fn sheet(row: &Value) -> Value {
     row["sheet_json"]

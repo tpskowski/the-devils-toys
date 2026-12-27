@@ -31,34 +31,17 @@ globalThis.restoreSystem = ({ id, installed }) => {
   return "true";
 };
 
-import { groupPageForConfiguration, resolveSystemConfiguration } from "@devils-toys/shared";
 import { systemConfigurationSchema } from "../../../server/src/system-schema.js";
-import { freeRollForRoom, roomHasSupplements } from "../../../server/src/system-composition.js";
 import { sectionsFor } from "../../../server/src/room-config.js";
 import { characterIsAdmitted, characterAdmission } from "../../../server/src/character-context.js";
 import { detachCharacterForDeletion } from "../../../server/src/character-links.js";
 import * as eggs from "../../../server/src/easter-eggs.js";
 
-// Composition and sheet validation share state with the remaining domain
-// readers. These functions return data and do not grant access to a room.
-globalThis.roomBase = ({ id, configuration }) => {
-  try {
-    const def = findSystem(id);
-    const input = configuration === undefined ? undefined : systemConfigurationSchema.parse(configuration);
-    if (!def.composition) {
-      if (input) throw new Error("This system does not offer book configuration.");
-      return "null";
-    }
-    const state = resolveSystemConfiguration(def.composition, input);
-    groupPageForConfiguration(def, state);
-    return JSON.stringify(state.configuration);
-  } catch (error) {
-    return JSON.stringify({ error: error.issues?.[0]?.message ?? error.message });
-  }
-};
-globalThis.roomBooks = ({ id, room, gm }) => {
-  const def = findSystem(id);
-  return JSON.stringify({ freeRoll: freeRollForRoom(room, def), hasSupplements: gm && roomHasSupplements(room, def) });
+globalThis.bookInput = (config) => {
+  const result = systemConfigurationSchema.safeParse(config);
+  return JSON.stringify(
+    result.success ? { data: result.data } : { error: result.error.issues[0]?.message ?? "Invalid book configuration." }
+  );
 };
 globalThis.roomSections = (room) => JSON.stringify(sectionsFor(room));
 globalThis.admittedIds = ({ room, ids }) => JSON.stringify(ids.filter((id) => characterIsAdmitted(id, room)));
@@ -94,9 +77,7 @@ globalThis.initialCharacter = ({ system, roomId, ruleContext }) => {
   }
 };
 
-import { systemForRoom } from "../../../server/src/system-composition.js";
 import { publicCharacter } from "../../../server/src/characters.js";
-globalThis.composedGroup = (room) => JSON.stringify(systemForRoom(room).groupPage ?? null);
 globalThis.describeCharacter = ({ row, room }) => JSON.stringify(publicCharacter(row, room));
 
 import { wikiMentionSpans, plainWikiDirectives } from "@devils-toys/shared";

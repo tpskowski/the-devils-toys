@@ -431,6 +431,7 @@ name = "devils-rules"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "icu_collator",
  "regex",
  "serde",
  "serde_json",

@@ -182,7 +182,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     t.source = None;
     Ok(Output::ok(json!({"table":t})))
 }
-fn label(t: &Table) -> String {
+pub(super) fn label(t: &Table) -> String {
     if t.name
         .split('(')
         .skip(1)

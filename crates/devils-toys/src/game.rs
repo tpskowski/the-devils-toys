@@ -10,6 +10,7 @@ pub(crate) use dice::{Pending, submit};
 mod composition;
 mod group;
 mod guide;
+mod library;
 mod links;
 mod management;
 mod maps;
@@ -42,7 +43,9 @@ pub fn supports(data: &Value) -> bool {
     let method = data["method"].as_str().unwrap_or_default();
     matches!(
         path,
-        "/api/me/dice"
+        "/api/rooms/:roomId/rules"
+            | "/api/rooms/:roomId/system-configuration"
+            | "/api/me/dice"
             | "/api/rooms/:roomId/dice"
             | "/api/rooms/:roomId/messages"
             | "/api/rooms/:roomId/private-rolls"
@@ -154,6 +157,8 @@ impl Game<'_> {
             "/api/rooms/:roomId/audio/:mediaId/tags" => playlists::tags(self),
             "/api/rooms/:roomId/characters/:characterId/portrait"
             | "/api/rooms/:roomId/group/:kind/:rowId/image" => portraits::handle(self),
+            "/api/rooms/:roomId/rules" => library::handle(self),
+            "/api/rooms/:roomId/system-configuration" => composition::handle(self),
             "/api/rooms/:roomId/messages" | "/api/rooms/:roomId/private-rolls" => {
                 chat::handle(self)
             }
@@ -234,6 +239,21 @@ impl Game<'_> {
             }
         }
         Ok(!found && default)
+    }
+    fn definition(&mut self, id: &str) -> Result<std::sync::Arc<Value>> {
+        self.systems()?
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.definition.clone())
+            .ok_or_else(|| missing("System not found."))
+    }
+    fn room_definition(&mut self) -> Result<std::sync::Arc<Value>> {
+        let system: String =
+            self.db
+                .query_row("SELECT system FROM rooms WHERE id=?", [self.room()], |r| {
+                    r.get(0)
+                })?;
+        self.definition(&system)
     }
     fn systems(&mut self) -> Result<&[System]> {
         self.registry.systems(&self.r)

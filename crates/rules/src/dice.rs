@@ -226,42 +226,7 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     })
 }
 
-/// A weapon expression can be a sum of like dice. Some systems keep the
-/// highest term; an explicit count alone is still a single term.
-pub fn damage_expression(input: &str, highest: bool) -> Option<String> {
-    let mut sides = None;
-    let mut count = 0i64;
-    for term in input.trim().split('+') {
-        let (n, d) = term.trim().split_once(['d', 'D'])?;
-        if !n.bytes().chain(d.bytes()).all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let die = d.parse::<i64>().ok()?;
-        if !matches!(die, 4 | 6 | 8 | 10 | 12 | 20 | 44 | 66 | 100)
-            || sides.is_some_and(|v| v != die)
-        {
-            return None;
-        }
-        sides = Some(die);
-        count = count.checked_add(if n.is_empty() {
-            1
-        } else {
-            n.parse::<i64>().ok()?
-        })?;
-    }
-    if !(1..=20).contains(&count) {
-        return None;
-    }
-    Some(format!(
-        "{count}d{}{}",
-        sides?,
-        if highest && input.contains('+') {
-            "kh1"
-        } else {
-            ""
-        }
-    ))
-}
+pub use crate::book::damage_expression;
 
 pub fn save_pool(success: &str, net: i64) -> String {
     if net == 0 {
