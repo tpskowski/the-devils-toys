@@ -34,7 +34,7 @@ const full = () => ({
 });
 const hash = (v) => createHash("sha256").update(v).digest("hex");
 const clean = (v) => JSON.parse(JSON.stringify(v, (k, v) => (["token", "importedAt"].includes(k) ? undefined : v)));
-await compare("campaign operations", async (ctx) => {
+async function campaign(ctx) {
   const { base, prefix, gm, player, room, other, save, post, get, dataDir, native } = ctx;
   const db = new DatabaseSync(path.join(dataDir, "devils-toys.sqlite"));
   const files = full();
@@ -271,5 +271,12 @@ await compare("campaign operations", async (ctx) => {
     );
   } finally {
     db.close();
+  }
+}
+
+await compare("campaign operations", campaign, {
+  "first room_import_entries": (rows) => {
+    assert(rows.length && rows[0].source_digest);
+    rows[0].source_digest += "changed";
   }
 });

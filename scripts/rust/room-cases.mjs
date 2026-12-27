@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import assert from "node:assert/strict";
 const binary = path.resolve(process.argv[2]);
-export async function compare(scenario, exercise) {
+export async function compare(scenario, exercise, controls) {
   async function run(native) {
     if (native) process.env.DEVILS_TEST_GAME_BIN = binary;
     else delete process.env.DEVILS_TEST_GAME_BIN;
@@ -40,8 +40,26 @@ export async function compare(scenario, exercise) {
     return results;
   }
   const reference = await run(false);
-  const actual = await run(true);
-  assert.deepEqual(Object.keys(actual), Object.keys(reference));
-  for (const [key, value] of Object.entries(reference)) assert.deepEqual(actual[key], value, "Difference at " + key);
+  function check(actual) {
+    assert.deepEqual(Object.keys(actual), Object.keys(reference));
+    for (const [key, value] of Object.entries(reference)) assert.deepEqual(actual[key], value, "Difference at " + key);
+  }
+  if (controls) {
+    // Replay against a second, independent Node installation before the
+    // cross-host check. Exercise the very same comparator on a damaged
+    // copy and make sure each deliberate mismatch fails for the right key.
+    const repeat = await run(false);
+    check(repeat);
+    for (const [key, damage] of Object.entries(controls)) {
+      const copy = structuredClone(repeat);
+      damage(copy[key], copy);
+      assert.throws(
+        () => check(copy),
+        (error) => error.code === "ERR_ASSERTION" && error.message.startsWith("Difference at " + key)
+      );
+    }
+    console.log("Checked", Object.keys(controls).length, scenario, "negative controls.");
+  }
+  check(await run(true));
   console.log("Matched", Object.keys(reference).length, scenario, "cases.");
 }

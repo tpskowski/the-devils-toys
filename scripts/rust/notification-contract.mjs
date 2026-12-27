@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { compare } from "./room-cases.mjs";
 await compare(
   "notification audiences",
-  async ({ connect, login, room, other, gm, player, post, action, prefix, save, get, waitFor, upload }) => {
+  async ({ connect, login, room, other, gm, player, post, action, prefix, save, get, waitFor, upload, json }) => {
     const account = { username: "Inspector", password: "example-admin-password" };
     await post("/api/accounts", { ...account, role: "admin" });
     const admin = await login(account.username, account.password);
@@ -30,7 +30,12 @@ await compare(
     await action("PATCH", prefix, { calendarEnabled: true, rules: { tags: true } }, 204);
     const calendar = prefix + "/calendar/events";
     const hidden = { name: "Private birthday", year: 1, month: 1, day: 2, hidden: true };
-    await post(calendar, hidden, 403, player);
+    const refusal = await json(
+      calendar,
+      { method: "POST", headers: player.headers, body: JSON.stringify(hidden) },
+      403
+    );
+    save("denied event", { status: refusal.response.status, body: refusal.body });
     await post(calendar, hidden);
     await post(calendar, { ...hidden, name: "Market day", hidden: false }, 201, player);
     await post(prefix + "/playlists", { name: "Intermission" });
@@ -78,6 +83,16 @@ await compare(
           ]);
       }
       save("events for " + role, events);
+    }
+  },
+  {
+    "denied event": (reply) => {
+      reply.status = 201;
+    },
+    "events for player": (received, logs) => {
+      const secret = logs["events for gm"].find((event) => JSON.stringify(event).includes("Private birthday"));
+      assert(secret);
+      received.push(secret);
     }
   }
 );
