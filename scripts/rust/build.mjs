@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const outdir = path.resolve(process.argv[2]);
 const adapter = path.join(root, "crates/devils-toys/adapter");
 const outputs = {
-  game: "server/src/index.ts",
+  game: "crates/devils-toys/adapter/game.js",
   validators: "crates/devils-toys/adapter/validators.js",
   physics: "crates/devils-toys/adapter/physics.js"
 };

@@ -50,6 +50,11 @@ pub enum Task {
         Option<tempfile::TempPath>,
         oneshot::Sender<Result<Output>>,
     ),
+    Systems(
+        Value,
+        Box<Result<crate::systems::Prepared>>,
+        oneshot::Sender<Result<Output>>,
+    ),
     Connect(Uuid, String, Sender, oneshot::Sender<Result<bool>>),
     Check(Uuid),
     Message(Uuid, Value),
@@ -182,6 +187,11 @@ fn process(
             }
             engine.host.borrow_mut().online = hub.online();
             scheduler.start(engine, &data, file, send);
+        }
+        Task::Systems(data, task, send) => {
+            if !send.is_closed() {
+                let _ = send.send(crate::systems::handle(engine, registry, &data, *task));
+            }
         }
         Task::Resume(value) => {
             engine.host.borrow_mut().online = hub.online();

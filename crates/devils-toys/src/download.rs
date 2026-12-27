@@ -15,10 +15,10 @@ const TOO_BIG: &str = "That download is larger than this server accepts.";
 
 #[derive(Deserialize)]
 pub struct Download {
-    target: String,
-    accept: String,
-    limit: u64,
-    theme: bool,
+    pub target: String,
+    pub accept: String,
+    pub limit: u64,
+    pub theme: bool,
 }
 pub struct Transport {
     client: Client,

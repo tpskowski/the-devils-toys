@@ -43,13 +43,16 @@ fn cell(value: ValueRef<'_>) -> Result<Value> {
     })
 }
 pub struct Store {
-    main: Connection,
+    main: std::rc::Rc<Connection>,
 }
 impl Store {
     pub fn open(paths: &Paths) -> Result<Self> {
         Ok(Self {
-            main: crate::migrations::open(paths)?,
+            main: std::rc::Rc::new(crate::migrations::open(paths)?),
         })
+    }
+    pub fn connection(&self) -> std::rc::Rc<Connection> {
+        self.main.clone()
     }
     pub fn main(&self) -> Result<&Connection> {
         Ok(&self.main)

@@ -17,6 +17,7 @@ mod migrations;
 mod multipart;
 mod registry;
 mod store;
+mod systems;
 mod web;
 use anyhow::Result;
 use clap::{Parser, Subcommand};

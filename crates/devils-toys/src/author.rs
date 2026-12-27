@@ -2,8 +2,8 @@
 //! archive. No command imports a package, contacts a server or opens a live DB
 //! as a side effect of validating a book.
 mod catalog;
-mod content;
-mod metadata;
+pub(crate) mod content;
+pub(crate) mod metadata;
 use crate::{api, files::Paths, store::DB};
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;

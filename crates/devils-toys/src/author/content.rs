@@ -23,7 +23,7 @@ type Files = BTreeMap<String, Vec<u8>>;
 const MARKER: &str = "devilsystem.json";
 const MANIFEST: &str = "manifest.json";
 const DIRECTORIES: [&str; 3] = ["rules", "tables", "sounds"];
-fn limits() -> Result<Limits> {
+pub(crate) fn limits() -> Result<Limits> {
     let mb = std::env::var("DEVILS_TOYS_SYSTEM_LIMIT_MB").unwrap_or_else(|_| "25".into());
     let bytes = mb
         .parse::<u64>()?
@@ -96,6 +96,7 @@ pub struct Content {
     pub tables: BTreeMap<String, String>,
     pub sounds: Files,
     pub release: Release,
+    pub manifest: Value,
     checker: Registry,
 }
 fn file_json(files: &Files, name: &str) -> Result<Value> {
@@ -134,7 +135,11 @@ impl Content {
             archive.len() as u64 <= lim.bytes,
             "That system bundle is larger than this server accepts."
         );
-        let mut files = CheckedZip::open(Cursor::new(archive), lim)?.into_files()?;
+        let mut files = CheckedZip::open(Cursor::new(archive), lim)
+            .map_err(|error| {
+                anyhow::anyhow!("That system bundle is not a readable zip archive. {error}")
+            })?
+            .into_files()?;
         for key in files.keys() {
             ensure!(
                 allowed(key),
@@ -144,6 +149,41 @@ impl Content {
         let manifest = file_json(&files, MANIFEST)?;
         files.remove(MANIFEST);
         Self::from_files(files, &manifest, true)
+    }
+    pub fn repository(archive: &[u8]) -> Result<(Self, String)> {
+        let limit = limits()?;
+        let entries = devils_archives::read_tar_gz(
+            archive,
+            Limits {
+                entries: 50_000,
+                ..limit
+            },
+        )?;
+        // Check every archive name before filtering out the author's other files.
+        let root = entries
+            .keys()
+            .next()
+            .and_then(|name| name.split_once('/'))
+            .map(|(name, _)| format!("{name}/"))
+            .filter(|prefix| entries.keys().all(|file| file.starts_with(prefix)))
+            .unwrap_or_default();
+        let mut files = Files::new();
+        for (path, data) in entries {
+            let name = &path[root.len()..];
+            if name == MARKER || (name != MANIFEST && allowed(name)) {
+                ensure!(
+                    files.len() < limit.entries,
+                    "That system has too many files."
+                );
+                files.insert(name.to_owned(), data);
+            }
+        }
+        let marker = file_json(&files, MARKER)?;
+        files.remove(MARKER);
+        Ok((
+            Self::from_files(files, &marker, false)?,
+            root.trim_end_matches('/').to_owned(),
+        ))
     }
     pub fn installed(paths: &Paths, db: &Connection, id: &str) -> Result<Self> {
         ensure!(!checked_name(id)?.contains('/'), "Invalid system id");
@@ -286,6 +326,7 @@ impl Content {
             tables,
             sounds,
             release,
+            manifest: header.clone(),
             checker,
         })
     }
@@ -398,6 +439,11 @@ impl Content {
         for (name, data) in &self.sounds {
             files.insert(checked_name(&format!("sounds/{name}"))?, data.clone());
         }
+        Ok(files)
+    }
+    pub fn installation_files(&self) -> Result<Files> {
+        let mut files = self.files(None, false)?;
+        files.remove(MARKER);
         Ok(files)
     }
     pub fn bundle(&self) -> Result<Vec<u8>> {

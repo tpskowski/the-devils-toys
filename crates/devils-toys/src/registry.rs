@@ -52,6 +52,11 @@ fn stamp(paths: &Paths, name: &str) -> Result<(PathBuf, Stamp)> {
     ))
 }
 impl Registry {
+    pub fn invalidate(&mut self, id: &str) {
+        if let Some(existing) = self.installed.iter_mut().find(|row| row.id == id) {
+            existing.signature.clear();
+        }
+    }
     // Lazily load the existing Zod definition validator and CSS compiler only
     // when content requires them. Reusing them preserves their cross-field checks.
     pub fn validate(&mut self, op: &str, value: &Value) -> Result<Value> {

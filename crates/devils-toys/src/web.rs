@@ -41,6 +41,7 @@ struct Server {
     passwords: Arc<Semaphore>,
     exports: Arc<Semaphore>,
     streams: Arc<Semaphore>,
+    systems: Arc<crate::systems::Service>,
     tables: Arc<Mutex<Option<(Instant, bool)>>>,
 }
 pub async fn run(config: Config) -> Result<()> {
@@ -52,6 +53,7 @@ pub async fn run(config: Config) -> Result<()> {
         passwords: Arc::new(Semaphore::new(2)),
         exports: Arc::new(Semaphore::new(2)),
         streams: Arc::new(Semaphore::new(8)),
+        systems: Arc::default(),
         tables: Arc::default(),
     };
     let mut router = Router::new();
@@ -355,7 +357,16 @@ impl Server {
         } else {
             None
         };
-        let mut output = self.app.request(data, file).await?;
+        let mut output = if preview.is_none()
+            && self.config.mode == Mode::Game
+            && (route.path.starts_with("/api/admin/systems") || route.path == "/api/systems/schema")
+        {
+            self.systems
+                .request(&self.config, &self.app, data, file)
+                .await?
+        } else {
+            self.app.request(data, file).await?
+        };
         if let Some(snapshot) = output.snapshot.take() {
             let cfg = self.config.clone();
             let packed = tokio::task::spawn_blocking(move || {
