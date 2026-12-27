@@ -6,6 +6,7 @@ pub mod composition;
 pub mod creation;
 pub mod dcc;
 pub mod dice;
+pub mod npcs;
 pub mod tables;
 pub mod warnings;
 pub mod wiki;
@@ -68,6 +69,8 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
         op if op.starts_with("dice.") => dice::evaluate(op, args)?,
         op if op.starts_with("books.") => composition::evaluate(op, args)?,
         op if op.starts_with("calendar.") => calendar::evaluate(op, args)?,
+        "npc.parse" => npcs::parse(&args[0], string(1)?),
+        "npc.issues" => npcs::issues(&args[0], &args[1]),
         "sheet.warnings" => json!(warnings::evaluate(&args[0], &args[1])),
         "tables.parse" => {
             let exclude: Vec<String> = if args[1].is_null() {

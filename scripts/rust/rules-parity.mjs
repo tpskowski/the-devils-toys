@@ -8,6 +8,7 @@ import { once } from "node:events";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
 import { defaultCalendar, readCalendar } from "../../server/src/calendar.ts";
+import { parseStatblockWith } from "../../server/src/npc-statblocks.ts";
 import * as reference from "../../shared/src/index.ts";
 import { pathToFileURL } from "node:url";
 const [binary, ...extra] = process.argv.slice(2);
@@ -70,6 +71,42 @@ async function compareDocument(markdown, exclude = []) {
   }
 }
 try {
+  const parseNpc = (definition, markdown) => {
+    const declared = new Set(definition.fields.map((f) => f.key));
+    const parsed = parseStatblockWith(
+      definition.parser ?? "inline",
+      markdown,
+      definition.fields.filter((f) => f.kind === "number").map((f) => f.key),
+      definition.fields.filter((f) => f.kind === "text")
+    );
+    return Object.fromEntries(Object.entries(parsed.fields).filter(([k]) => declared.has(k)));
+  };
+  for (const parser of ["labelled", "inline"]) {
+    const def = {
+      parser,
+      fields: [
+        ...["hp", "armor", "hd", "damageSoak", "strength"].map((key) => ({ key, kind: "number" })),
+        ...["gear", "acRanged", "acMelee", "atk", "attacks", "weapons", "guard", "skill"].map((key) => ({
+          key,
+          kind: "text",
+          label: key === "guard" ? "Guard Rating" : key
+        }))
+      ]
+    };
+    for (const line of [
+      "",
+      "- hidden\n## Title\n*15 HP, 2 Armor, 8 strength, bow (d6)*\nGuard Rating: Moderate",
+      "HD:     2 (23 HP+7)      Atk:    +0/-1\nAC:    13/8\n\nSpiked armor",
+      "AC:  9  Skill:  Stealth\nHD:  -\n- ignore\nArmor\nHD:  4",
+      "*",
+      "**",
+      "*4 HP, 8 DEX, 3 WIL, two claws (d4)*",
+      "\r\n### Name\r\n\r\nHP: 10\r\nGuard:    Easy",
+      "HD:  3 (12 hp)  ML:    8\n**Gear**\n- Tail\nAtk:  Axe"
+    ]) {
+      await check("npc.parse", parseNpc, def, line);
+    }
+  }
   await check("sides", () => reference.SUPPORTED_DIE_SIDES);
   for (const label of [
     "1-4",
@@ -151,6 +188,8 @@ try {
   }
   for (const dir of ["fixtures/toybox", "fixtures/plainbox", ...extra]) {
     const definition = JSON.parse(await readFile(path.join(dir, "system.json"), "utf8"));
+    for (const e of definition.npcCatalog?.entries ?? [])
+      await check("npc.parse", parseNpc, definition.npcStatblock, e.markdown);
     for (const sample of [null, true, false, "", -4, 3.5, "23", "0xff", "  ", 1000, "wrong"]) {
       const sheet = {};
       for (const rule of definition.warningRules ?? []) {
