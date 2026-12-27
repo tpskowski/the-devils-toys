@@ -1,7 +1,9 @@
 //! Portable file names and byte-preserving Wiki edits. The editor's remark
 //! parser reports UTF-16 offsets, so never slice Rust strings at those values.
+mod syntax;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+pub use syntax::{Syntax, fragments};
 
 pub fn slug(title: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
@@ -50,17 +52,27 @@ pub fn replace<'a>(
     source: &str,
     edits: impl IntoIterator<Item = (&'a Span, &'a str)>,
 ) -> Result<String> {
+    replace_ranges(
+        source,
+        edits.into_iter().map(|(span, v)| (span.start, span.end, v)),
+    )
+}
+
+fn replace_ranges<'a>(
+    source: &str,
+    edits: impl IntoIterator<Item = (usize, usize, &'a str)>,
+) -> Result<String> {
     let original = source.encode_utf16().collect::<Vec<_>>();
     let mut text = Vec::with_capacity(original.len());
     let mut next = 0;
-    for (span, label) in edits {
+    for (start, end, label) in edits {
         ensure!(
-            next <= span.start && span.start <= span.end && span.end <= original.len(),
+            next <= start && start <= end && end <= original.len(),
             "Invalid Wiki directive position"
         );
-        text.extend_from_slice(&original[next..span.start]);
+        text.extend_from_slice(&original[next..start]);
         text.extend(label.encode_utf16());
-        next = span.end;
+        next = end;
     }
     text.extend_from_slice(&original[next..]);
     Ok(String::from_utf16(&text)?)

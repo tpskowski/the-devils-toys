@@ -65,7 +65,7 @@ impl Registry {
             existing.signature.clear();
         }
     }
-    // Load the isolated text and reference helpers only for operations that need them.
+    // Load the isolated syntax and expression helpers only for operations that need them.
     pub fn validate(&self, op: &str, value: &Value) -> Result<Value> {
         if self.validators.get().is_none() {
             let _ = self.validators.set(bridge::validators()?);

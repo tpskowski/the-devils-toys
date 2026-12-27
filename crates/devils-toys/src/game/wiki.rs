@@ -133,16 +133,11 @@ impl Wiki<'_, '_> {
             if !title.to_lowercase().contains(&query) {
                 let text: String = row.get(2)?;
                 let plain = if text.contains(':') {
-                    self.g.invoke("wikiSearchText", &Value::String(text))?
+                    crate::markdown::parse(self.g.registry, &text)?.searchable(&text)?
                 } else {
-                    Value::String(text)
+                    text
                 };
-                if !plain
-                    .as_str()
-                    .context("Expected searchable text")?
-                    .to_lowercase()
-                    .contains(&query)
-                {
+                if !plain.to_lowercase().contains(&query) {
                     continue;
                 }
             }

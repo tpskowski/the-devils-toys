@@ -83,7 +83,7 @@ impl Campaign {
     pub fn titles(&mut self, g: &Game) -> Result<()> {
         for page in &mut self.pages {
             if page["title"].is_null() {
-                let title = g.invoke("campaignHeading", &page["markdown"])?;
+                let title = json!(crate::markdown::title(g.registry, &page["markdown"])?);
                 page["title"] = if text(&title).is_empty() {
                     json!(display(text(&page["path"]).trim_start_matches("wiki/")))
                 } else {

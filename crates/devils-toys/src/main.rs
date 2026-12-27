@@ -15,6 +15,7 @@ mod id3;
 mod identity;
 mod images;
 mod live;
+mod markdown;
 mod migrations;
 mod multipart;
 mod physics;
@@ -118,7 +119,9 @@ fn main() -> Result<()> {
             let parsers = registry::Registry::default();
             for line in std::io::stdin().lock().lines() {
                 let (op, args): (String, serde_json::Value) = serde_json::from_str(&line?)?;
-                let response = if op == "theme.compile" {
+                let response = if op == "wiki.syntax" {
+                    markdown::probe(&parsers, &args)
+                } else if op == "theme.compile" {
                     theme::compiler::probe(&parsers, &args)
                 } else if op == "input.references" {
                     author::references::probe(args)

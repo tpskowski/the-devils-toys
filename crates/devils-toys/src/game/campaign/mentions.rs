@@ -47,13 +47,13 @@ impl Directive {
     }
 }
 pub(super) fn scan(g: &Game, markdown: &str, attribute: &str) -> Result<Vec<Directive>> {
-    if !markdown.contains(':') {
-        return Ok(vec![]);
-    }
-    Ok(serde_json::from_value(g.invoke(
-        "campaignSpans",
-        &json!({"markdown":markdown,"attribute":attribute}),
-    )?)?)
+    let spans = crate::markdown::parse(g.registry, markdown)?.spans(Some(attribute))?;
+    let sources = devils_rules::wiki::fragments(markdown, &spans)?;
+    Ok(spans
+        .into_iter()
+        .zip(sources)
+        .map(|(span, source)| Directive { span, source })
+        .collect())
 }
 pub(super) fn rewrite(
     g: &Game,

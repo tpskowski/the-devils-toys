@@ -112,12 +112,7 @@ impl Wiki<'_, '_> {
         )
     }
     fn spans(&self, markdown: &str) -> Result<Vec<Span>> {
-        if !markdown.contains(':') {
-            return Ok(vec![]);
-        }
-        Ok(serde_json::from_value(
-            self.g.invoke("wikiSpans", &json!(markdown))?,
-        )?)
+        crate::markdown::parse(self.g.registry, markdown)?.spans(None)
     }
     pub(super) fn resolve(&self, markdown: &str, action: Action) -> Result<(String, Vec<Link>)> {
         let spans = self.spans(markdown)?;
@@ -271,7 +266,7 @@ impl Wiki<'_, '_> {
 pub(in crate::game) fn campaign_links(g: &Game, id: i64, markdown: &str) -> Result<()> {
     let mut links = Vec::new();
     if markdown.contains(':') {
-        let spans: Vec<Span> = serde_json::from_value(g.invoke("wikiSpans", &json!(markdown))?)?;
+        let spans = crate::markdown::parse(g.registry, markdown)?.spans(None)?;
         for span in spans {
             let mut link = Link {
                 kind: span.kind.clone(),
