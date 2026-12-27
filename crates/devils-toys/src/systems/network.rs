@@ -418,7 +418,7 @@ impl Service {
             };
             require_admin(&r)?;
             if upload {
-                if let Some(code) = request["uploadError"].as_str() {
+                if let Some(code) = r.upload_error()? {
                     let msg = if code == "LIMIT_FILE_SIZE" {
                         format!(
                             "A system bundle may be at most {} MB.",

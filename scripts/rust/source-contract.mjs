@@ -71,6 +71,8 @@ function launch(exe) {
       process.getuid() + ":" + process.getgid(),
       "--tmpfs",
       "/tmp:rw,mode=1777,noexec,nosuid,size=256m",
+      "--tmpfs",
+      "/limited:rw,mode=1777,noexec,nosuid,size=16m",
       "--workdir",
       "/app"
     ];
@@ -124,6 +126,7 @@ async function isolated() {
       .every((n) => n.internal)
   );
   for (const host of names) assert.equal((await lookup(host)).address, "127.0.0.1");
+  await (await import("./disk-contract.mjs")).diskContract();
   const cert = "/test/tls/ca.crt";
   const png = await sharp({ create: { width: 4, height: 5, channels: 3, background: "#705444" } })
     .withMetadata({ orientation: 1 })

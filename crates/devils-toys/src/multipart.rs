@@ -19,6 +19,15 @@ pub fn add_field(fields: &mut Value, key: &str, value: String) {
     }
 }
 type Refusal = &'static str;
+
+fn write_error(error: std::io::Error) -> Refusal {
+    use std::io::ErrorKind::{QuotaExceeded, StorageFull};
+    if matches!(error.kind(), StorageFull | QuotaExceeded) {
+        "UPLOAD_NO_SPACE"
+    } else {
+        "UPLOAD_FAILED"
+    }
+}
 pub async fn receive(
     request: Request,
     config: &Config,
@@ -56,7 +65,7 @@ pub async fn receive(
             let (file, temp) = tempfile::Builder::new()
                 .prefix("request-")
                 .tempfile_in(&root)
-                .map_err(|_| "UPLOAD_FAILED")?
+                .map_err(write_error)?
                 .into_parts();
             let mut writer =
                 tokio::io::BufWriter::with_capacity(128 * 1024, tokio::fs::File::from_std(file));
@@ -66,12 +75,9 @@ pub async fn receive(
                 if size > spec.limit {
                     return Err("LIMIT_FILE_SIZE");
                 }
-                writer
-                    .write_all(&chunk)
-                    .await
-                    .map_err(|_| "UPLOAD_FAILED")?;
+                writer.write_all(&chunk).await.map_err(write_error)?;
             }
-            writer.flush().await.map_err(|_| "UPLOAD_FAILED")?;
+            writer.flush().await.map_err(write_error)?;
             drop(writer);
             let path = format!(
                 "/data/incoming/{}",

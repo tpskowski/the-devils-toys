@@ -230,6 +230,7 @@ pub fn stage(r: &Request, registry: &mut Registry, prepared: Result<Prepared>) -
     if !account.is_admin {
         return Err(reject(403, ADMIN));
     }
+    r.upload_error()?;
     match prepared? {
         Prepared::Design(package) => {
             let out = Output::ok(json!({"themes":[package.theme]}));

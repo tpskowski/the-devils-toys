@@ -41,7 +41,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     // choices and missing uploads before opening anything in a worker.
     Choice::read(g)?;
     if matches!(g.resource(), CREATE | STAGE) {
-        if let Some(code) = g.data["uploadError"].as_str() {
+        if let Some(code) = g.upload_error()? {
             return Err(reject(
                 413,
                 if code == "LIMIT_FILE_SIZE" {

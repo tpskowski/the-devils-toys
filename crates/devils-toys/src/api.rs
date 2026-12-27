@@ -129,8 +129,17 @@ impl Request<'_> {
         }
         auth::lookup(self.db, self.session())?.ok_or_else(|| reject(401, "Sign in required."))
     }
+    // Check after the route authorizes the operation. A storage failure is
+    // distinct from a client's malformed request or a configured file cap.
+    pub fn upload_error(&self) -> Result<Option<&str>> {
+        match self.data["uploadError"].as_str() {
+            Some("UPLOAD_NO_SPACE") => Err(reject(507, "Not enough free space for the upload.")),
+            Some("UPLOAD_FAILED") => Err(reject(500, "The upload could not be saved.")),
+            code => Ok(code),
+        }
+    }
     pub fn upload(&self, message: &str) -> Result<PathBuf> {
-        if let Some(kind) = self.data["uploadError"].as_str() {
+        if let Some(kind) = self.upload_error()? {
             return Err(if kind == "LIMIT_FILE_SIZE" {
                 reject(413, "File too large.")
             } else {
