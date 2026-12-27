@@ -11,7 +11,7 @@ import { isBuiltinSystem } from "./builtin-systems.js";
 import { logger } from "./logger.js";
 import { asyncRoute } from "./session-routes.js";
 import { SYSTEM_BUNDLE_VERSION, readSystemBundle, type SystemBundleContent } from "./system-bundles.js";
-import { BreakingSystemChangeRequired, breakingSystemChange } from "./system-breaking.js";
+import { BreakingSystemChangeRequired, breakingSystemChange, systemReleaseFingerprint } from "./system-breaking.js";
 import {
   exportSystemBundle,
   refuseUninstallableBundle,
@@ -23,7 +23,7 @@ import {
 } from "./system-install.js";
 import { normalizeSystemRelease, recordedSystemRelease } from "./system-repo.js";
 import { fetchCatalog, fetchSystemRepo } from "./system-sources.js";
-import { catalogueOffers, systemUpdates } from "./system-updates.js";
+import { catalogueOffers, systemUpdates, updateFor, updateStateFor } from "./system-updates.js";
 import { SCHEMA_FILE } from "./system-schema-json.js";
 import { requireSystemAdmin } from "./system-permissions.js";
 import {
@@ -39,6 +39,7 @@ import {
   systemRow,
   systemRows,
   systemUsage,
+  type SystemRow,
   unloadSystem
 } from "./system-registry.js";
 import { hasSystem, registerSystem, systemOrThrow, unregisterSystem } from "./systems.js";
@@ -133,6 +134,10 @@ function installValidated(
     incoming
   );
   if (change && acknowledgeBreaking !== change.fingerprint) throw new BreakingSystemChangeRequired(change);
+  if (acknowledgeBreaking && acknowledgeBreaking !== systemReleaseFingerprint(content.system.id, incoming))
+    throw new Error(
+      "The reviewed release changed. Check the new release and retry without the previous acknowledgement."
+    );
 
   const previousDefinition = hasSystem(content.system.id) ? systemOrThrow(content.system.id) : undefined;
   db.exec("BEGIN IMMEDIATE");
@@ -328,10 +333,23 @@ async function installFromRepository(
   ref: string | undefined,
   catalogVersion: string,
   by: number,
-  acknowledgeBreaking = ""
+  acknowledgeBreaking = "",
+  expected?: { id: string; update?: { row: SystemRow; state: "newer" | "differs" } }
 ) {
   const fetched = await fetchSystemRepo(repository, ref || "main");
   const release = recordedSystemRelease(fetched.marker, catalogVersion);
+  if (expected && fetched.system.id !== expected.id)
+    throw new Error(`Expected system "${expected.id}", but the repository supplied "${fetched.system.id}".`);
+  // The repository or deployment may have changed while we were fetching it.
+  // Check the actual archive before entering the same installer as the web UI.
+  if (expected?.update) {
+    const { row, state } = expected.update;
+    const current = systemRow(row.id);
+    if (!current || current.manifest_json !== row.manifest_json || current.updated_at !== row.updated_at)
+      throw new Error("The installed system changed during the download. Check for updates again.");
+    if (updateStateFor(storedSystemVersion(current), release.version ?? "") !== state)
+      throw new Error("The repository release changed during the download. Check for updates again.");
+  }
   // From here it is the upload path exactly: the same checks, in the same
   // order, on the same shape. Arriving over the network buys no trust.
   const result = installValidated(
@@ -398,7 +416,8 @@ systemRouter.post(
         ref,
         catalogVersion,
         req.account!.id,
-        parsed.data.acknowledgeBreaking
+        parsed.data.acknowledgeBreaking,
+        parsed.data.id ? { id: parsed.data.id } : undefined
       );
     } catch (cause) {
       if (refuseBreakingChange(res, cause, req.account!.username)) return;
@@ -444,6 +463,24 @@ systemRouter.post(
     const row = systemRow(system);
     if (!row) return res.status(404).json({ error: `No such system: ${system}.` });
 
+    const acknowledgement = z
+      .object({
+        acknowledgeBreaking: acknowledgementSchema,
+        reinstall: z.boolean().optional()
+      })
+      .safeParse(req.body ?? {});
+    if (!acknowledgement.success)
+      return res.status(400).json({ error: "Check the reinstall option and breaking-change acknowledgement." });
+
+    // The browser already offers separate Update and Reinstall actions.
+    // A headless update must never silently substitute the latter.
+    let update: { row: SystemRow; state: "newer" | "differs" } | undefined;
+    if (res.locals.cliKeyId) {
+      const answer = await updateFor(row);
+      if (answer.state === "newer" || (answer.state === "differs" && acknowledgement.data.reinstall))
+        update = { row, state: answer.state };
+      else return res.json({ update: answer });
+    }
     const source = storedSystemSource(row);
     if (!source)
       return res
@@ -451,9 +488,6 @@ systemRouter.post(
         .json({ error: `${row.name} was installed from a file, so there is nothing to update it from.` });
 
     const from = storedSystemVersion(row);
-    const acknowledgement = z.object({ acknowledgeBreaking: acknowledgementSchema }).safeParse(req.body ?? {});
-    if (!acknowledgement.success)
-      return res.status(400).json({ error: "That breaking-change acknowledgement is invalid." });
     let installed;
     try {
       installed = await installFromRepository(
@@ -461,7 +495,8 @@ systemRouter.post(
         source.ref,
         "",
         req.account!.id,
-        acknowledgement.data.acknowledgeBreaking
+        acknowledgement.data.acknowledgeBreaking,
+        { id: system, update }
       );
     } catch (cause) {
       if (refuseBreakingChange(res, cause, req.account!.username)) return;

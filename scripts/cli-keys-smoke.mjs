@@ -19,7 +19,7 @@ await runSmoke(
       assert.match(body.key, /^tdt_[A-Za-z0-9_-]{43}$/);
       return { ...body, headers: { authorization: "Bearer " + body.key, "content-type": "application/json" } };
     };
-    assert.deepEqual((await request("/api/status")).cli, { version: 1, auth: ["key"] });
+    assert.deepEqual((await request("/api/status")).cli, { version: 1, auth: ["key"], systemInstall: true });
     assert.equal((await tablesJson("/api/status")).body.cli, undefined);
     await json(keys, { headers: admin.headers }, 403);
     await json(keys, { headers: { ...admin.headers, "X-TDT-Keys": "1" } }, 409);
@@ -96,6 +96,12 @@ await runSmoke(
     assert.equal((await request("/api/rooms", { headers: key.headers })).rooms.length, 0);
     await request("/api/admin/systems", { headers: key.headers });
     await json("/api/admin/systems", { headers: gmKey.headers }, 403);
+    await json("/api/admin/systems/catalog", { headers: gmKey.headers }, 403);
+    for (const suffix of ["", "/import", "/toybox/update"]) {
+      await json("/api/admin/systems" + suffix, { method: "POST", headers: gmKey.headers }, 403);
+    }
+    await json("/api/admin/systems/toybox", { method: "DELETE", headers: key.headers }, 403);
+    await json("/api/admin/systems/toybox/export", { headers: key.headers }, 403);
 
     // Temporary elevated access belongs exclusively to the browser session.
     await json(
