@@ -176,7 +176,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if character {
         characters::changed(g, &updated)?
     } else {
-        g.send("room", room, json!({"type":"group-updated"}))
+        g.send("room", room, json!(ServerEvent::GroupUpdated))
     }
     Ok(out)
 }

@@ -18,8 +18,10 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
             let mut stmt =
                 r.db.prepare_cached("SELECT definition FROM theme_bundles ORDER BY id")?;
             let mut palettes = Vec::new();
-            let mut ids: Vec<String> =
-                serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/THEME_IDS")))?;
+            let mut ids = devils_contracts::THEMES
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>();
             for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
                 let mut item = crate::theme::installed(&serde_json::from_str(&row?)?)?;
                 if let Some(design) = item

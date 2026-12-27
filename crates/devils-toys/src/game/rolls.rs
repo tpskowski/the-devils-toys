@@ -407,7 +407,7 @@ fn review(state: &Value, save: &Value) -> bool {
         || (state["mode"] == "open" && rules::eligible(&state["second"], &save["automaticFailure"]))
 }
 fn publish(g: &Game, target: &str, m: &Value) {
-    g.send(target, g.room(), json!({"type":"message","message":m}))
+    g.send(target, g.room(), chat_frame(m))
 }
 struct Visibility {
     hidden: bool,
@@ -668,11 +668,7 @@ fn push(g: &mut Game) -> Result<Output> {
     tx.commit()?;
     characters::changed(g, &actor.row)?;
     if visibility.hidden {
-        g.send_to(
-            visibility.recipient,
-            g.room(),
-            json!({"type":"message","message":message}),
-        );
+        g.send_to(visibility.recipient, g.room(), chat_frame(&message));
         publish(g, "gm", &message);
         if let Some(m) = notice {
             publish(g, "room", &m)

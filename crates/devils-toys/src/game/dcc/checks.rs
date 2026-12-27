@@ -91,7 +91,7 @@ pub(super) fn roll(g: &mut Game, pc: Pc, b: &Value) -> Result<Output> {
     };
     tx.commit()?;
     if changed {
-        g.send("room", g.room(), json!({"type":"encounters-updated"}))
+        g.send("room", g.room(), json!(ServerEvent::EncountersUpdated))
     }
     reply(g, &[id], events, false)
 }

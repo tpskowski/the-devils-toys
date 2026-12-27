@@ -1,26 +1,14 @@
 import { useDialogEscape } from "./useDialogEscape";
 import { useEffect, useRef, useState, type ClipboardEvent, type ChangeEvent } from "react";
 import { BookOpen, Eye, FileText, FileUp, Radio, Trash2, X } from "lucide-react";
-import type { MediaAsset } from "@devils-toys/shared";
+import type { MediaAsset, RoomMediaState } from "@devils-toys/shared";
 import { api } from "./api";
 import { isMarkdownAsset, MediaContent } from "./MediaContent";
 import { WikiWorkspace } from "./WikiWorkspace";
 import type { WikiMentionTarget } from "./RulesMarkdown";
 import { mediaLabel, sortMediaByLabel } from "./media-label";
 
-export interface RoomMediaState {
-  map: (MediaAsset & { legend?: MapLegend | null }) | null;
-  scene: MediaAsset | null;
-  references: MediaAsset[];
-  library?: MediaAsset[];
-  revealedReferenceIds?: number[];
-}
-
-/** Sent only where the normal wiki reader gate allows this account to know it. */
-export interface MapLegend {
-  slug: string;
-  title: string;
-}
+export type { MapLegend, RoomMediaState } from "@devils-toys/shared";
 
 export function MediaModal({
   roomId,

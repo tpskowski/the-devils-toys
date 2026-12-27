@@ -131,18 +131,16 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
         response["message"] = message(g, room, &c.message())?;
     }
     tx.commit()?;
-    let event = |gm| json!({"type":"calendar-updated","calendar":c.view(gm)});
+    let event = |gm| ServerEvent::CalendarUpdated {
+        calendar: c.visible(gm),
+    };
     g.send(
         "role",
         room,
         json!({"gm":event(true),"player":event(false)}),
     );
     if announce {
-        g.send(
-            "room",
-            room,
-            json!({"type":"message","message":response["message"]}),
-        );
+        g.send("room", room, chat_frame(&response["message"]));
     }
     response["calendar"] = c.view(gm);
     Ok(Output::json(status, response))

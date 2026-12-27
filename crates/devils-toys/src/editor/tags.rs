@@ -1,18 +1,8 @@
 //! Table authoring vocabulary. The caller holds an immediate transaction for
 //! every mutation, including both the reference rewrite and vocabulary update.
 use super::*;
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Tag {
-    pub slug: String,
-    pub label: String,
-    #[serde(default)]
-    pub builtin: bool,
-    #[serde(default)]
-    pub sort_order: i64,
-}
+pub(super) use devils_contracts::TableTagDefinition as Tag;
+use devils_contracts::{TableTagUsage, TagWithUsage};
 pub(super) struct Vocabulary(pub Vec<Tag>);
 impl Vocabulary {
     pub fn read(db: &Connection) -> Result<Self> {
@@ -79,7 +69,6 @@ impl Editor<'_> {
             .0
             .iter()
             .map(|tag| {
-                let mut item = json!(tag);
                 let set_count = sets
                     .iter()
                     .filter(|set| set.tags.contains(&tag.slug))
@@ -89,8 +78,13 @@ impl Editor<'_> {
                     .flat_map(|set| set.tables.iter().take(set.usage_count))
                     .filter(|t| t.tags.contains(&tag.slug))
                     .count();
-                item["usage"] = json!({"sets":set_count,"tables":table_count});
-                item
+                TagWithUsage {
+                    definition: tag.clone(),
+                    usage: TableTagUsage {
+                        sets: set_count,
+                        tables: table_count,
+                    },
+                }
             })
             .collect::<Vec<_>>();
         Ok(Output::ok(json!({"tags":tags})))

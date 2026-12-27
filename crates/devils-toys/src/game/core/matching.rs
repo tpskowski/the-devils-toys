@@ -95,10 +95,10 @@ fn deliver(g: &Game, roll: &Value, event: Value) {
     }
 }
 fn publish(g: &Game, roll: &Value, closed: &Value) {
-    let mut event = json!({"type":"matching-rolls-changed","roomId":g.room()});
-    if closed.is_string() {
-        event["closedToken"] = closed.clone()
-    }
+    let event = json!(devils_contracts::ServerEvent::MatchingRollsChanged {
+        room_id: g.room(),
+        closed_token: closed.as_str().map(str::to_owned)
+    });
     deliver(g, roll, event)
 }
 fn merge(to: &mut Value, other: Value) {

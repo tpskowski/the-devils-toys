@@ -163,11 +163,7 @@ fn reply(g: &Game, ids: &[i64], animations: Vec<Value>, multi: bool) -> Result<O
         .map(|&id| chat::by_id(g, id))
         .collect::<Result<Vec<_>>>()?;
     for message in &messages {
-        g.send(
-            "room",
-            g.room(),
-            json!({"type":"message","message":message}),
-        )
+        g.send("room", g.room(), chat_frame(message))
     }
     dice::animate(g, "room", &animations);
     let mut data = json!({"message":messages.first(),"diceAnimations":animations});

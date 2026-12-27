@@ -1,22 +1,26 @@
 use super::*;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 
-pub(super) fn list(db: &Connection, room: i64) -> Result<Vec<Value>> {
-    let mut entries = api::rows(
-        db,
-        "SELECT id,name,sort_order AS sortOrder FROM room_playlists WHERE room_id=? ORDER BY sort_order,id",
-        [room],
+pub(super) fn list(db: &Connection, room: i64) -> Result<Vec<devils_contracts::RoomPlaylist>> {
+    let mut entries = db.prepare_cached(
+        "SELECT id,name,sort_order FROM room_playlists WHERE room_id=? ORDER BY sort_order,id",
     )?;
     let mut statement=db.prepare_cached("SELECT media_id FROM room_playlist_tracks WHERE playlist_id=? ORDER BY sort_order,media_id")?;
-    for row in &mut entries {
-        let tracks = statement
-            .query_map([row["id"].as_i64().context("Missing ID")?], |r| {
-                r.get::<_, i64>(0)
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        row["trackIds"] = json!(tracks);
-    }
-    Ok(entries)
+    let items = entries
+        .query_map([room], |row| {
+            let id: i64 = row.get(0)?;
+            let track_ids = statement
+                .query_map([id], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(devils_contracts::RoomPlaylist {
+                id,
+                name: row.get(1)?,
+                sort_order: row.get(2)?,
+                track_ids,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(items)
 }
 pub(super) fn handle(g: &Game) -> Result<Output> {
     rooms::may_configure(g)?;
@@ -85,12 +89,12 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
     } else {
         let item = list(&tx, room)?
             .into_iter()
-            .find(|v| v["id"] == id)
+            .find(|v| v.id == id)
             .context("Missing playlist")?;
         Output::json(status, json!({"playlist":item}))
     };
     tx.commit()?;
-    g.send("room", room, json!({"type":"audio-updated"}));
+    g.send("room", room, json!(ServerEvent::AudioUpdated));
     Ok(output)
 }
 
@@ -135,6 +139,6 @@ pub(super) fn tags(g: &Game) -> Result<Output> {
     if g.db.execute(&sql, rusqlite::params_from_iter(values))? == 0 {
         return Err(missing("Track not found."));
     }
-    g.send("room", room, json!({"type":"audio-updated"}));
+    g.send("room", room, json!(ServerEvent::AudioUpdated));
     Ok(Output::ok(json!({"updated":true})))
 }

@@ -89,11 +89,7 @@ impl Spell<'_> {
     }
     fn publish(&self, g: &Game, id: i64, changed: bool, events: &[Value]) -> Result<Value> {
         let message = chat::by_id(g, id)?;
-        g.send(
-            "room",
-            g.room(),
-            json!({"type":"message","message":message}),
-        );
+        g.send("room", g.room(), chat_frame(&message));
         if changed {
             characters::changed(g, &self.pc.row)?
         }

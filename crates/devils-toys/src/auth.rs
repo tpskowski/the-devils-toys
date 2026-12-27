@@ -12,27 +12,25 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+pub use devils_contracts::{Account, AccountRole};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::SystemTime;
 use time::{Duration, OffsetDateTime, macros::format_description};
 
 pub const COOKIE: &str = "devils_session";
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Account {
-    pub id: i64,
-    pub username: String,
-    pub is_admin: bool,
-    pub role: String,
-}
 pub(crate) fn account(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
         id: row.get(0)?,
         username: row.get(1)?,
         is_admin: row.get(2)?,
-        role: row.get(3)?,
+        role: AccountRole::parse(&row.get::<_, String>(3)?).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                3,
+                rusqlite::types::Type::Text,
+                "Unknown account role".into(),
+            )
+        })?,
     })
 }
 pub fn session(headers: &HeaderMap) -> Option<String> {
@@ -64,7 +62,7 @@ pub fn role(db: &Connection, account: i64, room: i64, id: &str) -> Result<Option
         .optional()?)
 }
 pub fn can_configure(db: &Connection, account: &Account, room: i64, id: &str) -> Result<bool> {
-    if room <= 0 || account.role == "player" {
+    if room <= 0 || account.role == AccountRole::Player {
         return Ok(false);
     }
     let membership = role(db, account.id, room, id)?;
@@ -195,7 +193,7 @@ pub fn authenticate(config: &Config, setup: bool, body: &Value) -> Result<Respon
             id: tx.last_insert_rowid(),
             username: username.to_owned(),
             is_admin: true,
-            role: "admin".to_owned(),
+            role: AccountRole::Admin,
         }
     };
     let result = set_session(&tx, &user, setup)?;

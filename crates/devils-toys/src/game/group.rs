@@ -242,8 +242,8 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     }
     let out = crate::uploads::edit(&g.r, |files| change::execute(g, &page, files))?;
     if g.method() == "DELETE" && g.resource().contains("/hirelings/") {
-        g.send("room", g.room(), json!({"type":"encounters-updated"}))
+        g.send("room", g.room(), json!(ServerEvent::EncountersUpdated))
     }
-    g.send("room", g.room(), json!({"type":"group-updated"}));
+    g.send("room", g.room(), json!(ServerEvent::GroupUpdated));
     Ok(out)
 }

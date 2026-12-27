@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { RoomCalendar } from "@devils-toys/shared";
+import { type RoomCalendar, newRoomCalendar } from "@devils-toys/shared";
 export { advanceCalendar } from "@devils-toys/shared";
 
 const calendarEventSchema = z.object({
@@ -81,36 +81,7 @@ export const calendarSchema = z.object({
   segmentNames: z.array(z.string().trim().min(1).max(40)).max(100),
   events: z.array(calendarEventSchema).max(500)
 });
-
-export function defaultCalendar(): RoomCalendar {
-  return {
-    revision: 0,
-    year: 1,
-    month: 0,
-    day: 1,
-    segmentsPerDay: 1,
-    segment: 0,
-    daysPerWeek: 7,
-    daysPerMonth: 30,
-    dayNames: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
-    monthNames: [
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December"
-    ],
-    segmentNames: [],
-    events: []
-  };
-}
+export const defaultCalendar = newRoomCalendar;
 
 export function normalizeCalendar(calendar: RoomCalendar): RoomCalendar {
   return {

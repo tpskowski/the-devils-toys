@@ -208,17 +208,17 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         if removed {
             roster::refresh(g, room, false)?;
             for kind in [
-                "npcs-updated",
-                "encounters-updated",
-                "group-updated",
-                "items-updated",
-                "tags-updated",
+                ServerEvent::NpcsUpdated,
+                ServerEvent::EncountersUpdated,
+                ServerEvent::GroupUpdated,
+                ServerEvent::ItemsUpdated,
+                ServerEvent::TagsUpdated,
             ] {
-                g.send("room", room, json!({"type":kind}))
+                g.send("room", room, json!(kind))
             }
         }
-        for kind in ["room-updated", "characters-updated"] {
-            g.send("room", room, json!({"type":kind}))
+        for kind in [ServerEvent::RoomUpdated, ServerEvent::CharactersUpdated] {
+            g.send("room", room, json!(kind))
         }
     }
     Ok(result)

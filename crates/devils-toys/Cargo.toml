@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+devils-contracts = { path = "../contracts" }
 devils-archives = { path = "../archives" }
 devils-rules = { path = "../rules" }
 anyhow.workspace = true

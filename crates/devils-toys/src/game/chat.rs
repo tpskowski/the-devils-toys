@@ -173,7 +173,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
                 return Err(reject(403, "Only the room GM can clear chat history."));
             }
             g.db.execute("DELETE FROM messages WHERE room_id=?", [room])?;
-            g.send("room", room, json!({"type":"messages-cleared"}));
+            g.send("room", room, json!(ServerEvent::MessagesCleared));
             return Ok(Output::empty(204));
         }
         _ => {}
@@ -206,7 +206,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
     let message = insert(g, kind, &text, detail.as_deref())?;
     tx.commit()?;
-    g.send("room", room, json!({"type":"message","message":message}));
+    g.send("room", room, chat_frame(&message));
     dice::animate(g, "room", &animations);
     Ok(Output::json(
         201,

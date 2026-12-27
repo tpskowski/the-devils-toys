@@ -75,7 +75,7 @@ pub(super) fn apply(g: &mut Game) -> Result<Output> {
     for row in affected {
         characters::changed(g, &row)?
     }
-    send(g, "encounters-updated");
-    send(g, "group-updated");
+    send(g, ServerEvent::EncountersUpdated);
+    send(g, ServerEvent::GroupUpdated);
     Ok(Output::ok(heat_status(g)?))
 }

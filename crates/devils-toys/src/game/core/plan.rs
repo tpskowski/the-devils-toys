@@ -306,7 +306,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if let Some(ref m) = message {
         broadcast(g, m)
     }
-    send(g, "group-updated");
+    send(g, ServerEvent::GroupUpdated);
     Ok(Output::ok(
         json!({"view":view(g,&world,gm,&state)?,"revision":revision}),
     ))

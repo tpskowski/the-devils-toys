@@ -72,22 +72,25 @@ impl Report {
     fn notify(&self, g: &Game) {
         let rules = self.room.iter().any(|v| v == BOOKS);
         for (send, name) in [
-            (true, "media-updated"),
-            (self.playlists.changed(), "audio-updated"),
-            (self.npcs.changed(), "npcs-updated"),
+            (true, ServerEvent::MediaUpdated),
+            (self.playlists.changed(), ServerEvent::AudioUpdated),
+            (self.npcs.changed(), ServerEvent::NpcsUpdated),
             (
                 self.wiki.changed() || self.wiki_folders_added > 0,
-                "wiki-updated",
+                ServerEvent::WikiUpdated,
             ),
-            (!self.room.is_empty(), "room-updated"),
-            (rules || self.characters.added > 0, "characters-updated"),
+            (!self.room.is_empty(), ServerEvent::RoomUpdated),
+            (
+                rules || self.characters.added > 0,
+                ServerEvent::CharactersUpdated,
+            ),
             (
                 rules || self.group.changed() || self.room.iter().any(|v| v == GROUP),
-                "group-updated",
+                ServerEvent::GroupUpdated,
             ),
         ] {
             if send {
-                g.send("room", g.room(), json!({"type":name}))
+                g.send("room", g.room(), json!(name))
             }
         }
     }

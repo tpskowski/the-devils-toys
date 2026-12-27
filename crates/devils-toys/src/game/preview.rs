@@ -63,7 +63,7 @@ pub(super) fn authorize(r: &Request) -> Result<Option<Scope>> {
         player: Account {
             id,
             username,
-            role: "player".into(),
+            role: devils_contracts::AccountRole::Player,
             is_admin: false,
         },
         prefix: format!("/api/player-preview/{room}/{viewer}"),

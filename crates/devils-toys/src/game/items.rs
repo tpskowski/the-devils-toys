@@ -408,6 +408,6 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         (room, change(g, &def, &state)?)
     };
     tx.commit()?;
-    g.send("room", target, json!({"type":"items-updated"}));
+    g.send("room", target, json!(ServerEvent::ItemsUpdated));
     Ok(out)
 }

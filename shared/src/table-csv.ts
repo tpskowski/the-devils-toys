@@ -1,3 +1,5 @@
+import type { CsvProblem, CsvImport } from "./wire.js";
+export type { CsvImport, CsvProblem };
 import type { RollTable, RollTableRow, TableTag } from "./index.js";
 import { DIE_SIDES_PATTERN, parseRowLabel, SUPPORTED_DIE_SIDES } from "./roll-tables.js";
 
@@ -79,17 +81,6 @@ export function parseCsv(text: string): string[][] {
 
 function csvField(value: string) {
   return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-}
-
-export interface CsvProblem {
-  /** The line in the file, counting the heading as line 1. */
-  line: number;
-  message: string;
-}
-
-export interface CsvImport {
-  tables: RollTable[];
-  problems: CsvProblem[];
 }
 
 function inferDice(rows: RollTableRow[]) {

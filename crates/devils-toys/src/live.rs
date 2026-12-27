@@ -5,7 +5,9 @@ use crate::{
     auth::{Account, can_configure, lookup, role},
 };
 use anyhow::{Context, Result};
+use devils_contracts::{ClientCommand, Outgoing, PresenceMember, RoomRole, ScenePing, ServerEvent};
 use rusqlite::Connection;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use tokio::sync::mpsc;
@@ -60,7 +62,7 @@ impl Peer {
         role(db, self.user.id, room, &self.session)
     }
     fn remove(&mut self, room: i64) {
-        self.send(&json!({"type":"room-access-removed","roomId":room}));
+        self.send(&json!(ServerEvent::RoomAccessRemoved { room_id: room }));
         self.state = State::Idle;
     }
 }
@@ -111,7 +113,7 @@ impl Hub {
             tx,
             revoked: false,
         };
-        client.send(&json!({"type":"ready"}));
+        client.send(&json!(ServerEvent::Ready));
         self.clients.insert(id, client);
         Ok(true)
     }
@@ -139,14 +141,20 @@ impl Hub {
             .to_owned()
     }
     fn presence(&mut self, db: &Connection, room: i64, members: &Value) -> Result<()> {
-        let players = members
-            .as_array()
-            .context("Missing roster")?
+        let roster = Vec::<PresenceMember>::deserialize(members)?;
+        let players = roster
             .iter()
-            .filter(|m| m["role"] == "player")
-            .collect::<Vec<_>>();
-        let for_player = json!({"type":"presence","role":"player","members":players});
-        let for_gm = json!({"type":"presence","role":"gm","members":members});
+            .filter(|m| m.role == RoomRole::Player)
+            .cloned()
+            .collect();
+        let for_player = json!(ServerEvent::Presence {
+            role: RoomRole::Player,
+            members: players
+        });
+        let for_gm = json!(ServerEvent::Presence {
+            role: RoomRole::Gm,
+            members: roster
+        });
         for client in self.clients.values_mut() {
             if client.state != State::Joined(room) || !client.valid(db)? {
                 continue;
@@ -178,7 +186,8 @@ impl Hub {
         let at = time::OffsetDateTime::now_utc().format(time::macros::format_description!(
             "[year]-[month]-[day] [hour]:[minute]:[second]"
         ))?;
-        let event = json!({"type":"presence-notice","message":{"id":self.notice,"roomId":room,"accountId":id,"username":name,"displayName":display,"kind":"system","body":body,"createdAt":at}});
+        let message = json!({"id":self.notice,"roomId":room,"accountId":id,"username":name,"displayName":display,"kind":"system","body":body,"createdAt":at});
+        let event = json!(Outgoing::PresenceNotice { message: &message });
         for client in self.clients.values_mut() {
             if client.state == State::Joined(room)
                 && client.user.id != id
@@ -200,54 +209,57 @@ impl Hub {
         let Some(client) = self.clients.get_mut(&id) else {
             return Ok(());
         };
-        let (user, action) = {
-            let db = &engine.db;
-            if !client.valid(db)? {
-                return Ok(());
-            }
-            (client.user.clone(), input["type"].as_str().unwrap_or(""))
-        };
-        if action == "scene-ping" {
-            let (State::Joined(room), Some(x), Some(y)) =
-                (client.state, input["x"].as_f64(), input["y"].as_f64())
-            else {
-                return Ok(());
-            };
-            if !(0.0..=1.0).contains(&x)
-                || !(0.0..=1.0).contains(&y)
-                || client.seat(&engine.db, room)?.is_none()
-            {
-                return Ok(());
-            }
-            self.ping += 1;
-            let members = self.members(engine, registry, room)?;
-            let display = Self::display(&members, user.id, &user.username);
-            let ping =
-                json!({"id":self.ping,"x":x,"y":y,"username":user.username,"displayName":display});
-            return self.publish(
-                &engine.db,
-                &json!({"target":"room","roomId":room,"event":{"type":"scene-ping","ping":ping}}),
-            );
-        }
-        let Some(room) = input["roomId"].as_i64() else {
+        if !client.valid(&engine.db)? {
             return Ok(());
+        }
+        let Ok(command) = serde_json::from_value::<ClientCommand>(input) else {
+            return Ok(());
+        };
+        let user = client.user.clone();
+        let room = match command {
+            ClientCommand::Join { room_id } => room_id,
+            ClientCommand::Watch { room_id } => {
+                if !matches!(client.state, State::Joined(_))
+                    && can_configure(&engine.db, &user, room_id, &client.session)?
+                {
+                    client.state = State::Watching(room_id);
+                }
+                return Ok(());
+            }
+            ClientCommand::ScenePing { x, y } => {
+                let State::Joined(room) = client.state else {
+                    return Ok(());
+                };
+                if !(0.0..=1.0).contains(&x)
+                    || !(0.0..=1.0).contains(&y)
+                    || client.seat(&engine.db, room)?.is_none()
+                {
+                    return Ok(());
+                }
+                self.ping += 1;
+                let members = self.members(engine, registry, room)?;
+                let display = Self::display(&members, user.id, &user.username);
+                let ping = ScenePing {
+                    id: self.ping,
+                    x,
+                    y,
+                    username: user.username,
+                    display_name: display,
+                };
+                return self.publish(
+                    &engine.db,
+                    &json!({"target":"room","roomId":room,"event":ServerEvent::ScenePing{ping}}),
+                );
+            }
         };
         let previous = client.state;
         {
             let db = &engine.db;
-            if action == "watch" {
-                if !matches!(previous, State::Joined(_))
-                    && can_configure(db, &user, room, &client.session)?
-                {
-                    client.state = State::Watching(room);
-                }
-                return Ok(());
-            }
-            if action != "join" || matches!(previous, State::Watching(_)) {
+            if matches!(previous, State::Watching(_)) {
                 return Ok(());
             }
             if client.seat(db, room)?.is_none() {
-                client.send(&json!({"type":"room-access-removed","roomId":room}));
+                client.send(&json!(ServerEvent::RoomAccessRemoved { room_id: room }));
                 return Ok(());
             }
             if previous == State::Joined(room) {
@@ -382,7 +394,7 @@ impl Hub {
                 continue;
             };
             match audience {
-                "access" => client.send(&json!({"type":"room-updated"})),
+                "access" => client.send(&json!(ServerEvent::RoomUpdated)),
                 "role" => client.send(&event[&seat]),
                 "room" => client.send(event),
                 "gm" | "player" if audience == seat => client.send(event),

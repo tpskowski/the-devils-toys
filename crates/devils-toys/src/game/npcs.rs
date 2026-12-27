@@ -371,9 +371,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         _ => (room, save(g, &def, id)?),
     };
     tx.commit()?;
-    g.send("room", target, json!({"type":"npcs-updated"}));
+    g.send("room", target, json!(ServerEvent::NpcsUpdated));
     if g.method() == "DELETE" {
-        g.send("room", room, json!({"type":"encounters-updated"}))
+        g.send("room", room, json!(ServerEvent::EncountersUpdated))
     }
     Ok(result)
 }

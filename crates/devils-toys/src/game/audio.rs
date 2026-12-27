@@ -1,10 +1,11 @@
 //! Track storage, lazy metadata, and the server's clock for browser playback.
 use super::*;
 use crate::{id3, uploads};
+use devils_contracts::{AudioPlaybackState, AudioRepeatMode};
 use std::{fs::File, io::Read, path::Path};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-fn playback(g: &Game, room: i64) -> Result<Value> {
+fn playback(g: &Game, room: i64) -> Result<AudioPlaybackState> {
     let raw =
         g.db.query_row(
             "SELECT audio_json FROM room_state WHERE room_id=?",
@@ -29,30 +30,34 @@ fn playback(g: &Game, room: i64) -> Result<Value> {
     };
     let repeat = state["repeat"]
         .as_str()
-        .filter(|s| matches!(*s, "one" | "all"))
-        .unwrap_or("off");
-    Ok(
-        json!({"trackId":state["trackId"].as_i64(),"playing":playing,
-        "position":(state["position"].as_f64().unwrap_or_default()+delta).max(0.),
-        "repeat":repeat,"shuffle":state["shuffle"]==true,"playlistId":state["playlistId"].as_i64(),"updatedAt":now}),
-    )
+        .and_then(AudioRepeatMode::parse)
+        .unwrap_or(AudioRepeatMode::Off);
+    Ok(AudioPlaybackState {
+        track_id: state["trackId"].as_i64(),
+        playing,
+        position: (state["position"].as_f64().unwrap_or_default() + delta).max(0.),
+        repeat,
+        shuffle: state["shuffle"] == true,
+        playlist_id: state["playlistId"].as_i64(),
+        updated_at: now,
+    })
 }
-fn save(g: &Game, room: i64, state: &mut Value) -> Result<()> {
-    state["updatedAt"] = json!(api::iso_now()?);
+fn save(g: &Game, room: i64, state: &mut AudioPlaybackState) -> Result<()> {
+    state.updated_at = api::iso_now()?;
     g.db.execute("INSERT INTO room_state(room_id,audio_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)
-        ON CONFLICT(room_id) DO UPDATE SET audio_json=excluded.audio_json,updated_at=CURRENT_TIMESTAMP",params![room,state.to_string()])?;
+        ON CONFLICT(room_id) DO UPDATE SET audio_json=excluded.audio_json,updated_at=CURRENT_TIMESTAMP",params![room,serde_json::to_string(state)?])?;
     Ok(())
 }
 pub(super) fn pause(g: &Game, room: i64) -> Result<Value> {
     let mut state = playback(g, room)?;
-    state["playing"] = json!(false);
+    state.playing = false;
     save(g, room, &mut state)?;
-    Ok(json!({"type":"audio-playback","playback":state}))
+    Ok(json!(ServerEvent::AudioPlayback { playback: state }))
 }
-fn reset(state: &mut Value) {
-    state["trackId"] = Value::Null;
-    state["playing"] = json!(false);
-    state["position"] = json!(0);
+fn reset(state: &mut AudioPlaybackState) {
+    state.track_id = None;
+    state.playing = false;
+    state.position = 0.;
 }
 fn play(g: &Game) -> Result<Output> {
     let room = g.room();
@@ -67,7 +72,7 @@ fn play(g: &Game) -> Result<Output> {
             .iter()
             .any(|&field| !b[field].is_null() && !b[field].as_i64().is_some_and(|i| i > 0))
         || b.get("repeat")
-            .is_some_and(|v| !matches!(v.as_str(), Some("one" | "off" | "all")))
+            .is_some_and(|v| v.as_str().and_then(AudioRepeatMode::parse).is_none())
         || b.get("shuffle").is_some_and(|v| !v.is_boolean())
     {
         return Err(invalid());
@@ -81,27 +86,35 @@ fn play(g: &Game) -> Result<Output> {
         )? {
             return Err(missing("Track not found."));
         }
-        for key in ["trackId", "playing", "position"] {
-            state[key] = b[key].clone()
-        }
+        state.track_id = Some(id);
+        state.playing = b["playing"] == true;
+        state.position = b["position"].as_f64().ok_or_else(invalid)?;
     } else {
         reset(&mut state)
     }
-    for key in ["repeat", "shuffle", "playlistId"] {
-        if let Some(v) = b.get(key) {
-            state[key] = v.clone()
-        }
+    if let Some(v) = b.get("repeat") {
+        state.repeat = v
+            .as_str()
+            .and_then(AudioRepeatMode::parse)
+            .ok_or_else(invalid)?;
+    }
+    if let Some(v) = b.get("shuffle") {
+        state.shuffle = v.as_bool().ok_or_else(invalid)?;
+    }
+    if let Some(v) = b.get("playlistId") {
+        state.playlist_id = v.as_i64();
     }
     save(g, room, &mut state)?;
+    let response = Output::ok(json!({"playback":state}));
     g.send(
         "room",
         room,
-        json!({"type":"audio-playback","playback":state}),
+        json!(ServerEvent::AudioPlayback { playback: state }),
     );
-    Ok(Output::ok(json!({"playback":state})))
+    Ok(response)
 }
 
-fn tracks(g: &Game, room: i64, track: Option<i64>) -> Result<Vec<Value>> {
+fn tracks(g: &Game, room: i64, track: Option<i64>) -> Result<Vec<devils_contracts::MediaAsset>> {
     let mut rows=api::rows(g.db,"SELECT id,room_id AS roomId,kind,filename,stored_name,artist,title,album,track_no AS trackNo,metadata_loaded,
         mime_type AS mimeType,size,created_at AS createdAt FROM media WHERE room_id=?1 AND kind='audio' AND (?2 IS NULL OR id=?2) ORDER BY id",params![room,track])?;
     for t in &mut rows {
@@ -128,7 +141,7 @@ fn tracks(g: &Game, room: i64, track: Option<i64>) -> Result<Vec<Value>> {
         t["visible"] = json!(true);
         t["url"] = json!(format!("/api/media/{id}/file"));
     }
-    Ok(rows)
+    Ok(serde_json::from_value(Value::Array(rows))?)
 }
 pub(super) fn mp3(path: &Path) -> bool {
     let mut head = [0u8; 3];
@@ -163,7 +176,7 @@ fn upload(g: &Game) -> Result<Output> {
             .pop()
             .context("Missing track")
     })?;
-    g.send("room", room, json!({"type":"audio-updated"}));
+    g.send("room", room, json!(ServerEvent::AudioUpdated));
     Ok(Output::json(201, json!({"track":track})))
 }
 fn remove(g: &Game) -> Result<Output> {
@@ -180,14 +193,14 @@ fn remove(g: &Game) -> Result<Output> {
             .ok_or_else(|| missing("Track not found."))?;
         files.remove(&name)?;
         let mut state = playback(g, room)?;
-        if state["trackId"] == id {
+        if state.track_id == Some(id) {
             reset(&mut state);
             save(g, room, &mut state)?
         }
         g.db.execute("DELETE FROM media WHERE id=?", [id])?;
         Ok(())
     })?;
-    g.send("room", room, json!({"type":"audio-updated"}));
+    g.send("room", room, json!(ServerEvent::AudioUpdated));
     Ok(Output::empty(204))
 }
 pub(super) fn handle(g: &Game) -> Result<Output> {
@@ -212,18 +225,24 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
         _ => {
             let tracks = tracks(g, room, None)?;
             let mut state = playback(g, room)?;
-            if state["trackId"].is_number() && !tracks.iter().any(|t| t["id"] == state["trackId"]) {
+            if state
+                .track_id
+                .is_some_and(|id| !tracks.iter().any(|t| t.id == id))
+            {
                 reset(&mut state)
             }
             let playlists = playlists::list(g.db, room)?;
-            if state["playlistId"].is_number()
-                && !playlists.iter().any(|p| p["id"] == state["playlistId"])
+            if state
+                .playlist_id
+                .is_some_and(|id| !playlists.iter().any(|p| p.id == id))
             {
-                state["playlistId"] = Value::Null
+                state.playlist_id = None
             }
-            Ok(Output::ok(
-                json!({"playback":state,"tracks":tracks,"playlists":playlists}),
-            ))
+            Ok(Output::ok(json!(devils_contracts::RoomAudioState {
+                playback: state,
+                tracks,
+                playlists
+            })))
         }
     }
 }

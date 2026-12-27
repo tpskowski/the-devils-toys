@@ -9,39 +9,58 @@ use anyhow::{Context, Result, ensure};
 pub use read::{SIDES, cells, parse, row_range, sides_pattern};
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(rename = "RollTableRow"))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
+    /// Preserve the exact die column text, including ranges and leading zeros.
     pub label: String,
     #[serde(default)]
     pub min: i64,
     #[serde(default)]
     pub max: i64,
+    #[cfg_attr(feature = "bindings", ts(type = "readonly string[]"))]
     pub cells: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    /// Follow this entry with another roll in the same set.
     pub next_table_id: Option<String>,
 }
+#[cfg_attr(
+    feature = "bindings",
+    derive(ts_rs::TS),
+    ts(rename = "RollTableHeading")
+)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Heading {
     pub line: usize,
     pub level: usize,
     pub text: String,
 }
+#[cfg_attr(
+    feature = "bindings",
+    derive(ts_rs::TS),
+    ts(rename = "RollTableSource")
+)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
     pub heading: Option<Heading>,
     #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(type = "readonly string[]"))]
     pub heading_path: Vec<String>,
     pub tags_line: Option<usize>,
+    /// Zero-based source lines. The table end is inclusive.
     pub table_start: usize,
     pub table_end: usize,
     pub die_column: String,
     pub dice: String,
     pub sole_table: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(skip))]
     pub markdown_file: Option<String>,
 }
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(rename = "RollTable"))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Table {
     #[serde(default)]
@@ -52,15 +71,23 @@ pub struct Table {
     #[serde(default)]
     pub category: String,
     pub dice: String,
+    #[cfg_attr(feature = "bindings", ts(type = "readonly string[]"))]
+    /// Result headings exclude the die column.
     pub columns: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "bindings", ts(type = "readonly string[]"))]
     pub tags: Vec<String>,
+    #[cfg_attr(feature = "bindings", ts(type = "readonly RollTableRow[]"))]
     pub rows: Vec<Row>,
     #[serde(alias = "origin", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    /// Only the parser and editor use these source locations.
     pub source: Option<Source>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(skip))]
     pub classification: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(skip))]
     pub requires: Option<Vec<String>>,
 }
 pub fn pipe_row(values: &[String]) -> String {

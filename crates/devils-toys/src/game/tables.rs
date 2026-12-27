@@ -2,6 +2,7 @@
 //! chains. A public roll is a generic player notice. Only reveal shares text.
 use super::*;
 use crate::editor::{self, Set};
+use devils_contracts::{TableRollResult, TableRollVisibility};
 use devils_rules::tables::Table;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 use sha2::{Digest, Sha256};
@@ -145,13 +146,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if g.resource().ends_with("/tables") {
         let sets = available(g, &system, None)?;
         let summaries = sets
-            .iter()
-            .map(|s| {
-                let mut v = s.summary();
-                v.as_object_mut().unwrap().remove("updatedAt");
-                v
-            })
-            .collect::<Vec<_>>();
+            .into_iter()
+            .map(|s| s.into_summary(false))
+            .collect::<Result<Vec<_>>>()?;
         return Ok(Output::ok(json!({"sets":summaries,"roomSetId":room_set})));
     }
     if g.method() == "POST" {
@@ -213,13 +210,12 @@ fn roll(g: &mut Game, system: &str) -> Result<Output> {
         .map_err(|_| invalid())?
         .unwrap_or(0);
     let visibility = match b.get("visibility") {
-        None => "public",
+        None => TableRollVisibility::Public,
         Some(v) => v
             .as_str()
-            .filter(|s| matches!(*s, "public" | "reveal" | "private" | "invisible"))
+            .and_then(TableRollVisibility::parse)
             .ok_or_else(invalid)?,
-    }
-    .to_owned();
+    };
     let s = available(g, system, Some(&id))?.pop().ok_or_else(absent)?;
     let mut table = s.tables.iter().find(|t| t.id == first).ok_or_else(absent)?;
     let stamp = Sha256::digest(serde_json::to_vec(&s.tables)?);
@@ -259,8 +255,19 @@ fn roll(g: &mut Game, system: &str) -> Result<Output> {
         ));
         details.push(detail.to_owned());
         animations.extend(roller.animation(g, &roll, Some(&table.name))?);
-        sequence.push(json!({"setId":id,"setName":s.name,"tableId":table.id,"tableName":table.name,"dice":table.dice,
-            "total":total,"detail":detail,"diceResult":roll.value,"row":row,"text":text,"visibility":visibility}));
+        sequence.push(TableRollResult {
+            set_id: id.clone(),
+            set_name: s.name.clone(),
+            table_id: table.id.clone(),
+            table_name: table.name.clone(),
+            dice: table.dice.clone(),
+            total,
+            detail: detail.to_owned(),
+            dice_result: Some(roll.value),
+            row: row.cloned(),
+            text,
+            visibility,
+        });
         let Some(next) = row
             .and_then(|r| r.next_table_id.as_ref())
             .and_then(|id| s.tables.iter().find(|t| &t.id == id))
@@ -273,7 +280,7 @@ fn roll(g: &mut Game, system: &str) -> Result<Output> {
     let headline = headlines.join(" · ");
     let text = results.join(" · ");
     let detail = details.join(" · ");
-    let show = visibility == "reveal";
+    let show = visibility == TableRollVisibility::Reveal;
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
     let message = if show {
         chat::insert(
@@ -283,34 +290,30 @@ fn roll(g: &mut Game, system: &str) -> Result<Output> {
             Some(if text.is_empty() { &detail } else { &text }),
         )?
     } else {
-        let stored = json!({"total":sequence[0]["total"],"detail":([detail,text].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" · ")),
-            "visibility":if visibility=="invisible"{"invisible"}else{"private"}});
+        let stored = json!({"total":sequence[0].total,"detail":([detail,text].into_iter().filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" · ")),
+            "visibility":if visibility==TableRollVisibility::Invisible{"invisible"}else{"private"}});
         let mut m = chat::record(g, &labels.join(" → "), &stored)?;
         m["body"] = json!(headline);
         m
     };
     let notice = match visibility.as_str() {
         "public" => Some(chat::NOTICE.to_owned()),
-        "private" => Some(format!(
-            "Rolled privately on {}",
-            sequence[0]["tableName"].as_str().unwrap_or_default()
-        )),
+        "private" => Some(format!("Rolled privately on {}", sequence[0].table_name)),
         _ => None,
     }
     .map(|text| chat::insert(g, "roll", &text, None))
     .transpose()?;
     tx.commit()?;
-    let send =
-        |target: &str, m: &Value| g.send(target, g.room(), json!({"type":"message","message":m}));
+    let send = |target: &str, m: &Value| g.send(target, g.room(), chat_frame(m));
     if show {
         send("room", &message)
-    } else if visibility == "public" {
+    } else if visibility == TableRollVisibility::Public {
         send("gm", &message)
     }
     if let Some(mut notice) = notice {
         notice.as_object_mut().unwrap().remove("detail");
         send(
-            if visibility == "public" {
+            if visibility == TableRollVisibility::Public {
                 "player"
             } else {
                 "room"

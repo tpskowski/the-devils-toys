@@ -2,6 +2,7 @@
 //! keeping additional pages discoverable if a README has not caught up.
 use super::*;
 use crate::files::{ASSETS, asset};
+use devils_contracts::{HelpGuide, HelpGuideId, HelpPage};
 use regex::Regex;
 use std::{fmt::Write, sync::LazyLock};
 fn document(name: &str) -> Result<&'static str> {
@@ -28,7 +29,7 @@ fn contents(index: &str) -> Vec<String> {
     }
     order
 }
-fn guide(dir: &str) -> Result<Vec<Value>> {
+fn guide(dir: &str) -> Result<Vec<HelpPage>> {
     let index = document(&format!("{dir}README.md"))?;
     let order = contents(index);
     let mut files = ASSETS
@@ -42,7 +43,11 @@ fn guide(dir: &str) -> Result<Vec<Value>> {
             .position(|name| name == slug)
             .unwrap_or(usize::MAX)
     });
-    let mut pages = vec![json!({"slug":"overview","title":"Overview","markdown":index})];
+    let mut pages = vec![HelpPage {
+        slug: "overview".into(),
+        title: "Overview".into(),
+        markdown: index.into(),
+    }];
     let title = Regex::new(r"(?m)^#\s+(.+?)\s*$")?;
     for slug in files {
         let page = document(&format!("{dir}{slug}.md"))?;
@@ -51,11 +56,18 @@ fn guide(dir: &str) -> Result<Vec<Value>> {
             .and_then(|m| m.get(1))
             .map(|s| s.as_str())
             .unwrap_or(slug);
-        pages.push(json!({"slug":slug,"title":heading.strip_prefix("The Devil's Toys — ").unwrap_or(heading),"markdown":page}));
+        pages.push(HelpPage {
+            slug: slug.into(),
+            title: heading
+                .strip_prefix("The Devil's Toys — ")
+                .unwrap_or(heading)
+                .into(),
+            markdown: page.into(),
+        });
     }
     Ok(pages)
 }
-fn sections(text: &str) -> Vec<Value> {
+fn sections(text: &str) -> Vec<HelpPage> {
     let mut inside = false;
     let mut pages = vec![];
     let mut start = 0;
@@ -69,23 +81,47 @@ fn sections(text: &str) -> Vec<Value> {
                 .strip_prefix("##")
                 .filter(|s| s.starts_with(char::is_whitespace))
         {
-            pages.push(json!({"slug":devils_rules::section_slug(title),"title":title,"markdown":text[start..offset].trim()}));
+            pages.push(HelpPage {
+                slug: devils_rules::section_slug(title),
+                title: title.to_owned(),
+                markdown: text[start..offset].trim().to_owned(),
+            });
             title = next.trim();
             start = offset;
         }
         offset += line.len();
     }
-    pages.push(json!({"slug":devils_rules::section_slug(title),"title":title,"markdown":text[start..].trim()}));
+    pages.push(HelpPage {
+        slug: devils_rules::section_slug(title),
+        title: title.to_owned(),
+        markdown: text[start..].trim().to_owned(),
+    });
     pages
 }
 fn guides() -> Result<String> {
-    Ok(json!([
-        {"id":"player","label":"Player's Guide","pages":guide("docs/guide/")?},
-        {"id":"gm","label":"GM's Guide","pages":guide("docs/guide/gm/")?},
-        {"id":"admin","label":"Admin's Guide","pages":guide("docs/guide/admin/")?},
-        {"id":"tables","label":"The Devil's Tables","pages":sections(document("devils-tables.md")?)}
-    ])
-    .to_string())
+    // Pre-serialize once. Only viewerRole depends on the session.
+    Ok(serde_json::to_string(&[
+        HelpGuide {
+            id: HelpGuideId::Player,
+            label: "Player's Guide".into(),
+            pages: guide("docs/guide/")?,
+        },
+        HelpGuide {
+            id: HelpGuideId::Gm,
+            label: "GM's Guide".into(),
+            pages: guide("docs/guide/gm/")?,
+        },
+        HelpGuide {
+            id: HelpGuideId::Admin,
+            label: "Admin's Guide".into(),
+            pages: guide("docs/guide/admin/")?,
+        },
+        HelpGuide {
+            id: HelpGuideId::Tables,
+            label: "The Devil's Tables".into(),
+            pages: sections(document("devils-tables.md")?),
+        },
+    ])?)
 }
 fn plain(text: &str) -> String {
     let mut output = String::new();

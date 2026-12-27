@@ -14,6 +14,7 @@
     "dev:client": "npm run dev --workspace @devils-toys/client",
     "dev:server": "npm run dev --workspace @devils-toys/server",
     "build": "npm run build --workspace @devils-toys/client && npm run build --workspace @devils-toys/tables-client && npm run build --workspace @devils-toys/server",
+    "rust:contracts": "node scripts/rust/contracts.mjs",
     "rust:editor": "node scripts/rust/wasm.mjs --build",
     "rust:rules": "node scripts/rust/wasm.mjs --rules",
     "start": "npm run start --workspace @devils-toys/server",

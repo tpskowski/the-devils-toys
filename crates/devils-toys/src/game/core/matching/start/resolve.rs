@@ -288,7 +288,7 @@ impl Action {
         if !private {
             broadcast(g, &message)
         } else {
-            let event = json!({"type":"message","message":message});
+            let event = chat_frame(&message);
             if !gm {
                 g.send("gm", g.room(), event.clone())
             }
@@ -303,7 +303,7 @@ impl Action {
             || !list(&self.effects["grants"]).is_empty()
             || self.field.is_some() && r["attack"]["reactionDifficulty"].is_null()
         {
-            send(g, "encounters-updated")
+            send(g, ServerEvent::EncountersUpdated)
         }
         dice::animate(
             g,

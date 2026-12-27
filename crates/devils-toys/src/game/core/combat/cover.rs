@@ -128,6 +128,6 @@ pub(in crate::game::core) fn relocate(g: &mut Game) -> Result<Output> {
     let cover = field.cover(g, &world)?;
     tx.commit()?;
     broadcast(g, &message);
-    send(g, "encounters-updated");
+    send(g, ServerEvent::EncountersUpdated);
     Ok(Output::ok(json!({"message":message,"cover":cover})))
 }

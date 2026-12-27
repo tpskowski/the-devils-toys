@@ -196,7 +196,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         characters::changed(g, &row)?
     }
     broadcast(g, &m);
-    send(g, "group-updated");
+    send(g, ServerEvent::GroupUpdated);
     view(g, &world, gm)
 }
 

@@ -15,7 +15,7 @@ fn number(record: &Value, key: &str) -> Result<i64> {
     record[key].as_i64().context("Missing numeric id")
 }
 fn require_manager(g: &Game) -> Result<()> {
-    if g.user.role == "player" {
+    if g.user.role == devils_contracts::AccountRole::Player {
         return Err(reject(
             403,
             "Player and character management is reserved for admins and GMs.",
@@ -181,7 +181,7 @@ fn gm_seat(db: &Connection, id: i64) -> Result<()> {
 }
 fn manage_room(g: &mut Game) -> Result<Output> {
     let id = g.room();
-    let admin = g.user.role == "admin";
+    let admin = g.user.role == devils_contracts::AccountRole::Admin;
     let data = g.r.body();
     if g.method() == "POST" {
         let gm = data
@@ -386,7 +386,7 @@ fn announce(g: &Game, row: &Value) -> Result<()> {
             .query_map(params![owner,row["system"].as_str()],|r|r.get(0))?{targets.insert(id?);}
     }
     for room in targets {
-        g.send("room", room, json!({"type":"characters-updated"}));
+        g.send("room", room, json!(ServerEvent::CharactersUpdated));
     }
     Ok(())
 }

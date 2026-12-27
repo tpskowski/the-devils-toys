@@ -138,7 +138,7 @@ pub(super) fn changed(g: &Game, row: &Value) -> Result<()> {
     )?;
     for id in targets {
         let room = id?;
-        g.send("room", room, json!({"type":"characters-updated"}));
+        g.send("room", room, json!(ServerEvent::CharactersUpdated));
         roster::refresh(g, room, false)?;
     }
     Ok(())

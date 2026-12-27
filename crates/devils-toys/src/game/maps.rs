@@ -15,13 +15,9 @@ fn point(input: &Value, out: &mut Value, keys: &[&str]) -> Result<()> {
     Ok(())
 }
 pub(super) fn validate(input: &Value) -> Result<Value> {
-    let colors: Vec<&str> = serde_json::from_str(include_str!(concat!(
-        env!("OUT_DIR"),
-        "/MAP_NOTATION_COLORS"
-    )))?;
     let color = input["color"]
         .as_str()
-        .filter(|v| colors.contains(v))
+        .and_then(devils_contracts::MapNotationColor::parse)
         .ok_or_else(invalid)?;
     let kind = input["kind"].as_str().ok_or_else(invalid)?;
     let mut out = json!({"kind":kind,"color":color});
@@ -96,7 +92,10 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
             g.db.query_row("DELETE FROM map_notations WHERE room_id=? AND media_id=? AND id=? RETURNING id",[room,media,g.id("notationId")],|row|row.get::<_,i64>(0))
         }.optional()?;
         if let Some(id) = id {
-            notify(json!({"type":"map-notation-removed","mediaId":media,"notationId":id}))
+            notify(json!(ServerEvent::MapNotationRemoved {
+                media_id: media,
+                notation_id: id
+            }))
         }
         return Ok(if undo {
             Output::ok(json!({"notationId":id}))
@@ -112,23 +111,30 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
             "DELETE FROM map_notations WHERE room_id=? AND media_id=?",
             [room, media],
         )?;
-        notify(json!({"type":"map-notations-cleared","mediaId":media}));
+        notify(json!(ServerEvent::MapNotationsCleared { media_id: media }));
         return Ok(Output::empty(204));
     }
     let body = g.body();
     let mut mark = validate(body.get("notation").unwrap_or(body))?;
-    let mut event = json!({"type":"map-notation-added","mediaId":media});
+    let mut client_mutation_id = None;
     if body.get("notation").is_some()
         && let Some(key) = body.get("clientMutationId")
     {
-        event["clientMutationId"] = json!(api::bounded(key, 1, 120).map_err(|_| invalid())?);
+        client_mutation_id = Some(api::bounded(key, 1, 120).map_err(|_| invalid())?.to_owned());
     }
+    let stored = mark.to_string();
+    mark["id"] = json!(0);
+    let mut notation: devils_contracts::MapNotation = serde_json::from_value(mark)?;
     g.db.execute(
         "INSERT INTO map_notations(room_id,media_id,notation_json,created_by) VALUES(?,?,?,?)",
-        params![room, media, mark.to_string(), g.user.id],
+        params![room, media, stored, g.user.id],
     )?;
-    mark["id"] = json!(g.db.last_insert_rowid());
-    event["notation"] = mark.clone();
-    notify(event);
-    Ok(Output::json(201, json!({"notation":mark})))
+    notation.set_id(g.db.last_insert_rowid());
+    let result = Output::json(201, json!({"notation":notation}));
+    notify(json!(ServerEvent::MapNotationAdded {
+        media_id: media,
+        notation,
+        client_mutation_id
+    }));
+    Ok(result)
 }

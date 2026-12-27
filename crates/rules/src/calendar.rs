@@ -3,11 +3,13 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(rename = "RoomCalendar"))]
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Calendar {
     pub revision: i64,
     pub year: i64,
+    /// Zero-based index into the names of months. Calendar days start at one.
     pub month: i64,
     pub day: i64,
     pub segments_per_day: i64,
@@ -19,6 +21,11 @@ pub struct Calendar {
     pub segment_names: Vec<String>,
     pub events: Vec<Event>,
 }
+#[cfg_attr(
+    feature = "bindings",
+    derive(ts_rs::TS),
+    ts(rename = "CalendarEventCadence")
+)]
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Cadence {
@@ -29,19 +36,25 @@ pub enum Cadence {
     Monthly,
     Interval,
 }
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(rename = "CalendarEvent"))]
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
     pub id: String,
     pub name: String,
     pub cadence: Cadence,
+    /// Weekly events use a one-based weekday. Others use a day of the month, including the anchor date for repeating cycles.
     pub day: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
     pub month: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    /// Year of the event or the anchor date for an interval or biweekly cycle.
     pub start_year: Option<i64>,
     pub interval_days: i64,
     pub duration_days: i64,
+    /// GM-only events are omitted entirely from player views.
     pub hidden: bool,
 }
 impl Default for Calendar {
@@ -143,12 +156,15 @@ impl Calendar {
             .and_then(|input| Self::parse(input).ok())
             .unwrap_or_default()
     }
-    pub fn view(&self, gm: bool) -> Value {
-        let mut value = json!(self);
-        if !gm && let Some(events) = value["events"].as_array_mut() {
-            events.retain(|event| event["hidden"] == false);
+    pub fn visible(&self, gm: bool) -> Self {
+        let mut view = self.clone();
+        if !gm {
+            view.events.retain(|e| !e.hidden);
         }
-        value
+        view
+    }
+    pub fn view(&self, gm: bool) -> Value {
+        json!(self.visible(gm))
     }
     pub fn index(&self, year: i64, month: i64, day: i64) -> i64 {
         ((year - 1) * self.month_names.len() as i64 + month) * self.days_per_month + day - 1

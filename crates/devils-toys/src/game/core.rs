@@ -92,15 +92,11 @@ fn uuid(id: &Value) -> bool {
 fn short(s: &Value) -> bool {
     (1..=100).contains(&text(s).encode_utf16().count())
 }
-fn send(g: &Game, kind: &str) {
-    g.send("room", g.room(), json!({"type":kind}))
+fn send(g: &Game, kind: ServerEvent) {
+    g.send("room", g.room(), json!(kind))
 }
 fn broadcast(g: &Game, message: &Value) {
-    g.send(
-        "room",
-        g.room(),
-        json!({"type":"message","message":message}),
-    )
+    g.send("room", g.room(), chat_frame(message))
 }
 fn pending(g: &Game, id: i64) -> Result<bool> {
     Ok(g.db.query_row("SELECT EXISTS(SELECT 1 FROM core_roulette_outcomes WHERE character_id=? AND resolution IS NULL)",[id],|r|r.get(0))?)

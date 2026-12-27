@@ -1,5 +1,6 @@
 use super::*;
 use crate::registry::stored_tables;
+use devils_contracts::{RollTableSet, RollTableSetOrigin};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 
@@ -61,23 +62,19 @@ pub(crate) struct Set {
     pub usage_count: usize,
 }
 impl Set {
-    fn origin(&self) -> &str {
-        self.id.split_once(':').map_or("", |s| s.0)
-    }
-    pub(crate) fn summary(&self) -> Value {
-        let summaries=self.tables.iter().map(|t|{
-            let mut summary=json!({"id":t.id,"name":t.name,"section":t.section,"category":t.category,"dice":t.dice,
-            "columns":t.columns,"tags":t.tags,"rowCount":t.rows.len(),"unreachableRows":t.unreachable()});
-            if let Some(kind)=&t.classification{summary["classification"]=json!(kind);}
-            if let Some(requires)=&t.requires{summary["requires"]=json!(requires);}
-            summary
-        }).collect::<Vec<_>>();
-        let mut item =
-            json!({"id":self.id,"name":self.name,"origin":self.origin(),"tables":summaries});
-        if let Some(record) = &self.custom {
-            item["updatedAt"] = json!(record.updated);
-        }
-        item
+    pub(crate) fn into_summary(self, editor: bool) -> Result<RollTableSet> {
+        let origin = self
+            .id
+            .split_once(':')
+            .and_then(|(prefix, _)| RollTableSetOrigin::parse(prefix))
+            .context("Unknown table origin")?;
+        Ok(RollTableSet {
+            id: self.id,
+            name: self.name,
+            origin,
+            tables: self.tables.into_iter().map(Into::into).collect(),
+            updated_at: self.custom.filter(|_| editor).map(|record| record.updated),
+        })
     }
 }
 pub(super) fn table_tags<'a>(tables: &'a [Table]) -> impl Iterator<Item = &'a String> + 'a {
@@ -199,8 +196,8 @@ impl Editor<'_> {
     pub(super) fn list(&mut self) -> Result<Output> {
         let sets = self.sets(None, false)?;
         Ok(Output::ok(
-            json!({"sets":sets.iter().map(Set::summary).collect::<Vec<_>>(),
-            "canEdit":!self.player(),"canAdminister":self.account.role=="admin"}),
+            json!({"sets":sets.into_iter().map(|s|s.into_summary(true)).collect::<Result<Vec<_>>>()?,
+            "canEdit":!self.player(),"canAdminister":self.account.role==devils_contracts::AccountRole::Admin}),
         ))
     }
     pub(super) fn detail(&mut self) -> Result<Output> {

@@ -60,7 +60,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
 }
 fn authorize(g: &Game) -> Result<()> {
     if g.resource() == CREATE {
-        if g.user.role == "player" || g.preview.is_some() {
+        if g.user.role == devils_contracts::AccountRole::Player || g.preview.is_some() {
             return Err(reject(403, "A GM or admin account is required."));
         }
         return Ok(());

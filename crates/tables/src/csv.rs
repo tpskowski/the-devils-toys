@@ -42,11 +42,13 @@ pub fn records(text: &str) -> Vec<Vec<String>> {
     }
     result
 }
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(rename = "CsvProblem"))]
 #[derive(Debug, Serialize)]
 pub struct Problem {
     pub line: usize,
     pub message: String,
 }
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(rename = "CsvImport"))]
 #[derive(Debug, Serialize, Default)]
 pub struct Import {
     pub tables: Vec<Table>,

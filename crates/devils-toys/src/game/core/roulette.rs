@@ -224,8 +224,8 @@ pub(super) fn resolve(g: &mut Game) -> Result<Output> {
         characters::changed(g, &row)?
     }
     if !saved {
-        send(g, "group-updated");
-        send(g, "encounters-updated")
+        send(g, ServerEvent::GroupUpdated);
+        send(g, ServerEvent::EncountersUpdated)
     }
     Ok(Output::json(201, json!({"message":message})))
 }
@@ -244,8 +244,8 @@ pub(super) fn restore(g: &mut Game) -> Result<Output> {
     let returned=g.db.execute(r#"UPDATE characters SET sheet_json=json_set(sheet_json, '$."left-for-dead"', json('false')),updated_at=strftime('%Y-%m-%d %H:%M:%f','now') WHERE id=? AND json_type(sheet_json,'$."left-for-dead"')='true'"#,[hero.id()])?!=0;
     if returned {
         characters::changed(g, &hero.row)?;
-        send(g, "group-updated");
-        send(g, "encounters-updated")
+        send(g, ServerEvent::GroupUpdated);
+        send(g, ServerEvent::EncountersUpdated)
     }
     Ok(Output::ok(json!({"returned":returned})))
 }

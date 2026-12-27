@@ -125,7 +125,7 @@ impl Effects {
         g.registry.rolls.close(room, &r["token"]);
         publish(g, r, &r["token"]);
         self.protection.apply(g);
-        deliver(g, r, json!({"type":"message","message":message}));
+        deliver(g, r, chat_frame(message));
         if self.hero.is_object() {
             characters::changed(g, &self.hero)?
         }
@@ -139,7 +139,7 @@ impl Effects {
             || r["protectionRequest"].is_string()
             || self.cover > 0
         {
-            send(g, "encounters-updated")
+            send(g, ServerEvent::EncountersUpdated)
         }
         if let Some((_, rows)) = &self.chase {
             chase::notify(g, rows.clone())?
@@ -150,7 +150,7 @@ impl Effects {
             characters::changed(g, row)?
         }
         if self.time.is_some() || b["supportingLoss"] == true {
-            send(g, "group-updated")
+            send(g, ServerEvent::GroupUpdated)
         }
         Ok(())
     }
@@ -208,6 +208,6 @@ pub(super) fn fallback(g: &Game, roll: &Value, error: &Value) -> Result<()> {
         "Kept roll",
         &json!({"total":0,"matchingPool":roll["result"],"detail":detail,"keptMatchingResult":kept}),
     )?;
-    deliver(g, roll, json!({"type":"message","message":message}));
+    deliver(g, roll, chat_frame(&message));
     Ok(())
 }

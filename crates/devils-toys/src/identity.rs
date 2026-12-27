@@ -151,7 +151,7 @@ fn unique(db: &Connection, name: &str) -> Result<()> {
     Ok(())
 }
 fn manager(user: &Account) -> Result<()> {
-    if user.role == "player" {
+    if user.role == devils_contracts::AccountRole::Player {
         return Err(reject(403, MANAGE));
     }
     Ok(())
@@ -225,7 +225,7 @@ fn dispatch(
                     .filter(|role| matches!(*role, "player" | "admin" | "gm"))
                     .ok_or_else(|| bad("Invalid account role."))?,
             };
-            if management && user.role != "admin" && role != "player" {
+            if management && user.role != devils_contracts::AccountRole::Admin && role != "player" {
                 return Err(reject(403, "GMs can only create player-level accounts."));
             }
             let room = if !management && let Some(value) = body.get("roomId") {

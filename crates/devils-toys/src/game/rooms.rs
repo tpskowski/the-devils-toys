@@ -59,7 +59,7 @@ fn missing_room() -> anyhow::Error {
     missing("Room not found.")
 }
 pub(super) fn may_configure(g: &Game) -> Result<()> {
-    if g.user.role == "player" {
+    if g.user.role == devils_contracts::AccountRole::Player {
         return Err(reject(
             403,
             "Room configuration is reserved for GMs and admins.",
@@ -137,8 +137,11 @@ fn list(g: &mut Game, configuration: bool) -> Result<Output> {
     }
     if configuration {
         rooms.retain(|r| r["role"] != "player");
+        let rooms: Vec<devils_contracts::RoomConfigRoom> =
+            serde_json::from_value(Value::Array(rooms))?;
         return Ok(Output::ok(json!({"rooms":rooms,"viewerIsAdmin":admin})));
     }
+    let rooms: Vec<devils_contracts::RoomSummary> = serde_json::from_value(Value::Array(rooms))?;
     Ok(Output::ok(json!({"rooms":rooms})))
 }
 fn read(g: &mut Game, configuration: bool) -> Result<Output> {
@@ -197,9 +200,13 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
         fields["optionalRules"] = rules;
         room["access"] = json!(if admin { "admin" } else { "gm" });
         let sections = sections::read(db, id, def, &room)?;
-        return Ok(Output::ok(
-            json!({"room":room,"system":fields,"sections":sections,"calendar":calendar}),
-        ));
+        let payload = devils_contracts::RoomConfigPayload {
+            room: serde_json::from_value(room)?,
+            system: serde_json::from_value(fields)?,
+            sections: serde_json::from_value(Value::Array(sections))?,
+            calendar,
+        };
+        return Ok(Output::ok(json!(payload)));
     }
     let mut extras = json!({"hasSupplements":false});
     if let Some(def) = definition {
@@ -267,7 +274,7 @@ fn create(g: &mut Game) -> Result<Output> {
     ))
 }
 pub(super) fn create_for(g: &mut Game, gm: i64, allow_configuration: bool) -> Result<Value> {
-    if g.user.role == "player" {
+    if g.user.role == devils_contracts::AccountRole::Player {
         return Err(reject(403, "A GM or admin account is required."));
     }
     let data = g.r.body();
@@ -445,12 +452,12 @@ fn patch(g: &mut Game) -> Result<Output> {
         roster::rosters(g, &system)?;
     }
     if data.get("showOtherRoomCharacters").is_some() {
-        g.send("room", id, json!({"type":"characters-updated"}));
+        g.send("room", id, json!(ServerEvent::CharactersUpdated));
         roster::refresh(g, id, false)?;
     }
-    g.send("room", id, json!({"type":"room-updated"}));
+    g.send("room", id, json!(ServerEvent::RoomUpdated));
     for message in messages {
-        g.send("room", id, json!({"type":"message","message":message}));
+        g.send("room", id, chat_frame(&message));
     }
     Ok(Output::empty(204))
 }
@@ -479,7 +486,7 @@ fn set_rules(db: &Connection, room: i64, def: &Value, changes: &Value) -> Result
     Ok(())
 }
 pub(super) fn delete(g: &Game) -> Result<Output> {
-    if g.user.role != "admin" {
+    if g.user.role != devils_contracts::AccountRole::Admin {
         return Err(reject(403, "Server admin access required."));
     }
     let id = g.room();

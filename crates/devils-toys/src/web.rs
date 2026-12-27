@@ -217,7 +217,7 @@ impl Server {
         let Some(user) = self.account(token).await? else {
             return Ok(error(401, "Sign in required."));
         };
-        if user.role == "player" {
+        if user.role == devils_contracts::AccountRole::Player {
             return Ok(error(403, "Only a GM can manage table sets."));
         }
         let env = &self.config.settings;

@@ -377,7 +377,7 @@ impl Roller {
 }
 pub(super) fn animate(g: &Game, audience: &str, animations: &[Value]) {
     for animation in animations {
-        let event = json!({"type":"dice-roll","animation":animation});
+        let event = json!(Outgoing::DiceRoll { animation });
         if audience == "room" {
             g.send("room", g.room(), event)
         } else {

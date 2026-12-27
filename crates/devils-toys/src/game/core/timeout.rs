@@ -275,9 +275,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
             characters::changed(g, &row)?
         }
         if b["type"] == "extend" {
-            send(g, "encounters-updated")
+            send(g, ServerEvent::EncountersUpdated)
         }
-        send(g, "group-updated");
+        send(g, ServerEvent::GroupUpdated);
     }
     view::read(g, &world, gm)
 }

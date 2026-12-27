@@ -423,7 +423,7 @@ pub(super) fn patch(g: &mut Game, ctx: &ContextRoom, id: i64) -> Result<Output> 
             apply(g.db, &row, &b)?;
             tx.commit()?;
             if hireling {
-                g.send("room", g.room(), json!({"type":"group-updated"}))
+                g.send("room", g.room(), json!(ServerEvent::GroupUpdated))
             }
         }
     }

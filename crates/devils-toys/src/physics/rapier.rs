@@ -110,6 +110,20 @@ struct Die {
     kicks: u8,
     cocked: u16,
 }
+fn coordinate(value: f64) -> f64 {
+    // JSON.stringify emits 0 for either sign of zero. Keep poses stable
+    // across the browser's parse/save cycle even when rounding a small negative.
+    let q = (value * 100_000.).round();
+    if q == 0. { 0. } else { q / 100_000. }
+}
+
+#[test]
+fn poses_round_trip_through_json_numbers() {
+    assert_eq!(coordinate(-0.000001).to_bits(), 0f64.to_bits());
+    assert_eq!(coordinate(-0.000009), -0.00001);
+    assert_eq!(coordinate(0.000009), 0.00001);
+}
+
 fn record(world: &PhysicsWorld, dice: &[Die]) -> Vec<f64> {
     let mut pose = Vec::with_capacity(7 * dice.len());
     for die in dice {
@@ -119,7 +133,7 @@ fn record(world: &PhysicsWorld, dice: &[Die]) -> Vec<f64> {
                 .to_array()
                 .into_iter()
                 .chain(body.rotation().to_array())
-                .map(|v| (v * 100000.).round() / 100000.),
+                .map(coordinate),
         );
     }
     pose

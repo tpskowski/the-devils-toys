@@ -5,6 +5,7 @@ mod change;
 pub(super) mod serve;
 use super::*;
 use crate::{thumbnails, uploads};
+use devils_contracts::{MapLegend, MediaAsset, MediaKind, RoomMediaState};
 use sha2::{Digest, Sha256};
 
 const FIELDS: &str =
@@ -50,7 +51,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     }
     let response = change::handle(g)?;
     if response.status < 400 {
-        g.send("room", g.room(), json!({"type":"media-updated"}));
+        g.send("room", g.room(), json!(ServerEvent::MediaUpdated));
     }
     Ok(response)
 }
@@ -68,7 +69,7 @@ pub(super) fn extension(mime: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-fn public(mut row: Value) -> Result<Value> {
+fn public(mut row: Value) -> Result<MediaAsset> {
     let id = row["id"].as_i64().context("Missing media ID")?;
     api::booleans(&mut row, &["visible"]);
     let name = row
@@ -83,9 +84,9 @@ fn public(mut row: Value) -> Result<Value> {
     } else {
         row["url"] = json!(format!("/api/media/{id}/file"))
     }
-    Ok(row)
+    Ok(serde_json::from_value(row)?)
 }
-fn one(g: &Game, id: i64) -> Result<Value> {
+fn one(g: &Game, id: i64) -> Result<MediaAsset> {
     public(
         api::rows(
             g.db,
@@ -107,7 +108,8 @@ fn list(g: &Game) -> Result<Output> {
         )
         .optional()?
         .unwrap_or_default();
-    let mut response = json!({"map":null,"scene":null});
+    let mut map = None;
+    let mut scene = None;
     let extra = if gm {
         ",(SELECT COUNT(*) FROM map_notations WHERE media_id=media.id) AS notationCount"
     } else {
@@ -121,30 +123,39 @@ fn list(g: &Game) -> Result<Output> {
     let mut revealed = vec![];
     for row in api::rows(g.db, &sql, params![room, gm])? {
         let row = public(row)?;
-        let id = row["id"].as_i64().context("Missing media ID")?;
-        if row["kind"] == "reference" {
-            references.push(row.clone());
-            if row["visible"] == true {
-                revealed.push(id)
+        let id = row.id;
+        match row.kind {
+            MediaKind::Reference => {
+                references.push(row.clone());
+                if row.visible {
+                    revealed.push(id)
+                }
             }
-        } else if row["kind"] == "map" && active.0 == Some(id) {
-            let mut map = row.clone();
-            map.as_object_mut().unwrap().remove("notationCount");
-            map["legend"]=api::rows(g.db,"SELECT p.slug,p.title FROM wiki_pages p JOIN rooms r ON r.id=p.room_id
+            MediaKind::Map if active.0 == Some(id) => {
+                let legend=g.db.query_row("SELECT p.slug,p.title FROM wiki_pages p JOIN rooms r ON r.id=p.room_id
                 WHERE p.room_id=? AND r.wiki_enabled=1 AND p.map_media_id=? AND (? OR p.visible=1 OR p.owner_account_id=?)",
-                params![room,id,gm,g.user.id])?.pop().unwrap_or(Value::Null);
-            response["map"] = map;
-        } else if row["kind"] == "scene" && active.1 == Some(id) {
-            let mut scene = row.clone();
-            scene.as_object_mut().unwrap().remove("notationCount");
-            response["scene"] = scene;
+                params![room,id,gm,g.user.id],|r| Ok(MapLegend{slug:r.get(0)?,title:r.get(1)?})).optional()?;
+                map = Some(MediaAsset {
+                    notation_count: None,
+                    legend: Some(legend),
+                    ..row.clone()
+                });
+            }
+            MediaKind::Scene if active.1 == Some(id) => {
+                scene = Some(MediaAsset {
+                    notation_count: None,
+                    ..row.clone()
+                });
+            }
+            _ => (),
         }
         library.push(row);
     }
-    response["references"] = Value::Array(references);
-    response["library"] = Value::Array(library);
-    if gm {
-        response["revealedReferenceIds"] = json!(revealed)
-    }
-    Ok(Output::ok(response))
+    Ok(Output::ok(json!(RoomMediaState {
+        map,
+        scene,
+        references,
+        library: Some(library),
+        revealed_reference_ids: gm.then_some(revealed)
+    })))
 }

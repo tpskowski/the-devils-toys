@@ -138,7 +138,7 @@ pub(super) fn notify(g: &Game, rows: Vec<Value>) -> Result<()> {
             characters::changed(g, &row)?
         }
     }
-    send(g, "group-updated");
+    send(g, ServerEvent::GroupUpdated);
     Ok(())
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {

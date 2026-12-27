@@ -92,6 +92,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * everything is torn down afterwards whether it passed or threw.
  */
 export async function runSmoke(name, run, { env = {}, withTablesServer = false } = {}) {
+  const wire = process.env.DEVILS_TEST_WIRE_BIN
+    ? (await import("./rust/wire-parity.mjs")).observeWire(process.env.DEVILS_TEST_WIRE_BIN)
+    : undefined;
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "devils-toys-smoke-"));
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -107,7 +110,7 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
     const tables = entry.endsWith("tables-server.js");
     const binary = tables ? process.env.DEVILS_TEST_TABLES_BIN : process.env.DEVILS_TEST_GAME_BIN;
     const child = spawn(binary ?? process.execPath, binary ? [tables ? "tables" : "serve"] : [entry], {
-      cwd: process.cwd(),
+      cwd: binary ? process.cwd() : process.env.DEVILS_TEST_REFERENCE_ROOT || process.cwd(),
       env: {
         ...process.env,
         DEVILS_TOYS_DATA_DIR: dataDir,
@@ -174,7 +177,9 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
   async function json(pathname, init = {}, expected = 200) {
     const response = await fetch(`${base}${pathname}`, init);
     assert.equal(response.status, expected, `${pathname} returned ${response.status}`);
-    return { response, body: response.status === 204 ? undefined : await response.json() };
+    const body = response.status === 204 ? undefined : await response.json();
+    if (response.ok) wire?.http(pathname, body);
+    return { response, body };
   }
 
   /** The same, against The Devil's Tables rather than the game server. */
@@ -184,7 +189,9 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
     const type = response.headers.get("content-type") ?? "";
     if (response.status === 204) return { response, body: undefined };
     if (!type.includes("application/json")) return { response, body: undefined };
-    return { response, body: await response.json() };
+    const body = await response.json();
+    if (response.ok) wire?.http(pathname, body);
+    return { response, body };
   }
 
   /** A download from the game server, as the bytes it sent. */
@@ -301,12 +308,18 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
     const events = [];
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Cookie: cookie } });
     sockets.push(socket);
-    socket.on("message", (raw) => events.push(JSON.parse(raw.toString())));
+    socket.on("message", (raw) => {
+      const frame = JSON.parse(raw.toString());
+      wire?.frame(frame);
+      events.push(frame);
+    });
     await new Promise((resolve, reject) => {
       socket.once("open", resolve);
       socket.once("error", reject);
     });
-    socket.send(JSON.stringify({ type: mode, roomId }));
+    const command = { type: mode, roomId };
+    wire?.command(command);
+    socket.send(JSON.stringify(command));
     // An open socket is still idle until the server processes the join.
     if (mode === "join") await waitFor(events, "presence", "the server to seat the connection");
     return { socket, events };
@@ -357,6 +370,7 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
       stopGameServer,
       serverOutput: () => output
     });
+    wire?.finish();
     console.log(`${name} passed.`);
   } finally {
     for (const socket of sockets) socket.close();

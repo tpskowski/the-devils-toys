@@ -79,6 +79,10 @@ function read({ dice, fixed }, answer, counter) {
   for (const frame of frames) {
     assert.equal(frame.length, 7 * dice.length);
     assert(frame.every(Number.isFinite));
+    assert(
+      frame.every((v) => !Object.is(v, -0)),
+      "Replays must survive JSON.stringify"
+    );
     for (let i = 0; i < frame.length; i += 7) {
       if (
         Math.abs(frame[i]) > width / 2 + 0.01 ||

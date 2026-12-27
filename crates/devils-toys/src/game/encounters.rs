@@ -119,7 +119,7 @@ impl ContextRoom {
     }
 }
 fn changed(g: &Game) {
-    g.send("room", g.room(), json!({"type":"encounters-updated"}))
+    g.send("room", g.room(), json!(ServerEvent::EncountersUpdated))
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     let read = g.method() == "GET";
@@ -163,7 +163,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     }
     tx.commit()?;
     if notify_npcs {
-        g.send("room", g.room(), json!({"type":"npcs-updated"}))
+        g.send("room", g.room(), json!(ServerEvent::NpcsUpdated))
     }
     changed(g);
     Ok(out)

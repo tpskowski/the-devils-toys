@@ -78,7 +78,7 @@ pub(super) fn recover(g: &mut Game) -> Result<Output> {
         recovered.push(json!({"name":row["name"],"grit":loss}))
     }
     if !supporting.is_empty() {
-        send(g, "group-updated")
+        send(g, ServerEvent::GroupUpdated)
     }
     Ok(Output::ok(
         json!({"recovered":recovered,"supporting":supporting}),
@@ -212,9 +212,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         broadcast(g, &m)
     }
     if loss {
-        send(g, "encounters-updated")
+        send(g, ServerEvent::EncountersUpdated)
     }
-    send(g, "group-updated");
+    send(g, ServerEvent::GroupUpdated);
     view(g, &world, gm)
 }
 

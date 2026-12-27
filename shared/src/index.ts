@@ -1,7 +1,23 @@
+import {
+  THEME_IDS,
+  BUILTIN_TABLE_TAGS,
+  type RoomRole,
+  type AccountRole,
+  type HelpGuideId,
+  type MediaAsset,
+  type RoomPlaylist,
+  type MapNotation,
+  type NpcStatblockParser,
+  type InitiativeModel,
+  type CharacterFieldKind,
+  type MatchingRollMove,
+  type ServerEvent
+} from "./wire.js";
+export * from "./wire.js";
 import type { RangedWeaponIcon, WeaponRangeRules } from "./character-items.js";
 import type { CharacterWarningRule } from "./character-warnings.js";
 import type { CharacterCreationDefinition } from "./system-creation.js";
-import type { RoomRuleSettings, SystemOptionalRule } from "./system-rules.js";
+import type { SystemOptionalRule } from "./system-rules.js";
 import { groupAssetDefinitions } from "./group-assets.js";
 
 export * from "./character-items.js";
@@ -56,16 +72,6 @@ export * from "./wiki-markdown.js";
  * what a server offers — ask the server, which reports that at `/api/status`.
  */
 export const BUILTIN_SYSTEM_IDS = [] as const;
-export const THEME_IDS = [
-  "used",
-  "grim",
-  "shinji",
-  "production-type",
-  "roanapur-1995",
-  "chinese-cigarettes",
-  "classic-dungeons",
-  "christmas-town"
-] as const;
 
 export type BuiltinSystemId = (typeof BUILTIN_SYSTEM_IDS)[number];
 
@@ -92,289 +98,22 @@ export type ThemeId = string;
 export * from "./themes.js";
 export * from "./theme-sample.js";
 export * from "./theme-loader.js";
-export type RoomRole = "gm" | "player";
-export type AccountRole = "admin" | "gm" | "player";
-
-export interface Account {
-  id: number;
-  username: string;
-  isAdmin: boolean;
-  role: AccountRole;
-}
-
-export interface RoomSummary {
-  id: number;
-  name: string;
-  slug: string;
-  system: SystemId;
-  /** What that system calls itself, so nothing has to keep its own list of names. */
-  systemName: string;
-  theme: ThemeId;
-  role: RoomRole;
-  assumedAdmin?: boolean;
-  archived: boolean;
-  calendarEnabled: boolean;
-  mapNotationEnabled: boolean;
-  musicEnabled: boolean;
-  wikiEnabled: boolean;
-  affectedCharacterCount?: number;
-  showOtherRoomCharacters?: boolean;
-  dice3dEnabled?: boolean;
-  /** Default set used when a person follows the room dice theme. */
-  dice3dTheme?: import("./dice-3d.js").DiceThemeId | "room";
-  dice3dPresentation?: import("./dice-3d.js").DicePresentationPolicy;
-  /**
-   * Where this room stands on each of its system's optional rules, already
-   * resolved: the room's own setting, the rule's default, or on regardless for a
-   * rule the system requires. A client never has to work that out for itself.
-   */
-  rules: RoomRuleSettings;
-}
-
-/**
- * Room Config: the GM control panel that opens in its own tab. Its sections are
- * named here because the server decides which of them a room has and the client
- * deep-links to them by name, so the two must agree on the spelling.
- */
-export const ROOM_CONFIG_SECTIONS = [
-  "books",
-  "module-cleanup",
-  "library",
-  "wiki",
-  "npcs",
-  "items",
-  "calendar",
-  "playlists",
-  "hirelings",
-  "assets",
-  "campaign"
-] as const;
-
-export type RoomConfigSectionId = (typeof ROOM_CONFIG_SECTIONS)[number];
-
-/**
- * How an account reaches a room's configuration. This is not a membership role:
- * an admin configures a room without belonging to it, and is never a member of
- * it as a result.
- */
-export type RoomConfigAccess = "gm" | "admin";
-
-/** The room setting a switched-off section is waiting on. */
-export type RoomConfigToggle = "calendarEnabled" | "musicEnabled" | "wikiEnabled";
-
-export interface RoomConfigSection {
-  id: RoomConfigSectionId;
-  label: string;
-  hint: string;
-  /**
-   * False for a section the room has switched off. It is still listed, carrying
-   * the setting that turns it on, because the panel is where a GM goes looking
-   * for it. A section the system does not have at all is left out entirely.
-   */
-  enabled: boolean;
-  enabledBy?: RoomConfigToggle;
-}
-
-export interface RoomConfigRoom {
-  id: number;
-  name: string;
-  system: SystemId;
-  theme: ThemeId;
-  archived: boolean;
-  calendarEnabled: boolean;
-  mapNotationEnabled: boolean;
-  musicEnabled: boolean;
-  wikiEnabled: boolean;
-  rules: RoomRuleSettings;
-  access: RoomConfigAccess;
-  requiresPrivacyScreen?: boolean;
-}
-
-export interface RoomConfigPayload {
-  room: RoomConfigRoom;
-  system: {
-    id: SystemId;
-    name: string;
-    shortName: string;
-    glyph: string;
-    partyLabel: string;
-    /** The fields an NPC of this system has, so the panel edits a real statblock. */
-    npcStatblock: NpcStatblockDefinition;
-    /** What the system offers rather than imposes, so the panel can say why a section is there. */
-    optionalRules: readonly SystemOptionalRule[];
-  };
-  sections: RoomConfigSection[];
-  /**
-   * The room's calendar, sent whether or not the room has switched it on, so the
-   * panel can show what is already configured behind a switch that is off.
-   */
-  calendar: RoomCalendar;
-}
-
-/**
- * The written guides. Three are one per account role, and a fourth covers The
- * Devil's Tables, the table editor that runs beside the game. The ids are the
- * addresses the help pages are reached at, so the server and the client must
- * spell them the same way — and an account's role only picks which one opens
- * first. Any of them can be read by anyone signed in.
- */
-export const HELP_GUIDES = ["player", "gm", "admin", "tables"] as const;
-
-export type HelpGuideId = (typeof HELP_GUIDES)[number];
-
-export interface HelpPage {
-  /** Its address within the guide; "overview" is the guide's own README. */
-  slug: string;
-  title: string;
-  markdown: string;
-}
-
-export interface HelpGuide {
-  id: HelpGuideId;
-  label: string;
-  pages: HelpPage[];
-}
-
-export interface HelpPayload {
-  /** The guide that opens first, from the reader's own account role. */
-  viewerRole: AccountRole;
-  guides: HelpGuide[];
-}
 
 /** The guide an account sees first. Roles and guides share their names but not their meaning. */
 export function helpGuideForRole(role: AccountRole): HelpGuideId {
   return role === "admin" ? "admin" : role === "gm" ? "gm" : "player";
 }
 
-export const MAP_NOTATION_COLORS = ["#e53935", "#ffb300", "#43a047", "#1e88e5", "#8e24aa", "#f5f5f5"] as const;
-export type MapNotationColor = (typeof MAP_NOTATION_COLORS)[number];
-
-interface MapNotationBase {
-  id: number;
-  color: MapNotationColor;
-}
-
-export type MapNotation =
-  | (MapNotationBase & { kind: "line"; points: { x: number; y: number }[] })
-  | (MapNotationBase & {
-      kind: "label";
-      x: number;
-      y: number;
-      /** Optional for labels created before drag-sized text boxes were introduced. */
-      width?: number;
-      height?: number;
-      text: string;
-      fontSize: number;
-    })
-  | (MapNotationBase & { kind: "box" | "circle"; x: number; y: number; width: number; height: number });
-
 export type NewMapNotation = MapNotation extends infer Notation
   ? Notation extends MapNotation
     ? Omit<Notation, "id">
     : never
   : never;
-
-/** Incremental room events keep map clients synchronized without reloading every notation after each edit. */
-export type MapNotationEvent =
-  | { type: "map-notation-added"; mediaId: number; notation: MapNotation; clientMutationId?: string }
-  | { type: "map-notation-removed"; mediaId: number; notationId: number }
-  | { type: "map-notations-cleared"; mediaId: number };
-
-export type CalendarEventCadence = "once" | "holiday" | "weekly" | "biweekly" | "monthly" | "interval";
-
-export interface CalendarEvent {
-  id: string;
-  name: string;
-  cadence: CalendarEventCadence;
-  /**
-   * One-based day of the week for a weekly event. For every other kind it is
-   * the day of the month: a one-time event's, holiday's, or monthly event's
-   * day, and the day of the date a biweekly or interval event counts its cycle
-   * from.
-   */
-  day: number;
-  /** Month of a one-time event or holiday, and of a counted event's anchor. */
-  month?: number;
-  /**
-   * Year of a one-time event or of the date a biweekly or interval event is
-   * anchored to. For a counted event it fixes one real day the cycle passes
-   * through, which lets a GM choose which week it lands on.
-   */
-  startYear?: number;
-  /** How many days apart an interval event's occurrences are. Only an interval event reads it. */
-  intervalDays: number;
-  /** How many days the event runs from the day it starts on. One is a single day. */
-  durationDays: number;
-  /** Kept from the players. A hidden event is taken out of the calendar before it leaves the server. */
-  hidden: boolean;
-}
-
-export interface RoomCalendar {
-  /** Monotonic server revision used to reject stale editor saves. */
-  revision: number;
-  year: number;
-  month: number;
-  day: number;
-  /** Number of advances in one day. One means each advance moves to the next day. */
-  segmentsPerDay: number;
-  /** Zero-based segment currently in progress. */
-  segment: number;
-  daysPerWeek: number;
-  daysPerMonth: number;
-  dayNames: string[];
-  monthNames: string[];
-  segmentNames: string[];
-  events: CalendarEvent[];
-}
-
-export type MediaKind = "map" | "scene" | "reference" | "audio";
-
-export interface MediaAsset {
-  id: number;
-  roomId: number;
-  kind: MediaKind;
-  filename: string;
-  displayName?: string | null;
-  artist?: string | null;
-  title?: string | null;
-  album?: string | null;
-  /** The track's place on its album, which is the order an album plays in. */
-  trackNo?: number | null;
-  mimeType: string;
-  size: number;
-  visible: boolean;
-  createdAt: string;
-  url: string;
-  /** A small cached image for lists and pickers. Absent for non-image media. */
-  thumbnailUrl?: string;
-}
-
-export type AudioRepeatMode = "off" | "all" | "one";
-
-export interface AudioPlaybackState {
-  trackId: number | null;
-  playing: boolean;
-  position: number;
-  repeat: AudioRepeatMode;
-  shuffle: boolean;
-  /** The playlist being played through, or null for the room's whole library. */
-  playlistId: number | null;
-  updatedAt: string;
-}
-
-/** A named, ordered selection of the room's music. */
-export interface RoomPlaylist {
-  id: number;
-  name: string;
-  sortOrder: number;
-  trackIds: number[];
-}
-
-export interface RoomAudioState {
-  tracks: MediaAsset[];
-  playback: AudioPlaybackState;
-  playlists: RoomPlaylist[];
-}
+/** Incremental changes to a single map. */
+export type MapNotationEvent = Extract<
+  ServerEvent,
+  { type: "map-notation-added" | "map-notation-removed" | "map-notations-cleared" }
+>;
 
 /**
  * What the room plays through: the chosen playlist in its own order, or every
@@ -390,51 +129,6 @@ export function playlistTracks(
   if (!chosen) return [...tracks];
   return chosen.trackIds.flatMap((id) => tracks.filter((track) => track.id === id));
 }
-
-export interface MeterCheckResult {
-  characterName: string;
-  label: string;
-  roll: number;
-  before: number;
-  after: number;
-  maximum: number;
-  passed: boolean;
-  outcome: string;
-  spinSound?: string;
-  resultSound: string;
-}
-
-export interface ChatMessage {
-  pushReview?: boolean;
-  pushSourceId?: number;
-  id: number;
-  roomId: number;
-  accountId: number;
-  username: string;
-  displayName: string;
-  kind: "chat" | "roll" | "system";
-  body: string;
-  detail?: string;
-  private?: boolean;
-  rollVisibility?: "private" | "invisible";
-  mercurialSource?: { messageId: number; index: number; option: number; target?: string; noSpellLost?: boolean };
-  dccSkill?: import("./dcc-check.js").ThiefRoll;
-  dccAttack?: import("./dcc-attack.js").DccAttackRecord;
-  dccCast?: { characterId: number; spell: string; effects: number[]; rolledSteps?: string[] };
-  meterCheck?: MeterCheckResult;
-  keptMatchingResult?: KeptMatchingResult;
-  createdAt: string;
-}
-
-export interface PresenceMember {
-  accountId: number;
-  username: string;
-  displayName: string;
-  activeCharacterId: number | null;
-  role: RoomRole;
-  online: boolean;
-}
-export type CharacterFieldKind = "text" | "number" | "checkbox" | "textarea" | "entries" | "vices";
 
 /** One item of an `entries` field: a short title and free-form rules text. */
 export interface CharacterEntry {
@@ -871,8 +565,6 @@ export interface GroupPageDefinition {
   groupAssets?: readonly GroupAssetDefinition[];
 }
 
-export type SavePosition = "normal" | "advantage" | "disadvantage";
-
 export interface SaveOutcomeLabels {
   success: string;
   failure: string;
@@ -884,8 +576,6 @@ export function savePoolExpression(success: "equal-or-under" | "equal-or-over", 
   const keepLow = (success === "equal-or-under") === net > 0;
   return `${1 + Math.abs(net)}d20${keepLow ? "kl1" : "kh1"}`;
 }
-
-export type MatchingRollMove = "reroll" | "free-reroll" | "all-in";
 
 export interface MatchingPoolResult {
   successes: { face: number; count: number; level: string }[];
@@ -1034,66 +724,6 @@ export interface GameSystemContentModule {
   };
 }
 
-/** One row of a random table: the die values it covers and its result cells. */
-export interface RollTableRow {
-  /** The die column exactly as the source writes it, such as "4-14" or "11". */
-  label: string;
-  min: number;
-  max: number;
-  cells: readonly string[];
-  /** A table in the same set to roll immediately after this result. */
-  nextTableId?: string;
-}
-
-/**
- * Where a table sits in the document it was parsed from, so an editor can rewrite
- * one table without re-emitting — and reformatting — everything around it.
- * Line numbers are zero-based and `tableEnd` is inclusive.
- */
-export interface RollTableSource {
-  /** The heading that owns the table, when the table has one above it. */
-  heading: { line: number; level: number; text: string } | null;
-  /** Full heading path above the table, used for provenance and access classification. */
-  headingPath: readonly string[];
-  /** The line holding this table's `<!-- tags: ... -->` comment, when it has one. */
-  tagsLine: number | null;
-  /** The table's header row. */
-  tableStart: number;
-  /** The table's last row. */
-  tableEnd: number;
-  /** The die column heading as written, kept so an untouched die is not restyled. */
-  dieColumn: string;
-  /** The die this table parsed as, for noticing when an edit changes it. */
-  dice: string;
-  /** Whether the owning heading has exactly one table, so renaming it is unambiguous. */
-  soleTable: boolean;
-}
-
-export interface RollTable {
-  /** Stable within its set; derived from the table's heading path. */
-  id: string;
-  name: string;
-  /** The heading path above the table, for disambiguating repeated names. */
-  section: string;
-  /** The part of the book this table belongs to, such as "Character Creation". */
-  category: string;
-  /** A dice expression the server can roll, such as "d20" or "d44". */
-  dice: string;
-  /** Result column headings; the die column is not included. */
-  columns: readonly string[];
-  /** Controlled discovery tags applied by the system or custom-set metadata. */
-  tags: readonly TableTag[];
-  rows: readonly RollTableRow[];
-  /** Only present on a freshly parsed table; never sent to the roller. */
-  source?: RollTableSource;
-}
-
-export type RollTableSummary = Omit<RollTable, "rows" | "source"> & {
-  rowCount: number;
-  /** Rows written past what the stated die can roll, reported rather than hidden. */
-  unreachableRows: number;
-};
-
 /**
  * How a table is named in chat and in the roller. Many source headings already
  * carry their die, as "Character Traits (d10)" does, so it is not repeated.
@@ -1101,26 +731,6 @@ export type RollTableSummary = Omit<RollTable, "rows" | "source"> & {
 export function rollTableLabel(name: string, dice: string) {
   return new RegExp(`\\(\\s*${dice}\\s*\\)`, "i").test(name) ? name : `${name} (${dice})`;
 }
-
-export type RollTableSetOrigin = "system" | "repository" | "custom";
-
-/**
- * The discovery tags every instance starts with. They are seed data rather than
- * law: the vocabulary lives in the database and is editable, so a tag is any slug
- * the instance knows about.
- */
-export const BUILTIN_TABLE_TAGS = [
-  "fantasy",
-  "scifi",
-  "cyberpunk",
-  "real-world",
-  "character-building",
-  "world-building",
-  "random-encounter",
-  "names",
-  "gear",
-  "loot"
-] as const;
 
 /** @deprecated Use `BUILTIN_TABLE_TAGS`; kept while callers migrate. */
 export const TABLE_TAGS = BUILTIN_TABLE_TAGS;
@@ -1132,24 +742,6 @@ export type TableTag = string;
 
 /** Lower-case words joined by single hyphens, matching the built-in vocabulary. */
 export const TABLE_TAG_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
-export interface TableTagDefinition {
-  slug: TableTag;
-  label: string;
-  /** Seeded with the application and protected from deletion. */
-  builtin: boolean;
-  sortOrder: number;
-}
-
-export interface RollTableSet {
-  /** "system:cairn", "repository:weather-omens", or "custom:12". */
-  id: string;
-  name: string;
-  origin: RollTableSetOrigin;
-  tables: readonly RollTableSummary[];
-}
-
-export type InitiativeModel = "none" | "side" | "individual" | "cards";
 
 export interface InitiativeRules {
   model: InitiativeModel;
@@ -1176,22 +768,6 @@ export interface NpcStatblockField {
   /** Allows the GM to revise this text on an individual encounter snapshot. */
   editableInEncounter?: boolean;
 }
-
-/**
- * How a bestiary writes its creatures' numbers, and so which reader takes them
- * apart.
- *
- * `inline` is Cairn's and Monolith's shape — one comma-separated line, each part
- * a number and the word it belongs to, with anything left over read as an
- * attack: `8 HP, 1 ARMOR, 12 STR, bite (d8)`.
- *
- * `labelled` is CWN's — labels paired with values across a column-aligned block,
- * `HD 2 (9 HP)  AC 14/12  Atk +3`, where the spacing is what separates one pair
- * from the next.
- */
-export const NPC_STATBLOCK_PARSERS = ["inline", "labelled"] as const;
-
-export type NpcStatblockParser = (typeof NPC_STATBLOCK_PARSERS)[number];
 
 export interface NpcStatblockDefinition {
   hitPointsKey: string;
@@ -1243,30 +819,6 @@ export interface AttributeDamageDefinition {
     /** The NPC statblock field holding the same score, where there is one. */
     statblockKey?: string;
   }[];
-}
-
-/**
- * How much of a table roll the room sees. `public` shows the result to the GM
- * and tells players a roll happened, `private` does the same as an explicit
- * restricted choice, `invisible` tells players nothing, and `reveal` shows
- * everyone the text that was rolled.
- */
-export const TABLE_ROLL_VISIBILITIES = ["public", "private", "invisible", "reveal"] as const;
-
-export type TableRollVisibility = (typeof TABLE_ROLL_VISIBILITIES)[number];
-
-export interface TableRollResult {
-  setId: string;
-  setName: string;
-  tableId: string;
-  tableName: string;
-  dice: string;
-  total: number;
-  detail: string;
-  row: RollTableRow | null;
-  /** The row's cells as one line, or an empty string when nothing matched. */
-  text: string;
-  visibility: TableRollVisibility;
 }
 
 export interface GameSystem {

@@ -128,7 +128,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         }
     }
     tx.commit()?;
-    g.send("room", room, json!({"type":"tags-updated"}));
+    g.send("room", room, json!(ServerEvent::TagsUpdated));
     Ok(Output::ok(
         json!({"subject":subject,"subjectId":id,"tags":tags}),
     ))

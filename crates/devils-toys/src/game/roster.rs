@@ -81,7 +81,7 @@ pub(super) fn rosters(g: &Game, system: &str) -> Result<()> {
         g.db.prepare_cached("SELECT id FROM rooms WHERE system=?")?
             .query_map([system], |r| r.get(0))?
     {
-        g.send("room", row?, json!({"type":"characters-updated"}));
+        g.send("room", row?, json!(ServerEvent::CharactersUpdated));
     }
     Ok(())
 }
@@ -192,7 +192,7 @@ fn active(g: &mut Game) -> Result<Output> {
         "UPDATE memberships SET active_character_id=? WHERE room_id=? AND account_id=?",
         params![id, room, g.user.id],
     )?;
-    g.send("room", room, json!({"type":"characters-updated"}));
+    g.send("room", room, json!(ServerEvent::CharactersUpdated));
     refresh(g, room, false)?;
     Ok(Output::ok(json!({"activeCharacterId":id})))
 }

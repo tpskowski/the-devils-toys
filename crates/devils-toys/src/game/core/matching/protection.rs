@@ -91,7 +91,7 @@ pub(in crate::game::core) fn protect(g: &mut Game) -> Result<Output> {
         }
         g.registry.rolls.update(r.clone());
         publish(g, &r, &Value::Null);
-        send(g, "encounters-updated")
+        send(g, ServerEvent::EncountersUpdated)
     }
     Ok(Output::ok(
         json!({"open":active,"requested":next,"received":received,"unmet":unmet,"targets":targets}),

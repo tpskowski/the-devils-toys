@@ -59,6 +59,8 @@ import type {
   CharacterEntry,
   CharacterSheetDefinition,
   ChatMessage,
+  ClientCommand,
+  ServerEvent,
   CoreAttackTarget,
   CoreHeroCreation,
   CoreRoulettePending,
@@ -1337,13 +1339,13 @@ function TableRoom({
       socket.onopen = () => {
         if (stopped) return;
         setConnection("success");
-        socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+        socket.send(JSON.stringify({ type: "join", roomId: room.id } satisfies ClientCommand));
         refreshPendingRolls();
         setMapNotationSyncRevision((current) => current + 1);
       };
       socket.onmessage = (event) => {
         if (stopped) return;
-        const data = JSON.parse(event.data);
+        const data: ServerEvent = JSON.parse(event.data);
         if (handleThemeEvent(data.type)) return;
         // Drop all previously loaded room state, including private rolls and hidden media,
         // when a handoff changes the seat or a reconnect finds it gone.
@@ -1351,9 +1353,10 @@ function TableRoom({
           return onAccessChange();
         if (data.type === "dice-roll") receiveDice(data.animation);
         if (data.type === "matching-rolls-changed" && data.roomId === room.id) {
-          if (typeof data.closedToken === "string")
+          const { closedToken } = data;
+          if (typeof closedToken === "string")
             setClosedResults((current) =>
-              current.includes(data.closedToken) ? current : [...current.slice(-31), data.closedToken]
+              current.includes(closedToken) ? current : [...current.slice(-31), closedToken]
             );
           refreshPendingRolls();
         }
@@ -1408,15 +1411,15 @@ function TableRoom({
           setGroupRevision((current) => current + 1);
         }
         if (data.type === "map-notations-updated") setMapNotationSyncRevision((current) => current + 1);
-        if (data.type === "calendar-updated") applyCalendar(data.calendar as RoomCalendar);
+        if (data.type === "calendar-updated") applyCalendar(data.calendar);
         if (
           data.type === "map-notation-added" ||
           data.type === "map-notation-removed" ||
           data.type === "map-notations-cleared"
         )
-          setMapNotationChange(data as MapNotationEvent);
+          setMapNotationChange(data);
         if (data.type === "scene-ping") {
-          const ping = data.ping as ScenePing;
+          const ping = data.ping;
           setPings((current) => [...current, ping]);
           window.setTimeout(() => setPings((current) => current.filter((item) => item.id !== ping.id)), 2500);
         }
@@ -1704,7 +1707,9 @@ function TableRoom({
                 : undefined
             }
             onManage={() => setMediaOpen(true)}
-            onPing={(x, y) => socketRef.current?.send(JSON.stringify({ type: "scene-ping", x, y }))}
+            onPing={(x, y) =>
+              socketRef.current?.send(JSON.stringify({ type: "scene-ping", x, y } satisfies ClientCommand))
+            }
           />
         </section>
         <aside className={`context-panel panel-${panel}`}>

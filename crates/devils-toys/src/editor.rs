@@ -219,7 +219,7 @@ struct Editor<'a> {
 }
 impl Editor<'_> {
     fn player(&self) -> bool {
-        self.account.role == "player"
+        self.account.role == devils_contracts::AccountRole::Player
     }
     fn edit(&self) -> Result<()> {
         if self.player() {
@@ -228,7 +228,7 @@ impl Editor<'_> {
         Ok(())
     }
     fn admin(&self) -> Result<()> {
-        if self.account.role != "admin" {
+        if self.account.role != devils_contracts::AccountRole::Admin {
             return Err(reject(403, "Only an admin can do this."));
         }
         Ok(())

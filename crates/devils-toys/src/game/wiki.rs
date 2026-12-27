@@ -78,9 +78,9 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
     };
     if out.status < 400 {
         tx.commit()?;
-        g.send("room", room, json!({"type":"wiki-updated"}));
+        g.send("room", room, json!(ServerEvent::WikiUpdated));
         if legend {
-            g.send("room", room, json!({"type":"media-updated"}));
+            g.send("room", room, json!(ServerEvent::MediaUpdated));
         }
     }
     Ok(out)

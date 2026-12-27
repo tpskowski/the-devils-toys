@@ -19,9 +19,7 @@ import {
   DICE_THEMES,
   diceGeometry,
   diceResultFaces,
-  MAP_NOTATION_COLORS,
   SAMPLE_CSV,
-  THEME_IDS,
   themeColors,
   BUILTIN_TABLE_TAGS,
   defaultTagLabel
@@ -49,7 +47,6 @@ export const resources = {
       2
     ) + "\n",
   LISTING_SCHEMA: JSON.stringify(zodToJsonSchema(listingSchema, { $refStrategy: "none" }), null, 2) + "\n",
-  MAP_NOTATION_COLORS,
   DICE_THEMES,
   DEFAULT_DICE_PREFERENCES,
   RETIRED_DICE_THEMES: [...retiredDiceThemes],
@@ -64,8 +61,7 @@ export const resources = {
   THEME_API: themeApi,
   REPOSITORY_TABLE_IMPORT_SCRIPT,
   REPOSITORY_TABLE_README,
-  SAMPLE_CSV,
-  THEME_IDS
+  SAMPLE_CSV
 };
 export const data = {
   ...schema,

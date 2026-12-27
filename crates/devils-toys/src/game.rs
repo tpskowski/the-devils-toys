@@ -7,6 +7,7 @@ pub(crate) mod campaign;
 mod characters;
 mod chat;
 mod dice;
+use devils_contracts::{Outgoing, ServerEvent};
 pub(crate) use dice::{Pending, submit};
 mod composition;
 mod core;
@@ -46,6 +47,10 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::ops::Deref;
+
+fn chat_frame(message: &Value) -> Value {
+    json!(Outgoing::Message { message })
+}
 
 pub fn supports(data: &Value) -> bool {
     let path = data["resource"].as_str().unwrap_or_default();
@@ -145,7 +150,7 @@ impl Game<'_> {
         match self.resource() {
             "/api/management/themes" | "/api/management/themes/:id" => {
                 let result = crate::theme::change(&self.r, self.registry)?;
-                self.send("everyone", 0, json!({"type":"themes-updated"}));
+                self.send("everyone", 0, json!(ServerEvent::ThemesUpdated));
                 Ok(result)
             }
             "/api/me" => Ok(Output::ok(json!({"account":self.user}))),
