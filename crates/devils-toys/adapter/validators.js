@@ -14,10 +14,9 @@ globalThis.URL = class {
 globalThis.recompileDesign = ({ source, hash, notices }) => JSON.stringify(compileThemeDesign(source, hash, notices));
 globalThis.compilerRevision = () => JSON.stringify(themeCompilerRevision);
 
-// Use the same reference checks and namespace rewriting as the editor.
+// Use the same reference checks as the editor.
 import { refuseUninstallableBundle, refuseUninstallableCreation } from "../../../server/src/system-install.js";
 import { parseSetJson } from "../../../server/src/table-json.js";
-import { renameSystem } from "../../../server/src/system-bundles.js";
 import { classifyItem } from "@devils-toys/shared";
 globalThis.checkReferences = (content) => {
   refuseUninstallableBundle(content);
@@ -30,7 +29,6 @@ globalThis.checkReferences = (content) => {
   }
   return "true";
 };
-globalThis.renameSystem = ({ content, id, name }) => JSON.stringify(renameSystem(content, id, name ?? undefined));
 globalThis.classify = (inputs) => JSON.stringify(inputs.map(classifyItem));
 
 import { themeSample } from "@devils-toys/shared";

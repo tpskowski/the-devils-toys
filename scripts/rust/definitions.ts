@@ -4,6 +4,7 @@ import { z } from "zod";
 import { gameSystemSchema } from "../../server/src/system-schema.js";
 import { retiredThemes } from "../../server/src/retired-themes.js";
 import { manifestSchema, listingSchema } from "../../server/src/theme-manifest.js";
+import { storedSetSchema } from "../../server/src/table-schema.js";
 import { compileShapes } from "./inputs.js";
 
 export function compileDefinitions() {
@@ -14,6 +15,7 @@ export function compileDefinitions() {
     effects.set(s, name);
     return s.innerType();
   }
+  named(storedSetSchema.shape.tables.element, "storedRows");
   const s = gameSystemSchema.shape;
   named(s.defaultTheme, "retiredTheme");
   named(s.sounds.unwrap(), "uniqueIds");
@@ -45,7 +47,7 @@ export function compileDefinitions() {
   named(dcc.languages.valueSchema, "language");
   const definitions: unknown[] = [];
   const roots = compileShapes(
-    { system: gameSystemSchema, theme: manifestSchema, listing: listingSchema },
+    { system: gameSystemSchema, theme: manifestSchema, listing: listingSchema, tableSet: storedSetSchema },
     { definitions, effects }
   );
   return { roots, definitions, retired: Object.fromEntries(retiredThemes) };

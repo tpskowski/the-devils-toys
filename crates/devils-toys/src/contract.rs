@@ -491,7 +491,11 @@ impl Reader {
 }
 
 pub(crate) fn parse(name: &str, v: &Value, deck: Option<u64>) -> Result<Value, String> {
-    let catalog = matches!(name, "system" | "theme" | "listing");
+    parse_owned(name, v.clone(), deck)
+}
+
+pub(crate) fn parse_owned(name: &str, v: Value, deck: Option<u64>) -> Result<Value, String> {
+    let catalog = CATALOG.roots.contains_key(name);
     let shape = if catalog {
         CATALOG.roots.get(name)
     } else {
@@ -502,7 +506,7 @@ pub(crate) fn parse(name: &str, v: &Value, deck: Option<u64>) -> Result<Value, S
         deck: deck.unwrap_or_default() as usize,
         ..Reader::default()
     };
-    let out = r.read(shape, Some(v.clone()));
+    let out = r.read(shape, Some(v));
     match r.first {
         Some(reason) if catalog => {
             r.path.reverse();

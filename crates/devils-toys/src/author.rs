@@ -4,6 +4,7 @@
 mod catalog;
 pub(crate) mod content;
 pub(crate) mod metadata;
+mod rename;
 use crate::{api, files::Paths, store::DB};
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
@@ -92,10 +93,8 @@ pub(crate) fn write(path: &Path, bytes: &[u8], check: bool) -> Result<()> {
     Ok(())
 }
 
-fn pretty(value: &Value) -> Result<Vec<u8>> {
-    let mut result = serde_json::to_vec_pretty(value)?;
-    result.push(b'\n');
-    Ok(result)
+fn pretty(value: &Value) -> Vec<u8> {
+    devils_archives::wire::pretty(value).into_bytes()
 }
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key].as_str().with_context(|| format!("Missing {key}"))
@@ -154,7 +153,7 @@ fn extract(repo: &Path, check: bool) -> Result<()> {
             items.push(value);
         }
         let doc = json!({"formatVersion":1,"setName":text(catalog,"label")?,"sourceDocument":file,"tables":items});
-        output.push((target, pretty(&doc)?, items.len()));
+        output.push((target, pretty(&doc), items.len()));
     }
     for (file, bytes, count) in output {
         write(&file, &bytes, check)?;

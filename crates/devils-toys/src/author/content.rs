@@ -356,17 +356,6 @@ impl Content {
         self.check("checkReferences", &self.document())?;
         Ok(())
     }
-    pub fn rename(mut self, id: &str, name: Option<&str>) -> Result<Self> {
-        let input = json!({"content":self.document(),"id":id,"name":name});
-        let mut renamed = self.check("renameSystem", &input)?;
-        self.system = renamed["system"].take();
-        self.items = renamed["items"].take();
-        self.traits = renamed["traits"].take();
-        self.rules = serde_json::from_value(renamed["rules"].take())?;
-        self.tables = serde_json::from_value(renamed["tables"].take())?;
-        self.validate()?;
-        Ok(self)
-    }
     pub fn report(&self) -> Result<()> {
         let sheet = &self.system["characterSheet"];
         println!("{} ({}) — valid", text(&self.system, "name")?, self.id()?);
@@ -420,7 +409,7 @@ impl Content {
             ("items.json", &self.items),
             ("traits.json", &self.traits),
         ] {
-            files.insert(name.into(), pretty(value)?);
+            files.insert(name.into(), pretty(value));
         }
         for (folder, texts) in [("rules", &self.rules), ("tables", &self.tables)] {
             for (name, content) in texts {

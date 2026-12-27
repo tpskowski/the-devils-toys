@@ -7,9 +7,8 @@ use crate::{
     files::Paths,
 };
 use anyhow::{Context, Result, ensure};
-use devils_rules::tables::{self, Table};
+use devils_rules::tables::Table;
 use regex::Regex;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashSet, fs, path::PathBuf, sync::LazyLock, time::SystemTime};
 
@@ -224,54 +223,10 @@ impl Registry {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Document {
-    format_version: u8,
-    set_name: String,
-    tables: Vec<Table>,
-}
 pub fn stored_tables(bytes: &[u8]) -> Result<Vec<Table>> {
-    static DIE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!(
-            r"(?i)^(?:[1-9][0-9]?)?d(?:{})$",
-            tables::sides_pattern()
-        ))
-        .unwrap()
-    });
-    let doc: Document = serde_json::from_slice(bytes)?;
-    ensure!(
-        doc.format_version == 1,
-        "Unsupported table format for {}",
-        doc.set_name
-    );
-    for t in &doc.tables {
-        ensure!(
-            !t.id.is_empty()
-                && !t.name.is_empty()
-                && !t.columns.is_empty()
-                && DIE.is_match(&t.dice),
-            "Invalid table"
-        );
-        ensure!(
-            matches!(t.classification.as_deref(), None | Some("player" | "gm")),
-            "Invalid classification"
-        );
-        ensure!(
-            t.requires.iter().flatten().all(|s| !s.is_empty()),
-            "Invalid table requirement"
-        );
-        if let Some(h) = t.source.as_ref().and_then(|s| s.heading.as_ref()) {
-            ensure!((1..=6).contains(&h.level), "Invalid heading level");
-        }
-        ensure!(
-            t.rows
-                .iter()
-                .all(|r| r.max >= r.min && r.cells.len() == t.columns.len()),
-            "Invalid row range or column count"
-        );
-    }
-    Ok(doc.tables)
+    let mut doc = crate::contract::parse_owned("tableSet", serde_json::from_slice(bytes)?, None)
+        .map_err(|reason| anyhow::anyhow!("Invalid table JSON: {reason}"))?;
+    Ok(serde_json::from_value(doc["tables"].take())?)
 }
 fn system_status(d: &Value, traits: &Value) -> Value {
     let mut item = select(

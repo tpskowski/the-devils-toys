@@ -35,6 +35,7 @@ fn ascending(values: &[Value]) -> bool {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Constraint {
+    StoredRows,
     RetiredTheme,
     UniqueIds,
     RequiredRule,
@@ -62,6 +63,14 @@ impl Constraint {
         let has = |key: &str| v.get(key).is_some();
         let items = list(v);
         let message = match self {
+            StoredRows
+                if list(&v["rows"]).iter().any(|row| {
+                    n(&row["max"]) < n(&row["min"])
+                        || list(&row["cells"]).len() != list(&v["columns"]).len()
+                }) =>
+            {
+                "Invalid row range or column count."
+            }
             RetiredTheme => {
                 if let Some(next) = CATALOG.retired.get(text(v)) {
                     *v = Value::String(next.clone())

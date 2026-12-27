@@ -2,6 +2,7 @@
 // content. Print only counts and case numbers, even on a private fixture.
 import { gameSystemSchema } from "../../server/src/system-schema.ts";
 import { listingSchema, manifestSchema } from "../../server/src/theme-manifest.ts";
+import { storedSetSchema } from "../../server/src/table-schema.ts";
 import { diceGeometry } from "../../shared/src/dice-3d.ts";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -17,7 +18,9 @@ let count = 0,
   valid = 0,
   negative = 0;
 async function compare(type, raw, want) {
-  const schema = { system: gameSystemSchema, theme: manifestSchema, listing: listingSchema }[type];
+  const schema = { system: gameSystemSchema, theme: manifestSchema, listing: listingSchema, tableSet: storedSetSchema }[
+    type
+  ];
   const parsed = schema.safeParse(raw);
   const label = type + " case " + ++count;
   if (want !== undefined) assert.equal(parsed.success, want, "Check test setup for " + label);
@@ -276,10 +279,57 @@ try {
       t.assets = [{ path: "../invalid" }];
     }
   ]);
+  const origin = {
+    heading: null,
+    headingPath: [],
+    tagsLine: null,
+    tableStart: 1,
+    tableEnd: 5,
+    dieColumn: "d6",
+    dice: "1d6",
+    soleTable: true
+  };
+  const row = { label: "1-6", min: 1, max: 6, cells: ["yes"] };
+  const table = {
+    id: "one",
+    name: "Table",
+    category: "",
+    section: "",
+    dice: "1D6",
+    columns: ["Choice"],
+    tags: [],
+    rows: [row],
+    origin
+  };
+  const set = { formatVersion: 1, setName: "Demo", sourceDocument: "ref.md", tables: [table] };
+  await generic("tableSet", set);
+  for (const key of ["classification", "requires", "origin", "section", "category", "tags", "dice", "rows"]) {
+    for (const bad of [null, undefined, 3]) await compare("tableSet", { ...set, tables: [{ ...table, [key]: bad }] });
+  }
+  for (const key of Object.keys(origin)) {
+    for (const v of [null, undefined])
+      await compare("tableSet", { ...set, tables: [{ ...table, origin: { ...origin, [key]: v } }] });
+  }
+  for (const change of [
+    { min: 7 },
+    { max: 0 },
+    { cells: [] },
+    { min: undefined },
+    { max: 1.1 },
+    { nextTableId: null },
+    { nextTableId: "link" }
+  ])
+    await compare("tableSet", { ...set, tables: [{ ...table, rows: [{ ...row, ...change }] }] });
   let index = 0;
   for (const root of ["fixtures/toybox", "fixtures/plainbox", ...roots]) {
     const doc = JSON.parse(await readFile(path.join(root, "system.json"), "utf8"));
     await generic("system", doc);
+    for (const source of doc.sourceDocuments) {
+      if (!source.tablesFile) continue;
+      assert.equal(path.basename(source.tablesFile), source.tablesFile);
+      const set = JSON.parse(await readFile(path.join(root, "tables", source.tablesFile), "utf8"));
+      await compare("tableSet", set, true);
+    }
     for (const defaultTheme of ["heroic", "digital"]) await compare("system", { ...doc, defaultTheme }, true);
     if (index++ === 0) await fixtures(doc);
     if (doc.sounds?.length)
@@ -298,7 +348,7 @@ try {
     count,
     "complete definition documents across",
     index,
-    "systems and themes including",
+    "systems, themes and table sets including",
     valid,
     "accepted and",
     negative,

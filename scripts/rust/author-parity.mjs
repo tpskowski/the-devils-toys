@@ -104,7 +104,7 @@ async function install(bundle, dir, index) {
           DEVILS_TOYS_DATA_DIR: dataDir
         });
         rust(["export", id, "--data-dir", dataDir, ...options, "--out", rustOut]);
-        compare(await walk(nodeOut), await walk(rustOut), "Export" + (rename ? " renamed" : ""));
+        compare(await walk(nodeOut), await walk(rustOut), "Export" + (rename ? " renamed" : ""), true);
         rust(["validate", rustOut]);
       }
     });

@@ -237,8 +237,8 @@ pub fn generate(repo: &Path, check: bool) -> Result<()> {
         }
     }
     let definitions = json!({"system":data.id()?,"source":source,"traits":entries});
-    write(&root.data("items.json")?, &pretty(&gear)?, check)?;
-    write(&root.data("traits.json")?, &pretty(&definitions)?, check)?;
+    write(&root.data("items.json")?, &pretty(&gear), check)?;
+    write(&root.data("traits.json")?, &pretty(&definitions), check)?;
     println!(
         "{} items and traits added, {} unmatched and kept.",
         added.len(),
