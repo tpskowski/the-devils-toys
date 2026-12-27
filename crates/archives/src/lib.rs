@@ -11,6 +11,8 @@ use std::io::{self, BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+mod descriptors;
+mod timestamps;
 pub mod wire;
 
 const CHUNK: usize = 256 * 1024;
@@ -213,7 +215,7 @@ fn copy_exact(
 
 // Bound directory allocation before handing the file to a general ZIP parser.
 // Always read the 64-bit record when a legacy value is the sentinel.
-fn directory_count(r: &mut (impl Read + Seek), limits: Limits) -> Result<usize> {
+fn inspect_directory(r: &mut (impl Read + Seek), limits: Limits) -> Result<(usize, bool)> {
     let len = r.seek(SeekFrom::End(0))?;
     ensure!(len >= 22, "Too small to be a zip archive");
     let n = len.min(22 + u16::MAX as u64);
@@ -262,10 +264,12 @@ fn directory_count(r: &mut (impl Read + Seek), limits: Limits) -> Result<usize> 
     );
     r.seek(SeekFrom::Start(offset))?;
     let mut left = size;
+    let mut streamed = false;
     for _ in 0..count {
         let mut h = [0; 46];
         r.read_exact(&mut h)?;
         ensure!(&h[..4] == b"PK\x01\x02", "Malformed ZIP directory");
+        streamed |= h[8] & 8 != 0;
         // Check the high type bits even if a writer labels itself DOS.
         // A reader on a different platform may interpret them as Unix mode.
         ensure!(
@@ -283,21 +287,22 @@ fn directory_count(r: &mut (impl Read + Seek), limits: Limits) -> Result<usize> 
     }
     ensure!(left == 0, "ZIP directory count does not match its entries");
     r.rewind()?;
-    Ok(count as usize)
+    Ok((count as usize, streamed))
 }
 
 pub struct CheckedZip<R> {
-    reader: ZipArchive<R>,
+    reader: ZipArchive<timestamps::Source<R>>,
     files: Vec<(usize, Entry)>,
     pub size: u64,
 }
 
 impl<R: Read + Seek> CheckedZip<R> {
     pub fn open(mut source: R, limits: Limits) -> Result<Self> {
-        let count = directory_count(&mut source, limits)?;
-        let mut reader = ZipArchive::new(source)?;
-        ensure!(count == reader.len(), "Repeated or missing ZIP entry");
-        reader.validate_header_consistency()?;
+        let (count, streamed) = inspect_directory(&mut source, limits)?;
+        if streamed {
+            descriptors::check(&mut source, count)?;
+        }
+        let reader = timestamps::open(source, count)?;
         let mut files = Vec::new();
         let mut names = HashSet::new();
         let mut size = 0u64;

@@ -66,7 +66,7 @@ export function buildBundle(sets: readonly BundleSet[], tags: readonly TableTagD
     manifest.sets.push({ file, name: set.name, tags: [...set.tags] });
   }
   files["manifest.json"] = strToU8(`${JSON.stringify(manifest, null, 2)}\n`);
-  return zipSync(files, { level: 6 });
+  return zipSync(files, { level: 6, mtime: new Date() });
 }
 
 export interface ReadBundle {
@@ -183,7 +183,7 @@ export function buildRepoBundle(sets: readonly RepositoryBundleSet[]): Uint8Arra
   files["manifest.json"] = strToU8(`${JSON.stringify(manifest, null, 2)}\n`);
   files["import-tables.mjs"] = strToU8(REPOSITORY_TABLE_IMPORT_SCRIPT);
   files["README.md"] = strToU8(REPOSITORY_TABLE_README);
-  return zipSync(files, { level: 6 });
+  return zipSync(files, { level: 6, mtime: new Date() });
 }
 
 /** How a set in a bundle relates to what this instance already holds. */

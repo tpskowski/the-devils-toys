@@ -596,5 +596,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
         ? [strToU8(src.text), DEFLATE]
         : [new Uint8Array(fs.readFileSync(path.join(uploadsDir(), src.upload))), src.stored ? STORE : DEFLATE];
   }
-  return { ...info, archive: zipSync(archive) };
+  // Sample once for the whole ZIP. Otherwise fflate can cross a DOS
+  // clock tick between writing the local and central copies of a header.
+  return { ...info, archive: zipSync(archive, { mtime: new Date() }) };
 }

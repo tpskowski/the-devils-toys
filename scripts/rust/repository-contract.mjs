@@ -121,6 +121,12 @@ try {
     return calls[0];
   }
   assert.match(compare("no\n", 0).result[1], /remove Entry old and Entry another/);
+  // Legacy fflate used a fresh clock value for each local and central
+  // header. Exercise a two-second difference without relying on timing.
+  const legacy = readFileSync(archive);
+  assert.equal(legacy.readUInt32LE(0), 0x04034b50);
+  legacy[10] ^= 1;
+  writeFileSync(archive, legacy);
   compare("not now\n", 0);
   for (const invalid of [
     [...incoming, incoming[0]],

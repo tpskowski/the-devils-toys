@@ -503,7 +503,7 @@ export function buildSystemBundle(
   for (const [name, bytes] of Object.entries(content.sounds ?? {})) files[`sounds/${name}`] = bytes;
   // ZIP stores local wall time. A fixed representable date keeps release bytes
   // stable across time zones while the manifest carries the source timestamp.
-  return zipSync(files, { level: 6, ...(buildDate && { mtime: new Date(1980, 0, 1) }) });
+  return zipSync(files, { level: 6, mtime: buildDate ? new Date(1980, 0, 1) : new Date() });
 }
 
 /**
