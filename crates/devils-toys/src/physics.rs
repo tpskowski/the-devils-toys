@@ -1,5 +1,5 @@
 //! Bound simulation work separately from the game actor. The experimental
-//! engine is selected explicitly at startup. Never substitute random faces
+//! host defaults to Rapier when built in. Never substitute random faces
 //! for an interrupted, failed or unnumbered physical throw.
 #[cfg(feature = "native-physics")]
 mod rapier;
@@ -7,7 +7,12 @@ use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 
 pub fn selected() -> Result<String> {
-    let name = std::env::var("DEVILS_TOYS_DICE_ENGINE").unwrap_or_else(|_| "cannon".to_string());
+    let default = if cfg!(feature = "native-physics") {
+        "rapier"
+    } else {
+        "cannon"
+    };
+    let name = std::env::var("DEVILS_TOYS_DICE_ENGINE").unwrap_or_else(|_| default.to_owned());
     check(&name)?;
     Ok(name)
 }

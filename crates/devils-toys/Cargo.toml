@@ -31,6 +31,8 @@ time = { version = "0.3", features = ["formatting", "parsing","macros"] }
 reqwest = {version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "blocking", "json", "stream"]}
 mime_guess = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+fast_image_resize = "6.2"
+webp-lossy = {version = "0.2", features = ["vp8l", "simd"]}
 percent-encoding = "2"
 url = "2"
 rpassword = "7"
@@ -42,4 +44,5 @@ same-file = "1"
 rapier3d-f64 = { version = "0.36.1", features = ["enhanced-determinism"], optional = true }
 
 [features]
+default = ["native-physics"]
 native-physics = ["dep:rapier3d-f64"]
