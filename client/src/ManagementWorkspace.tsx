@@ -1,7 +1,9 @@
+import { BackupsManagement } from "./BackupsManagement";
 import { ThemesManagement } from "./ThemesManagement";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Palette,
+  HardDrive,
   Boxes,
   Check,
   ContactRound,
@@ -70,7 +72,7 @@ interface ManagementData {
   characters: ManagedCharacter[];
 }
 
-type Section = "rooms" | "players" | "characters" | "systems" | "themes";
+type Section = "rooms" | "players" | "characters" | "systems" | "themes" | "backups";
 
 export function ManagementWorkspace({
   onSystemsChanged,
@@ -134,10 +136,20 @@ export function ManagementWorkspace({
       <header className="management-header">
         <div>
           <p className="eyebrow">Company management</p>
-          <h1>Prepare the company.</h1>
-          <p>
-            Open a table, create the accounts and characters it will need, then place them when the campaign is ready.
-          </p>
+          {section === "backups" ? (
+            <>
+              <h1>Backup & recovery</h1>
+              <p>Save the server, schedule backups and recover a room or the whole installation.</p>
+            </>
+          ) : (
+            <>
+              <h1>Prepare the company.</h1>
+              <p>
+                Open a table, create the accounts and characters it will need, then place them when the campaign is
+                ready.
+              </p>
+            </>
+          )}
         </div>
         <div className="management-stat">
           <ShieldCheck size={18} />
@@ -174,6 +186,11 @@ export function ManagementWorkspace({
             <Palette size={17} /> Themes
           </button>
         )}
+        {data?.viewerRole === "admin" && (
+          <button className={section === "backups" ? "active" : ""} onClick={() => setSection("backups")}>
+            <HardDrive size={17} /> Backups
+          </button>
+        )}
       </nav>
 
       {(error || notice) && (
@@ -184,6 +201,8 @@ export function ManagementWorkspace({
 
       {!data ? (
         <div className="management-loading">Opening the company ledger…</div>
+      ) : section === "backups" && data.viewerRole === "admin" ? (
+        <BackupsManagement rooms={data.rooms} />
       ) : section === "themes" && data.viewerRole === "admin" ? (
         <ThemesManagement refresh={onSystemsChanged} />
       ) : section === "systems" ? (

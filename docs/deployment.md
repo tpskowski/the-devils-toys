@@ -6,11 +6,11 @@ Install Node.js 22.5 or later, run `npm ci`, then `npm run build` and `npm start
 
 Startup schema checks and migrations are serialized between the game and table
 servers using `migration-lock.sqlite` in the data directory. A second startup
-waits up to 30 seconds for the first to finish. This file stores no application
+waits up to 30 seconds for the first to finish and continues waiting during a pre-upgrade backup or queued restore. This file stores no application
 data or migration version; SQLite releases its lock when the process closes or
 exits. Leave the file in place, including after a crash: deleting it while another
 process holds it can allow two migrations to run at once. Stop both applications
-before taking a full backup or replacing the data directory.
+before a raw volume copy or in-place restore. The built-in backup worker can run while both are online.
 
 ## Uploads, and the reverse proxy in front of them
 
@@ -90,6 +90,36 @@ The application container mounts the named volume at `/data`. Stop the container
 ## Docker
 
 Docker remains supported as an alternative. Run `docker compose up --build -d`. The included compose file publishes port 4000 for the game and 4100 for the table editor, both backed by the same `devils-toys-data` volume. Back up that volume while the containers are stopped. Run `docker compose up -d table` alone if the editor is not wanted.
+
+## Backup storage
+
+The [recovery guide](guide/admin/operating.md#backups) covers profiles, schedules and restore options. With the standard Compose file, archives use `/data/backups` on the data volume. A separate copy protects against loss of that volume. You can use `docker compose exec table npm run backup -- create full` while playing. Schedule setup in Management is optional.
+
+To use the included encrypted backup overlay, provision two writable directories on independent storage and a key in a protected directory on the host. Mount the off-site destination first and monitor the mount. The host is responsible for any remote storage or cloud credentials. The example uses absolute Linux paths.
+
+```sh
+export TDT_ARCHIVES=/srv/tdt-archives
+export TDT_RECOVERY_KEY=/secure/tdt.tdtbackup.key
+export TDT_MIRROR=/mnt/offsite/tdt
+npm run backup -- keygen "$TDT_RECOVERY_KEY"
+export COMPOSE_FILE=docker-compose.yml:docker-compose.backups.yml
+docker compose config
+docker compose up --build -d
+docker compose exec table npm run backup -- create full
+```
+
+Generate the key once and keep a separate offline copy. Use the same overlay and environment for subsequent Compose commands. It mounts the key read-only and shares the archive and mirror locations with both services. A custom Compose setup can omit the mirror or use a different primary archive directory. Use separate directories per installation. Keep `/data` on a filesystem with working SQLite locks and atomic renames. Mount it as one unit so the journal can move its contents.
+
+After a browser restore request, run `docker compose stop table tables`, then `docker compose start table tables`. For offline recovery, stop both services and run the CLI in a one-off container before starting them again.
+
+```sh
+docker compose stop table tables
+docker compose run --rm --no-deps table npm run backup -- verify BACKUP_ID
+docker compose run --rm --no-deps table npm run backup -- restore BACKUP_ID --replace
+docker compose start table tables
+```
+
+Keep the application release and environment configuration separately. Set `DEVILS_TOYS_BUILD` only when you supply your own immutable release ID. Otherwise the production build uses its server bundle hash and the Git revision when available. Make sure the reverse proxy allows enough time and request size for long verification jobs and encrypted imports. Use the CLI for large files.
 
 ## Cloud-ready operation
 

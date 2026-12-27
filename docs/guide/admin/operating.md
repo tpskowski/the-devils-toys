@@ -4,21 +4,21 @@
 
 ## Where the data lives
 
-Everything mutable sits under one directory — `.data/` by default, moved with
-`DEVILS_TOYS_DATA_DIR`:
+The server's working data lives under `.data/` by default. Set `DEVILS_TOYS_DATA_DIR` to move it.
 
 ```
 .data/
-  devils-toys.sqlite    the database
-  systems/              installed game-system bundles
-  uploads/              every uploaded file
-  logs/server.log       the server log
+  devils-toys.sqlite    database including wiki, accounts and system registry
+  systems/              installed game-system files
+  uploads/              original uploads and portraits
+  logs/server.log       server log
+  backups/              default archive storage
+  backup-control/       local catalogue, policy and pending operations
+  backup-stage/         private working copies
+  backup-rollback/      previous generations after an in-place recovery
 ```
 
-They are kept together deliberately, so one filesystem copy is a complete
-backup. Nothing the application writes lives anywhere else. Wiki pages, folders,
-their private/shared state, and map-legend bindings are rows in that database;
-they travel with the same stopped-server backup as every other room record.
+Primary archives and the optional mirror can live outside the data directory. Keep encryption keys separately.
 
 ## Configuration
 
@@ -61,25 +61,91 @@ restart; deleting a room reclaims its files immediately.
 
 ## Backups
 
-The whole procedure:
+Open **Management → Backups** as a server administrator. Start with **Whole server → Complete → Create backup**. Expand the new row and choose **Verify & preview**. Check the rooms and system versions, then keep an encrypted copy somewhere that will survive loss of the data volume. GMs and players have no backup or restore access, even in a room they run.
 
-1. **Stop the server.**
-2. Copy the entire data directory somewhere else.
-3. Start the server.
+The server takes a consistent SQLite snapshot while both applications run. Writes can pause briefly while it pins the matching files. A worker packages and verifies the result. It checks the archive and file hashes, SQLite integrity and foreign keys, the database inventory and the required system files. For a complete recovery point it also runs this build's migrations and loads the recovered systems on a separate copy. Only a successful rehearsal permits a restore.
 
-Restore by stopping the server, replacing that directory with a copy taken while
-the server was stopped, and starting it again.
+### Choose a schedule
 
-An installed game system has files under `systems/` and a registry row in the
-database. Neither half is a useful backup by itself. The whole-directory
-procedure above preserves both.
+Backups are local by default. Automatic jobs and both safety-copy options start **off**. Turn on **Schedule → Enable schedule** and save. The suggested jobs run in UTC.
 
-Copy it _stopped_. The database runs in WAL mode, so a copy taken from a running
-server can be an inconsistent snapshot — one that appears to work and is missing
-the most recent writes.
+| Job           | When                          | What it saves                                                   | Default retention  |
+| ------------- | ----------------------------- | --------------------------------------------------------------- | ------------------ |
+| Weekly        | Sunday 03:00                  | A complete, independent recovery point                          | 56 days            |
+| Daily         | Monday through Saturday 03:00 | A differential against the most recent matching complete backup | 30 days            |
+| Recovery test | Sunday 04:00                  | Rehearses the latest full or differential server backup         | Result in Activity |
 
-**Back up before every upgrade.** Schema migrations run automatically at start
-and are not reversible. Restoring the directory is the only way back.
+A **differential** always contains a fresh database, all installed systems, Markdown handouts and any new or changed media. Unchanged uploads come from the complete base by hash. Recover any day with just that day and its exact base. No intervening daily files are needed. Missing or unusable bases cause the next differential job to write a complete backup. Identical original uploads can share one stored copy.
+
+To save **only text and database changes between weekly media copies**, choose **Compact** for the daily job. It includes a full database, systems and Markdown, omitting other uploads. **Database only** also omits the systems and all uploads. Both record a file inventory. When anything is external, the point is marked partial until you supply all matching files with `--assets`. A Sunday media copy cannot recover a new map uploaded Wednesday. Use the differential schedule to avoid that gap.
+
+Change times, days, profiles, retention and optional logging per job. Saving a new schedule starts it at the next slot. The game server checks every minute and catches up once per missed job after downtime. Failures retry after five minutes with increasing delays up to six hours. Review **Activity** and server logs for errors. Pending restores suspend scheduled work.
+
+Retention keeps the first scheduled complete backup in each of the last 12 represented months by default, the latest good full and server recovery point, and every required base. Manual, named room and imported points stay until explicitly removed. Invalid and unmirrored points need attention before automatic cleanup. The optional safety copies run independently of scheduled jobs. They keep three backups before application build changes and five before system replacement by default. A failed local safety copy blocks the change. Take a manual full backup before the first upgrade and keep the old application build available.
+
+### Recover one room
+
+1. Under **New recovery point**, choose a room, a complete or differential profile and a label such as “Before the siege”. Save the room point. A named point can restore only that room. **The archive contains private data from the entire server.** Keep it with the other server backups.
+2. Alternatively, open an ordinary complete or differential server backup, choose **Verify & preview** and select the room under **Restore scope**. TDT rehearses the merge with current data.
+3. Review the result and use **Restore room**. Confirm your administrator password and queue the restore. Follow the restart procedure below.
+
+The merge rewinds the room's state and content, including chat and private rolls, encounters, wiki, library, group records and exclusively owned character sheets. Shared, visiting, transferred and later-created characters keep their current sheets. Current accounts, permissions, invitations, other rooms, global tables and system installations remain in place. A deleted room returns with only its original eligible GM. Re-invite its players.
+
+A room merge needs the same installation identity and exact system version and files. Conflicting or reused IDs, missing dependencies and incompatible systems block recovery. For a lost server, restore a complete server point first. For a conflict, inspect a separate server restored from an ordinary server backup. A room point is unsuitable for transferring a game between installations.
+
+### Recover the server or apply a queued restore
+
+For all rooms, verify an ordinary backup with **Whole server** selected, inspect **Application and system versions**, then choose **Restore server** and confirm your password. The server rechecks the selected archive, its dependencies and the requesting administrator on startup.
+
+**Stop both the game and table editor before starting either again.** Start them within one hour of queuing. Starting one while the other is still running can reject the request. Cancel in Management or use `npm run backup -- cancel` before restarting if plans change. Changes in the chosen scope since the point will be replaced. Check **Activity**, sign in and inspect the rooms and media before reopening play.
+
+Whole-server recovery replaces accounts and their password hashes with those from the backup. Sessions and password reset links are removed and outstanding invitations revoked. Use the [account tools](#account-tools-from-the-command-line) if needed. A room recovery leaves sign-ins elsewhere intact. Every in-place restore keeps a previous generation under `backup-rollback/`. Its ID appears in Activity or the CLI result. Protect these unencrypted directories like the live database and remove old generations manually after checking the result.
+
+### Recovery from the host
+
+From the project root, use the same environment as the server. The CLI works without a running web application. Use a current build. Replace the example IDs, paths and room number with your own.
+
+```sh
+npm run backup -- create full --label "Before upgrade"
+npm run backup -- create differential --room 12 --label "Before the siege"
+npm run backup -- list
+npm run backup -- verify BACKUP_ID
+npm run backup -- restore BACKUP_ID --room 12
+npm run backup -- restore BACKUP_ID --to /srv/tdt-test
+```
+
+Without `--to` or `--replace`, restore is a preview. An empty `--to` directory must be outside the current data directory. For a room trial the new directory contains the current server with the selected room merged in. Test it privately on different ports and with separate backup storage. Check a sign-in, a message, a map, a character and a system rule.
+
+If the catalogue or host is lost, install the matching TDT build, recover your key and pass archive paths directly. Keep the original filenames together or specify `--base`. You can also import a complete archive first, then its differential. If the local catalogue survives loss or corruption of an archive, import the identical mirror copy to repair its entry. The browser accepts only authenticated encrypted imports with the matching host key. Use trusted files only. Checksums on plaintext archives do not prove who created them.
+
+```sh
+npm run backup -- verify /vault/daily.tdtbackup.zip.enc --base /vault/weekly.tdtbackup.zip.enc
+npm run backup -- restore /vault/daily.tdtbackup.zip.enc --base /vault/weekly.tdtbackup.zip.enc --to /srv/tdt-new
+npm run backup -- restore COMPACT_ID --assets /srv/matching-data --to /srv/tdt-trial
+```
+
+`--assets` expects the original directory layout, including `uploads/` and, for database-only recovery, `systems/`. Every required size and digest must match. A partial or invalid preview exits unsuccessfully. No partial restore is applied.
+
+For an in-place restore or rollback, **stop both processes first**. Run only the command you intend. Rollback is a whole-server reversal, even after room recovery. Do it before accepting new work. The journal can undo an interrupted file switch at startup. Use `npm run backup -- recover-switch` offline if instructed. Leave the SQLite lock files in place.
+
+```sh
+npm run backup -- restore BACKUP_ID --replace
+npm run backup -- restore BACKUP_ID --room 12 --replace
+npm run backup -- rollback ROLLBACK_ID --replace
+```
+
+Use `npm run backup -- help` for other commands. To configure jobs from a file, save `node server/backup.mjs settings > policy.json`, edit the JSON, then run `npm run backup -- configure policy.json`. Days run from 0 (Sunday) to 6 (Saturday). `run-due` checks the saved schedule, `prune` applies retention and `mirror BACKUP_ID` retries the second copy.
+
+### Storage, encryption and disaster recovery
+
+- Archives default to `<dataDir>/backups/`. Set `DEVILS_TOYS_BACKUP_DIR` to use a dedicated directory outside live data. Configure **both** processes and the CLI identically. Keep the SQLite data and control files on a filesystem with working SQLite locks.
+- For encryption, run `npm run backup -- keygen /secure/tdt.tdtbackup.key` once in a protected directory. Store a separate offline copy. Set `DEVILS_TOYS_BACKUP_KEY_FILE` to that path and restart both processes. New archives use AES-256-GCM. Previous backups retain their original protection. A lost key makes its backups unusable. Keep keys outside the project, live data and backup destinations.
+- Optionally mount an independent destination and set `DEVILS_TOYS_BACKUP_MIRROR_DIR`. TDT copies verified encrypted archives and required bases there and checks their hashes. If unavailable, the local backup remains and the game retries. Local pruning never prunes the mirror. Manage off-site retention separately and test recovery from it. No cloud service is contacted by TDT for backups.
+- The manifest records the TDT version and build, Node.js and SQLite versions, schema fingerprint, rooms, counts, system release, source when available, retirement state and content hashes. Unversioned systems are identified by their files. `configuration.json` records portable size limits for reference. Keep deployment configuration, keys, backup policy and the matching application release separately. Restores leave host settings, schedules and the local catalogue in place.
+- Logs are optional and may contain sensitive information. Backups exclude generated thumbnails, incomplete imports, unreferenced uploads and other backups. The service regenerates thumbnails. Protect archives, temporary files, rollback copies and downloads. They may contain private messages, password hashes and licensed materials.
+- Plan space for the archive, any decrypted archives, the expanded recovery and, for room recovery, a second staged copy. The default expanded size limit is 65,536 MiB, configurable with `DEVILS_TOYS_BACKUP_LIMIT_MB`. Review the source sizes and free space in Management. Backup space is separate from the upload quota.
+
+A cold filesystem copy remains an option. Stop both applications first, copy the entire data directory and any separate backup storage, then restart. Never copy just the live SQLite file. Committed changes can still be in its WAL.
 
 ## Account tools from the command line
 

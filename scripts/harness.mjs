@@ -105,6 +105,10 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
       env: {
         ...process.env,
         DEVILS_TOYS_DATA_DIR: dataDir,
+        DEVILS_TOYS_BACKUP_DIR: "",
+        DEVILS_TOYS_BACKUP_KEY_FILE: "",
+        DEVILS_TOYS_BACKUP_MIRROR_DIR: "",
+        DEVILS_TOYS_BACKUP_LIMIT_MB: "65536",
         // No catalogue. A server comes configured with the published one, and a
         // test suite that reached for it would be slower, flakier, and quietly
         // dependent on what someone published this morning.

@@ -190,7 +190,7 @@ rooms still open on whatever they already hold, and it can be replaced or remove
 Installed content lives under `systems/<id>/` inside `DEVILS_TOYS_DATA_DIR`; the
 database holds the matching registry row. The two belong together — do not
 install a system by copying that directory in by hand, and do not back up one
-half without the other. The stopped-server backup in
+half without the other. A complete backup as described in
 [Operating the server](operating.md#backups) preserves both.
 
 A system states its own licence, which the server reports when it is installed

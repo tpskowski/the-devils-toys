@@ -84,3 +84,11 @@ desktop.ini
 # Exporter files
 /custom-*-repo
 custom-*-repo.zip
+
+# Server archives, local recovery state and private backup key files.
+*.tdtbackup.zip*
+*.tdtbackup.key
+**/backup-control/
+**/backup-rollback/
+**/backup-stage/
+backup-service.sqlite*

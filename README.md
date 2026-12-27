@@ -76,7 +76,7 @@ A system is data. It carries a declarative definition, catalogues, Markdown, and
 
 The catalogue is [devils-toys-systems](https://github.com/tpskowski/devils-toys-systems), and a server comes pointed at it. Set `DEVILS_TOYS_SYSTEM_CATALOG_URL` to offer a different menu, or to an empty string for none — installing by repository or from a file works either way. `DEVILS_TOYS_SYSTEM_HOSTS` lists the hosts allowed for system downloads.
 
-Installed content is kept under `systems/` inside `DEVILS_TOYS_DATA_DIR` and registered in the database. Retiring a system only removes it from new-room choices; rooms and characters already using it keep working. Because the files and the registry row belong together, back up and restore the whole data directory rather than copying one system out of it.
+Installed content is kept under `systems/` inside `DEVILS_TOYS_DATA_DIR` and registered in the database. Retiring a system only removes it from new-room choices; rooms and characters already using it keep working. The files and the registry row belong together. A [complete backup](#backups) preserves both.
 
 See [Game systems](docs/guide/admin/systems.md) in the Admin's Guide for the lifecycle, and [`schema/`](schema) for what a system may declare.
 
@@ -229,7 +229,11 @@ A password is asked for rather than passed as an argument, since an argument is 
 
 ## Backups
 
-Stop the server, copy the complete configured data directory, then restart. Restore by stopping the server and replacing that directory with a backup made while the server was stopped. Database, installed systems, uploads, and logs are kept together so a single filesystem copy is sufficient.
+Use **Management → Backups** as a server administrator, or run `npm run backup -- create full` from the host. You can take a verified snapshot while the game and table editor run. The optional schedule combines a weekly full backup, daily differentials and a weekly recovery test. Each daily backup needs only its complete base.
+
+Open **Verify & preview** to rehearse a whole-server or single-room restore. You can also save a named point for one room. Every archive contains private server data. Keep a separate encrypted copy off the data volume. Stop both services before an in-place restore.
+
+See [Backups and recovery](docs/guide/admin/operating.md#backups) for profiles, encryption, schedules, version records, restore commands and rollback, and [Deployment](docs/deployment.md#backup-storage) for containers.
 
 ## The landing page's quotes
 

@@ -1,7 +1,9 @@
 import { migrateMercurialHistory } from "./dcc-mercurial-history.js";
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
+import { ensureRecoveryIdentities } from "./backups/identity.js";
+import { ApplicationDatabase, beforeDatabaseOpen, recordBuild, waitingForBackup } from "./backups/startup.js";
 import { BUILTIN_TABLE_TAGS, DICE_THEME_IDS, defaultTagLabel, serializeSet, THEME_IDS } from "@devils-toys/shared";
 import { builtinSystems } from "./builtin-systems.js";
 import { config } from "./config.js";
@@ -12,10 +14,7 @@ import { retiredDiceThemes, retiredThemes } from "./retired-themes.js";
 
 refuseUnisolatedTestDatabase();
 fs.mkdirSync(config.dataDir, { recursive: true });
-fs.mkdirSync(path.join(config.dataDir, "uploads"), { recursive: true });
-fs.mkdirSync(path.join(config.dataDir, "logs"), { recursive: true });
-
-export const db = new DatabaseSync(path.join(config.dataDir, "devils-toys.sqlite"));
+export let db: DatabaseSync;
 
 /**
  * Every system this server has, compiled in or installed by an admin. It exists
@@ -174,12 +173,29 @@ const charactersColumns = `
     created_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`;
 
-try {
-  withMigrationLock(config.dataDir, initializeDatabase);
-} catch (cause) {
-  db.close();
-  throw cause;
-}
+withMigrationLock(
+  config.dataDir,
+  () => {
+    const lease = beforeDatabaseOpen();
+    try {
+      fs.mkdirSync(path.join(config.dataDir, "uploads"), { recursive: true });
+      fs.mkdirSync(path.join(config.dataDir, "logs"), { recursive: true });
+      db = new ApplicationDatabase(lease);
+    } catch (error) {
+      lease.close();
+      throw error;
+    }
+    try {
+      initializeDatabase();
+      ensureRecoveryIdentities(db);
+      recordBuild();
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  },
+  waitingForBackup
+);
 
 function initializeDatabase() {
   // The Devil's Tables runs as its own process against this same file, so a writer

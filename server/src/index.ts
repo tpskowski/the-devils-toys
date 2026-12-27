@@ -1,3 +1,4 @@
+import "./backups/service-entry.js";
 import { spellSettings } from "@devils-toys/shared";
 import { roomThemeSchema, roomDiceSchema } from "./themes.js";
 import { meterCheckRouter } from "./meter-checks.js";
@@ -148,6 +149,7 @@ import { roomTagRouter } from "./room-tags.js";
 import { tableSetRouter } from "./table-sets.js";
 import { tablesLinkRouter } from "./tables-link.js";
 import { asyncRoute, parse, publicAccount, sessionRouter } from "./session-routes.js";
+import { backupRouter, scheduleBackups } from "./backup-routes.js";
 import { systemRouter } from "./system-routes.js";
 import { isSystemOffered, loadInstalledSystems } from "./system-registry.js";
 import { groupRouter } from "./group.js";
@@ -259,6 +261,7 @@ app.use("/api", helpRouter);
 app.use("/api", wikiRouter);
 app.use("/api", dice3dRouter);
 app.use("/api", systemRouter);
+app.use("/api/admin/backups", backupRouter);
 function recordSystemMessage(roomId: number, accountId: number, body: string) {
   const result = db
     .prepare("INSERT INTO messages (room_id, account_id, kind, body) VALUES (?, ?, 'system', ?)")
@@ -3801,6 +3804,7 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 
 const server = http.createServer(app);
 attachRealtime(server);
+scheduleBackups();
 server.listen(config.port, process.env.HOST ?? "0.0.0.0", () =>
   logger.info("The Devil's Toys is ready", { port: config.port, dataDir: config.dataDir })
 );

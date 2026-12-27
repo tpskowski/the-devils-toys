@@ -1,0 +1,29 @@
+# Optional overlay. Both processes can be the first to open the database on
+# restart. They need the same archive directory, encryption key and mirror.
+x-recovery: &recovery
+  environment:
+    DEVILS_TOYS_BACKUP_DIR: /backups
+    DEVILS_TOYS_BACKUP_KEY_FILE: /run/secrets/tdt-backup
+    DEVILS_TOYS_BACKUP_MIRROR_DIR: /mirror
+    DEVILS_TOYS_BACKUP_LIMIT_MB: ${DEVILS_TOYS_BACKUP_LIMIT_MB:-65536}
+  volumes:
+    - type: bind
+      source: ${TDT_ARCHIVES:?Set TDT_ARCHIVES to an existing directory}
+      target: /backups
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${TDT_RECOVERY_KEY:?Set TDT_RECOVERY_KEY to the existing key file}
+      target: /run/secrets/tdt-backup
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${TDT_MIRROR:?Set TDT_MIRROR to a mounted directory}
+      target: /mirror
+      bind:
+        create_host_path: false
+
+services:
+  table: *recovery
+  tables: *recovery

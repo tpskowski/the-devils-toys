@@ -4,6 +4,7 @@ import type { CharacterCreationDefinition } from "./system-creation.js";
 import type { RoomRuleSettings, SystemOptionalRule } from "./system-rules.js";
 import { groupAssetDefinitions } from "./group-assets.js";
 
+export type * from "./backups.js";
 export * from "./character-items.js";
 export * from "./character-warnings.js";
 export * from "./item-traits.js";

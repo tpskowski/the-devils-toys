@@ -11,6 +11,8 @@ import { markTestDatabaseIsolated } from "./test-data-guard.js";
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "devils-toys-test-"));
 process.env.DEVILS_TOYS_DATA_DIR = dataDir;
 markTestDatabaseIsolated();
+// Test backup jobs must never touch an operator's archive store or key.
+for (const key of Object.keys(process.env)) if (key.startsWith("DEVILS_TOYS_BACKUP_")) delete process.env[key];
 // A server comes configured with the published catalogue. Tests must never reach
 // for it: that would make them slower, flakier, and dependent on what someone
 // else published. Anything testing the catalogue supplies its own.

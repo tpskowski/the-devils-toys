@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "esbuild src/index.ts src/accounts-cli.ts --bundle --platform=node --format=esm --target=node22 --external:node:sqlite --external:express --external:cookie-parser --external:bcryptjs --external:zod --external:ws --external:cookie --external:multer --external:sharp --external:postcss --outdir=dist && esbuild src/tables-server.ts --bundle --platform=node --format=esm --target=node22 --external:node:sqlite --external:express --external:cookie-parser --external:bcryptjs --external:zod --external:ws --external:cookie --external:multer --external:sharp --external:postcss --outfile=dist/tables-server.js && esbuild src/dice-physics-worker.ts --bundle --main-fields=module,main --platform=node --format=esm --target=node22 --outfile=dist/dice-physics-worker.js",
+    "build": "esbuild src/index.ts src/accounts-cli.ts src/backup-cli.ts src/backup-probe.ts --bundle --platform=node --format=esm --target=node22 --external:node:sqlite --external:express --external:cookie-parser --external:bcryptjs --external:zod --external:ws --external:cookie --external:multer --external:sharp --external:postcss --external:yazl --external:yauzl --outdir=dist && esbuild src/tables-server.ts --bundle --platform=node --format=esm --target=node22 --external:node:sqlite --external:express --external:cookie-parser --external:bcryptjs --external:zod --external:ws --external:cookie --external:multer --external:sharp --external:postcss --external:yazl --external:yauzl --outfile=dist/tables-server.js && esbuild src/dice-physics-worker.ts --bundle --main-fields=module,main --platform=node --format=esm --target=node22 --outfile=dist/dice-physics-worker.js && node ../scripts/record-build.mjs",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -16,7 +16,8 @@
     "systems:bundle": "tsx src/bundle-system.ts",
     "systems:validate": "tsx src/validate-system.ts",
     "systems:schema": "tsx src/build-schema.ts",
-    "accounts": "node accounts.mjs"
+    "accounts": "node accounts.mjs",
+    "backup": "node backup.mjs"
   },
   "dependencies": {
     "@devils-toys/shared": "0.1.0",
@@ -26,10 +27,12 @@
     "cookie-parser": "^1.4.7",
     "express": "^5.1.0",
     "fflate": "^0.8.3",
-    "multer": "^2.4.0",
+    "multer": "^2.5.0",
     "postcss": "8.5.29",
     "sharp": "^0.35.5",
     "ws": "^8.18.2",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1",
     "zod": "^3.25.67"
   },
   "devDependencies": {
@@ -37,6 +40,8 @@
     "@types/express": "^5.0.3",
     "@types/node": "^22.15.32",
     "@types/ws": "^8.18.1",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "ajv": "^8.20.0",
     "tsx": "^4.20.3",
     "vitest": "^4.1.11",

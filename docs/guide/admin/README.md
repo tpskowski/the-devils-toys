@@ -37,10 +37,9 @@ a room at all.
   ([Game systems](systems.md)).
 - In The Devil's Tables: merge, retire, and re-slug tags, and produce a
   repository bundle ([Operating the server](operating.md)).
+- Create and verify backups, manage retention, save a room point and queue a recovery in **Management → Backups** ([Backups](operating.md#backups)).
 
-Everything else on this list — starting the server, moving the data directory,
-taking backups — is not permission-gated at all. It is yours because you are the
-one with the shell.
+The host operator can also run the backup CLI, manage storage and keys, and restart the services to apply a recovery.
 
 ## Pages
 

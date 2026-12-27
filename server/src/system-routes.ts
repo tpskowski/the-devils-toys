@@ -7,6 +7,8 @@ import type { AuthedRequest } from "./auth.js";
 import { requireAuth } from "./auth.js";
 import { config } from "./config.js";
 import { db } from "./db.js";
+import { settings as backupSettings } from "./backups/policy.js";
+import { runWorker } from "./backups/runtime.js";
 import { isBuiltinSystem } from "./builtin-systems.js";
 import { logger } from "./logger.js";
 import { asyncRoute } from "./session-routes.js";
@@ -112,12 +114,12 @@ function publicSystem(row: ReturnType<typeof systemRows>[number]) {
  * line. A refusal leaves the previous content and the previous row exactly as
  * they were.
  */
-function installValidated(
+async function installValidated(
   content: SystemBundleContent,
   manifest: unknown,
   installedBy: number,
   acknowledgeBreaking = ""
-): ReturnType<typeof writeSystemBundle> & { breakingAcknowledged: boolean } {
+): Promise<ReturnType<typeof writeSystemBundle> & { breakingAcknowledged: boolean }> {
   refuseUninstallableBundle(content);
   refuseUninstallableCreation(content);
   verifySystemTables(content.system.id, content.system, content.tables);
@@ -134,6 +136,13 @@ function installValidated(
   );
   if (change && acknowledgeBreaking !== change.fingerprint) throw new BreakingSystemChangeRequired(change);
 
+  if (previous && backupSettings().beforeSystem) {
+    await runWorker(["before-system", content.system.id]);
+    if (JSON.stringify(previous) !== JSON.stringify(systemRow(content.system.id)))
+      throw Error("The installed system changed during backup. Review the replacement again.");
+    if (!db.prepare("SELECT 1 FROM accounts WHERE id=? AND account_role='admin' AND is_admin=1").get(installedBy))
+      throw Error("Administrator access required.");
+  }
   const previousDefinition = hasSystem(content.system.id) ? systemOrThrow(content.system.id) : undefined;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -226,7 +235,7 @@ systemRouter.post(
     let result;
     try {
       const bundle = readSystemBundle(new Uint8Array(req.file.buffer));
-      result = installValidated(bundle, bundle.manifest, req.account!.id, acknowledgement.data);
+      result = await installValidated(bundle, bundle.manifest, req.account!.id, acknowledgement.data);
     } catch (cause) {
       if (refuseBreakingChange(res, cause, req.account!.username)) return;
       const message = cause instanceof Error ? cause.message : "That bundle could not be installed.";
@@ -334,7 +343,7 @@ async function installFromRepository(
   const release = recordedSystemRelease(fetched.marker, catalogVersion);
   // From here it is the upload path exactly: the same checks, in the same
   // order, on the same shape. Arriving over the network buys no trust.
-  const result = installValidated(
+  const result = await installValidated(
     fetched,
     {
       bundleVersion: SYSTEM_BUNDLE_VERSION,
@@ -557,9 +566,11 @@ systemRouter.delete("/admin/systems/:systemId", requireAuth, (req: AuthedRequest
     });
   }
 
+  // Acquire the SQLite writer lock before unlinking content pinned by a
+  // concurrent backup. A failed delete must leave the installed files usable.
+  deleteSystemRow(system);
   unloadSystem(system);
   removeSystemContent(system);
-  deleteSystemRow(system);
   logger.info("System deleted", { system, by: req.account!.username });
   res.status(204).end();
 });

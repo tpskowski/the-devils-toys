@@ -1,0 +1,42 @@
+import fs from "node:fs";
+import path from "node:path";
+import { expect, it } from "vitest";
+import { db } from "../db.js";
+import { installToybox } from "../test-fixture.js";
+import { data } from "./files.js";
+import { catalog, defaults, job, pendingFile, setSettings } from "./policy.js";
+import { runDue } from "./operations.js";
+
+it("catches up in dependency order, rehearses and retries only the failed slot", async () => {
+  installToybox();
+  const sunday = Date.parse("2026-12-27T05:00:00Z");
+  const monday = sunday + 86400000;
+  const run = (at: number) => job("run-due", (state, scratch) => runDue(state, scratch, at));
+  setSettings(catalog(), { ...defaults, enabled: true, jobs: defaults.jobs.slice().reverse() }, sunday - 14 * 86400000);
+  const [full, daily, test] = await run(sunday);
+  expect(full).toMatchObject({ profile: "full", reason: "scheduled", status: "complete", protected: false });
+  expect(daily).toMatchObject({ profile: "differential", base: full.id, status: "complete" });
+  expect(test.id).toBe(daily.id);
+  expect(await run(sunday + 5000)).toEqual([]);
+  expect(catalog().entries).toHaveLength(2);
+
+  // A queued operation suspends scheduling. A missing upload fails closed,
+  // then the delayed retry creates one differential against the same base.
+  fs.writeFileSync(pendingFile, JSON.stringify({ until: "2099-01-01T00:00:00Z" }));
+  expect(await run(monday)).toEqual([]);
+  fs.unlinkSync(pendingFile);
+  db.exec(`
+    INSERT INTO accounts(id,username,password_hash,is_admin,account_role) VALUES(1,'admin','hash',1,'admin');
+    INSERT INTO rooms(id,name,slug,system,theme,created_by) VALUES(1,'Session','session','toybox','used',1);
+    INSERT INTO room_state(room_id) VALUES(1);
+    INSERT INTO media(room_id,uploaded_by,kind,filename,stored_name,mime_type,size)
+    VALUES(1,1,'reference','memo.md','memo.md','text/markdown',4);`);
+  expect(await run(monday)).toEqual([]);
+  expect(catalog().history[0]).toMatchObject({ ok: false, action: "daily" });
+  expect(catalog().entries).toHaveLength(2);
+  fs.writeFileSync(path.join(data, "uploads", "memo.md"), "text");
+  expect(await run(monday + 299999)).toEqual([]);
+  expect(await run(monday + 300000)).toMatchObject([{ profile: "differential", base: full.id, status: "complete" }]);
+  expect(catalog().jobs.daily.retry).toBeUndefined();
+  expect(await run(monday + 300001)).toEqual([]);
+}, 30000);

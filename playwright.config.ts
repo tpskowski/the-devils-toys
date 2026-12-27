@@ -45,6 +45,10 @@ export default defineConfig({
       NODE_ENV: "production",
       PORT: String(port),
       DEVILS_TOYS_DATA_DIR: dataDir,
+      DEVILS_TOYS_BACKUP_DIR: "",
+      DEVILS_TOYS_BACKUP_KEY_FILE: "",
+      DEVILS_TOYS_BACKUP_MIRROR_DIR: "",
+      DEVILS_TOYS_BACKUP_LIMIT_MB: "65536",
       // No catalogue: a test run must not depend on what someone published, or
       // on the network being there at all.
       DEVILS_TOYS_SYSTEM_CATALOG_URL: ""

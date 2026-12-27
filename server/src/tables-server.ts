@@ -1,3 +1,4 @@
+import "./backups/service-entry.js";
 import fs from "node:fs";
 import express from "express";
 import cookieParser from "cookie-parser";
