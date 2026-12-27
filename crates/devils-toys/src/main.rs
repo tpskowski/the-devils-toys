@@ -4,6 +4,7 @@ mod app;
 mod auth;
 mod author;
 mod bridge;
+mod cli_keys;
 mod config;
 mod contract;
 mod download;

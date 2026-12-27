@@ -1,6 +1,7 @@
 use crate::{
     app::{App, Output, Route, Task},
     auth::{self, error},
+    cli_keys::{self, Access, Grant},
     config::{Config, Mode},
     files::asset,
     live::Frame,
@@ -96,7 +97,11 @@ async fn shutdown() {
 }
 async fn handle(State(server): State<Server>, req: Request) -> Response {
     let head = req.method() == Method::HEAD;
-    let mut response = match server.respond(req).await {
+    let game = server.config.mode == Mode::Game;
+    let api = game && req.uri().path().starts_with("/api/");
+    let bearer = api && cli_keys::bearer(req.headers());
+    let no_store = bearer || (api && req.uri().path().starts_with(cli_keys::PATH));
+    let mut response = match server.authorized(req, bearer).await {
         Ok(res) => res,
         Err(err) => {
             server
@@ -105,6 +110,12 @@ async fn handle(State(server): State<Server>, req: Request) -> Response {
             error(500, "The server could not complete that request.")
         }
     };
+    if no_store {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        );
+    }
     if head {
         *response.body_mut() = Body::empty();
     }
@@ -250,7 +261,34 @@ impl Server {
                 .into_response(),
         )
     }
-    async fn respond(&self, request: Request) -> Result<Response> {
+    async fn authorized(&self, mut request: Request, bearer: bool) -> Result<Response> {
+        if !bearer {
+            return self.respond(request, None).await;
+        }
+        let path = request.uri().path()["/api".len()..].to_owned();
+        let method = request.method().clone();
+        let access =
+            cli_keys::authenticate(&self.config, request.headers(), method.as_str(), &path).await?;
+        request.headers_mut().remove(header::AUTHORIZATION);
+        match access {
+            Access::Deny(status, reason) => Ok(refuse_upload(request, status, reason).await),
+            Access::Allow(grant, account) => {
+                let result = self.respond(request, Some((grant, account))).await;
+                grant.audit(
+                    &self.config,
+                    method.as_str(),
+                    &path,
+                    result.as_ref().map_or(500, |r| r.status().as_u16()),
+                );
+                result
+            }
+        }
+    }
+    async fn respond(
+        &self,
+        request: Request,
+        cli: Option<(Grant, auth::Account)>,
+    ) -> Result<Response> {
         let path = request.uri().path().to_owned();
         let method = if request.method() == Method::HEAD {
             "GET"
@@ -288,6 +326,12 @@ impl Server {
             .unwrap_or("")
             .to_ascii_lowercase();
         let mut data = json!({"resource":route.path,"preview":preview.is_some(),"method":method,"path":path,"url":url,"params":params,"query":fields,"session":session});
+        if let Some((grant, _)) = &cli {
+            data["cliGrant"] = json!(grant);
+        }
+        if route.path.starts_with(cli_keys::PATH) {
+            data["cliBrowser"] = cli_keys::browser(&headers);
+        }
         let mut file = None;
         let _stream;
         if content.starts_with("multipart/form-data")
@@ -301,7 +345,11 @@ impl Server {
                 )
                 .await);
             }
-            let Some(account) = self.account(&session).await? else {
+            let account = match &cli {
+                Some((_, account)) => Some(account.clone()),
+                None => self.account(&session).await?,
+            };
+            let Some(account) = account else {
                 return Ok(refuse_upload(request, 401, "Sign in required.").await);
             };
             if (route.path == "/api/admin/systems"
@@ -352,7 +400,7 @@ impl Server {
                     })
                     .await?;
                 }
-                "/api/me" => {
+                "/api/me" if cli.is_none() => {
                     return Ok(match self.account(&session).await? {
                         Some(user) => Json(json!({"account":user})).into_response(),
                         None => error(401, "Sign in required."),

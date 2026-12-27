@@ -272,13 +272,11 @@ pub(super) fn download(g: &mut Game) -> Result<Output> {
     book.catalogues(g)?;
     book.wiki(g)?;
     let snapshot = Snapshot::pin(
-        g.config,
-        g.db,
+        &g.r,
         Export {
             files: book.files,
             room_id: g.room(),
         },
-        g.session(),
     )?;
     tx.commit()?;
     for warning in book.warnings {

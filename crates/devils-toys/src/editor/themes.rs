@@ -50,11 +50,15 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
             let systems = registry.systems(r)?;
             let mut offered = systems.iter().filter(|s| !s.retired).collect::<Vec<_>>();
             offered.sort_by_key(|s| &s.id);
-            Ok(Output::ok(json!({
+            let mut response = json!({
                 "initialized":initialized,"systems":offered.into_iter().map(|s|&s.status).collect::<Vec<_>>(),
                 "roomSystems":systems.iter().map(|s|&s.status).collect::<Vec<_>>(),
                 "themes":ids,"installedThemes":palettes
-            })))
+            });
+            if r.config.mode == crate::config::Mode::Game {
+                response["cli"] = json!({"version":1,"auth":["key"]});
+            }
+            Ok(Output::ok(response))
         }
         "/api/theme-assets/:hash" => {
             let user = r.account()?;

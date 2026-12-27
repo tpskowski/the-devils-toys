@@ -9,6 +9,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 
 const GAME: &[(&str, &str)] = &[
+    ("GET", "/api/account/cli-keys"),
+    ("POST", "/api/account/cli-keys"),
+    ("DELETE", "/api/account/cli-keys/:id"),
+    ("DELETE", "/api/cli-keys/current"),
     ("GET", "/api/rooms/:roomId/invitations"),
     ("POST", "/api/rooms/:roomId/invitations"),
     ("DELETE", "/api/rooms/:roomId/invitations/:invitationId"),

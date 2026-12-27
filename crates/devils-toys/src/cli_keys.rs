@@ -1,0 +1,342 @@
+//! Per-account bearer credentials. The allowlist narrows the ordinary game
+//! API. It never grants a seat, a browser session or temporary GM access.
+use crate::{
+    api::{self, Request, bad, missing, reject},
+    app::Output,
+    auth::{self, Account},
+    config::Config,
+    random::random_bytes,
+    store::{DB, connect},
+};
+use anyhow::Result;
+use axum::http::{HeaderMap, header};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use regex::Regex;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::LazyLock;
+use time::{Duration, OffsetDateTime, macros::format_description};
+
+pub const PATH: &str = "/api/account/cli-keys";
+pub const CURRENT: &str = "/api/cli-keys/current";
+const BAD_HEADER: &str = "Use a valid CLI key without a browser session.";
+const REVOKED: &str = "CLI key is invalid, expired or revoked.";
+const PRIVATE: &str = "Reviewing another GM's private room requires --view-private.";
+
+fn operations(method: &str, path: &str) -> bool {
+    static ALLOWED: LazyLock<[(&str, Regex); 4]> = LazyLock::new(|| {
+        [
+        ("GET",r"^/(?:me|status|help|rooms(?:/[0-9]+(?:/media|/campaign/(?:export|[0-9a-f-]{36}))?)?|room-config/(?:rooms|[0-9]+)|admin/systems(?:/updates)?)$"),
+        ("POST",r"^/(?:rooms(?:/from-campaign|/[0-9]+/(?:media|campaign/(?:stage|[0-9a-f-]{36}/apply)))?|admin/systems/[a-z][a-z0-9-]{1,31}/(?:retire|restore))$"),
+        ("PATCH",r"^/rooms/[0-9]+(?:/(?:map|scene|media/[0-9]+/visibility))?$"),
+        ("DELETE",r"^/(?:cli-keys/current|rooms/[0-9]+/campaign/[0-9a-f-]{36})$"),
+    ].map(|(method,pattern)|(method,Regex::new(pattern).unwrap()))
+    });
+    ALLOWED
+        .iter()
+        .any(|(verb, re)| *verb == method && re.is_match(path))
+}
+fn digest(key: &str) -> String {
+    hex::encode(Sha256::digest(key.as_bytes()))
+}
+fn has(headers: &HeaderMap, name: &str, expected: &str) -> bool {
+    headers.get(name).is_some_and(|h| h == expected)
+}
+pub fn bearer(headers: &HeaderMap) -> bool {
+    static SCHEME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i-u:bearer)\b").unwrap());
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|value| SCHEME.is_match(value))
+}
+pub fn browser(headers: &HeaderMap) -> Value {
+    if !has(headers, "x-tdt-keys", "1") || has(headers, "sec-fetch-site", "cross-site") {
+        return Value::Null;
+    }
+    json!(
+        headers
+            .get("x-tdt-account")
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or_default()
+    )
+}
+
+/// Generated only by HTTP authentication and passed separately from the body.
+/// Recheck the current key owner and privacy gate after a queued upload or export.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Grant {
+    pub key: i64,
+    pub owner: i64,
+    check_room: Option<i64>,
+}
+impl Grant {
+    pub fn read(data: &Value) -> Result<Option<Self>> {
+        Ok(data.get("cliGrant").map(Self::deserialize).transpose()?)
+    }
+    fn private(&self, db: &Connection, user: &Account) -> Result<bool> {
+        let Some(room) = self.check_room else {
+            return Ok(false);
+        };
+        Ok(user.is_admin && auth::role(db, user.id, room, "")?.is_none())
+    }
+    pub fn resolve(&self, db: &Connection) -> Result<Option<Account>> {
+        let mut q = db.prepare_cached(
+            "SELECT a.id,a.username,a.is_admin,a.account_role FROM cli_keys k
+             JOIN accounts a ON a.id=k.account_id WHERE k.id=? AND k.account_id=?
+             AND k.revoked_at IS NULL AND julianday(k.expires_at)>julianday('now')",
+        )?;
+        let user = q
+            .query_row([self.key, self.owner], auth::account)
+            .optional()?;
+        if let Some(ref user) = user
+            && self.private(db, user)?
+        {
+            return Ok(None);
+        }
+        Ok(user)
+    }
+    pub fn require(&self, db: &Connection) -> Result<Account> {
+        self.resolve(db)?.ok_or_else(|| reject(401, REVOKED))
+    }
+    pub fn audit(self, cfg: &Config, method: &str, path: &str, status: u16) {
+        if method == "GET" {
+            return;
+        }
+        static STAGE: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"/campaign/[0-9a-f-]{36}").unwrap());
+        let operation = STAGE.replace(path, "/campaign/:stage");
+        cfg.log("info","CLI operation",json!({"keyId":self.key,"by":self.owner,"method":method,"operation":operation,"status":status}));
+    }
+}
+pub enum Access {
+    Allow(Grant, Account),
+    Deny(u16, &'static str),
+}
+pub async fn authenticate(
+    config: &Config,
+    headers: &HeaderMap,
+    method: &str,
+    path: &str,
+) -> Result<Access> {
+    static TOKEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(?i-u:bearer) ((?i-u:tdt_)[A-Za-z0-9_-]{43})$").unwrap());
+    if auth::session(headers).is_some() {
+        return Ok(Access::Deny(401, BAD_HEADER));
+    }
+    let Some(key) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| TOKEN.captures(h))
+    else {
+        return Ok(Access::Deny(401, BAD_HEADER));
+    };
+    let allowed = operations(method, path);
+    let hash = digest(&key[1]);
+    let db_path = config.paths.data(DB)?;
+    let check_room = if has(headers, "x-tdt-view-private", "1") {
+        None
+    } else {
+        path.strip_prefix("/rooms/")
+            .or_else(|| path.strip_prefix("/room-config/"))
+            .and_then(|s| s.split('/').next()?.parse::<i64>().ok())
+    };
+    tokio::task::spawn_blocking(move || {
+        let db = connect(&db_path)?;
+        let row = db
+            .query_row(
+                "SELECT a.id,a.username,a.is_admin,a.account_role,k.id
+             FROM cli_keys k JOIN accounts a ON a.id=k.account_id
+             WHERE k.secret_hash=? AND k.revoked_at IS NULL
+               AND julianday(k.expires_at)>julianday('now')",
+                [hash],
+                |row| Ok((auth::account(row)?, row.get(4)?)),
+            )
+            .optional()?;
+        let Some((account, key)) = row else {
+            return Ok(Access::Deny(401, REVOKED));
+        };
+        if !allowed {
+            return Ok(Access::Deny(403, "CLI keys cannot access this operation."));
+        }
+        let grant = Grant {
+            key,
+            owner: account.id,
+            check_room,
+        };
+        if grant.private(&db, &account)? {
+            return Ok(Access::Deny(403, PRIVATE));
+        }
+        let changed = db.execute(
+            "UPDATE cli_keys SET last_used_at=? WHERE id=? AND revoked_at IS NULL
+             AND julianday(expires_at)>julianday('now')",
+            params![api::iso_now()?, key],
+        )?;
+        if changed != 1 {
+            return Ok(Access::Deny(401, REVOKED));
+        }
+        Ok(Access::Allow(grant, account))
+    })
+    .await?
+}
+
+pub fn handle(r: &Request, user: &Account) -> Result<Output> {
+    if r.resource() == CURRENT {
+        let grant = Grant::read(r.data)?.ok_or_else(|| reject(403, "A CLI key is required."))?;
+        return revoke(r, user.id, grant.key);
+    }
+    if r.session().is_empty() || r.data["cliBrowser"].is_null() {
+        return Err(reject(403, "Manage CLI keys from your account page."));
+    }
+    let expected = user.id.to_string();
+    if r.data["cliBrowser"].as_str() != Some(expected.as_str()) {
+        return Err(reject(
+            409,
+            "Your signed-in account changed. Reload the CLI keys page.",
+        ));
+    }
+    match r.method() {
+        "GET" => {
+            let keys = api::rows(
+                r.db,
+                "SELECT id,label,created_at AS createdAt,expires_at AS expiresAt,last_used_at AS lastUsedAt FROM cli_keys WHERE account_id=? AND revoked_at IS NULL ORDER BY id DESC",
+                [user.id],
+            )?;
+            Ok(Output::ok(json!({"keys":keys,"account":user})))
+        }
+        "POST" => {
+            let body = r.body();
+            let invalid = || bad("Name the key and choose an expiry of 1 to 365 days.");
+            if body.as_object().is_none_or(|o| o.len() != 2) {
+                return Err(invalid());
+            }
+            let label = api::bounded(&body["label"], 1, 80).map_err(|_| invalid())?;
+            let days = body["days"]
+                .as_f64()
+                .filter(|d| (1.0..=365.0).contains(d) && d.fract() == 0.0)
+                .ok_or_else(invalid)? as i64;
+            let key = format!("tdt_{}", URL_SAFE_NO_PAD.encode(random_bytes(32)?));
+            let now = OffsetDateTime::now_utc();
+            let stamp = format_description!(
+                "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+            );
+            let expires = (now + Duration::days(days)).format(stamp)?;
+            // Another process can reset this password while the page is open.
+            let issued=r.db.execute("INSERT INTO cli_keys(account_id,secret_hash,label,created_at,expires_at)
+                SELECT account_id,?,?,?,? FROM sessions WHERE id=? AND account_id=? AND julianday(expires_at)>julianday('now')",
+                params![digest(&key),label,now.format(stamp)?,expires,r.session(),user.id])?;
+            if issued == 0 {
+                return Err(reject(401, "Sign in required."));
+            }
+            let id = r.db.last_insert_rowid();
+            r.config
+                .log("info", "CLI key created", json!({"by":user.id,"keyId":id}));
+            Ok(Output::json(
+                201,
+                json!({"id":id,"key":key,"expiresAt":expires}),
+            ))
+        }
+        _ => {
+            let id = r.param("id").parse::<i64>().unwrap_or(0);
+            revoke(r, user.id, id)
+        }
+    }
+}
+fn revoke(r: &Request, owner: i64, key: i64) -> Result<Output> {
+    if r.db.execute(
+        "UPDATE cli_keys SET revoked_at=? WHERE id=? AND account_id=? AND revoked_at IS NULL",
+        params![api::iso_now()?, key, owner],
+    )? == 0
+    {
+        return Err(missing("CLI key not found."));
+    }
+    r.config
+        .log("info", "CLI key revoked", json!({"by":owner,"keyId":key}));
+    Ok(Output::empty(204))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        config::Mode,
+        exports::{Export, Snapshot},
+        migrations,
+    };
+
+    #[test]
+    fn only_the_published_http_operations_are_enabled() {
+        for (method, path) in [
+            ("GET", "/me"),
+            ("GET", "/rooms/1/media"),
+            ("GET", "/admin/systems/updates"),
+            ("POST", "/admin/systems/demo/retire"),
+            ("POST", "/rooms/11/campaign/stage"),
+            ("PATCH", "/rooms/42/media/5/visibility"),
+            ("DELETE", "/cli-keys/current"),
+        ] {
+            assert!(operations(method, path));
+        }
+        for (method, path) in [
+            ("POST", "/account/cli-keys"),
+            ("GET", "/rooms/1/messages"),
+            ("PATCH", "/accounts/1/password"),
+            ("POST", "/admin/systems"),
+            ("DELETE", "/rooms/11"),
+            ("GET", "/player-preview/1/generic/rooms/1"),
+            ("PUT", "/rooms/42/admin-access"),
+            ("GET", "/rooms/5/campaign/export/more"),
+        ] {
+            assert!(!operations(method, path));
+        }
+    }
+
+    #[test]
+    fn recheck_credentials_before_releasing_a_completed_archive() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let cfg = Config::load(Mode::Game, Some(root.path().to_owned()), None, None)?;
+        let db = migrations::open(&cfg.paths)?;
+        db.execute_batch("
+        INSERT INTO accounts(id,username,password_hash,is_admin,account_role) VALUES(1,'Example','old',1,'admin');
+        INSERT INTO systems(id,name,origin) VALUES('demokey','Example','installed');
+        INSERT INTO rooms(id,name,system,theme,created_by) VALUES(1,'Table','demokey','grim',1);
+        INSERT INTO memberships(room_id,account_id,role) VALUES(1,1,'gm');
+        INSERT INTO cli_keys(id,account_id,secret_hash,label,created_at,expires_at)
+        VALUES(1,1,'dummy','Temporary',datetime('now'),datetime('now','+1 day'));")?;
+        let grant = Grant {
+            owner: 1,
+            key: 1,
+            check_room: Some(1),
+        };
+        let data = json!({"cliGrant":grant});
+        let r = Request {
+            config: &cfg,
+            db: &db,
+            data: &data,
+        };
+        let pin = || {
+            Snapshot::pin(
+                &r,
+                Export {
+                    room_id: 1,
+                    files: Default::default(),
+                },
+            )
+        };
+        assert!(pin()?.pack(&cfg)?.is_some());
+        let pending = pin()?;
+        db.execute("DELETE FROM memberships WHERE account_id=1", [])?;
+        assert!(pending.pack(&cfg)?.is_none());
+        db.execute(
+            "INSERT INTO memberships(room_id,account_id,role) VALUES(1,1,'gm')",
+            [],
+        )?;
+        let pending = pin()?;
+        db.execute("UPDATE accounts SET password_hash='changed' WHERE id=1", [])?;
+        assert!(pending.pack(&cfg)?.is_none());
+        assert!(grant.resolve(&db)?.is_none());
+        assert_eq!(cfg.paths.data("exports")?.read_dir()?.count(), 0);
+        Ok(())
+    }
+}

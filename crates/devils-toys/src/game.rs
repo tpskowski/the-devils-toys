@@ -57,7 +57,11 @@ pub fn supports(data: &Value) -> bool {
     let method = data["method"].as_str().unwrap_or_default();
     matches!(
         path,
-        "/api/rooms/:roomId/rules"
+        "/api/me"
+            | crate::cli_keys::PATH
+            | "/api/account/cli-keys/:id"
+            | crate::cli_keys::CURRENT
+            | "/api/rooms/:roomId/rules"
             | "/api/rooms/:roomId/system-configuration"
             | "/api/me/dice"
             | "/api/rooms/:roomId/dice"
@@ -79,11 +83,7 @@ pub fn supports(data: &Value) -> bool {
             | "/api/help/images/:name"
             | "/api/project/:document"
             | "/api/theme-assets/:hash"
-    ) || data["preview"] == true
-        && matches!(
-            path,
-            "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
-        )
+    ) || data["preview"] == true && matches!(path, "/api/status" | "/api/rooms/:roomId/invitations")
         || campaign::supports(path)
         || core::supports(path)
         || dcc::supports(path)
@@ -148,6 +148,9 @@ impl<'a> Deref for Game<'a> {
 impl Game<'_> {
     fn dispatch(&mut self) -> Result<Output> {
         match self.resource() {
+            crate::cli_keys::PATH | "/api/account/cli-keys/:id" | crate::cli_keys::CURRENT => {
+                crate::cli_keys::handle(&self.r, &self.user)
+            }
             "/api/management/themes" | "/api/management/themes/:id" => {
                 let result = crate::theme::change(&self.r, self.registry)?;
                 self.send("everyone", 0, json!(ServerEvent::ThemesUpdated));

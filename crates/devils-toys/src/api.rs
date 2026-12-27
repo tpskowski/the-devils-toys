@@ -111,6 +111,9 @@ impl Request<'_> {
         &self.data["body"]
     }
     pub fn account(&self) -> Result<Account> {
+        if let Some(grant) = crate::cli_keys::Grant::read(self.data)? {
+            return grant.require(self.db);
+        }
         auth::lookup(self.db, self.session())?.ok_or_else(|| reject(401, "Sign in required."))
     }
     pub fn upload(&self, message: &str) -> Result<PathBuf> {

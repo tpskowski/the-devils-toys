@@ -6,9 +6,8 @@ use crate::{
     config::Config,
     store::{DB, connect},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use devils_archives::{Plan, Source, checked_name, write_plan};
-use rusqlite::Connection;
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -26,11 +25,13 @@ pub struct Snapshot {
     pub directory: TempDir,
     export: Export,
     session: String,
+    grant: Option<crate::cli_keys::Grant>,
     account: i64,
 }
 impl Snapshot {
-    pub fn pin(config: &Config, db: &Connection, export: Export, session: &str) -> Result<Self> {
-        let user = auth::lookup(db, session)?.context("Missing session")?;
+    pub fn pin(r: &crate::api::Request, export: Export) -> Result<Self> {
+        let (config, db, session) = (r.config, r.db, r.session());
+        let user = r.account()?;
         ensure!(
             auth::can_configure(db, &user, export.room_id, session)?,
             "No room access"
@@ -55,6 +56,7 @@ impl Snapshot {
             directory,
             export,
             session: session.to_owned(),
+            grant: crate::cli_keys::Grant::read(r.data)?,
             account: user.id,
         })
     }
@@ -71,7 +73,11 @@ impl Snapshot {
         zip.flush()?;
         zip.rewind()?;
         let db = connect(&config.paths.data(DB)?)?;
-        if let Some(account) = auth::lookup(&db, &self.session)?
+        let user = match self.grant {
+            Some(grant) => grant.resolve(&db)?,
+            None => auth::lookup(&db, &self.session)?,
+        };
+        if let Some(account) = user
             && account.id == self.account
             && auth::can_configure(&db, &account, self.export.room_id, &self.session)?
         {
