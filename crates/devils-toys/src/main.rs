@@ -46,6 +46,9 @@ enum Command {
     /// Validate, build and export declarative game systems.
     #[command(subcommand)]
     Systems(author::Systems),
+    /// Check and package adventures for the campaign importer.
+    #[command(subcommand)]
+    Campaign(game::campaign::Commands),
     /// Check, package and preview visual themes.
     #[command(subcommand, alias = "theme")]
     Themes(theme::Commands),
@@ -101,6 +104,11 @@ fn main() -> Result<()> {
             .spawn(move || cmd.run())?
             .join()
             .map_err(|_| anyhow::anyhow!("Theme command aborted"))??,
+        Command::Campaign(cmd) => {
+            if !cmd.run()? {
+                std::process::exit(1);
+            }
+        }
         Command::Physics { engine } => physics::fixtures(&engine)?,
         Command::Rules => {
             use std::io::{BufRead, Write};

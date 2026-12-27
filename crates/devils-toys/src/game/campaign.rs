@@ -5,6 +5,7 @@ use devils_archives::wire;
 use std::collections::{HashMap, HashSet};
 mod apply;
 mod bundle;
+pub(crate) use bundle::author::Commands;
 mod consume;
 pub(crate) use consume::recover;
 mod export;

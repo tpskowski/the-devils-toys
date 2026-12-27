@@ -3,6 +3,7 @@
 //! or a particular room belongs to the authenticated application thread.
 use super::*;
 use anyhow::ensure;
+pub(crate) mod author;
 mod inventory;
 pub use inventory::{Caps, Inventory, Source};
 mod media;

@@ -34,6 +34,17 @@ pub struct Caps {
     text: u64,
 }
 impl Caps {
+    pub(super) fn author() -> Self {
+        Self {
+            archive: Limits {
+                bytes: 2048 * MB,
+                entries: 5000,
+            },
+            image: 60 * MB,
+            audio: 50 * MB,
+            text: 64 * MB,
+        }
+    }
     pub fn from(config: &Config) -> Self {
         let limit = |key: &str, default: u64| {
             config.settings[key]
@@ -120,7 +131,7 @@ pub struct Inventory {
     pub entries: BTreeMap<String, u64>,
 }
 impl Inventory {
-    fn add(&mut self, caps: &Caps, name: &str, len: u64) -> Result<()> {
+    pub(super) fn add(&mut self, caps: &Caps, name: &str, len: u64) -> Result<()> {
         caps.check(name, len)?;
         ensure!(
             self.entries.len() < caps.archive.entries,
