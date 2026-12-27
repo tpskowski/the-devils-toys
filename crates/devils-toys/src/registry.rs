@@ -53,6 +53,13 @@ fn stamp(paths: &Paths, name: &str) -> Result<(PathBuf, Stamp)> {
     ))
 }
 impl Registry {
+    // Only after systems() refreshed the registry on this actor turn.
+    pub fn registered(&self, id: &str) -> Result<&System> {
+        self.installed
+            .iter()
+            .find(|s| s.id == id)
+            .context("Missing registered system")
+    }
     pub fn invalidate(&mut self, id: &str) {
         if let Some(existing) = self.installed.iter_mut().find(|row| row.id == id) {
             existing.signature.clear();

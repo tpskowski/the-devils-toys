@@ -123,9 +123,12 @@ impl std::fmt::Display for Pending {
     }
 }
 impl std::error::Error for Pending {}
-pub(crate) async fn submit(app: &crate::app::App, data: Value) -> Result<Output> {
+pub(crate) async fn submit(app: &crate::app::App, mut data: Value) -> Result<Output> {
     // Only the server creates top-level prepared entries. The HTTP body is nested.
     let mut prepared = Vec::new();
+    // A fresh server nonce keeps incidental table/column choices stable
+    // across re-entry. Physical faces always come from the physics queue.
+    data["drawNonce"] = json!(uuid::Uuid::new_v4().to_string());
     loop {
         let mut request = data.clone();
         if !prepared.is_empty() {
@@ -366,6 +369,27 @@ pub(super) fn animate(g: &Game, audience: &str, animations: &[Value]) {
             g.send_to(g.user.id, g.room(), event.clone());
             if audience == "roller-and-gms" {
                 g.send("gm", g.room(), event)
+            }
+        }
+    }
+}
+
+pub(super) fn choices(g: &Game) -> impl FnMut(usize) -> Result<usize> + use<> {
+    use sha2::{Digest, Sha256};
+    let nonce = g.data["drawNonce"].as_str().unwrap_or_default().to_owned();
+    let mut index = 0u64;
+    move |bound| {
+        anyhow::ensure!(bound > 0 && !nonce.is_empty(), "No choices available.");
+        let n = bound as u64;
+        loop {
+            index += 1;
+            let digest = Sha256::new()
+                .chain_update(&nonce)
+                .chain_update(index.to_le_bytes())
+                .finalize();
+            let value = u64::from_le_bytes(digest[..8].try_into()?);
+            if value >= n.wrapping_neg() % n {
+                return Ok((value % n) as usize);
             }
         }
     }

@@ -3,6 +3,7 @@
 //! non-archived home. A seat never confers write access for another player.
 use super::*;
 mod actions;
+mod builder;
 mod context;
 mod funnel;
 mod ownership;
@@ -29,7 +30,10 @@ pub(super) fn supports(data: &Value) -> bool {
 
     matches!(
         path,
-        "/api/rooms/:roomId/characters"
+        "/api/rooms/:roomId/characters/:characterId/creation"
+            | "/api/rooms/:roomId/characters/:characterId/creation/roll"
+            | "/api/rooms/:roomId/characters/:characterId/creation/finish"
+            | "/api/rooms/:roomId/characters"
             | "/api/rooms/:roomId/characters/:characterId/claim"
             | "/api/rooms/:roomId/characters/:characterId/unassign"
             | "/api/rooms/:roomId/characters/:characterId/linked-character"
@@ -46,6 +50,9 @@ pub(super) fn supports(data: &Value) -> bool {
         || path == "/api/rooms/:roomId/manual-build-preview" && data["body"]["level"] == 0
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
+    if g.resource().contains("/creation") {
+        return builder::handle(g);
+    }
     if g.method() == "PATCH" {
         return save::patch(g);
     }

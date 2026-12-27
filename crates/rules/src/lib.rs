@@ -3,6 +3,7 @@
 pub mod book;
 pub mod calendar;
 pub mod composition;
+pub mod creation;
 pub mod dcc;
 pub mod dice;
 pub mod tables;
@@ -58,6 +59,7 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     };
     let tables = || -> Result<Vec<tables::Table>> { Ok(serde_json::from_value(args[0].clone())?) };
     Ok(match op {
+        op if op.starts_with("creation.") => creation::evaluate(op, args)?,
         op if op.starts_with("dcc.") => dcc::evaluate(op, args)?,
         "sheet.concurrent" => json!(composition::concurrent::concurrent(
             &args[0],

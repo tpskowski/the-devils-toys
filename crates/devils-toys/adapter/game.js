@@ -90,26 +90,25 @@ globalThis.readRollInput = (input) => {
     result.success ? { data: result.data } : { error: result.error.issues[0]?.message ?? "Invalid request." }
   );
 };
-import { CREATION_NAME_KEY } from "@devils-toys/shared";
-import {
-  resolveCreationDefinition,
-  readCreationDraft,
-  creationRatingReview,
-  guidedCreationIssues
-} from "../../../server/src/character-creation.js";
 import { newCharacterInput, prepareCharacterSheet } from "../../../server/src/characters.js";
 import { linkedCharacterInput } from "../../../server/src/character-link-routes.js";
-globalThis.creationDefinition = ({ system, room }) => JSON.stringify(resolveCreationDefinition(system, room));
-globalThis.creationReview = (row) => {
-  const definition = findSystem(row.system).characterCreation;
-  const creation = readCreationDraft(row.system, row.creation_json) ?? null;
-  const target = { ...JSON.parse(row.sheet_json), [CREATION_NAME_KEY]: row.name };
-  const ratingReview = creation ? creationRatingReview(definition, creation, target) : {};
-  return JSON.stringify({
-    creation,
-    ...(definition.guidedFinish && { creationIssues: guidedCreationIssues(definition, creation ?? undefined, target) }),
-    ...(Object.keys(ratingReview).length ? { ratingReview } : {})
-  });
+import { creationRollSchema, creationChangeSchema, finishCreationSchema } from "../../../server/src/characters.js";
+globalThis.readCreation = ({ action, body }) => {
+  const result = { roll: creationRollSchema, creation: creationChangeSchema, finish: finishCreationSchema }[
+    action
+  ].safeParse(body ?? {});
+  return JSON.stringify(
+    result.success
+      ? { data: result.data }
+      : {
+          error:
+            action === "roll"
+              ? "Invalid creation step."
+              : action === "finish"
+                ? "Invalid finish request."
+                : (result.error.issues[0]?.message ?? "Invalid change.")
+        }
+  );
 };
 globalThis.readNewCharacter = ({ body, link }) => {
   const result = (link ? linkedCharacterInput : newCharacterInput).safeParse(body);

@@ -1,5 +1,9 @@
 use super::*;
-use devils_rules::{composition::character, warnings};
+use devils_rules::{
+    composition::character,
+    creation::{ledger, ratings},
+    warnings,
+};
 use percent_encoding::utf8_percent_encode;
 use sha2::{Digest, Sha256};
 
@@ -71,14 +75,27 @@ pub(in crate::game) fn describe(g: &Game, world: &World, row: &Value) -> Result<
             }
         }
     }
-    if d["characterCreation"].is_object() {
-        if row["creation_json"].is_string() || d["characterCreation"]["guidedFinish"] == true {
-            let state = g.invoke("creationReview", row)?;
-            assign(&mut out, &state)?;
+    let creation = &d["characterCreation"];
+    if creation.is_object() {
+        let mut target = group::sheet(row);
+        target["$name"] = row["name"].clone();
+        let draft = ledger::read(
+            creation,
+            row["system"].as_str().unwrap_or_default(),
+            &row["creation_json"],
+        )
+        .unwrap_or_default();
+        if draft.is_object() {
+            let review = ratings::review(creation, &draft, &target);
+            if review.as_object().is_some_and(|o| !o.is_empty()) {
+                out["ratingReview"] = review
+            }
         }
-        if d["characterCreation"]["guidedFinish"] == true {
-            out["creationRevision"] = json!(revision(row))
+        if creation["guidedFinish"] == true {
+            out["creationRevision"] = json!(revision(row));
+            out["creationIssues"] = ratings::issues(creation, &draft, &target);
         }
+        out["creation"] = draft;
     }
     out["warnings"] = json!(warnings::evaluate(&d["warningRules"], &sheet));
     out["sheet"] = sheet;
@@ -154,20 +171,7 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
         .find(|s| s.id == d["id"])
         .context("Missing registered system")?;
     out["dccFunnel"] = json!(!funnel::available(world, sys, gm).is_empty());
-    let mut vices = vec![];
-    if let Some(v) = d.get("viceCatalog") {
-        let column = v["column"].as_str().unwrap_or("Vice").to_lowercase();
-        if let Some(table) = sys.tables.iter().take(sys.first_count).find(|t| {
-            t.columns
-                .first()
-                .is_some_and(|s| s.to_lowercase() == column)
-        }) {
-            for r in &table.rows {
-                let cell = |i: usize| r.cells.get(i).map(String::as_str).unwrap_or_default();
-                vices.push(json!({"name":cell(0),"triggers":cell(1),"satisfying":cell(2)}));
-            }
-        }
-    }
+    let vices = vices(sys);
     if let Some(c) = world.core_creation() {
         out["coreHeroCreation"] = c.clone()
     }
@@ -185,9 +189,28 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
     out["unavailableCharacters"] = Value::Array(unavailable);
     out["activeCharacterId"] = json!(active);
     out["creationDefinition"] = if d["characterCreation"].is_object() {
-        g.invoke("creationDefinition", &json!({"system":d["id"],"room":room}))?
+        builder::book(g, world, None)?.definition(&d["characterCreation"])
     } else {
         Value::Null
     };
     Ok(Output::ok(out))
+}
+
+pub(super) fn vices(sys: &System) -> Vec<Value> {
+    let d = &sys.definition;
+    let mut vices = vec![];
+    if let Some(v) = d.get("viceCatalog") {
+        let column = v["column"].as_str().unwrap_or("Vice").to_lowercase();
+        if let Some(table) = sys.tables.iter().take(sys.first_count).find(|t| {
+            t.columns
+                .first()
+                .is_some_and(|s| s.to_lowercase() == column)
+        }) {
+            for r in &table.rows {
+                let cell = |i: usize| r.cells.get(i).map(String::as_str).unwrap_or_default();
+                vices.push(json!({"name":cell(0),"triggers":cell(1),"satisfying":cell(2)}));
+            }
+        }
+    }
+    vices
 }

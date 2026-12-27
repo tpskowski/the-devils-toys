@@ -1747,7 +1747,7 @@ export function finishCreation(
   return { character: publicCharacter(row, roomId) };
 }
 
-const creationRollSchema = z
+export const creationRollSchema = z
   .object({
     revision: z.string().length(64).optional(),
     stepId: z.string().max(80).optional(),
@@ -1760,7 +1760,7 @@ const creationRollSchema = z
   })
   .default({});
 
-const creationChangeSchema = z
+export const creationChangeSchema = z
   .object({
     revision: z.string().length(64).optional(),
     stepId: z.string().max(80),
@@ -1816,13 +1816,15 @@ characterRouter.patch("/rooms/:roomId/characters/:characterId/creation", require
   res.json(result);
 });
 
+export const finishCreationSchema = z.object({
+  manual: z.boolean().optional(),
+  revision: z.string().max(64).optional()
+});
 characterRouter.post(
   "/rooms/:roomId/characters/:characterId/creation/finish",
   requireAuth,
   (req: AuthedRequest, res) => {
-    const parsed = z
-      .object({ manual: z.boolean().optional(), revision: z.string().max(64).optional() })
-      .safeParse(req.body ?? {});
+    const parsed = finishCreationSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: "Invalid finish request." });
     const result = finishCreation(
       req.account!.id,

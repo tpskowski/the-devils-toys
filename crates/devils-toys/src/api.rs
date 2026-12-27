@@ -18,6 +18,9 @@ impl fmt::Display for Rejected {
     }
 }
 impl std::error::Error for Rejected {}
+pub fn is_rejection(e: &anyhow::Error) -> bool {
+    e.is::<Rejected>()
+}
 pub fn reject(status: u16, message: impl Into<String>) -> anyhow::Error {
     Rejected(status, json!({"error":message.into()})).into()
 }
