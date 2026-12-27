@@ -18,6 +18,24 @@ Your own account is never in the list. That is why you cannot reset your own
 password or change your own role — see
 [First run](first-run.md#make-a-second-admin-today).
 
+## Personal CLI keys
+
+Open **CLI keys** in the game sidebar to connect
+[The Devil's CLI](https://github.com/tpskowski/the-devils-cli) to a running game.
+Each account can create and revoke its own keys. Give each device or script
+a separate name and expiry. The key is displayed once. Paste it at the hidden
+prompt from `tdt auth login` and keep it out of chat, scripts and shell history.
+
+Run `tdt room list --configurable` to find rooms you can prepare. A key uses
+the account's current permissions for supported commands. An admin who hasn't
+joined a room must acknowledge viewing private content with `--view-private`.
+An admin seated as a player stays a player through the CLI, even while their
+browser temporarily has admin access in that room.
+
+Use `tdt auth logout` to revoke the saved key. If you lose the device, revoke
+its key from the browser. Signing out of the browser leaves keys active.
+Resetting the account password revokes all its keys.
+
 ## Creating an account
 
 **Add an account** takes a username, an initial password, and a role.

@@ -124,11 +124,12 @@ sessionRouter.get("/themes/:id/design/:hash/:compiler", requireAuth, (req, res) 
 // Both applications can refresh palettes without loading the system catalogues.
 sessionRouter.get("/themes", (_req, res) => res.json(installedThemes()));
 
-sessionRouter.get("/status", (_req, res) => {
+sessionRouter.get("/status", (req, res) => {
   const count = one<{ count: number }>("SELECT COUNT(*) AS count FROM accounts")?.count ?? 0;
   const palettes = installedThemes();
   res.json({
     initialized: count > 0,
+    ...(req.app.locals.cli ? { cli: req.app.locals.cli } : {}),
     // Only what a new room may be made on. A retired system keeps its rooms
     // working, but nothing offers to start another on it.
     systems: offeredSystems().map(systemStatus),
