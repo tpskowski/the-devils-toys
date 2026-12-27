@@ -9,14 +9,15 @@ import { tmpdir } from "node:os";
 export async function host(
   { dataDir, port, base },
   executable,
-  { env = {}, tables = false, cwd = process.cwd(), probeInterval = 30 } = {}
+  { env = {}, tables = false, cwd = process.cwd(), probeInterval = 30, runner } = {}
 ) {
   const rel = path.relative(tmpdir(), path.resolve(dataDir));
   assert.match(rel, /^devils-[^/\\]+$/, "Require a private, throwaway rehearsal directory.");
   if (process.env.DEVILS_TEST_COVERAGE_DIR) (await import("./coverage.mjs")).observeOrigin(base, executable, tables);
   const entry = tables ? "tables-server" : "index";
   const args = executable ? [tables ? "tables" : "serve"] : [path.resolve(cwd, "server", "dist", entry + ".js")];
-  const child = spawn(executable || process.execPath, args, {
+  const command = executable && runner ? runner : executable || process.execPath;
+  const child = spawn(command, executable && runner ? [executable, ...args] : args, {
     cwd: executable ? dataDir : cwd,
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("DEVILS_"))),

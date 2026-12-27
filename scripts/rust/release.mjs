@@ -9,11 +9,15 @@ import { zipSync } from "fflate";
 import assert from "node:assert/strict";
 import { assets } from "./assets.mjs";
 import { notices } from "./notices.mjs";
+import { triple, platform, architecture, execute } from "./platform.mjs";
 
 const flag = (name) => process.argv.includes("--" + name);
 const options = ["--no-wasm", "--reuse-clients", "--build-only", "--stage-only"];
 for (const arg of process.argv.slice(2)) if (!options.includes(arg)) throw Error("Unknown option " + arg);
 if (flag("stage-only") && flag("build-only")) throw Error("Choose either a staged directory or a binary");
+if (triple && flag("stage-only")) throw Error("Container builds use the builder platform");
+if (!triple && process.env.CARGO_BUILD_TARGET)
+  throw Error("Unset CARGO_BUILD_TARGET or set the package target and runner");
 const wasm = !flag("no-wasm");
 const root = process.cwd();
 const target = path.resolve("target");
@@ -43,6 +47,7 @@ assert.equal(
 const messages = run("cargo", [
   "build",
   "--locked",
+  ...(triple ? ["--target", triple] : []),
   "--release",
   "-p",
   "devils-toys",
@@ -60,8 +65,11 @@ const compiled = messages.find((m) => m.reason === "build-script-executed" && m.
 assert(compiled?.out_dir && artifact?.executable, "Missing native build outputs");
 const binary = artifact.executable;
 const bin = path.basename(binary);
-const version = run(binary, ["--version"]).trim().split(" ").at(-1);
-const inventory = JSON.parse(run(binary, ["assets"]));
+const version = run(...execute(binary, ["--version"]))
+  .trim()
+  .split(" ")
+  .at(-1);
+const inventory = JSON.parse(run(...execute(binary, ["assets"])));
 assert.deepEqual(
   inventory.map((item) => item.path),
   paths,
@@ -71,9 +79,7 @@ for (const item of inventory) assert.equal(digest(fs.readFileSync(item.path)), i
 console.log("Verified " + inventory.length + " embedded files in " + binary);
 if (!flag("build-only")) {
   const adapters = JSON.parse(read(path.join(compiled.out_dir, "packages.json")));
-  const platform =
-    process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : process.platform;
-  const title = "devils-toys-" + version + "-experimental-" + platform + "-" + process.arch;
+  const title = "devils-toys-" + version + "-experimental-" + platform + "-" + architecture;
   const out = path.join(target, "package");
   const launcher = platform === "windows" ? "run-rust.ps1" : "run-rust.sh";
   const bytes = fs.readFileSync(binary);
@@ -81,7 +87,8 @@ if (!flag("build-only")) {
     name: title,
     version,
     platform,
-    architecture: process.arch,
+    architecture,
+    crossTarget: triple,
     wasm,
     rustc: run("rustc", ["--version"]).trim(),
     node: process.version,
@@ -99,7 +106,7 @@ if (!flag("build-only")) {
     "credits.md": read("credits.md"),
     "START-HERE.md": read("docs/rust-host.md"),
     "release.json": JSON.stringify(release, null, 2) + "\n",
-    ...notices(adapters, wasm)
+    ...notices(adapters, wasm, triple)
   };
   const mode = (name) => (name === bin || name === "run-rust.sh" ? 0o755 : 0o644);
   if (flag("stage-only")) {

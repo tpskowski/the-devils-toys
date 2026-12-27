@@ -14,11 +14,11 @@ import { assets } from "./assets.mjs";
 import { host } from "./restart.mjs";
 import { call, login, trial, verifySession, digest } from "./host-cases.mjs";
 
-const win = process.platform === "win32";
-const platform = win ? "windows" : process.platform === "darwin" ? "macos" : process.platform;
+import { triple, runner, platform, architecture, execute } from "./platform.mjs";
+const win = platform === "windows";
 const bin = win ? "devils-toys.exe" : "devils-toys";
 const launcher = win ? "run-rust.ps1" : "run-rust.sh";
-const suffix = "-experimental-" + platform + "-" + process.arch + ".zip";
+const suffix = "-experimental-" + platform + "-" + architecture + ".zip";
 const found = (await readdir("target/package")).filter((f) => f.endsWith(suffix));
 assert.equal(found.length, 1, "Build a single experimental package for this platform.");
 const archive = path.join("target/package", found[0]);
@@ -60,7 +60,8 @@ const release = JSON.parse(Buffer.from(contents[name + "/release.json"]));
 assert.equal(digest(contents[name + "/" + bin]), release.sha256);
 assert.equal(release.name, name);
 assert.equal(release.platform, platform);
-assert.equal(release.architecture, process.arch);
+assert.equal(release.architecture, architecture);
+assert.equal(release.crossTarget, triple);
 for (const lock of ["package-lock.json", "Cargo.lock"])
   assert.equal(release.dependencyLocks[lock], digest(await readFile(lock)));
 const notices = Buffer.from(contents[name + "/THIRD-PARTY.txt"]).toString();
@@ -108,7 +109,7 @@ try {
     const dest = path.join(directory, file);
     await mkdir(path.dirname(dest), { recursive: true });
     await writeFile(dest, contents[file], { flag: "wx" });
-    if (!win) await chmod(dest, mode);
+    if (process.platform !== "win32") await chmod(dest, mode);
   }
   const executable = path.join(directory, name, bin);
   const dataDir = await temporary("data");
@@ -116,7 +117,7 @@ try {
     Object.entries(process.env).filter(([k]) => !k.startsWith("DEVILS_") && k.toUpperCase() !== "PATH")
   );
   const cli = (args, input) =>
-    execFileSync(executable, args, {
+    execFileSync(...execute(executable, args), {
       cwd: directory,
       encoding: "utf8",
       input,
@@ -135,7 +136,7 @@ try {
     ["tables", "import", "--help"]
   ])
     assert(cli(args).trim());
-  if (!win) {
+  if (!win && !runner) {
     const output = execFileSync(path.join(directory, name, launcher), ["--version"], {
       encoding: "utf8",
       cwd: directory
@@ -145,10 +146,10 @@ try {
   async function run(dir, binary, callback) {
     const editor = await address(dir);
     const cwd = process.env.DEVILS_TEST_REFERENCE_ROOT || process.cwd();
-    const b = await host(editor, binary, { cwd, tables: true });
+    const b = await host(editor, binary, { cwd, runner, tables: true });
     try {
       const game = await address(dir);
-      const a = await host(game, binary, { cwd, env: { DEVILS_TABLES_PORT: String(editor.port) } });
+      const a = await host(game, binary, { cwd, runner, env: { DEVILS_TABLES_PORT: String(editor.port) } });
       try {
         return await callback(game.base, editor.base);
       } finally {

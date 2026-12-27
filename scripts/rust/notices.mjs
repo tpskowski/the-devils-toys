@@ -36,9 +36,9 @@ function dependencies(graph, name) {
   return [...seen].map((id) => packages.get(id)).filter((p) => p.source);
 }
 
-export function notices(adapters, wasm) {
+export function notices(adapters, wasm, target) {
   const host = rustc("-vV").match(/^host: (\S+)/m)[1];
-  const deps = dependencies(metadata(host, "devils-toys/native-physics"), "devils-toys");
+  const deps = dependencies(metadata(target ?? host, "devils-toys/native-physics"), "devils-toys");
   if (wasm) deps.push(...dependencies(metadata("wasm32-unknown-unknown", "devils-tables/browser"), "devils-tables"));
   const entries = new Map(),
     bodies = new Map();
