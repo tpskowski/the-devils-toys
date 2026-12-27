@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { AccountRole, SystemId } from "@devils-toys/shared";
 import { api } from "./api";
+import { CharacterWizardToggle } from "./CharacterWizardToggle";
 import { accountRoleLabels, requiresOwnedRoomDowngradeWarning } from "./account-roles";
 import {
   playsInRoom,
@@ -63,7 +64,7 @@ interface ManagedCharacter {
 interface ManagementData {
   viewerRole: AccountRole;
   viewerAccountId: number;
-  systems: { id: SystemId; name: string; glyph: string }[];
+  systems: { id: SystemId; name: string; glyph: string; defaultCharacterWizardOnEntry?: boolean }[];
   rooms: ManagedRoomRecord[];
   /** Empty for a GM: only an admin seats somebody else at a table. */
   gmCandidates: RoomGmCandidate[];
@@ -273,6 +274,10 @@ function RoomManagement({
   onRoomsChanged?: () => Promise<void>;
 }) {
   const [gmAccountId, setGmAccountId] = useState("");
+  const [newSystem, setNewSystem] = useState<string>();
+  const [wizard, setWizard] = useState<boolean>();
+  const system = data.systems.find((item) => item.id === newSystem) ?? data.systems[0];
+  const wizardDefault = system?.defaultCharacterWizardOnEntry;
   const [confirmName, setConfirmName] = useState("");
   const isAdmin = data.viewerRole === "admin";
 
@@ -299,11 +304,14 @@ function RoomManagement({
         body: JSON.stringify({
           name: values.get("name"),
           system: values.get("system"),
+          characterWizardOnEntry: wizard === wizardDefault ? undefined : wizard,
           ...(gm ? { gmAccountId: Number(gm) } : {})
         })
       });
       onSelect(result.room.id);
       form.reset();
+      setNewSystem(undefined);
+      setWizard(undefined);
       await onRoomsChanged?.();
     }, "Room created. Assign its players when the table is ready.");
   }
@@ -360,7 +368,15 @@ function RoomManagement({
         </label>
         <label>
           System
-          <select name="system" defaultValue={data.systems[0]?.id} disabled={!data.systems.length}>
+          <select
+            name="system"
+            value={system?.id ?? ""}
+            disabled={!data.systems.length}
+            onChange={(event) => {
+              setNewSystem(event.target.value);
+              setWizard(undefined);
+            }}
+          >
             {data.systems.map((system) => (
               <option value={system.id} key={system.id}>
                 {system.name}
@@ -389,6 +405,7 @@ function RoomManagement({
         <button className="primary-button compact" disabled={busy || !data.systems.length}>
           <Plus size={16} /> Create room
         </button>
+        <CharacterWizardToggle enabled={wizard ?? wizardDefault} onChange={setWizard} />
       </form>
 
       <div className="management-ledger">

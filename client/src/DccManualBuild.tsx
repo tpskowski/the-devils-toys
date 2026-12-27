@@ -3,6 +3,7 @@ import { api } from "./api";
 import { DccMercurialTable } from "./DccMercurialTable";
 import type { DccMercurialRoll } from "@devils-toys/shared";
 import { Modal } from "./Modal";
+import { useLocalWizardExit, useWizardField } from "./WizardExit";
 
 type Answers = Record<string, string | number>;
 type Field = {
@@ -17,6 +18,7 @@ type Field = {
 };
 
 export function DccManualBuild({
+  draftKey,
   roomId,
   level,
   busy,
@@ -27,14 +29,16 @@ export function DccManualBuild({
 }: {
   markdown: string;
   roomId: number;
+  draftKey?: string;
   level: 0 | 1 | 2;
   busy: boolean;
   error: string;
   onClose: () => void;
   onCreate: (answers: Answers) => void;
 }) {
-  const [stage, setStage] = useState(0);
-  const [answers, setAnswers] = useState<Answers>({});
+  const [stage, setStage] = useWizardField(draftKey, "stage", 0);
+  const [answers, setAnswers] = useWizardField<Answers>(draftKey, "answers", {});
+  const { requestExit, exitDialog } = useLocalWizardExit(draftKey, onClose);
   const [form, setForm] = useState<{
     answers: Answers;
     fields: Field[];
@@ -94,7 +98,7 @@ export function DccManualBuild({
       showEyebrow={false}
       wide
       onClose={() => {
-        if (!busy && !rolling) onClose();
+        if (!busy && !rolling) requestExit();
       }}
     >
       <div className="dcc-build-form">
@@ -162,7 +166,7 @@ export function DccManualBuild({
             type="button"
             className="secondary-button"
             disabled={busy || rolling}
-            onClick={() => (reviewingMagic ? setReviewingMagic(false) : stage ? setStage(stage - 1) : onClose())}
+            onClick={() => (reviewingMagic ? setReviewingMagic(false) : stage ? setStage(stage - 1) : requestExit())}
           >
             Back
           </button>
@@ -182,6 +186,7 @@ export function DccManualBuild({
           </button>
         </div>
       </div>
+      {exitDialog}
     </Modal>
   );
 }

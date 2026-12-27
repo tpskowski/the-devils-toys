@@ -13,7 +13,7 @@ import { maintenanceInput, setMaintenance, maintenanceBlocked } from "./maintena
 import { all, db, one } from "./db.js";
 import { removeStoredPortrait } from "./portrait-files.js";
 import { broadcastRoom, disconnectAccount, refreshRoomAccess } from "./realtime.js";
-import { allSystems, characterWarningsFor, systemIdSchema, systemOrThrow } from "./systems.js";
+import { allSystems, characterWarningsFor, characterWizardOnEntry, systemIdSchema, systemOrThrow } from "./systems.js";
 import { isSystemOffered } from "./system-registry.js";
 import { canCreateAccountRole, requiresRoomTransferConfirmation } from "./account-role-permissions.js";
 import {
@@ -302,7 +302,12 @@ managementRouter.get("/management", requireAuth, (req: AuthedRequest, res) => {
       ownedRooms: req.account!.isAdmin ? managedGameRoomsForAccount(player.id) : []
     })),
     characters: manageableCharacterRows(context, req.account!).map(publicCharacter),
-    systems: allSystems().map(({ id, name, glyph }) => ({ id, name, glyph }))
+    systems: allSystems().map(({ id, name, glyph }) => ({
+      id,
+      name,
+      glyph,
+      defaultCharacterWizardOnEntry: characterWizardOnEntry(id)
+    }))
   });
 });
 
@@ -347,6 +352,7 @@ managementRouter.post("/management/rooms", requireAuth, (req: AuthedRequest, res
     .object({
       name: z.string().trim().min(2).max(80),
       system: systemIdSchema,
+      characterWizardOnEntry: z.boolean().optional(),
       theme: roomThemeSchema.optional(),
       gmAccountId: z.number().int().positive().optional()
     })
@@ -364,7 +370,15 @@ managementRouter.post("/management/rooms", requireAuth, (req: AuthedRequest, res
   const gm = gmToSeat(gmAccountId, res);
   if (!gm) return;
   const theme = parsed.data.theme ?? systemOrThrow(parsed.data.system).defaultTheme;
-  const roomId = createRoom({ name: parsed.data.name, system: parsed.data.system, theme, gmAccountId: gm.id });
+  if (parsed.data.characterWizardOnEntry !== undefined && characterWizardOnEntry(parsed.data.system) === undefined)
+    return res.status(400).json({ error: "This system has no character wizard." });
+  const roomId = createRoom({
+    name: parsed.data.name,
+    system: parsed.data.system,
+    theme,
+    gmAccountId: gm.id,
+    characterWizardOnEntry: parsed.data.characterWizardOnEntry
+  });
   res.status(201).json({ room: roomRecord(roomId) });
 });
 

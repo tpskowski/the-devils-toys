@@ -2,6 +2,7 @@ import { Skull } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FunnelRules } from "@devils-toys/shared";
 import { Modal } from "./Modal";
+import { clearWizardDraft, useLocalWizardExit, useWizardField } from "./WizardExit";
 import { api } from "./api";
 import "./DccInstafunnel.css";
 
@@ -19,6 +20,7 @@ export function decideFunnelDeaths(messages: DeathMessages, random = Math.random
 }
 
 export function DccInstafunnel({
+  draftKey,
   roomId,
   level,
   messages,
@@ -26,19 +28,26 @@ export function DccInstafunnel({
   onPromote
 }: {
   roomId: number;
+  draftKey?: string;
   level: 1 | 2;
   messages: DeathMessages;
   onClose: () => void;
   onPromote: (sheet: Sheet) => Promise<void>;
 }) {
-  const [candidates, setCandidates] = useState<Sheet[]>([]);
+  const [candidates, setCandidates] = useWizardField<Sheet[]>(draftKey, "candidates", []);
+  const { requestExit, exitDialog } = useLocalWizardExit(draftKey, onClose);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
-  const [deaths, setDeaths] = useState<ReturnType<typeof decideFunnelDeaths>>();
+  const [deaths, setDeaths] = useWizardField<ReturnType<typeof decideFunnelDeaths> | undefined>(
+    draftKey,
+    "deaths",
+    undefined
+  );
   const [beat, setBeat] = useState(0);
   const [saving, setSaving] = useState(false);
   const promoting = useRef(false);
   useEffect(() => {
+    if (candidates.length) return;
     let active = true;
     setError("");
     api<{ candidates: Sheet[] }>(`/api/rooms/${roomId}/instafunnel`, {
@@ -54,7 +63,7 @@ export function DccInstafunnel({
     return () => {
       active = false;
     };
-  }, [roomId, level, attempt]);
+  }, [roomId, level, attempt, candidates.length]);
   useEffect(() => {
     if (!deaths || beat >= 5) return;
     const timer = window.setTimeout(() => setBeat((current) => current + 1), beat % 2 === 0 ? 700 : 1050);
@@ -68,6 +77,7 @@ export function DccInstafunnel({
     setError("");
     try {
       await onPromote(sheet);
+      clearWizardDraft(draftKey);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -81,7 +91,7 @@ export function DccInstafunnel({
       title="Instafunnel"
       showEyebrow={false}
       onClose={() => {
-        if (!promoting.current) onClose();
+        if (!promoting.current) requestExit();
       }}
     >
       <div className="dcc-instafunnel">
@@ -135,6 +145,7 @@ export function DccInstafunnel({
           </button>
         )}
       </div>
+      {exitDialog}
     </Modal>
   );
 }

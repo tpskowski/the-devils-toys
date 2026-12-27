@@ -1,17 +1,25 @@
 import { useThemeCatalog } from "./theme-catalog";
 import { useEffect, useRef, type ReactNode } from "react";
 import { ThemeInfo } from "./ThemeInfo";
-import { diceAppearance, DEFAULT_DICE_PREFERENCES, type DiceThemeId, type ThemeId } from "@devils-toys/shared";
+import { usesFoil } from "./dice-texture-assets";
+import {
+  type DicePresentationPolicy,
+  supportsDiceTextures,
+  diceAppearance,
+  DEFAULT_DICE_PREFERENCES,
+  type DiceThemeId,
+  type ThemeId
+} from "@devils-toys/shared";
 
 export function ThemePicker({
   value,
   names,
-  texturesSupported = true,
+  presentation,
   onChange
 }: {
   value: ThemeId;
   names: Record<ThemeId, string>;
-  texturesSupported?: boolean;
+  presentation?: DicePresentationPolicy;
   onChange: (theme: ThemeId) => void;
 }) {
   const { rooms, dice } = useThemeCatalog();
@@ -28,7 +36,16 @@ export function ThemePicker({
         <ThemeInfo
           theme={theme}
           name={names[theme]}
-          appearance={dice[theme] && diceAppearance(DEFAULT_DICE_PREFERENCES, theme, texturesSupported, dice)}
+          appearance={
+            dice[theme] &&
+            diceAppearance(
+              DEFAULT_DICE_PREFERENCES,
+              theme,
+              supportsDiceTextures(presentation) ||
+                (presentation?.customDice !== false && usesFoil(dice[theme]?.texture)),
+              dice
+            )
+          }
         />
       )}
     />
@@ -40,14 +57,14 @@ export function DiceThemePicker({
   roomTheme,
   triggerLabel,
   saving,
-  texturesSupported = true,
+  presentation,
   onChange
 }: {
   value: DiceThemeId | "room" | "custom" | undefined;
   triggerLabel?: string;
   saving?: boolean;
   roomTheme: DiceThemeId;
-  texturesSupported?: boolean;
+  presentation?: DicePresentationPolicy;
   onChange: (theme: DiceThemeId | "room") => void;
 }) {
   const { dice } = useThemeCatalog();
@@ -68,7 +85,13 @@ export function DiceThemePicker({
       palette={(theme) => (
         <ThemeInfo
           name={theme === "room" ? "Match theme" : diceThemeNames[theme]}
-          appearance={diceAppearance({ ...DEFAULT_DICE_PREFERENCES, theme }, roomTheme, texturesSupported, dice)}
+          appearance={diceAppearance(
+            { ...DEFAULT_DICE_PREFERENCES, theme },
+            roomTheme,
+            supportsDiceTextures(presentation) ||
+              (presentation?.customDice !== false && usesFoil(dice[theme === "room" ? roomTheme : theme]?.texture)),
+            dice
+          )}
         />
       )}
     />

@@ -46,6 +46,41 @@ const character: ReadOnlyCharacter = {
 };
 
 describe("read-only character sheet", () => {
+  it("shows Auto-Hack only to the Hacker and the taser to everyone", () => {
+    const job: CharacterSheetDefinition = {
+      sections: [
+        { id: "introduction", label: "Introduction", fields: [{ key: "role", label: "Role", kind: "text" }] },
+        {
+          id: "heist",
+          label: "On the job",
+          fields: [
+            { key: "goal", label: "Character goal", kind: "textarea" },
+            { key: "notes", label: "Heist notes", kind: "textarea" },
+            { key: "autoHackSpent", label: "Auto-Hack used", kind: "checkbox", rulesQuery: "The Hacker" },
+            { key: "taserSpent", label: "Taser fired", kind: "checkbox" }
+          ]
+        },
+        { id: "legacy", label: "Character legacy", fields: [{ key: "family", label: "Family", kind: "textarea" }] }
+      ],
+      lists: [{ key: "gear", label: "Gear", slots: ["1"] }]
+    };
+    const render = (role: string) =>
+      renderToStaticMarkup(
+        <ReadOnlyCharacterSheet
+          system="boy-problems"
+          definition={job}
+          character={{ ...character, sheet: { role, autoHackSpent: true, goal: "Find a friend", notes: "Old note" } }}
+        />
+      );
+    const hacker = render("The Hacker");
+    expect(hacker).not.toContain("On the job");
+    expect(hacker).toMatch(/Find a friend.*Gear.*Auto-Hack used.*Character legacy and notes.*Notes.*Old note/);
+    for (const role of ["", "The Driver", "The Leader"]) {
+      expect(render(role)).not.toContain("Auto-Hack");
+      expect(render(role)).toContain("Taser fired");
+    }
+  });
+
   it("shows the DCC class title starting at level one", () => {
     const profile: CharacterSheetDefinition = {
       sections: [{ id: "profile", label: "Details", fields: [{ key: "title", label: "Title", kind: "text" }] }],

@@ -1,4 +1,5 @@
 import { ThemeOptions } from "./ThemeDesign";
+import { usesFoil } from "./dice-texture-assets";
 import { useThemeCatalog } from "./theme-catalog";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Eye } from "lucide-react";
@@ -168,7 +169,14 @@ export function AppearanceModal({
                         name={name}
                         appearance={
                           dice && hasDice
-                            ? diceAppearance({ ...dicePreferences, theme: id }, diceDefault, canRoll, palettes)
+                            ? diceAppearance(
+                                { ...dicePreferences, theme: id },
+                                diceDefault,
+                                canRoll ||
+                                  (presentation?.customDice !== false &&
+                                    usesFoil(palettes[id === "room" ? diceDefault : id]?.texture)),
+                                palettes
+                              )
                             : undefined
                         }
                         detail={

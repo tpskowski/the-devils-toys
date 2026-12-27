@@ -210,6 +210,27 @@ button:disabled {
     sans-serif;
   letter-spacing: -0.065em;
 }
+.sign-in-screen .auth-panel {
+  padding-block: clamp(20px, 4svh, 48px);
+}
+.sign-in-screen h1 {
+  margin-bottom: clamp(24px, 5svh, 42px);
+}
+@media (min-width: 761px) {
+  .sign-in-screen .auth-panel h1 {
+    font-size: clamp(42px, min(5.4vw, 10svh), 84px);
+  }
+  .sign-in-screen .auth-quote {
+    padding-block: clamp(48px, 7svh, 96px);
+  }
+  .sign-in-screen .lobby-quote.is-short {
+    font-size: clamp(40px, min(5vw, 10svh), 72px);
+  }
+  .sign-in-screen .lobby-quote.is-tall {
+    font-size: clamp(16px, min(1.7vw, 3svh), 24px);
+    max-width: 36em;
+  }
+}
 .auth-intro {
   max-width: 380px;
   color: #626157;

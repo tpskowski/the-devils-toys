@@ -18402,9 +18402,13 @@
         "chinese-cigarettes",
         "classic-dungeons",
         "christmas-town",
+        "paper",
         "heroic",
         "digital"
       ]
+    },
+    "defaultCharacterWizardOnEntry": {
+      "type": "boolean"
     },
     "tagline": {
       "type": "string"

@@ -19,6 +19,7 @@
  * theme gets a light panel behind light text.
  */
 :root,
+.theme-paper,
 .theme-used {
   color-scheme: light;
 }
@@ -26,6 +27,24 @@
 .theme-shinji,
 .theme-production-type {
   color-scheme: dark;
+}
+
+.theme-paper {
+  --bg: #faf6fa;
+  --surface: #fffdfc;
+  --rail: #261351;
+  --text: #1c122c;
+  --muted: #65536c;
+  --line: #d5c5d0;
+  --accent: #c7005c;
+  --accent-soft: #ffe5ed;
+  --button-text: #ffffff;
+  --friendly: #00695f;
+  --hostile: #b1223e;
+  --dice-match-1: var(--accent);
+  --dice-match-2: var(--friendly);
+  --dice-match-3: #6033aa;
+  --dice-match-4: #22538b;
 }
 
 :root,

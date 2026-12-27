@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useWizardField } from "./WizardExit";
 import {
   dccWallet,
   dccCopper,
@@ -73,6 +74,7 @@ export function DccStartingLevel({
 }
 
 export function DccOutfitter({
+  draftKey,
   rules,
   initialName,
   shopping,
@@ -82,6 +84,7 @@ export function DccOutfitter({
   onClose
 }: {
   initialName: string;
+  draftKey?: string;
   shopping?: "buy" | "add";
   rules: FunnelRules;
   sheet: Record<string, unknown>;
@@ -89,8 +92,8 @@ export function DccOutfitter({
   onFinish: (name: string, purchases: Record<string, number>) => Promise<void>;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(initialName);
-  const [purchases, setPurchases] = useState<Record<string, number>>({});
+  const [name, setName] = useWizardField(draftKey, "outfitName", initialName);
+  const [purchases, setPurchases] = useWizardField<Record<string, number>>(draftKey, "purchases", {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const picker = useRef<HTMLDialogElement>(null);

@@ -24,6 +24,7 @@ export function publicMessage(row: {
   push_review?: number;
   push_source_id?: number | null;
   matching_result_json?: string | null;
+  roll_class?: string | null;
   created_at: string;
 }) {
   return {
@@ -50,6 +51,7 @@ export function publicMessage(row: {
     dccSkill: row.dcc_skill_json ? (JSON.parse(row.dcc_skill_json) as ChatMessage["dccSkill"]) : undefined,
     dccAttack: row.dcc_attack_json ? (JSON.parse(row.dcc_attack_json) as ChatMessage["dccAttack"]) : undefined,
     dccCast: row.dcc_cast_json ? (JSON.parse(row.dcc_cast_json) as ChatMessage["dccCast"]) : undefined,
+    rollClass: row.roll_class === "crit" ? ("crit" as const) : undefined,
     meterCheck: meterCheckForMessage(row.id),
     keptMatchingResult: row.matching_result_json
       ? (JSON.parse(row.matching_result_json) as KeptMatchingResult)
@@ -62,7 +64,7 @@ export function publicMessage(row: {
 }
 
 export const publicHistoryQuery = `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-    m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id,
+    m.kind, m.body, m.detail, m.roll_class, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id,
     m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id,
     m.mercurial_effect_index, m.mercurial_option, m.mercurial_target,
     json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at

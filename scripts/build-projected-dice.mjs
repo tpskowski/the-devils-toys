@@ -19,7 +19,7 @@ const digits = JSON.parse(
 const svg = (content) =>
   Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${TILE}" height="${TILE}">${content}</svg>`);
 
-function drawNumeral(ink, label, x, y, height, width, angle = 0) {
+function drawNumeral(ink, label, x, y, height, width, angle = 0, outline) {
   let advance = 0;
   const glyphs = [...label].map((character) => {
     const glyph = digits[Number(character)];
@@ -36,9 +36,11 @@ function drawNumeral(ink, label, x, y, height, width, angle = 0) {
     label === "6" || label === "9"
       ? `<path d="M-6 ${height / 2 + 4}h12" fill="none" stroke="${ink}" stroke-width="2"/>`
       : "";
+  // A fine plum keyline keeps pale ink legible even over the lightest pigments.
+  const keyline = outline ? `stroke="${outline}" stroke-width="${(height * 0.068) / scale}" paint-order="stroke"` : "";
   return `<g transform="translate(${x} ${y}) rotate(${angle})">
     <g transform="scale(${scale} ${-scale}) translate(${-(left + right) / 2} ${-(bottom + top) / 2})"
-      fill="${ink}"
+      fill="${ink}" ${keyline}
       stroke-linejoin="round">${glyphs.map((glyph) => `<path transform="translate(${glyph.x})" d="${glyph.path}"/>`).join("")}</g>
     ${mark}
   </g>`;
@@ -71,14 +73,14 @@ for (let row = 0; row < TILE; row++) {
 const swatch = await sharp(pigment, { raw: { width: TILE, height: TILE, channels: 3 } })
   .png()
   .toBuffer();
-async function writeAtlas(filename, swatch, ink) {
-  const numeral = (...args) => drawNumeral(ink, ...args);
+async function writeAtlas(filename, swatch, ink, { outline, corners = "", faceWidth = 52 } = {}) {
+  const numeral = (label, x, y, height, width, angle) => drawNumeral(ink, label, x, y, height, width, angle, outline);
   const preview = await sharp(swatch)
     .composite([{ input: svg(numeral("20", 64, 64, 48, 78)) }])
     .png()
     .toBuffer();
   const tiles = await Promise.all([
-    ...FACE_NUMBERS.map((label) => svg(numeral(label, 64, 64, 35, 52))),
+    ...FACE_NUMBERS.map((label) => svg(corners + numeral(label, 64, 64, 35, faceWidth))),
     ...TETRAHEDRON_FACES.map((vertices) =>
       svg(
         vertices
@@ -138,3 +140,31 @@ await writeAtlas("dungeon-stone-v1.webp", stone, "#f4e9d0");
 
 const wrappingPaper = await readFile(new URL("../artifacts/dice-textures/christmas-wrap.png", import.meta.url));
 await writeAtlas("christmas-wrap-v1.webp", wrappingPaper, "#fff1cd");
+
+// Play. The renderer projects this pigment across the solid. Ink stays in face
+// coordinates, including the three independent numbers on each d4 triangle.
+const play = await sharp(
+  svg(`
+  <defs>
+    <linearGradient id="base" x1="0" x2=".45" y1="0" y2="1">
+      <stop stop-color="#7130bb"/><stop offset=".47" stop-color="#ba28ba"/><stop offset="1" stop-color="#ff007c"/>
+    </linearGradient>
+    <radialGradient id="mint" cx=".17" cy=".17" r=".51">
+      <stop stop-color="#82efc0"/><stop offset=".45" stop-color="#75ceef" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#6c85ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sun" cx=".96" cy=".46" r=".69">
+      <stop stop-color="#ffbe57"/><stop offset=".51" stop-color="#ff686a"/>
+      <stop offset="1" stop-color="#ff2a85" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#base)" d="M0 0h128v128H0z"/>
+  <path fill="url(#mint)" d="M0 0h128v128H0z"/>
+  <path fill="url(#sun)" d="M0 0h128v128H0z"/>`)
+)
+  .png()
+  .toBuffer();
+
+// The dot sits inside the cube's corner but outside the shared triangle UVs.
+const corners = `<circle fill="#fff9f4" cx="34" cy="34" r="3"/>`;
+await writeAtlas("play-v1.webp", play, "#fff9f4", { outline: "#430c46", corners, faceWidth: 44 });

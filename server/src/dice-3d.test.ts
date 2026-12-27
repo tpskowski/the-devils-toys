@@ -175,6 +175,7 @@ describe("audience and preference boundaries", () => {
     expect(presentDice(921, 920, roll, "room")[0]).toMatchObject({ roomId: 921, total: roll.total, dice: roll.dice });
   });
   it.each([
+    ["paper", "play-v1"],
     ["chinese-cigarettes", "chinese-cigarettes-v1"],
     ["roanapur-1995", "roanapur-1995-v1"]
   ])("shares the %s textured set while filtering disabled system shapes out of the replay", (theme, texture) => {

@@ -28,12 +28,17 @@ export function weaponLabel(weapon: WeaponRollTarget) {
   return `${weapon.name} (${weapon.damage})${traits}`;
 }
 
-/** The bracketed traits in a roll's line, for the log to mark as its own. */
-export function rollBodyParts(body: string) {
+/** Separate weapon traits and the named critical result from the surrounding prose. */
+export function rollBodyParts(body: string, rollClass?: ChatMessage["rollClass"]) {
+  const tokens = rollClass === "crit" ? /(\[[^\]]+\]|(?<=Matched [2-5] —) Cut to the Feeling! )/ : /(\[[^\]]+\])/;
   return body
-    .split(/(\[[^\]]+\])/)
+    .split(tokens)
     .filter(Boolean)
-    .map((part) => (part.startsWith("[") && part.endsWith("]") ? { traits: part.slice(1, -1) } : { text: part }));
+    .map((part) => {
+      if (part.startsWith("[") && part.endsWith("]")) return { traits: part.slice(1, -1) };
+      if (rollClass === "crit" && part === " Cut to the Feeling! ") return { critTitle: part.trim() };
+      return { text: part };
+    });
 }
 
 /**

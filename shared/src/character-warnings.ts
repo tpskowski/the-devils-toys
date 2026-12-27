@@ -162,13 +162,20 @@ function evaluateRule(rule: CharacterWarningRule, sheet: Record<string, unknown>
   }
 }
 
+/** Keep a spent item's history when changing roles, but only show it to the applicable role. */
+export function characterFieldApplies(system: string, key: string, sheet: Record<string, unknown>) {
+  return system !== "boy-problems" || key !== "autoHackSpent" || sheet.role === "The Hacker";
+}
+
 /** Every warning a sheet earns, in the order its system declared them. */
 export function evaluateCharacterWarnings(
   rules: readonly CharacterWarningRule[],
-  sheet: Record<string, unknown>
+  sheet: Record<string, unknown>,
+  system?: string
 ): string[] {
   const warnings: string[] = [];
   for (const rule of rules) {
+    if (system && rule.kind === "flag" && !characterFieldApplies(system, rule.key, sheet)) continue;
     const warning = evaluateRule(rule, sheet);
     if (warning) warnings.push(warning);
   }

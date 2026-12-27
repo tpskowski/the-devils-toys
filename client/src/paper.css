@@ -1,0 +1,339 @@
+/* Paper uses the same palette for native controls and reading surfaces.
+   Grain is only on the printed areas, never over text or uploaded media. */
+.theme-paper {
+  --paper-grain: url("./assets/paper-grain.svg");
+  --paper-air:
+    radial-gradient(ellipse 50% 180% at 11% 120%, #07d5cc, #3fd9c4aa 39%, transparent 86%),
+    radial-gradient(ellipse 41% 304% at 55% -56%, #ffd585, #ff8798 48%, transparent 72%),
+    linear-gradient(102deg, #8fe6c2, #ffbea1 50%, #fe1686 82%, #b22bb3);
+}
+.appearance-swatch.theme-paper,
+.theme-paper .table-header {
+  background: var(--paper-grain), var(--paper-air);
+  background-blend-mode: overlay, normal;
+}
+.theme-paper .rail {
+  border-right-color: transparent;
+  color: var(--text);
+  background:
+    var(--paper-grain), radial-gradient(ellipse 122% 25% at 4% 20%, #a8f0b8, #99e9cd75 60%, transparent),
+    radial-gradient(ellipse 148% 25% at 107% 36%, #ffc167, #ff8c82 45%, transparent 96%),
+    radial-gradient(ellipse 117% 25% at 0% 58%, #fc007c, transparent 95%),
+    linear-gradient(171deg, #14d7c5, #51c9d6 19%, #ef56b6 38%, #e81f96 59%, #7028bc 79%, #261351);
+  background-blend-mode: overlay, normal, normal, normal, normal;
+}
+.theme-paper .brand-mark {
+  background: var(--text);
+  border: 0;
+  color: white;
+}
+.theme-paper .brand {
+  font-size: 14px;
+  letter-spacing: -0.035em;
+}
+/* Give space back to the links on a short screen or for users with many rooms. */
+.theme-paper .room-list {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  align-content: start;
+}
+.theme-paper .paper-imprint {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-block: 12px;
+  background: url("./assets/paper-imprint.svg") center / contain no-repeat;
+}
+/* On short screens the footer alone can consume the room list's scroll area. */
+@media (max-height: 520px) {
+  .theme-paper .rail {
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    background-attachment: local;
+  }
+  .theme-paper .room-list {
+    flex: none;
+    overflow: visible;
+  }
+  .theme-paper .paper-imprint {
+    display: none;
+  }
+}
+.theme-paper .room-list .nav-label {
+  color: var(--text);
+}
+.theme-paper .room-list > a.room-link {
+  font-size: 13px;
+  margin-right: 2px;
+}
+.theme-paper .room-list .management-nav-label {
+  border-color: #25122e55;
+}
+.theme-paper .room-list > button,
+.theme-paper .room-list > a:not(.room-link) {
+  color: var(--text);
+  background: #fffdfcd9;
+}
+.theme-paper .room-list > .management-nav-button:is(:hover, .room-active),
+.theme-paper .room-list > button:hover {
+  background: var(--text);
+  color: white;
+}
+.room-link.theme-paper:is(.lobby-room, .room-list > a) {
+  color: var(--text);
+  border: 0;
+  border-left: 4px solid var(--text);
+  background: var(--surface);
+}
+.room-link.theme-paper:is(.lobby-room, .room-list > a):is(:hover, :focus-visible, [aria-current="page"]) {
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+.room-link.theme-paper:is(.lobby-room, .room-list > a) small {
+  color: var(--muted);
+}
+.room-link.theme-paper .system-glyph {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+a.lobby-room.room-link.theme-paper {
+  background: var(--paper-grain), linear-gradient(105deg, #b7f0dd, #ffd8b5 63%, #ff8db3);
+  background-blend-mode: overlay, normal;
+}
+.theme-paper .room-list > :is(button, .management-nav-button):hover small,
+.theme-paper .room-list .management-nav-button.room-active small {
+  color: white;
+}
+.theme-paper .rail-footer,
+.theme-paper .rail-footer > :is(button, a),
+.theme-paper .account-chip :is(small, button) {
+  color: white;
+}
+.theme-paper .account-chip {
+  border-color: #ffffff60;
+}
+.theme-paper .rail-footer > :is(button, a):hover {
+  background: #250c4977;
+  color: white;
+}
+.theme-paper .table-header {
+  color: var(--text);
+  border-bottom: none;
+}
+/* Only use the space left between the room name and the controls. */
+.theme-paper .table-header > div:first-child {
+  flex: initial;
+}
+.theme-paper .table-header::after {
+  content: "";
+  flex: 1 0 0;
+  align-self: stretch;
+  background: url("./assets/paper-orbits.svg") right center / contain no-repeat;
+  pointer-events: none;
+}
+.theme-paper .header-actions {
+  order: 1;
+}
+.theme-paper .table-header .eyebrow {
+  color: inherit;
+}
+.theme-paper .header-actions :is(.icon-button, .secondary-button) {
+  border-color: transparent;
+  background: #fffcfaf0;
+  color: var(--text);
+}
+.theme-paper .header-actions :is(.icon-button, .secondary-button):hover {
+  background: var(--text);
+  color: white;
+}
+@media (min-width: 1101px) {
+  .theme-paper .table-header h1 {
+    font-size: 23px;
+  }
+}
+.theme-paper .scene-stage {
+  background: linear-gradient(139deg, #daf9ef, #fff4ea 52%, #ffdfeb);
+}
+.theme-paper .table-media-tabs {
+  background: var(--surface);
+  border-color: var(--text);
+}
+.theme-paper .table-media-tab.active {
+  background: var(--text);
+  box-shadow: inset 0 -4px #ff1684;
+}
+.theme-paper .table-media-tab.active .table-media-tab-main {
+  color: white;
+}
+.theme-paper .table-media-panel > .scene-empty:has(> .scene-art) {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe flex-end;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+.theme-paper .scene-art {
+  background:
+    linear-gradient(transparent 35%, #150834ed),
+    url("./assets/paper-gallery.webp") center / cover;
+}
+.theme-paper .scene-art > *,
+.theme-paper .scene-art::before {
+  display: none;
+}
+.theme-paper .scene-empty:has(> .scene-art) .scene-copy {
+  position: relative;
+  inset: auto;
+  margin: clamp(22px, 5vw, 70px);
+  color: white;
+  --muted: white;
+  text-shadow: 0 1px 6px #170937;
+}
+.theme-paper .scene-empty:has(> .scene-art) .eyebrow {
+  color: #9bffeb;
+}
+/* Reserve a row for both GM controls above the scrolling history. */
+.theme-paper .chat:has(.chat-clear-actions) {
+  position: relative;
+  padding-top: 48px;
+}
+.theme-paper .chat-clear-actions {
+  position: absolute;
+  inset: 12px 8px auto;
+  margin: 0;
+  flex-wrap: nowrap;
+}
+.theme-paper .chat-clear {
+  padding-inline: 5px;
+  line-height: 1.1;
+}
+.theme-paper .message > div:first-child {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  overflow-wrap: anywhere;
+}
+.theme-paper .message-meta {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.theme-paper .message-list:has(.message)::before {
+  content: "C://TABLE_CHAT.LOG";
+  display: block;
+  margin-bottom: 16px;
+  padding: 8px 0;
+  border-block: 1px solid;
+  color: var(--text);
+  font:
+    500 10px "DM Mono",
+    monospace;
+  letter-spacing: 0.12em;
+  background: linear-gradient(#fa007c, #fa007c) right center / 8px 8px no-repeat;
+}
+.theme-paper .message-chat {
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.theme-paper .message-chat > div > strong {
+  font-size: 14px;
+  color: var(--accent);
+}
+.theme-paper .message-chat[data-author-color="2"] > div > strong {
+  color: var(--friendly);
+}
+.theme-paper .message-chat[data-author-color="0"] > div > strong {
+  color: #6132ab;
+}
+.theme-paper .message-chat p {
+  font-size: 14px;
+}
+.theme-paper .message time {
+  font-size: 10px;
+}
+.theme-paper .message-roll:not(.message-private, :has(.chat-roll-kept)) {
+  padding: 14px;
+  border: 0;
+  background:
+    var(--paper-grain), radial-gradient(ellipse 49% 162% at 85% 126%, #ffb05c 2%, transparent 80%),
+    radial-gradient(ellipse 66% 174% at 7% -31%, #7ef8d7 5%, #9b8fea 56%, transparent 90%),
+    linear-gradient(90deg, #c4a6ff, #ffa5ba 40%, #ff6fa9);
+  background-blend-mode: overlay, normal, normal, normal;
+  --muted: var(--text);
+}
+.theme-paper .message-roll .roll-crit-title {
+  font:
+    600 17px/0.9 Unbounded,
+    sans-serif;
+  color: #30103e;
+  white-space: nowrap;
+}
+.theme-paper .message-roll[data-roll-class="crit"]:not(.message-private) {
+  background:
+    var(--paper-grain), radial-gradient(ellipse 33% 45% at center, #78f5db, transparent 100%),
+    radial-gradient(ellipse 32% 48% at center, #ffdd85, transparent 100%),
+    radial-gradient(ellipse 41% 48% at center, #ff72ad, transparent 100%),
+    linear-gradient(115deg, #b69dff 15%, #ffb7cb 62%, #ff997d);
+  background-size:
+    auto,
+    200% 200%,
+    200% 200%,
+    200% 200%,
+    100% 100%;
+  background-position:
+    0 0,
+    95% 75%,
+    18% 5%,
+    15% 90%,
+    0 0;
+  background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  background-blend-mode: overlay, normal, normal, normal, normal;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .theme-paper .message-roll[data-roll-class="crit"]:not(.message-private) {
+    animation: paper-crit-flow 12s ease-in-out infinite;
+  }
+}
+@keyframes paper-crit-flow {
+  25% {
+    background-position:
+      0 0,
+      60% 100%,
+      82% 20%,
+      5% 45%,
+      0 0;
+  }
+  50% {
+    background-position:
+      0 0,
+      8% 45%,
+      80% 95%,
+      62% 10%,
+      0 0;
+  }
+  75% {
+    background-position:
+      0 0,
+      52% 5%,
+      20% 82%,
+      95% 65%,
+      0 0;
+  }
+}
+.theme-paper .message-roll:not(.message-private) > p {
+  color: var(--text);
+  font-size: 18px;
+}
+.theme-paper .chat-form {
+  border-color: var(--text);
+}
+.theme-paper .chat-form textarea {
+  background: white;
+}
+.theme-paper .chat-form .chat-send-button {
+  background: var(--text);
+}
+@media (max-width: 760px) {
+  .theme-paper .rail:not(.rail-open) {
+    box-shadow: none;
+  }
+}

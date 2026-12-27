@@ -6,6 +6,7 @@ import {
   type CoreHeroCreation
 } from "@devils-toys/shared";
 import { Modal } from "./Modal";
+import { clearWizardDraft, useLocalWizardExit, useWizardField } from "./WizardExit";
 import { useHoverTip } from "./HoverTip";
 import { coreHeroReviewRules, coreHeroRules, startingGearLabel } from "./core-hero-rules";
 import "./CoreHeroWizard.css";
@@ -98,18 +99,21 @@ function ReviewGrants({ items }: { items: { label: string; text: string }[] }) {
 }
 
 export function CoreHeroBuilder({
+  draftKey,
   definition,
   rulesMarkdown,
   onCreate,
   onClose
 }: {
   definition: CoreHeroCreation;
+  draftKey?: string;
   rulesMarkdown: string;
   onCreate: (name: string, choices: CoreHeroChoices) => Promise<void>;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<Draft>(initial);
-  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useWizardField<Draft>(draftKey, "hero", initial);
+  const [step, setStep] = useWizardField(draftKey, "step", 0);
+  const { requestExit, exitDialog } = useLocalWizardExit(draftKey, onClose);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const rules = useMemo(() => coreHeroRules(rulesMarkdown), [rulesMarkdown]);
@@ -214,6 +218,7 @@ export function CoreHeroBuilder({
     setError("");
     try {
       await onCreate(name.trim(), choices);
+      clearWizardDraft(draftKey);
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -715,7 +720,7 @@ export function CoreHeroBuilder({
     <Modal
       title="Hero builder"
       onClose={() => {
-        if (!saving) onClose();
+        if (!saving) requestExit();
       }}
       wide
     >
@@ -767,6 +772,7 @@ export function CoreHeroBuilder({
           </button>
         </div>
       </form>
+      {exitDialog}
     </Modal>
   );
 }

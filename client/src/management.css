@@ -437,6 +437,9 @@
 .room-create.with-gm {
   grid-template-columns: minmax(200px, 1.2fr) minmax(140px, 0.9fr) minmax(140px, 0.9fr) auto;
 }
+.room-create .character-wizard-toggle {
+  grid-column: 1 / -1;
+}
 
 /* The rooms section names the accounts it assigns, where the accounts section
    names the rooms; the monogram takes the glyph's place at the same size. */

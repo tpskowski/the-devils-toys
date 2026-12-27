@@ -17,6 +17,7 @@ export function WeaponMark({
   name,
   size = 14,
   rangedIcon,
+  hideTrait = false,
   traits,
   onRoll
 }: {
@@ -31,6 +32,8 @@ export function WeaponMark({
    * a swing on a sheet that bothered to record it.
    */
   rangedIcon?: RangedWeaponIcon;
+  /** The gear row may already display every trait beside the name. */
+  hideTrait?: boolean;
   /** The system's own definitions, so the tooltip can say what its words mean. */
   traits?: readonly ItemTrait[];
   onRoll?: () => void;
@@ -55,7 +58,7 @@ export function WeaponMark({
     <>
       <Icon size={size} aria-hidden="true" />
       {held.damage && <small>{held.damage}</small>}
-      {!held.damage && held.traits?.length ? <small>{held.traits[0]}</small> : null}
+      {!hideTrait && !held.damage && held.traits?.length ? <small>{held.traits[0]}</small> : null}
     </>
   );
   if (!onRoll)

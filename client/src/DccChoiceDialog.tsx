@@ -8,6 +8,7 @@ interface Props<T extends string | number> {
   titleHelp?: ReactNode;
   dismissLabel: string;
   onDismiss: () => void;
+  onCancel?: () => void;
   dismissInFooter?: boolean;
   options: { value: T; label: string; description: ReactNode; disabled?: boolean }[];
   selected?: T;
@@ -24,6 +25,7 @@ export function DccChoiceDialog<T extends string | number>({
   subtitle,
   dismissLabel,
   onDismiss,
+  onCancel,
   dismissInFooter,
   options,
   selected,
@@ -54,7 +56,7 @@ export function DccChoiceDialog<T extends string | number>({
       aria-labelledby={`${id}-title`}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) onDismiss();
+        if (!busy) (onCancel ?? onDismiss)();
       }}
     >
       <header>
