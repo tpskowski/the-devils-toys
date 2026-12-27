@@ -13,7 +13,13 @@ import { DccSheetSpell, DccSpellbook, SpellbookToggle } from "./DccSheetSpell";
 import { DccCombatTableBook } from "./DccCriticalTableBook";
 import { CharacterDeleteDialog } from "./CharacterDeleteDialog";
 import { useDialogEscape } from "./useDialogEscape";
-import { dccInteger, dccLuckyWeaponTypes, fullRecoveryChanges, entryMarkLimit } from "@devils-toys/shared";
+import {
+  dccInteger,
+  dccLuckyWeaponTypes,
+  fullRecoveryChanges,
+  entryMarkLimit,
+  recoveryOption
+} from "@devils-toys/shared";
 import { EntryMarkPicker } from "./EntryMarkPicker";
 import { type PowerEntry, powerText } from "./DccClericReview";
 import { DieIcon } from "./DiceCountRow";
@@ -107,6 +113,7 @@ interface Character {
     sharedRevision: number;
   };
   ruleContext?: CharacterRuleContext;
+  requiredModules?: string[];
   lockedResolutions?: Record<string, string>;
   sheetDefinition?: CharacterSheetDefinition;
   id: number;
@@ -338,6 +345,7 @@ export function CharacterModal({
   const [newContext, setNewContext] = useState<CharacterRuleContext>();
   const [newProfile, setNewProfile] = useState("");
   const [entryCatalogues, setEntryCatalogues] = useState<Record<string, CharacterEntryOption[]>>({});
+  const [entryFilters, setEntryFilters] = useState<Record<string, string>>({});
   const [linkChoices, setLinkChoices] = useState<NonNullable<CharacterResponse["characterLinkChoices"]>>([]);
   const [avatarName, setAvatarName] = useState("");
   const [avatarProfile, setAvatarProfile] = useState("");
@@ -1210,7 +1218,7 @@ export function CharacterModal({
             expectedEncounterValues:
               definition &&
               Object.fromEntries(
-                concurrentCharacterFields(definition, coreRules).map((field) => [
+                concurrentCharacterFields(baseline.sheetDefinition ?? definition, coreRules).map((field) => [
                   field.key,
                   baseline.sheet[field.key] ?? null
                 ])
@@ -1469,9 +1477,18 @@ export function CharacterModal({
     const entries = readEntries(sheet[field.key], Boolean(dccAdvancement) && field.key === "spells");
     const singular = singularLabel(field.label);
     const setEntries = (next: CharacterEntry[]) => setField(field.key, next);
+    const catalogue = entryCatalogues[field.key] ?? [];
+    const filterKey = JSON.stringify([roomId, selectedId, field.key, catalogue.length]);
+    const filter = (entryFilters[filterKey] ?? "").trim().toLocaleLowerCase();
+    const visible = filter
+      ? catalogue.filter((option) =>
+          (option.title + " " + (option.sourceLabel ?? "")).toLocaleLowerCase().includes(filter)
+        )
+      : catalogue;
 
     return (
       <div className="character-entries wide-field" role="group" aria-label={field.label} key={field.key}>
+        {field.rulesQuery && renderRuleHelp("entries-" + field.key, field.rulesQuery)}
         {editable && selected && field.entryMarking && Array.isArray(sheet[field.key]) && (
           <EntryMarkPicker
             key={JSON.stringify([selected.id, sheet[field.key]])}
@@ -1488,21 +1505,31 @@ export function CharacterModal({
             }
           />
         )}
-        {editable && Boolean(entryCatalogues[field.key]?.length) && (
+        {editable && catalogue.length > 40 && (
+          <input
+            type="search"
+            aria-label={`Filter ${field.label}`}
+            placeholder="Filter by name or source"
+            value={entryFilters[filterKey] ?? ""}
+            onChange={(event) => setEntryFilters({ ...entryFilters, [filterKey]: event.target.value })}
+          />
+        )}
+        {editable && Boolean(catalogue.length) && (
           <label className="character-entry-picker">
             Add {singular.toLocaleLowerCase()} from rules
             <select
               value=""
               disabled={busy}
               onChange={(event) => {
-                const option = entryCatalogues[field.key].find((option) => option.id === event.target.value);
+                const option = visible.find((option) => option.id === event.target.value);
                 if (!option) return;
+                setEntryFilters({ ...entryFilters, [filterKey]: "" });
                 setEntries([...entries, { title: option.title, text: option.text, catalogueId: option.id }]);
                 openEntry(field.key, entries.length);
               }}
             >
-              <option value="">Choose an entry</option>
-              {entryCatalogues[field.key].map((option) => (
+              <option value="">{visible.length ? "Choose an entry" : "No matching entries"}</option>
+              {visible.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.title}
                   {option.sourceLabel ? ` — ${option.sourceLabel}` : ""}
@@ -2314,30 +2341,35 @@ export function CharacterModal({
         )}
         {canEdit &&
           selected &&
-          section.recovery?.partial?.options.map((choice) => (
-            <RecoveryOption
-              key={JSON.stringify([selected.id, choice.usedField, sheet[choice.usedField]])}
-              choice={choice}
-              disabled={busy || sheet[choice.usedField] === true}
-              conditions={
-                choice.clearOne
-                  ? (definition?.sections.flatMap((s) => s.fields) ?? []).filter(
-                      (f) => section.recovery!.clear.includes(f.key) && sheet[f.key] === true
-                    )
-                  : []
-              }
-              onApply={(bonuses, condition) =>
-                void perform(`/api/rooms/${roomId}/characters/${selected.id}/recovery`, "POST", {
-                  section: section.id,
-                  option: choice.usedField,
-                  bonuses,
-                  condition,
-                  requestId: crypto.randomUUID(),
-                  lastReport: String(sheet[section.recovery!.partial!.reportField] ?? "")
-                })
-              }
-            />
-          ))}
+          section.recovery?.partial?.options
+            .map((option) => recoveryOption(section.recovery!, option, sheet))
+            .map(
+              (choice) =>
+                choice && (
+                  <RecoveryOption
+                    key={JSON.stringify([selected.id, choice.usedField, sheet[choice.usedField]])}
+                    choice={choice}
+                    disabled={busy || sheet[choice.usedField] === true}
+                    conditions={
+                      choice.clearOne
+                        ? (definition?.sections.flatMap((s) => s.fields) ?? []).filter(
+                            (f) => section.recovery!.clear.includes(f.key) && sheet[f.key] === true
+                          )
+                        : []
+                    }
+                    onApply={(bonuses, condition) =>
+                      void perform(`/api/rooms/${roomId}/characters/${selected.id}/recovery`, "POST", {
+                        section: section.id,
+                        option: choice.usedField,
+                        bonuses,
+                        condition,
+                        requestId: crypto.randomUUID(),
+                        lastReport: String(sheet[section.recovery!.partial!.reportField] ?? "")
+                      })
+                    }
+                  />
+                )
+            )}
         {section.recovery && canEdit && (
           <button
             type="button"
@@ -3022,6 +3054,7 @@ export function CharacterModal({
                 {!coreHeroCreation && canEdit && selected.ruleContext && contextChoices && (
                   <CharacterRuleContextEditor
                     context={selected.ruleContext}
+                    requiredModules={selected.requiredModules}
                     choices={contextChoices}
                     lockedResolutions={selected.lockedResolutions}
                     busy={busy}

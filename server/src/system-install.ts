@@ -23,6 +23,7 @@ import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { isBuiltinSystem } from "./builtin-systems.js";
 import { creationPacketSections } from "./character-creation.js";
+import { supplementCreation } from "./creation-supplements.js";
 import { installedSystemRoot, systemRulesFile, systemTablesJsonFile } from "./system-content.js";
 import { readItemCatalog } from "./item-catalog.js";
 import { readTraitCatalog } from "./trait-catalog.js";
@@ -172,6 +173,18 @@ export function refuseUninstallableBundle(
   )
     throw new Error("Pushed checks require a declared room module, condition checkboxes and sheet roll fields.");
   const numberKeys = new Set(catalogueFields.filter((field) => field.kind === "number").map((field) => field.key));
+  for (const module of system.composition?.modules ?? []) {
+    const sheet = module.characterSheet;
+    for (const [key, costs] of Object.entries(sheet?.spendOptions ?? {})) {
+      const field = catalogueFields.find((field) => field.key === key);
+      const labels = [...(field?.spendOptions ?? []), ...costs].map((option) => option.label);
+      if (field?.kind !== "number" || labels.length !== new Set(labels).size)
+        throw new Error(`Invalid supplemental spending options for ${key}.`);
+    }
+    for (const key of Object.keys(sheet?.entryCategories ?? {}))
+      if (!catalogueFields.some((field) => field.key === key && field.entryMarking))
+        throw new Error(`Supplemental categories need entry marking for ${key}.`);
+  }
   if (
     system.initiative.model === "cards" &&
     (!system.initiative.cards ||
@@ -180,7 +193,10 @@ export function refuseUninstallableBundle(
       ))
   )
     throw new Error("Card initiative requires a deck and a numeric NPC turn-count field.");
-  for (const section of profileSheets.flatMap((sheet) => sheet.sections)) {
+  for (const section of [
+    ...profileSheets.flatMap((sheet) => sheet.sections),
+    ...(system.composition?.modules.flatMap((module) => module.characterSheet?.sections ?? []) ?? [])
+  ]) {
     const advancement = section.advancement;
     if (advancement) {
       if (
@@ -194,6 +210,12 @@ export function refuseUninstallableBundle(
           throw new Error(`Unknown advancement rating or mark for "${rating}".`);
     }
     if (!section.recovery) continue;
+    for (const limit of section.recovery.limits ?? [])
+      if (
+        !checkboxKeys.has(limit.field) ||
+        limit.allow.some((key) => !section.recovery!.pools.some((pool) => pool.current === key))
+      )
+        throw new Error("Recovery limits require a checkbox and declared pools.");
     for (const { current, maximum } of section.recovery.pools)
       if (current === maximum || !numberKeys.has(current) || !numberKeys.has(maximum))
         throw new Error(`Invalid recovery pool in section "${section.id}".`);
@@ -550,6 +572,11 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
 
   const creation = system.characterCreation;
   if (!creation) return;
+  supplementCreation(
+    creation,
+    system.composition?.modules ?? [],
+    Object.fromEntries((system.entryCatalogues ?? []).map((catalogue) => [catalogue.fieldKey, catalogue.options]))
+  );
 
   // Before anything reads a step: everything below decides what to check by
   // asking what kind a step is, and there is nothing sensible to ask of a kind

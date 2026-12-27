@@ -36,6 +36,20 @@ export interface SystemCompositionModule {
     additionalChoice?: { fieldKey: string; key: string; label: string };
   }[];
   characterSheet?: {
+    /** Extend an existing field without duplicating its stored value or the rest of its section. */
+    spendOptions?: Record<string, { label: string; cost: number }[]>;
+    entryCategories?: Record<string, string[]>;
+    /** Keep sheets that use this book out of rooms without it. Block removal while in use. */
+    protect?: boolean;
+    /** Group in the sheet editor for enabling this character's optional fields before they have values. */
+    addToSheet?: string;
+    /** Extra training options using the same base chance as an existing specialty. */
+    specialties?: {
+      step: string;
+      group: string;
+      like: string;
+      ratings: Record<string, string[]>;
+    };
     sections?: CharacterSheetSection[];
     lists?: CharacterListDefinition[];
     scope?: "room" | "character";
@@ -137,6 +151,11 @@ export function validateSystemComposition(definition: SystemComposition, content
   const optionIds = new Set<string>();
   for (const module of definition.modules) {
     visit(module.id);
+    if (
+      module.characterSheet?.addToSheet &&
+      (module.characterSheet.scope !== "character" || module.kind !== "mechanic")
+    )
+      throw new Error(`Only character mechanics can offer optional sheet fields: ${module.id}.`);
     for (const other of module.conflictsWith ?? [])
       if (!modules.has(other)) throw new Error(`Unknown conflicting module: ${other}.`);
     if (contentModuleIds) {
@@ -243,6 +262,8 @@ export function resolveSystemConfiguration(
   if (!crossovers.length && modules.filter((module) => module.kind === "flick").length > 1)
     throw new Error("Enable a crossover mode before selecting more than one Flick.");
   for (const module of modules) {
+    if (module.kind === "mechanic" && module.characterSheet?.protect && configuration.modules.includes(module.id))
+      throw new Error(`Select the supplement that provides ${module.label}.`);
     if (module.crossoverOnly && !crossovers.length && !baseDependencies.has(module.id))
       throw new Error(`${module.label} requires a crossover mode.`);
     if (module.kind === "base" && !base.modules.includes(module.id))
@@ -386,5 +407,33 @@ export function composeCharacterSheet(
   const keys = [...sections.values()].flatMap((section) => section.fields.map((field) => field.key));
   if (new Set([...keys, ...lists.keys()]).size !== keys.length + lists.size)
     throw new Error("Composed sheet fields and lists must have unique storage keys.");
+  // A shared advancement action can cover skills supplied by several optional modules.
+  for (const [id, section] of sections) {
+    const rule = section.advancement;
+    if (!rule) continue;
+    const ratings = rule.ratings.filter((key) => keys.includes(key) && keys.includes(key + rule.markSuffix));
+    if (ratings.length !== rule.ratings.length)
+      sections.set(id, { ...section, advancement: ratings.length ? { ...rule, ratings } : undefined });
+  }
+  for (const module of modules) {
+    const extra = module.characterSheet;
+    if (!extra?.spendOptions && !extra?.entryCategories) continue;
+    for (const [id, section] of sections) {
+      const fields = section.fields.map((field) => {
+        const costs =
+          extra.spendOptions && Object.hasOwn(extra.spendOptions, field.key) && extra.spendOptions[field.key];
+        if (costs) return { ...field, spendOptions: [...(field.spendOptions ?? []), ...costs] };
+        const categories =
+          extra.entryCategories && Object.hasOwn(extra.entryCategories, field.key) && extra.entryCategories[field.key];
+        if (categories && field.entryMarking)
+          return {
+            ...field,
+            entryMarking: { ...field.entryMarking, categories: [...field.entryMarking.categories, ...categories] }
+          };
+        return field;
+      });
+      sections.set(id, { ...section, fields });
+    }
+  }
   return { ...base, sections: [...sections.values()], lists: [...lists.values()] };
 }

@@ -143,6 +143,16 @@ export function resolveCharacterContext(
     for (const dependency of module.requires) include(dependency);
   };
   for (const id of [...(profile.characterRequires ?? profile.modules), ...context.modules]) include(id);
+  for (const module of composition.modules) {
+    if (!module.characterSheet?.protect) continue;
+    const populated = module.characterSheet.sections?.some((section) =>
+      section.fields.some(({ key }) => {
+        const value = sheet[key];
+        return Array.isArray(value) ? value.length > 0 : Boolean(value);
+      })
+    );
+    if (populated) include(module.id);
+  }
   const allOptions = composition.modules.flatMap((module) =>
     (module.characterOptions ?? []).map((option) => ({ ...option, moduleId: module.id }))
   );
@@ -237,8 +247,18 @@ export function resolveCharacterContext(
   const markerOverrides = modules
     .flatMap((module) => module.characterSheet?.meterMarkerOverrides ?? [])
     .filter((marker) => checkedFields.has(marker.whenChecked));
+  // A second editor can activate a previously absent section through a catalogue choice.
+  // Both editors must track its old values, even if the fields aren't rendered yet.
+  const protectedFields = world.modules.flatMap((module) =>
+    module.characterSheet?.protect
+      ? (module.characterSheet.sections?.flatMap((section) =>
+          section.fields.map(({ key, label }) => ({ key, label }))
+        ) ?? [])
+      : []
+  );
   definition = {
     ...definition,
+    ...(protectedFields.length && { protectedFields }),
     sections: definition.sections.map((section) => ({
       ...section,
       fields: section.fields

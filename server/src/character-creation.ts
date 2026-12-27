@@ -8,6 +8,7 @@ import {
   creationStepRolls,
   creationSteps,
   type CharacterCreationDefinition,
+  type CharacterEntry,
   type CharacterItem,
   type CharacterVice,
   type CreationDerivation,
@@ -41,7 +42,7 @@ import { characterItemsFor } from "./character-items.js";
 import { characterVicesFor } from "./character-vices.js";
 import { diceRandom, evaluateSave, rollDice, type DiceResult } from "./dice.js";
 import { compactEntry, compactTables, parseCompactRollTables, type CompactRollTable } from "./roll-tables.js";
-import { roomSystemConfiguration } from "./system-composition.js";
+import { roomSystemConfiguration, systemForRoom } from "./system-composition.js";
 import { parseRollTables } from "@devils-toys/shared";
 import { systemMarkdown, systemOrThrow } from "./systems.js";
 
@@ -1064,6 +1065,82 @@ export function applyCreationWrite(
   return sheet;
 }
 
+/** Replace only this step's grants, including after preparation or a note edit.
+ * A manual copy of the same catalogue entry is independent of the wizard. */
+export function replaceCreationEntries(
+  sheet: Record<string, unknown>,
+  step: CreationGrantStep,
+  previous: CreationStepRecord | undefined,
+  next: CreationStepRecord,
+  preserveMarksUpTo?: number
+) {
+  const field = step.entryInto!.field;
+  const rule = step.entryChoices!;
+  const entries = (record?: CreationStepRecord) =>
+    (record?.applied?.stow?.find((entry) => entry.key === field)?.items ?? []) as CharacterEntry[];
+  const kept: unknown[] = Array.isArray(sheet[field]) ? [...sheet[field]] : [];
+  const prior = new Map<string, CharacterEntry>();
+  const body = (text: string) => text.replace(/^[^\r\n]*/, "");
+  const markedHeader = rule.marking && rule.entryText + " · " + rule.marking.label;
+  const notesOf = (text: string) => {
+    const header = text.split(/\r?\n/, 1)[0];
+    return header === rule.entryText || header === markedHeader ? body(text) : text && "\n" + text;
+  };
+  for (const [i, old] of entries(previous).entries()) {
+    const title = previous?.selectedEntries?.[i] ?? old.title;
+    if (previous?.skipped) {
+      prior.set(title, old);
+      continue;
+    }
+    let index = old.creationGrant
+      ? kept.findIndex((item) => isRecord(item) && item.creationGrant === old.creationGrant)
+      : kept.findIndex((item) => JSON.stringify(item) === JSON.stringify(old));
+    // Older drafts have no grant ID. Only take an edited match when unambiguous.
+    if (index < 0 && !old.creationGrant) {
+      const matches = kept.flatMap((item, position) =>
+        isRecord(item) &&
+        !item.creationGrant &&
+        (old.catalogueId ? item.catalogueId === old.catalogueId : !item.catalogueId && item.title === old.title)
+          ? [position]
+          : []
+      );
+      if (matches.length === 1) index = matches[0];
+    }
+    if (index >= 0) prior.set(title, kept.splice(index, 1)[0] as CharacterEntry);
+  }
+  // A training change is not a new preparation choice. Respect a later edit on the sheet.
+  if (preserveMarksUpTo !== undefined && markedHeader && next.selectedEntries) {
+    next.markedEntries = next.selectedEntries
+      .filter((title) => {
+        const current = prior.get(title);
+        return current ? current.text?.split(/\r?\n/, 1)[0] === markedHeader : next.markedEntries?.includes(title);
+      })
+      .slice(0, preserveMarksUpTo);
+  }
+  const items = entries(next).map((entry, i) => {
+    const title = next.selectedEntries?.[i] ?? entry.title;
+    const current = prior.get(title);
+    prior.delete(title);
+    const creationGrant = JSON.stringify([step.id, title]);
+    const header = markedHeader && next.markedEntries?.includes(title) ? markedHeader : rule.entryText;
+    return {
+      ...entry,
+      title: current?.title ?? entry.title,
+      creationGrant,
+      text: header + notesOf(current?.text ?? entry.text)
+    };
+  });
+  for (const [title, removed] of prior) {
+    // Retain custom notes without keeping the obsolete rank, source or school dependency.
+    const original = rule.catalogue?.find((entry) => entry.title === title)?.text ?? rule.entryText;
+    const notes = notesOf(removed.text ?? "");
+    const custom = (notes.startsWith(body(original)) ? notes.slice(body(original).length) : notes).trim();
+    if (custom || removed.title !== title) kept.push({ title: "Notes — " + (removed.title || title), text: custom });
+  }
+  next.applied = { ...next.applied, stow: [{ key: field, items }] };
+  return { ...sheet, [field]: next.skipped ? kept : [...kept, ...items] };
+}
+
 /** Undoes a step's contribution without applying a new one, for a skip. */
 export function revertCreationWrite(
   target: Readonly<Record<string, unknown>>,
@@ -1354,7 +1431,7 @@ export function guidedCreationIssues(
 }
 
 export function resolveCreationDefinition(system: SystemId, roomId?: number): ResolvedCreationDefinition | null {
-  const creation = systemOrThrow(system).characterCreation;
+  const creation = (roomId === undefined ? systemOrThrow(system) : systemForRoom(roomId)).characterCreation;
   if (!creation) return null;
   const markdown = packetMarkdown(system, roomId);
   const resolve = (step: CreationStep): ResolvedCreationStep => {
@@ -1402,8 +1479,22 @@ export function resolveCreationDefinition(system: SystemId, roomId?: number): Re
       ];
     }
   }
+  // These fields may be absent from a blank character until a specialty is picked.
+  const modules = roomId === undefined ? [] : (roomSystemConfiguration(roomId)?.resolved.modules ?? []);
+  const specialties = new Set(
+    modules.flatMap((module) => Object.keys(module.characterSheet?.specialties?.ratings ?? {}))
+  );
+  const specialtyLabels = Object.fromEntries(
+    modules.flatMap(
+      (module) =>
+        module.characterSheet?.sections?.flatMap((section) =>
+          section.fields.filter((field) => specialties.has(field.key)).map(({ key, label }) => [key, label])
+        ) ?? []
+    )
+  );
   return {
     label: creation.label,
+    ...(specialties.size && { specialtyLabels }),
     ...(Object.keys(suggestionTables).length && { suggestionTables }),
     ...(creation.guidedFinish && { guidedFinish: true }),
     ...(creation.rulesQuery ? { rulesQuery: creation.rulesQuery } : {}),
