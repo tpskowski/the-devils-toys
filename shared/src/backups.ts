@@ -34,6 +34,8 @@ export interface BackupRoom {
   system: string;
 }
 export interface BackupSummary {
+  /** Present in the dashboard. True for verified points from the running installation. */
+  local?: boolean;
   id: string;
   created: string;
   profile: BackupProfile;

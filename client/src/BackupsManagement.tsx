@@ -88,7 +88,7 @@ export function BackupsManagement({ rooms }: { rooms: BackupRoom[] }) {
     }
   };
   if (!data) return <div className="management-loading">{error || "Checking recovery points…"}</div>;
-  const last = data.entries.find((e) => e.status === "complete" && !e.room && !e.missing);
+  const last = data.entries.find((e) => e.local && e.status === "complete" && !e.room && !e.missing);
   const next = data.upcoming.slice().sort((a, b) => a.at.localeCompare(b.at))[0];
   const sizes = data.sizes;
   const inactive = !!(busy || data.running);
@@ -453,6 +453,9 @@ function BackupRow({
       </button>
       {expanded && (
         <div className="backup-detail">
+          {entry.local === false && (
+            <p>This archive belongs to another installation or needs verification to identify its source.</p>
+          )}
           <small>
             <code>{entry.id}</code> · {entry.encrypted ? "Encrypted" : "Unencrypted"} ·{" "}
             {entry.protected

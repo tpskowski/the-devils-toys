@@ -256,8 +256,29 @@ try {
     assert.equal(files.length, name === "sunday" ? 3 : 4);
   }
 
+  // The rollback must retain verified replacements for lost, truncated and
+  // same-size damaged uploads alongside the pre-restore database.
+  const mapPath = path.join(
+    data,
+    "uploads",
+    sql(file, "SELECT stored_name FROM media WHERE id=" + secondMap.id)[0].stored_name
+  );
+  const heroImage = path.join(
+    data,
+    "uploads",
+    sql(file, "SELECT portrait_stored_name FROM characters")[0].portrait_stored_name
+  );
+  const scoutImage = path.join(
+    data,
+    "uploads",
+    sql(file, "SELECT portrait_stored_name FROM group_hirelings")[0].portrait_stored_name
+  );
+  const mapBytes = fs.readFileSync(mapPath);
+  fs.unlinkSync(mapPath);
+  fs.truncateSync(heroImage, 2);
+  fs.writeFileSync(scoutImage, Buffer.alloc(png.length));
   await runSmoke(
-    "Queued room recovery on restart",
+    "Queued room recovery on restart with three damaged originals",
     async ({ request, login, bytes }) => {
       const { headers } = await login("BackupAdmin", password);
       const { pending, history } = await request(api, { headers });
@@ -299,18 +320,43 @@ try {
   fs.renameSync(replacement, installed);
   assert.match(await cli(["rollback", beforeRoom, "--replace"], 1), /Installed systems changed/);
   fs.writeFileSync(installed, original);
+  // Verify the repair copy independently of the current live file.
+  const repair = path.join(data, "backup-rollback", beforeRoom, "repairs", "uploads", path.basename(mapPath));
+  assert.deepEqual(fs.readFileSync(repair), mapBytes);
+  fs.writeFileSync(repair, Buffer.alloc(mapBytes.length));
+  assert.match(await cli(["rollback", beforeRoom, "--replace"], 1), /repair failed verification/);
+  assert.deepEqual(fs.readFileSync(mapPath), mapBytes);
+  fs.writeFileSync(repair, mapBytes);
   const undoRoom = await cli(["rollback", beforeRoom, "--replace"]);
   assert.equal(sql(file, "SELECT name FROM characters")[0].name, "Changed");
+  assert.deepEqual(fs.readFileSync(mapPath), mapBytes);
+  assert.deepEqual(fs.readFileSync(heroImage), png);
+  assert.deepEqual(fs.readFileSync(scoutImage), png);
   await cli(["rollback", undoRoom.rollback, "--replace"]);
   assert.equal(sql(file, "SELECT name FROM characters")[0].name, "Recover me");
 
   const reversed = await cli(["restore", full.id, "--replace"]);
   assert.ok(reversed.rollback);
+  // Simulate a worker killed after registration, partway through copying a
+  // differential. There is no handled error to set the retry timer.
+  const indexFile = path.join(data, "backup-control", "index.json");
+  const interrupted = JSON.parse(fs.readFileSync(indexFile, "utf8"));
+  delete interrupted.retryMirror;
+  interrupted.entries.find((e) => e.id === saved.id).mirrored = false;
+  fs.writeFileSync(indexFile, JSON.stringify(interrupted));
+  const remoteDaily = location("offsite/" + path.basename(archive(saved.id)));
+  fs.renameSync(remoteDaily, remoteDaily + ".part");
+  fs.truncateSync(remoteDaily + ".part", 10);
   await runSmoke(
     "Full offline restore and sign-in",
     async ({ request, login, bytes }) => {
       await request(api, { headers: { cookie: oldCookie } }, 401);
       const { headers } = await login("BackupAdmin", password);
+      for (let i = 0; i < 100 && !fs.existsSync(remoteDaily); i++)
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(fs.readFileSync(remoteDaily), fs.readFileSync(archive(saved.id)));
+      assert.ok(!fs.existsSync(remoteDaily + ".part"));
+      assert.equal((await request(api, { headers })).entries.find((e) => e.id === saved.id).mirrored, true);
       assert.deepEqual((await bytes(oldMap.url, { headers })).bytes, png);
       assert.ok((await bytes(oldMap.thumbnailUrl, { headers })).bytes.length);
       assert.equal(sql(file, "SELECT * FROM messages WHERE room_id=" + other).length, 0);
@@ -360,6 +406,7 @@ try {
     "Import encrypted mirror copies on a fresh server",
     async ({ setup, upload, request }) => {
       const { cookie, headers } = await setup("RecoveryAdmin", password);
+      const local = await cli(["create", "full"], 0, rescue);
       const importFile = (content, status = 201) =>
         upload(
           api + "/import",
@@ -373,6 +420,7 @@ try {
       await importFile(Buffer.from("plaintext"), 409);
       await importFile(remote(saved.id), 409);
       assert.equal((await importFile(remote(full.id))).body.id, full.id);
+      assert.match(await cli(["delete", local.id], 1, rescue), /verified full backup for this installation/);
       assert.equal((await importFile(remote(saved.id))).body.id, saved.id);
       const post = (url, body, status = 200) =>
         request(url, { method: "POST", headers, body: JSON.stringify(body) }, status);
@@ -385,6 +433,8 @@ try {
       assert.equal(afterConflict.history[0].ok, false);
       assert.match(afterConflict.history[0].message, /same server identity/);
       assert.equal(afterConflict.entries.find((entry) => entry.id === saved.id).status, "complete");
+      assert.equal(afterConflict.entries.find((e) => e.id === saved.id).local, false);
+      assert.equal(afterConflict.entries.find((e) => e.id === local.id).local, true);
       await post(api + "/" + saved.id + "/restore", { digest: report.digest, password }, 202);
     },
     { env: rescue }
@@ -395,7 +445,9 @@ try {
       const { headers } = await login("BackupAdmin", password);
       const state = await request(api, { headers });
       assert.ok(!state.pending);
-      assert.equal(state.entries.length, 2);
+      assert.equal(state.entries.length, 3);
+      assert.equal(state.entries.find((e) => e.id === saved.id).local, true);
+      assert.equal(state.entries.filter((e) => e.local).length, 2);
       assert.equal(state.history[0].action, "restore");
       assert.ok(state.history[0].ok, state.history[0].message);
       assert.equal((await bytes(handout.url, { headers })).bytes.toString(), "# Friday");

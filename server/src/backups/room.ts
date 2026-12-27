@@ -36,8 +36,7 @@ const byRoom = [
   "room_easter_eggs",
   "core_roll_spends",
   "core_spotlight_actions",
-  "core_time_outs",
-  "core_roulette_outcomes"
+  "core_time_outs"
 ];
 const byEncounter = [
   "encounter_sides",
@@ -71,6 +70,7 @@ export const roomTables = [
   "encounter_attack_history",
   "characters",
   "core_advancement_grants",
+  "core_roulette_outcomes",
   "character_links",
   "rooms",
   "legacy_character_rooms",
@@ -95,8 +95,10 @@ function scopes(r: number, schema: "main" | "saved") {
     ...byEncounter.map((t) => [t, `encounter_id IN (${encounters})`] as [string, string]),
     ...byRoom.map((t) => [t, `room_id=${r}`] as [string, string]),
     ...byCharacter.map((t) => [t, `character_id IN (${owned})`] as [string, string]),
-    // A consumed grant and the advancement on its sheet must travel together.
+    // Consumed grants and pending Death Roulette checks must travel with
+    // the sheet. Pending checks affect that character in every room.
     ["core_advancement_grants", `room_id=${r} AND character_id IN (${owned})`],
+    ["core_roulette_outcomes", `room_id=${r} AND character_id IN (${owned})`],
     ["legacy_character_rooms", `room_id=${r}`],
     ["character_links", `real_character_id IN (${owned}) AND avatar_character_id IN (${owned})`],
     ["characters", `id IN (${owned})`],

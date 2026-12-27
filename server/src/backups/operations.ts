@@ -19,6 +19,7 @@ import {
 import type { Inventory } from "./manifest.js";
 import {
   catalog,
+  currentInstance,
   expiry,
   fileFor,
   history,
@@ -48,8 +49,11 @@ export function sourceFor(state: Catalog, id: string): Source {
 // A corrupt, missing or encrypted-with-an-old-key base should never stop
 // tonight's backup. Fall back to a standalone full rather than a broken chain.
 async function findBase(state: Catalog, scratch: string): Promise<Inventory | undefined> {
+  const local = currentInstance();
+  if (!local) return;
   const latest = state.entries.find(
-    (e) => e.profile === "full" && !e.room && e.status === "complete" && e.encrypted === !!keyFile
+    (e) =>
+      e.instance === local && e.profile === "full" && !e.room && e.status === "complete" && e.encrypted === !!keyFile
   );
   if (!latest) return;
   try {
@@ -71,6 +75,9 @@ async function findBase(state: Catalog, scratch: string): Promise<Inventory | un
 
 async function copyChecked(entry: RecordEntry, from: string, to: string) {
   const partial = to + ".part";
+  // A previous worker can have stopped mid-copy. Only the job lock holder
+  // writes this archive's staging path.
+  fs.rmSync(partial, { force: true });
   try {
     await fs.promises.copyFile(from, partial, fs.constants.COPYFILE_EXCL);
     if ((await fileHash(partial)) !== entry.checksum) throw Error("Archive copy failed verification.");
@@ -140,6 +147,7 @@ async function register(
       throw Error("That backup is already registered.");
     await copyChecked(existing, source.file, target);
     existing.status = details.status;
+    existing.instance = m.instance;
     existing.problem = details.problem;
     existing.verified = new Date().toISOString();
     history(state, "import", true, "Repaired local archive " + existing.id + ".");
@@ -147,6 +155,7 @@ async function register(
   }
   const entry: RecordEntry = {
     id: m.id,
+    instance: m.instance,
     created: m.created,
     profile: m.profile,
     base: m.base?.id,
@@ -234,6 +243,7 @@ export async function verifyEntry(
     throw Error("This restore point belongs to a different room.");
   try {
     const result = await rehearse(source, root, scratch, roomId);
+    if (result.details.status !== "invalid") entry.instance = result.manifest.instance;
     // A room conflict blocks a named point's only recovery path. A general
     // archive remains usable for the whole server and other rooms.
     if (result.roomFailed && !entry.room)
@@ -250,20 +260,33 @@ export async function verifyEntry(
 
 export type JobResult = { job: string; ok: true; entry?: BackupSummary } | { job: string; ok: false; problem: string };
 
+// The per-archive flag is durable before copying starts. A retry timestamp
+// only delays another attempt after a handled failure, and can be absent
+// after a crash between registration and replication.
+function mirrorDue(state: Catalog, now: number) {
+  return !!mirror && (state.retryMirror ?? 0) <= now && state.entries.some((e) => e.mirrored === false);
+}
+
 export async function runDue(state: Catalog, parent: string, now = Date.now()) {
   const policy = settings();
   const reports: JobResult[] = [];
-  if (pending()) return reports;
-  if (mirror && state.retryMirror && state.retryMirror <= now) {
-    try {
-      for (const entry of state.entries.filter((e) => e.mirrored === false)) await mirrorArchive(state, entry);
+  if (pending(state)) return reports;
+  if (mirrorDue(state, now)) {
+    for (const entry of state.entries) {
+      if (entry.mirrored !== false) continue;
+      try {
+        await mirrorArchive(state, entry);
+      } catch (error) {
+        state.retryMirror = now + 900000;
+        const problem = entry.id + " " + publicError(error);
+        history(state, "mirror", false, problem);
+        reports.push({ job: "mirror", ok: false, problem });
+      }
+    }
+    if (!state.entries.some((e) => e.mirrored === false)) {
       delete state.retryMirror;
       history(state, "mirror", true, "Mirror is up to date.");
       reports.push({ job: "mirror", ok: true });
-    } catch (error) {
-      state.retryMirror = now + 900000;
-      history(state, "mirror", false, publicError(error));
-      reports.push({ job: "mirror", ok: false, problem: publicError(error) });
     }
   }
   if (!policy.enabled) return reports;
@@ -273,7 +296,10 @@ export async function runDue(state: Catalog, parent: string, now = Date.now()) {
     const scratch = fs.mkdtempSync(path.join(parent, "schedule-"));
     try {
       if (j.profile === "test") {
-        const latest = state.entries.find((e) => !e.room && (e.profile === "full" || e.profile === "differential"));
+        const local = currentInstance();
+        const latest = state.entries.find(
+          (e) => local && e.instance === local && !e.room && (e.profile === "full" || e.profile === "differential")
+        );
         if (!latest) throw Error("No recovery point for the scheduled test.");
         const { details } = await verifyEntry(
           state,
@@ -315,10 +341,11 @@ export function previousBuild() {
 }
 export function due() {
   const policy = settings();
-  if (pending() || (!policy.enabled && !mirror)) return false;
+  if (!policy.enabled && !mirror) return false;
   const state = catalog(),
     now = Date.now();
-  if (mirror && state.retryMirror && state.retryMirror <= now) return true;
+  if (pending(state)) return false;
+  if (mirrorDue(state, now)) return true;
   if (!policy.enabled) return false;
   return policy.jobs.some((j) => nextRun(j, state, now) <= now);
 }

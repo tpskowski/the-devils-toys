@@ -3,6 +3,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { control, data, database, readJson, writeJson } from "./files.js";
 import { buildId, currentBuild, jobLock, serviceLock, startupWorker } from "./runtime.js";
+import { catalog, legacyPendingFile } from "./policy.js";
 
 const buildFile = path.join(control, "build.json");
 const interrupted = path.join(control, "switch.json");
@@ -42,7 +43,7 @@ export function beforeDatabaseOpen() {
     }
     // The safety copy must see the original database, even if this restart
     // also applies a queued restore. The worker needs the exclusive lease.
-    if (serverStarting && fs.existsSync(path.join(control, "pending.json"))) {
+    if (serverStarting && (catalog().pending || fs.existsSync(legacyPendingFile))) {
       lock.close();
       startupWorker("apply-pending");
       lock = serviceLock(data);

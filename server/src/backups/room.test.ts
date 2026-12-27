@@ -37,6 +37,8 @@ beforeAll(() => {
     INSERT INTO dcc_hp_rolls(character_id,current_level,sides,result) VALUES (1,1,8,7);
     INSERT INTO core_advancement_grants(room_id,character_id,milestone,label) VALUES
       (1,1,'turning-point','Exclusive'),(1,2,'turning-point','Shared');
+    INSERT INTO core_roulette_outcomes(check_id,room_id,character_id,bullets) VALUES
+      ('exclusive',1,1,1),('shared',1,2,1);
     INSERT INTO room_imports(id,room_id,campaign_id,name) VALUES (1,1,'first','First');
     INSERT INTO room_import_entries(import_id,kind,path,row_id,source_digest,state_digest) VALUES (1,'wiki','secret',1,'a','b');
     INSERT INTO invitations(room_id,token_hash,account_id,expires_at) VALUES (1,'old',2,'2099-01-01');
@@ -119,6 +121,31 @@ it("rewinds grants only with their sheets so a travelling character cannot spend
       { sheet_json: "{}", applied_by: null, result_json: null },
       { sheet_json: '{"score":2}', applied_by: 2, result_json: "{}" }
     ]);
+  });
+});
+it("keeps both resolved and later pending Death Roulette outcomes with shared sheets", () => {
+  withCurrent((current) => {
+    current.exec(`UPDATE characters SET sheet_json='{"lethalBullets":2}';
+      UPDATE core_roulette_outcomes SET resolution='rescued',resolved_by=1;`);
+    transferRoom(current, saved, 1, { warnings: [] });
+    expect(
+      current.prepare("SELECT check_id,resolution,resolved_by FROM core_roulette_outcomes ORDER BY character_id").all()
+    ).toEqual([
+      { check_id: "exclusive", resolution: null, resolved_by: null },
+      { check_id: "shared", resolution: "rescued", resolved_by: 1 }
+    ]);
+    expect(current.prepare("SELECT sheet_json FROM characters WHERE id=2").get()?.sheet_json).toBe(
+      '{"lethalBullets":2}'
+    );
+  });
+  withCurrent((current) => {
+    current.exec(`UPDATE core_roulette_outcomes SET resolution='rescued' WHERE character_id=2;
+      INSERT INTO core_roulette_outcomes(check_id,room_id,character_id,bullets) VALUES('later',1,2,2);`);
+    transferRoom(current, saved, 1, { warnings: [] });
+    expect(
+      current.prepare("SELECT check_id FROM core_roulette_outcomes WHERE character_id=2 AND resolution IS NULL").get()
+        ?.check_id
+    ).toBe("later");
   });
 });
 it("recovers a deleted room, retaining only its eligible original GM", () => {

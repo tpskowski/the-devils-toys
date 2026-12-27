@@ -11,7 +11,7 @@ import {
   job,
   lookup,
   pending,
-  pendingFile,
+  legacyPendingFile,
   prune,
   removeEntry,
   setSettings,
@@ -94,7 +94,8 @@ async function main() {
   }
   return job(command, async (state, scratch) => {
     if (command === "cancel") {
-      fs.rmSync(pendingFile, { force: true });
+      fs.rmSync(legacyPendingFile, { force: true });
+      delete state.pending;
       history(state, command, true, "Cancelled pending restore.");
       return { cancelled: true };
     }
@@ -142,7 +143,7 @@ async function main() {
       );
     }
     if (command === "rollback" && arg && values.replace) {
-      if (pending()) throw Error("Cancel the pending restore before rolling back.");
+      if (pending(state)) throw Error("Cancel the pending restore before rolling back.");
       const lease = serviceLock(data, true);
       try {
         const stage = path.join(scratch, "rollback");
@@ -158,7 +159,7 @@ async function main() {
       const entry = idPattern.test(arg) ? arg : undefined;
       if (command === "queue" && (!entry || !values.by || !values.digest))
         throw Error("Review the backup before requesting a restore.");
-      if (values.replace && pending()) throw Error("Cancel the pending restore before replacing the server.");
+      if (values.replace && pending(state)) throw Error("Cancel the pending restore before replacing the server.");
       const source = entry ? sourceFor(state, entry) : { file: resolve(arg) };
       const details = await restore(
         state,

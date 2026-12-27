@@ -10,7 +10,7 @@ import { data, database, newId, sha, withDatabase, writeJson } from "./files.js"
 import { allowedPath, validateManifest } from "./manifest.js";
 import { promote, recoverSwitch } from "./promote.js";
 import { rehearse } from "./rehearse.js";
-import { catalog, fileFor, lookup, pendingFile } from "./policy.js";
+import { catalog, fileFor, lookup, legacyPendingFile, save } from "./policy.js";
 import { create, sourceFor } from "./operations.js";
 import { applyPending, restore } from "./restore.js";
 
@@ -174,6 +174,16 @@ it("still saves the database after upload loss and requires a matching full for 
   expect(recovered.status, recovered.problem).toBe("complete");
   expect(fs.readFileSync(path.join(work, "recovered/uploads/same.png"), "utf8")).toBe("bytes");
 }, 30000);
+it("recovers the installation identity of an older catalogue entry only after verification", async () => {
+  const state = catalog();
+  const point = await create(state, child(), { profile: "full" });
+  const original = point.instance;
+  expect(original).toBeTruthy();
+  delete point.instance;
+  save(state);
+  expect((await restore(state, child(), sourceFor(state, point.id), { entry: point.id })).status).toBe("complete");
+  expect(lookup(catalog(), point.id).instance).toBe(original);
+}, 15000);
 it("rolls back a failed promotion, including the previous WAL, without touching the catalog", () => {
   const root = child(),
     stage = child();
@@ -210,10 +220,17 @@ it.each([
   ["2099-01-01T00:00:00Z", /no longer has access/]
 ] as const)("discards expired or revoked single-use requests (%s) before touching data", async (until, reason) => {
   const state = catalog();
-  writeJson(pendingFile, { id: newId(), digest: sha("unused"), until, by: 1, token: "former-administrator" });
+  state.pending = { id: newId(), digest: sha("unused"), until, by: 1, token: "former-administrator" };
+  save(state);
   expect(await applyPending(state, child())).toMatchObject({ applied: false });
   expect(state.history[0]).toMatchObject({ ok: false, action: "restore" });
   expect(state.history[0].message).toMatch(reason);
-  expect(fs.existsSync(pendingFile)).toBe(false);
+  expect(catalog().pending).toBeUndefined();
   expect(db.prepare("SELECT name FROM rooms WHERE id=1").get()?.name).toBe("Game");
+});
+it("requires a fresh confirmation for a legacy queue file left by an older build", async () => {
+  writeJson(legacyPendingFile, { id: newId(), until: "2099-01-01T00:00:00Z" });
+  expect(await applyPending(catalog(), child())).toMatchObject({ applied: false });
+  expect(fs.existsSync(legacyPendingFile)).toBe(false);
+  expect(catalog().history[0].message).toMatch(/legacy/);
 });

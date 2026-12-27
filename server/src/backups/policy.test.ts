@@ -1,12 +1,15 @@
 import fs from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   defaults,
+  catalog,
   fileFor,
   markRun,
   nextRun,
   policySchema,
   prune,
+  queueRestore,
+  job as runJob,
   removeEntry,
   retained,
   scheduleSlot,
@@ -23,6 +26,7 @@ const empty = (): Catalog => ({ entries: [], history: [], jobs: {} });
 const [weekly, daily] = defaults.jobs;
 const point = (id: string, age: number, values: Partial<RecordEntry> = {}): RecordEntry => ({
   id,
+  instance: "installation-a",
   created: new Date(now - age * day).toISOString(),
   profile: "full",
   reason: "scheduled",
@@ -39,6 +43,53 @@ const point = (id: string, age: number, values: Partial<RecordEntry> = {}): Reco
 const policy = { ...defaults, monthly: 0 };
 
 describe("policy", () => {
+  it("cannot save a failed queue through the job error handler", async () => {
+    const request = { id: newId(), digest: sha("test"), until: "2099-01-01T00:00:00Z", token: "token", by: 1 };
+    const rename = fs.renameSync;
+    let injected = false;
+    const fault = vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (!injected && String(to).endsWith("index.json")) {
+        injected = true;
+        throw Object.assign(Error("Full"), { code: "ENOSPC" });
+      }
+      return rename(from, to);
+    });
+    try {
+      await expect(runJob("queue", async (state) => queueRestore(state, request))).rejects.toMatchObject({
+        code: "ENOSPC"
+      });
+    } finally {
+      fault.mockRestore();
+    }
+    const after = catalog();
+    expect(after.pending).toBeUndefined();
+    expect(after.history[0]).toMatchObject({ action: "queue", ok: false });
+    expect(after.history.some((h) => h.ok && h.action === "queue")).toBe(false);
+    await runJob("queue", async (state) => queueRestore(state, request));
+    expect(catalog().pending).toEqual(request);
+    expect(catalog().history[0]).toMatchObject({ action: "queue", ok: true });
+  });
+  it("protects the last good full for each installation and keeps unidentified archives", async () => {
+    directory(repository);
+    const full = (age: number, instance?: string) => point(newId(), age, { instance, size: 3, checksum: sha("old") });
+    const local = full(90, "a"),
+      foreign = full(4, "b"),
+      unknown = full(2);
+    const bad = full(20, "a");
+    const state = { ...empty(), entries: [unknown, foreign, bad, local] };
+    for (const entry of state.entries) fs.writeFileSync(fileFor(entry), entry === bad ? "bad" : "old");
+    expect(await prune(state, policy, now)).toBe(0);
+    expect(bad.status).toBe("invalid");
+    for (const entry of [local, foreign, unknown]) {
+      await expect(removeEntry(state, entry.id)).rejects.toThrow(/verified full/);
+      expect(fs.existsSync(fileFor(entry))).toBe(true);
+    }
+    const second = full(1, "a");
+    fs.writeFileSync(fileFor(second), "old");
+    state.entries.unshift(second);
+    expect(await prune(state, policy, now)).toBe(1);
+    expect(state.entries).toEqual([second, unknown, foreign, bad]);
+  });
   it("requires a job before enabling an empty schedule", () => {
     expect(policySchema.safeParse({ ...defaults, enabled: true, jobs: [] }).success).toBe(false);
     expect(policySchema.safeParse({ ...defaults, enabled: false, jobs: [] }).success).toBe(true);

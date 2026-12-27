@@ -3,8 +3,8 @@ import path from "node:path";
 import { expect, it } from "vitest";
 import { db } from "../db.js";
 import { installToybox } from "../test-fixture.js";
-import { data } from "./files.js";
-import { catalog, defaults, job, pendingFile, setSettings } from "./policy.js";
+import { data, newId } from "./files.js";
+import { catalog, defaults, job, save, setSettings } from "./policy.js";
 import { runDue } from "./operations.js";
 
 it("catches up in dependency order, rehearses and retries only the failed slot", async () => {
@@ -31,9 +31,10 @@ it("catches up in dependency order, rehearses and retries only the failed slot",
 
   // A queued operation suspends scheduling. A missing upload fails closed,
   // then the delayed retry creates one differential against the same base.
-  fs.writeFileSync(pendingFile, JSON.stringify({ until: "2099-01-01T00:00:00Z" }));
+  const state = catalog();
+  save({ ...state, pending: { id: full.id, digest: "test", token: "test", by: 1, until: "2099-01-01T00:00:00Z" } });
   expect(await run(monday)).toEqual([]);
-  fs.unlinkSync(pendingFile);
+  save(state);
   db.exec(`
     INSERT INTO accounts(id,username,password_hash,is_admin,account_role) VALUES(1,'admin','hash',1,'admin');
     INSERT INTO rooms(id,name,slug,system,theme,created_by) VALUES(1,'Session','session','toybox','used',1);
@@ -44,6 +45,15 @@ it("catches up in dependency order, rehearses and retries only the failed slot",
   expect(catalog().history[0]).toMatchObject({ ok: false, action: "daily" });
   expect(catalog().entries).toHaveLength(2);
   fs.writeFileSync(path.join(data, "uploads", "memo.md"), "text");
+  const mixed = catalog();
+  const foreign = {
+    ...mixed.entries.find((e) => e.id === full.id)!,
+    id: newId(),
+    instance: "foreign",
+    created: "2099-01-01T00:00:00.000Z"
+  };
+  mixed.entries.unshift(foreign);
+  save(mixed);
   expect(await run(monday + 299999)).toEqual([]);
   expect(await run(monday + 300000)).toMatchObject([
     { job: "daily", ok: true, entry: { profile: "differential", base: full.id, status: "complete" } }
@@ -58,4 +68,5 @@ it("catches up in dependency order, rehearses and retries only the failed slot",
     { job: "daily", ok: false },
     { job: "test", ok: true }
   ]);
+  expect(catalog().entries.find((e) => e.id === foreign.id)?.status).toBe("complete");
 }, 30000);

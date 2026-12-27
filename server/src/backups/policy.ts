@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
   control,
   data,
+  database,
   directory,
   fileHash,
   fileSize,
@@ -24,8 +25,10 @@ import {
   readJson,
   repository,
   staging,
+  withDatabase,
   writeJson
 } from "./files.js";
+import { instance } from "./identity.js";
 import { profile } from "./manifest.js";
 import { buildId, jobLock } from "./runtime.js";
 
@@ -69,6 +72,8 @@ export const defaults: BackupSettings = {
 };
 
 export interface RecordEntry extends BackupSummary {
+  // Older catalogues lack this field. Only a verified manifest can supply it.
+  instance?: string | null;
   digest: string;
   checksum: string;
 }
@@ -82,8 +87,9 @@ export interface Catalog {
   history: BackupReport[];
   jobs: Record<string, JobState>;
   retryMirror?: number;
+  pending?: Pending;
 }
-export const pendingFile = path.join(control, "pending.json");
+export const legacyPendingFile = path.join(control, "pending.json");
 const entriesFile = path.join(control, "index.json");
 const policyFile = path.join(control, "settings.json");
 const active = path.join(control, "running.json");
@@ -92,8 +98,8 @@ export interface Pending extends RestoreRequest {
   by: number;
   token: string;
 }
-export function pending() {
-  const request = readJson<Pending | undefined>(pendingFile, undefined);
+export function pending(state: Catalog) {
+  const request = state.pending;
   return request && Date.parse(request.until) > Date.now() ? request : undefined;
 }
 export const settings = () => policySchema.parse(readJson(policyFile, defaults));
@@ -103,6 +109,19 @@ export function history(state: Catalog, action: string, ok: boolean, message: st
   state.history.unshift({ at: new Date().toISOString(), action, ok, message });
   state.history = state.history.slice(0, 100);
   save(state);
+}
+
+export function queueRestore(state: Catalog, request: Pending) {
+  // The request and the success event have a single commit point. Keep the
+  // original object clean so job() cannot save a failed request on retry.
+  const next = { ...state, history: state.history.slice(), pending: request };
+  history(next, "queue", true, "Queued " + request.id + " for the next restart by administrator " + request.by + ".");
+  Object.assign(state, next);
+}
+
+export function currentInstance() {
+  const file = path.join(data, database);
+  return fs.existsSync(file) ? withDatabase(file, instance) : null;
 }
 
 export function fileFor(entry: BackupSummary, dir = repository) {
@@ -168,6 +187,22 @@ export function setSettings(state: Catalog, value: unknown, now = Date.now()) {
 export function retained(entries: RecordEntry[], policy: BackupSettings, now: number, queued?: string) {
   const keep = new Set<string>();
   if (queued) keep.add(queued);
+  const installations = new Map<string, RecordEntry[]>();
+  for (const entry of entries) {
+    if (!entry.instance) {
+      keep.add(entry.id);
+      continue;
+    }
+    const group = installations.get(entry.instance) ?? [];
+    group.push(entry);
+    installations.set(entry.instance, group);
+  }
+  for (const group of installations.values()) retainInstallation(group, policy, now, keep);
+  for (const e of entries) if (keep.has(e.id) && e.base) keep.add(e.base);
+  return keep;
+}
+
+function retainInstallation(entries: RecordEntry[], policy: BackupSettings, now: number, keep: Set<string>) {
   const newest = entries.slice().sort((a, b) => b.created.localeCompare(a.created));
   // Only successful, present, independently restorable full archives count
   // toward the safety floor and the monthly selection.
@@ -193,8 +228,6 @@ export function retained(entries: RecordEntry[], policy: BackupSettings, now: nu
     )
       keep.add(e.id);
   }
-  for (const e of entries) if (keep.has(e.id) && e.base) keep.add(e.base);
-  return keep;
 }
 
 const serverFull = (entry: RecordEntry) => entry.profile === "full" && !entry.room;
@@ -215,16 +248,18 @@ async function intact(state: Catalog, entry: RecordEntry) {
 }
 
 export async function prune(state: Catalog, policy: BackupSettings, now = Date.now()) {
-  const queued = pending()?.id;
+  const queued = pending(state)?.id;
   const entries = state.entries.map((e) => ({ ...e, missing: !fs.existsSync(fileFor(e)) }));
   let keep = retained(entries, policy, now, queued);
-  if (entries.some((e) => serverFull(e) && !keep.has(e.id))) {
+  const needReplacement = new Set(entries.filter((e) => serverFull(e) && !keep.has(e.id)).map((e) => e.instance));
+  if (needReplacement.size) {
     const candidates = entries
       .filter((e) => serverFull(e) && e.status === "complete" && !e.missing)
       .sort((a, b) => b.created.localeCompare(a.created));
     for (const candidate of candidates) {
-      if (await intact(state, lookup(state, candidate.id))) break;
-      candidate.status = "invalid";
+      if (!needReplacement.has(candidate.instance)) continue;
+      if (await intact(state, lookup(state, candidate.id))) needReplacement.delete(candidate.instance);
+      else candidate.status = "invalid";
     }
     // Recompute the floor and its dependants after excluding damaged archives.
     keep = retained(entries, policy, now, queued);
@@ -242,12 +277,19 @@ export async function prune(state: Catalog, policy: BackupSettings, now = Date.n
 
 export async function removeEntry(state: Catalog, id: string) {
   const entry = lookup(state, id);
-  if (pending()?.id === id || state.entries.some((e) => e.base === id))
+  if (pending(state)?.id === id || state.entries.some((e) => e.base === id))
     throw Error("This recovery point is required by another backup or pending restore.");
   if (serverFull(entry) && fs.existsSync(fileFor(entry))) {
     let replacement = false;
     for (const other of state.entries) {
-      if (other.id === id || !serverFull(other) || other.status !== "complete" || !fs.existsSync(fileFor(other)))
+      if (
+        !entry.instance ||
+        other.instance !== entry.instance ||
+        other.id === id ||
+        !serverFull(other) ||
+        other.status !== "complete" ||
+        !fs.existsSync(fileFor(other))
+      )
         continue;
       if (await intact(state, other)) {
         replacement = true;
@@ -257,7 +299,9 @@ export async function removeEntry(state: Catalog, id: string) {
     // A transient rehearsal failure (wrong key, low space) must not unlock
     // the last intact archive. Still allow an operator to remove corrupt bytes.
     if (!replacement && (entry.status === "complete" || (await fileHash(fileFor(entry))) === entry.checksum))
-      throw Error("Keep at least one verified full backup.");
+      throw Error(
+        "Keep at least one verified full backup for this installation. Verify older archives to identify them."
+      );
   }
   fs.rmSync(fileFor(entry), { force: true });
   state.entries = state.entries.filter((e) => e.id !== id);
@@ -267,7 +311,7 @@ export async function removeEntry(state: Catalog, id: string) {
 export function dashboard(): BackupDashboard {
   const state = catalog(),
     policy = settings(),
-    request = pending(),
+    request = pending(state),
     now = Date.now();
   let running: string | undefined;
   try {
@@ -275,7 +319,18 @@ export function dashboard(): BackupDashboard {
   } catch {
     running = readJson(active, { action: "Working" }).action;
   }
-  const entries = state.entries.map(({ digest, checksum, ...e }) => ({ ...e, missing: !fs.existsSync(fileFor(e)) }));
+  // Operators still need to list and recover archives after database loss.
+  let local: string | null = null;
+  try {
+    local = currentInstance();
+  } catch {
+    // No archive can be identified as local until SQLite can be read again.
+  }
+  const entries = state.entries.map(({ digest, checksum, instance, ...e }) => ({
+    ...e,
+    local: !!local && local === instance,
+    missing: !fs.existsSync(fileFor(e))
+  }));
   const bases = new Set(
     entries.filter((e) => e.status === "complete" && !e.missing && e.profile === "full").map((e) => e.id)
   );
@@ -316,13 +371,23 @@ export async function job<T>(action: string, work: (state: Catalog, scratch: str
     for (const name of fs.readdirSync(staging))
       if (/^job-[a-zA-Z0-9]{6}$/.test(name)) fs.rmSync(path.join(staging, name), { recursive: true, force: true });
     const scratch = fs.mkdtempSync(path.join(staging, "job-"));
+    let committed = false;
     try {
-      return await work(state, scratch);
+      const result = await work(state, scratch);
+      committed = true;
+      return result;
     } catch (error) {
       history(state, action, false, publicError(error));
       throw error;
     } finally {
-      fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      try {
+        fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      } catch (error) {
+        // A completed queue must never be reported as rejected because a
+        // temporary file is busy. The next lock holder retries cleanup.
+        if (!committed || action !== "queue") throw error;
+        console.warn("Queued restore saved. Scratch cleanup deferred.", publicError(error));
+      }
     }
   } finally {
     lock.close();

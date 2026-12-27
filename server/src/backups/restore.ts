@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { RestoreRequest } from "@devils-toys/shared";
-import { control, data, database, directory, inside, publicError, withDatabase, writeJson } from "./files.js";
+import { control, data, database, directory, inside, publicError, withDatabase } from "./files.js";
 import { verifyEntry, sourceFor } from "./operations.js";
-import { history, lookup, pending, pendingFile, type Catalog } from "./policy.js";
-import { clearSessions, promote } from "./promote.js";
+import { history, lookup, pending, legacyPendingFile, queueRestore, save, type Catalog } from "./policy.js";
+import { clearSessions, promote, rollbackRepairs } from "./promote.js";
 import { rehearse, requireComplete, type Source } from "./rehearse.js";
 import { separateRoomFiles } from "./room.js";
 import { serviceLock } from "./runtime.js";
@@ -45,7 +45,7 @@ export async function restore(state: Catalog, scratch: string, source: Source, o
     const roomId = manifest.roomId ?? options.roomId;
     if (options.queueBy !== undefined) {
       requireComplete(details);
-      if (!options.entry || !options.digest || pending())
+      if (!options.entry || !options.digest || pending(state))
         throw Error("Review the backup or cancel the pending restore first.");
       const request: RestoreRequest = { id: options.entry, digest: details.digest, roomId };
       const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -58,21 +58,28 @@ export async function restore(state: Catalog, scratch: string, source: Source, o
             )
             .get(options.queueBy!)?.token
       );
-      if (!token) throw Error("Administrator access required.");
-      writeJson(pendingFile, { ...request, by: options.queueBy, token, until });
-      history(
-        state,
-        "queue",
-        true,
-        "Queued " + details.id + " for the next restart by administrator " + options.queueBy + "."
-      );
+      if (typeof token !== "string" || !token) throw Error("Administrator access required.");
+      queueRestore(state, { ...request, by: options.queueBy, token, until });
     }
     let rollback: string | undefined;
     if (replacing || options.to) {
       requireComplete(details);
       if (roomId) separateRoomFiles(active);
       if (!roomId || options.to) clearSessions(active);
-      rollback = promote(destination, active, !!roomId && !options.to);
+      let repairs: Record<string, string> = {};
+      let warning = "";
+      if (replacing) {
+        try {
+          repairs = await rollbackRepairs(destination, active, manifest);
+        } catch (error) {
+          // A full disaster recovery must still be possible when the live
+          // database cannot be opened or its uploads have been lost.
+          if (roomId) throw error;
+          warning = " Automatic rollback may be unavailable. " + publicError(error);
+          details.warnings.push(warning.trim());
+        }
+      }
+      rollback = promote(destination, active, !!roomId && !options.to, repairs);
       history(
         state,
         "restore",
@@ -80,7 +87,8 @@ export async function restore(state: Catalog, scratch: string, source: Source, o
         (roomId ? "Room " + roomId : "Server") +
           " restored from " +
           details.id +
-          (rollback ? ". Rollback " + rollback : "")
+          (rollback ? ". Rollback " + rollback : "") +
+          warning
       );
     }
     return { ...details, rollback, applied: !!(replacing || options.to) };
@@ -91,15 +99,24 @@ export async function restore(state: Catalog, scratch: string, source: Source, o
 }
 
 export async function applyPending(state: Catalog, scratch: string) {
-  const request = pending();
+  // Old builds could leave an executable file behind on a failed queue.
+  // Never interpret that file as evidence of a successful request.
+  const legacy = fs.existsSync(legacyPendingFile);
+  if (legacy) fs.rmSync(legacyPendingFile);
+  const request = pending(state);
+  delete state.pending;
   if (!request) {
-    fs.rmSync(pendingFile, { force: true });
-    history(state, "restore", false, "Request expired. Review it again.");
+    history(
+      state,
+      "restore",
+      false,
+      legacy ? "Discarded a legacy restore request. Review and queue it again." : "Request expired. Review it again."
+    );
     return { applied: false };
   }
   // Never replay a queued destructive operation on the following boot.
   // The journal handles recovery independently of this single-use request.
-  fs.rmSync(pendingFile);
+  save(state);
   try {
     if (Date.parse(request.until) <= Date.now()) throw Error("Restore request expired. Review it again.");
     const authorized = withDatabase(path.join(data, database), (db) =>
