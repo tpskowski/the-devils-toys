@@ -19,7 +19,7 @@ function example(shape) {
       const s = check("regex")?.pattern;
       if (s) {
         const re = new RegExp(s.replace("(?i)", ""), "i");
-        for (const v of ["2d6", "2", "test", "a".repeat(32), "b".repeat(64)]) if (re.test(v)) return v;
+        for (const v of ["2d6", "2", "test", "a".repeat(32), "a".repeat(43), "b".repeat(64)]) if (re.test(v)) return v;
         throw Error("No sample for " + s);
       }
       if (check("uuid")) return uuid;

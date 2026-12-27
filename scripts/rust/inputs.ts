@@ -2,6 +2,7 @@
 // Keep this list explicit. A new Zod construct fails the build until its
 // behavior, error and parity cases are covered by the native reader.
 import { z } from "zod";
+import { accountInputs } from "../../server/src/account-schema.js";
 import * as character from "../../server/src/input/characters.js";
 import { roomItemInput } from "../../server/src/input/inventory.js";
 import * as group from "../../server/src/input/group.js";
@@ -18,6 +19,7 @@ import { sheetActions } from "../../server/src/sheet-input.js";
 import * as encounter from "../../server/src/encounter-schema.js";
 
 export const contracts = (deckSize: number) => ({
+  ...Object.fromEntries(Object.entries(accountInputs).map(([name, schema]) => ["account." + name, schema])),
   roll: rollSchema,
   character: character.newCharacterInput,
   linked: character.linkedCharacterInput,
@@ -147,7 +149,8 @@ export function compileShapes(
         return {
           type,
           checks: d.checks.map((c: Record<string, any>) => {
-            check(catalog || !c.message);
+            const message = catalog ? undefined : c.message;
+            check(!message || (type === "String" && ["min", "regex"].includes(c.kind) && typeof message === "string"));
             switch (c.kind) {
               case "min":
               case "max":
@@ -157,11 +160,12 @@ export function compileShapes(
               case "finite":
               case "url":
               case "uuid":
-                return { kind: c.kind, value: c.value, inclusive: c.inclusive };
+                return { kind: c.kind, value: c.value, inclusive: c.inclusive, message };
               case "regex":
                 check(["", "i"].includes(c.regex.flags));
                 return {
                   kind: "regex",
+                  message,
                   pattern:
                     (c.regex.ignoreCase ? "(?i)" : "") +
                     c.regex.source.replaceAll("\\d", "[0-9]").replaceAll("\\/", "/")

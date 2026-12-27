@@ -102,6 +102,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { accountInputs } from "./account-schema.js";
 import type { AuthedRequest } from "./auth.js";
 import { authMiddleware, requireAuth, roomRole } from "./auth.js";
 import { cliAuthentication, cliKeysRouter } from "./cli-keys.js";
@@ -353,16 +354,7 @@ app.post(
   requireAuth,
   asyncRoute(async (req, res) => {
     if (!req.account!.isAdmin) return res.status(403).json({ error: "Admin access required." });
-    const body = parse(
-      z.object({
-        username: z.string().trim().min(2).max(32),
-        password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128),
-        role: z.enum(["admin", "gm", "player"]).default("player"),
-        roomId: z.number().int().positive().optional()
-      }),
-      req.body,
-      res
-    );
+    const body = parse(accountInputs.create, req.body, res);
     if (!body) return;
     const accountRole = body.role ?? "player";
     const hash = await bcrypt.hash(body.password, 12);
@@ -419,11 +411,7 @@ app.patch(
         : "You can only reset passwords for your room’s players.";
       return res.status(403).json({ error });
     }
-    const body = parse(
-      z.object({ password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128) }),
-      req.body,
-      res
-    );
+    const body = parse(accountInputs.password, req.body, res);
     if (!body) return;
     const passwordHash = await bcrypt.hash(body.password, 12);
     if (maintenanceBlocked(req, res)) return;

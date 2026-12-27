@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import express from "express";
 import bcrypt from "bcryptjs";
-import { z } from "zod";
+import type { z } from "zod";
+import { accountInputs } from "./account-schema.js";
 import type { AuthedRequest } from "./auth.js";
 import { createSession, requireAuth, roomRole } from "./auth.js";
 import { all, db, one } from "./db.js";
@@ -53,18 +54,7 @@ invitationRouter.post(
       if (roomRole(req.account!.id, roomId) !== "gm") {
         return res.status(403).json({ error: "Only the room GM can create invitations." });
       }
-      const body = requestBody(
-        z.object({
-          username: z
-            .string()
-            .trim()
-            .min(2)
-            .max(32)
-            .regex(/^[a-zA-Z0-9._-]+$/, "Use letters, numbers, dots, dashes, or underscores.")
-        }),
-        req.body,
-        res
-      );
+      const body = requestBody(accountInputs.invite, req.body, res);
       if (!body) return;
       if (one("SELECT id FROM accounts WHERE username = ?", body.username)) {
         return res.status(409).json({ error: "That username is already in use." });
@@ -153,11 +143,7 @@ invitationRouter.post(
   "/invitations/:token/redeem",
   async (req: AuthedRequest, res: express.Response, next: express.NextFunction) => {
     try {
-      const body = requestBody(
-        z.object({ password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128) }),
-        req.body,
-        res
-      );
+      const body = requestBody(accountInputs.password, req.body, res);
       if (!body) return;
       const tokenHash = invitationTokenHash(String(req.params.token));
       const invitation = one<{ id: number; room_id: number; account_id: number; username: string }>(

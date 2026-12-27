@@ -1,6 +1,6 @@
 import { roomThemeSchema } from "./themes.js";
 import { themeRouter } from "./theme-routes.js";
-import { accountRoleSchema, usernameSchema } from "./account-schema.js";
+import { accountInputs } from "./account-schema.js";
 import { createPasswordReset } from "./password-resets.js";
 import { seatableAccounts } from "./invitation-utils.js";
 import express from "express";
@@ -408,13 +408,7 @@ managementRouter.post(
   asyncRoute(async (req, res) => {
     const context = managerContext(req, res);
     if (!context) return;
-    const parsed = z
-      .object({
-        username: usernameSchema,
-        password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128),
-        role: accountRoleSchema.default("player")
-      })
-      .safeParse(req.body);
+    const parsed = accountInputs.manage.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid account." });
     if (!canCreateAccountRole(req.account!.role, parsed.data.role))
       return res.status(403).json({ error: "GMs can only create player-level accounts." });
@@ -464,9 +458,7 @@ managementRouter.patch(
     if (!context) return;
     const playerId = Number(req.params.playerId);
     if (!context.playerIds.has(playerId)) return res.status(404).json({ error: "Player not found." });
-    const parsed = z
-      .object({ password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128) })
-      .safeParse(req.body);
+    const parsed = accountInputs.password.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Passwords must contain 14–128 characters." });
     const passwordHash = await bcrypt.hash(parsed.data.password, 12);
     if (maintenanceBlocked(req, res)) return;

@@ -7,7 +7,7 @@ use crate::{
     auth::{self, Account},
     random::random_bytes,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rusqlite::{
     Connection, OptionalExtension, Transaction, TransactionBehavior::Immediate, params,
@@ -70,17 +70,7 @@ pub async fn request(app: &App, slots: &Arc<Semaphore>, data: Value) -> Result<O
     }
     anyhow::bail!("Repeated request to hash a password")
 }
-fn reset_token(body: &Value) -> Option<&str> {
-    body["token"].as_str().filter(|s| {
-        s.len() == 43
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-    })
-}
-fn reset_account(r: &Request) -> Result<Option<(i64, String, bool)>> {
-    let Some(key) = reset_token(r.body()) else {
-        return Ok(None);
-    };
+fn reset_account(r: &Request, key: &str) -> Result<Option<(i64, String, bool)>> {
     Ok(r.db
         .query_row(
             "SELECT r.account_id,a.username,a.is_admin FROM password_resets r
@@ -97,10 +87,17 @@ pub fn handle(r: &Request, hash: Option<&str>, events: &mut Vec<Value>) -> Resul
     // the target of the live reset token can qualify for admin recovery.
     if reset && hash.is_none() {
         let state = crate::maintenance::read(r.db)?;
-        if state.enabled && !reset_account(r)?.is_some_and(|row| row.2) {
-            return Ok(Next::Done(Box::new(api::finish(Err(api::paused(
-                &state.message,
-            )))?)));
+        if state.enabled {
+            let check = input("account.open", r.body());
+            let account = match check.as_ref().ok().and_then(|v| v["token"].as_str()) {
+                Some(token) => reset_account(r, token)?,
+                None => None,
+            };
+            if !account.is_some_and(|row| row.2) {
+                return Ok(Next::Done(Box::new(api::finish(Err(api::paused(
+                    &state.message,
+                )))?)));
+            }
         }
     }
     if reset && hash.is_none() && !r.session().is_empty() {
@@ -150,30 +147,14 @@ fn expiry(days: i64) -> Result<String> {
         ))?,
     )
 }
-fn username(body: &Value, strict: bool) -> Result<&str> {
-    let name = body["username"]
-        .as_str()
-        .ok_or_else(|| bad("Required"))?
-        .trim();
-    match name.encode_utf16().count() {
-        0..=1 => Err(bad("String must contain at least 2 character(s)")),
-        33.. => Err(bad("String must contain at most 32 character(s)")),
-        _ if strict
-            && !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) =>
-        {
-            Err(bad("Use letters, numbers, dots, dashes, or underscores."))
-        }
-        _ => Ok(name),
-    }
+fn input(schema: &str, body: &Value) -> Result<Value> {
+    crate::contract::parse(schema, body, None).map_err(bad)
 }
-fn password(body: &Value) -> Result<&str> {
-    let pass = body["password"].as_str().ok_or_else(|| bad("Required"))?;
-    match pass.encode_utf16().count() {
-        0..=13 => Err(bad("Passwords must contain at least 14 characters.")),
-        129.. => Err(bad("String must contain at most 128 character(s)")),
-        _ => Ok(pass),
+fn password(body: &Value) -> Result<String> {
+    let mut parsed = input("account.password", body)?;
+    match parsed["password"].take() {
+        Value::String(secret) => Ok(secret),
+        _ => anyhow::bail!("Missing validated password"),
     }
 }
 fn unique(db: &Connection, name: &str) -> Result<()> {
@@ -252,19 +233,23 @@ fn dispatch(
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 return Ok(Output::ok(json!({"accounts":rows})));
             }
-            let name = username(body, management)?;
-            let pass = password(body)?;
-            let role = match body.get("role") {
-                None => "player",
-                Some(value) => value
-                    .as_str()
-                    .filter(|role| matches!(*role, "player" | "admin" | "gm"))
-                    .ok_or_else(|| bad("Invalid account role."))?,
+            let schema = if management {
+                "account.manage"
+            } else {
+                "account.create"
             };
+            let account = input(schema, body)?;
+            let name = account["username"]
+                .as_str()
+                .context("Missing validated username")?;
+            let pass = account["password"]
+                .as_str()
+                .context("Missing validated password")?;
+            let role = account["role"].as_str().context("Missing validated role")?;
             if management && user.role != devils_contracts::AccountRole::Admin && role != "player" {
                 return Err(reject(403, "GMs can only create player-level accounts."));
             }
-            let room = if !management && let Some(value) = body.get("roomId") {
+            let room = if let Some(value) = account.get("roomId") {
                 let room = value
                     .as_i64()
                     .filter(|id| *id > 0)
@@ -311,7 +296,7 @@ fn dispatch(
                     ));
                 }
             }
-            change_password(db, target, hashed(password(body)?)?, events)
+            change_password(db, target, hashed(&password(body)?)?, events)
         }
         "/api/management/players/:playerId/password-reset"
         | "/api/management/players/:playerId/password" => {
@@ -324,7 +309,7 @@ fn dispatch(
             if r.method() == "PATCH" {
                 let pass =
                     password(body).map_err(|_| bad("Passwords must contain 14–128 characters."))?;
-                return change_password(db, target, hashed(pass)?, events);
+                return change_password(db, target, hashed(&pass)?, events);
             }
             let key = token()?;
             let expires = expiry(1)?;
@@ -336,22 +321,35 @@ fn dispatch(
                 .header("cache-control", "no-store"))
         }
         "/api/password-reset" | "/api/password-reset/open" => {
-            if reset_token(body).is_none() {
-                return Err(bad("Invalid"));
-            }
-            let (id, name, admin) = reset_account(r)?.ok_or_else(|| bad(UNAVAILABLE))?;
+            let open = r.resource().ends_with("/open");
+            let request = input(
+                if open {
+                    "account.open"
+                } else {
+                    "account.reset"
+                },
+                body,
+            )?;
+            let key = request["token"]
+                .as_str()
+                .context("Missing validated token")?;
+            let (id, name, admin) = reset_account(r, key)?.ok_or_else(|| bad(UNAVAILABLE))?;
             let state = crate::maintenance::read(db)?;
             if state.enabled && !admin {
                 return Err(api::paused(&state.message));
             }
-            if r.resource().ends_with("/open") {
+            if open {
                 let mut info = json!({"username":name});
                 if admin {
                     info["adminRecovery"] = json!(true);
                 }
                 return Ok(Output::ok(info));
             }
-            let hash = hashed(password(body)?)?;
+            let hash = hashed(
+                request["password"]
+                    .as_str()
+                    .context("Missing validated password")?,
+            )?;
             db.execute("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=? AND redeemed_at IS NULL AND revoked_at IS NULL",[id])?;
             db.execute("DELETE FROM password_resets WHERE account_id=?", [id])?;
             change_password(db, id, hash, events)
@@ -382,7 +380,7 @@ fn invitations<'a>(
             JOIN accounts a ON a.id=i.account_id
             WHERE i.token_hash=? AND i.redeemed_at IS NULL AND i.revoked_at IS NULL AND julianday(i.expires_at)>julianday('now')",
             [key],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))).optional()?.ok_or_else(||reject(410,EXPIRED))?;
-        let hash = hashed(pass)?;
+        let hash = hashed(&pass)?;
         let claimed=db.execute("UPDATE invitations SET redeemed_at=CURRENT_TIMESTAMP
             WHERE id=? AND redeemed_at IS NULL AND revoked_at IS NULL AND julianday(expires_at)>julianday('now')",[id])?;
         if claimed != 1 {
@@ -442,7 +440,10 @@ fn invitations<'a>(
             Ok(Output::empty(204))
         }
         "POST" => {
-            let name = username(r.body(), true)?;
+            let request = input("account.invite", r.body())?;
+            let name = request["username"]
+                .as_str()
+                .context("Missing validated username")?;
             unique(db, name)?;
             let placeholder = hashed(&token()?)?;
             let key = token()?;

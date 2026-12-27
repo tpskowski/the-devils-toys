@@ -5,7 +5,17 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import {
+  openSync,
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync
+} from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { REPOSITORY_TABLE_IMPORT_SCRIPT } from "../../server/src/repository-table-import-script.ts";
 
@@ -73,9 +83,22 @@ const snapshot = (dir) =>
 let checks = 0;
 function run(kind, dir, input, yes = false) {
   const [cmd, ...rest] = args(kind, dir);
-  const result = spawnSync(cmd, [...rest, ...(yes ? ["--yes"] : [])], { input, encoding: "utf8", timeout: 10000 });
-  if (result.error) throw result.error;
-  return [result.status, result.stdout, result.stderr.replace(/^Error: /, "")];
+  // Invalid inputs exit before the prompt. A writable pipe can race the
+  // exit with EPIPE and hide the actual validation result.
+  const response = join(base, "confirmation.txt");
+  writeFileSync(response, input);
+  const fd = openSync(response, "r");
+  try {
+    const result = spawnSync(cmd, [...rest, ...(yes ? ["--yes"] : [])], {
+      stdio: [fd, "pipe", "pipe"],
+      encoding: "utf8",
+      timeout: 10000
+    });
+    if (result.error) throw result.error;
+    return [result.status, result.stdout, result.stderr.replace(/^Error: /, "")];
+  } finally {
+    closeSync(fd);
+  }
 }
 try {
   mkdirSync(join(bundle, "sets"), { recursive: true });

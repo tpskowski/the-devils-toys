@@ -1,7 +1,8 @@
 import { previewAsset } from "./theme-preview.js";
 import express from "express";
 import bcrypt from "bcryptjs";
-import { z } from "zod";
+import type { z } from "zod";
+import { accountInputs } from "./account-schema.js";
 import { installedThemes, installedDesign } from "./themes.js";
 import { THEME_IDS, type AccountRole } from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
@@ -148,7 +149,7 @@ sessionRouter.get("/status", (req, res) => {
 sessionRouter.post(
   "/login",
   asyncRoute(async (req, res) => {
-    const body = parse(z.object({ username: z.string().trim().min(1), password: z.string().min(1) }), req.body, res);
+    const body = parse(accountInputs.login, req.body, res);
     if (!body) return;
     const account = one<{
       id: number;

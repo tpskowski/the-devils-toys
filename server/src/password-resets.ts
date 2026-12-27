@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import express from "express";
 import bcrypt from "bcryptjs";
-import { z } from "zod";
+import { accountInputs, tokenSchema } from "./account-schema.js";
 import { db, one } from "./db.js";
 import { clearSession } from "./auth.js";
 import { maintenanceResponse, readMaintenance } from "./maintenance.js";
@@ -9,7 +9,6 @@ import { asyncRoute, parse } from "./session-routes.js";
 import { disconnectAccount, disconnectSession } from "./realtime.js";
 
 const digest = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
-const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const unavailable = "This password reset link is invalid or expired. Ask for a new link.";
 
 export function createPasswordReset(accountId: number) {
@@ -53,7 +52,7 @@ passwordResetRouter.post(
   asyncRoute((req, res) => {
     // Opening even an expired link leaves this browser signed out.
     disconnectSession(clearSession(req, res));
-    const body = parse(z.object({ token: tokenSchema }), req.body, res);
+    const body = parse(accountInputs.open, req.body, res);
     if (!body) return;
     const reset = pendingReset(body.token);
     if (!reset) return res.status(400).json({ error: unavailable });
@@ -65,14 +64,7 @@ passwordResetRouter.post(
   "/password-reset",
   asyncRoute(async (req, res) => {
     disconnectSession(clearSession(req, res));
-    const body = parse(
-      z.object({
-        token: tokenSchema,
-        password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128)
-      }),
-      req.body,
-      res
-    );
+    const body = parse(accountInputs.reset, req.body, res);
     if (!body) return;
     if (!pendingReset(body.token)) return res.status(400).json({ error: unavailable });
     const hash = await bcrypt.hash(body.password, 12);

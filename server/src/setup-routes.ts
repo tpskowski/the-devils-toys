@@ -1,6 +1,6 @@
 import express from "express";
 import bcrypt from "bcryptjs";
-import { z } from "zod";
+import { accountInputs } from "./account-schema.js";
 import { db, one } from "./db.js";
 import { createSession } from "./auth.js";
 import { maintenanceBlocked } from "./maintenance.js";
@@ -13,14 +13,7 @@ setupRouter.post(
   asyncRoute(async (req, res) => {
     const existing = one<{ count: number }>("SELECT COUNT(*) AS count FROM accounts")?.count ?? 0;
     if (existing) return res.status(409).json({ error: "Server setup is already complete." });
-    const body = parse(
-      z.object({
-        username: z.string().trim().min(2).max(32),
-        password: z.string().min(14, "Passwords must contain at least 14 characters.").max(128)
-      }),
-      req.body,
-      res
-    );
+    const body = parse(accountInputs.setup, req.body, res);
     if (!body) return;
     const hash = await bcrypt.hash(body.password, 12);
     if (maintenanceBlocked(req, res)) return;

@@ -125,37 +125,21 @@ pub fn authenticate(config: &Config, setup: bool, body: &Value) -> Result<Respon
     if setup && initialized(&db)? {
         return Ok(conflict());
     }
-    let field = |key: &str| body[key].as_str();
-    let (Some(username), Some(password)) = (field("username"), field("password")) else {
-        return Ok(error(400, "Required"));
+    let schema = if setup {
+        "account.setup"
+    } else {
+        "account.login"
     };
-    let username = username.trim();
-    let (name_len, password_len) = (
-        username.encode_utf16().count(),
-        password.encode_utf16().count(),
-    );
-    if name_len < if setup { 2 } else { 1 } {
-        return Ok(error(
-            400,
-            if setup {
-                "String must contain at least 2 character(s)"
-            } else {
-                "String must contain at least 1 character(s)"
-            },
-        ));
-    }
-    if setup && name_len > 32 {
-        return Ok(error(400, "String must contain at most 32 character(s)"));
-    }
-    if setup && password_len < 14 {
-        return Ok(error(400, "Passwords must contain at least 14 characters."));
-    }
-    if setup && password_len > 128 {
-        return Ok(error(400, "String must contain at most 128 character(s)"));
-    }
-    if password.is_empty() {
-        return Ok(error(400, "String must contain at least 1 character(s)"));
-    }
+    let input = match crate::contract::parse(schema, body, None) {
+        Ok(input) => input,
+        Err(message) => return Ok(error(400, &message)),
+    };
+    let username = input["username"]
+        .as_str()
+        .context("Missing validated username")?;
+    let password = input["password"]
+        .as_str()
+        .context("Missing validated password")?;
     // bcrypt must never hold the SQLite write lock or stop socket pongs.
     let verified = if setup {
         None

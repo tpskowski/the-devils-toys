@@ -99,6 +99,7 @@ fn pattern<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Regex, D::Error> {
 enum Check {
     Min {
         value: f64,
+        message: Option<String>,
         inclusive: Option<bool>,
     },
     Max {
@@ -114,6 +115,7 @@ enum Check {
     Uuid,
     Url,
     Regex {
+        message: Option<String>,
         #[serde(deserialize_with = "pattern")]
         pattern: Regex,
     },
@@ -217,6 +219,7 @@ impl Reader {
                 Check::Min {
                     value,
                     inclusive: Some(false),
+                    ..
                 } if n <= *value => self.issue(format!("Number must be greater than {value}")),
                 Check::Min { value, .. } if n < *value => {
                     self.issue(format!("Number must be greater than or equal to {value}"))
@@ -243,8 +246,10 @@ impl Reader {
         for c in checks {
             match c {
                 Check::Trim => s = s.trim_matches(space),
-                Check::Min { value, .. } if s.encode_utf16().count() < *value as usize => {
-                    self.issue(format!("String must contain at least {value} character(s)"))
+                Check::Min { value, message, .. } if s.encode_utf16().count() < *value as usize => {
+                    self.issue(message.clone().unwrap_or_else(|| {
+                        format!("String must contain at least {value} character(s)")
+                    }))
                 }
                 Check::Max { value, .. } if s.encode_utf16().count() > *value as usize => {
                     self.issue(format!("String must contain at most {value} character(s)"))
@@ -254,7 +259,9 @@ impl Reader {
                 }
                 Check::Url if url::Url::parse(s).is_err() => self.issue("Invalid url"),
                 Check::Uuid if !UUID.is_match(s) => self.issue("Invalid uuid"),
-                Check::Regex { pattern } if !pattern.is_match(s) => self.issue("Invalid"),
+                Check::Regex { pattern, message } if !pattern.is_match(s) => {
+                    self.issue(message.as_deref().unwrap_or("Invalid"))
+                }
                 _ => {}
             }
         }

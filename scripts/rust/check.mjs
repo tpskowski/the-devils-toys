@@ -129,6 +129,7 @@ try {
     "theme",
     "chat",
     "live",
+    "notification",
     "book",
     "campaign",
     "wiki",
@@ -136,6 +137,7 @@ try {
     "cli",
     "export",
     "http",
+    "access",
     "switches",
     "shared"
   ])
@@ -223,7 +225,7 @@ try {
     );
     if (missing.length) console.log("Use --source to include", missing);
     const unpaired = rows.filter((r) => paired.includes(r.route) && !r.pairedTests.length).map((r) => r.route);
-    if (unpaired.length) console.log("Successes came from different test files", unpaired);
+    assert.deepEqual(unpaired, [], role + " needs a shared success scenario on both hosts");
   }
   console.log("All", total, "acceptance commands passed.");
 } finally {
