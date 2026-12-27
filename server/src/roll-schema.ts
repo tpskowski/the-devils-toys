@@ -4,6 +4,7 @@ import {
   CORE_CAREFREE_WEAPONS,
   CORE_COMBAT_RANGES,
   CORE_DIFFICULTIES,
+  CORE_COVER_LEVELS,
   CORE_SUPPORT_ATTRIBUTES
 } from "@devils-toys/shared";
 
@@ -192,3 +193,39 @@ export const rollSchema = z.object({
     })
     .optional()
 });
+
+export const keepMatchingSchema = z
+  .object({
+    token: z.string().uuid(),
+    difficulty: z.enum(CORE_DIFFICULTIES).optional(),
+    applyGamble: z.boolean().optional(),
+    applyShootingGamble: z.boolean().optional(),
+    applyDanger: z.boolean().optional(),
+    damageControl: z.number().int().min(0).max(18).optional(),
+    applyAttack: z.boolean().optional(),
+    attackHitLimit: z.number().int().min(1).max(27).optional(),
+    combo: z.number().int().min(1).max(6).optional(),
+    punchReload: z.boolean().optional(),
+    coverMove: z
+      .object({ level: z.enum(CORE_COVER_LEVELS), recipients: z.array(z.number().int().positive()).min(1).max(2) })
+      .strict()
+      .optional(),
+    supportingLoss: z.boolean().optional(),
+    protect: z
+      .array(z.object({ id: z.string().uuid(), count: z.number().int().min(1).max(2) }).strict())
+      .max(27)
+      .optional(),
+    rollerId: z.number().int().positive().optional(),
+    useDefaults: z.boolean().optional()
+  })
+  .strict();
+
+export const coverInput = z
+  .object({
+    targetId: z.number().int().positive(),
+    recipientId: z.number().int().positive(),
+    actionTurn: z.number().int().nonnegative(),
+    level: z.enum(CORE_COVER_LEVELS)
+  })
+  .strict();
+export const protectionInput = z.object({ token: z.string().uuid(), request: z.boolean().optional() }).strict();

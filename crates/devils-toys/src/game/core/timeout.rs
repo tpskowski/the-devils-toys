@@ -5,6 +5,7 @@ use super::*;
 use crate::uploads::{self, Batch};
 mod action;
 mod director;
+pub(super) mod roll;
 mod view;
 fn saved(g: &Game) -> Result<Value> {
     let data: Option<String> =

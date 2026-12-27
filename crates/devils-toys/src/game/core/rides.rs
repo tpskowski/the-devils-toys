@@ -122,3 +122,7 @@ pub(super) fn available(g: &Game) -> Result<Vec<Ride>> {
         .filter(|ride| ride.sheet[DESTROYED] != true && !busy.contains(&ride.id()))
         .collect())
 }
+pub(super) fn store(g: &Game, r: &Ride) -> Result<()> {
+    g.db.execute("UPDATE group_assets SET sheet_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",params![r.sheet.to_string(),r.id()])?;
+    Ok(())
+}

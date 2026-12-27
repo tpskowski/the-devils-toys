@@ -83,7 +83,7 @@ globalThis.itemLabels = ({ room, system }) =>
       .map(({ id, label }) => [id, label])
   );
 
-import { rollSchema } from "../../../server/src/roll-schema.js";
+import { rollSchema, keepMatchingSchema, coverInput, protectionInput } from "../../../server/src/roll-schema.js";
 globalThis.readRollInput = (input) => {
   const result = rollSchema.safeParse(input);
   return JSON.stringify(
@@ -157,6 +157,9 @@ import { advancementSchema, milestoneSchema } from "../../../server/src/core-adv
 import { coreFeatInput, stateSchema as coreFeatState } from "../../../server/src/core-hero-feats.js";
 import { timeOutInput } from "../../../server/src/core-time-out.js";
 const coreSchemas = {
+  cover: coverInput,
+  protection: protectionInput,
+  keep: keepMatchingSchema,
   timeout: timeOutInput,
   chase: coreChaseInput,
   chases: z.array(chaseScene.nullable().catch(null)),

@@ -9,6 +9,7 @@ mod dice;
 pub(crate) use dice::{Pending, submit};
 mod composition;
 mod core;
+pub(crate) use core::matching::{Alarm, PendingRolls, auto_keep};
 mod dcc;
 mod encounters;
 mod group;

@@ -7,7 +7,7 @@ fn condition(h: &Hero, key: &str) -> Option<String> {
         .find(|f| f["key"] == key && h.sheet[key] == true)
         .map(|f| text(&f["label"]).to_owned())
 }
-fn spend(scene: &mut Value, i: usize, kind: &str, note: &str) -> Result<()> {
+pub(super) fn spend(scene: &mut Value, i: usize, kind: &str, note: &str) -> Result<()> {
     let actor = &mut scene["heroes"][i];
     let mut action = json!({"kind":kind});
     if !note.is_empty() {

@@ -7,14 +7,10 @@ use rusqlite::{Transaction, TransactionBehavior::Immediate};
 use sha2::{Digest, Sha256};
 
 pub(super) fn supports(data: &Value) -> bool {
-    match data["resource"].as_str() {
-        Some("/api/rooms/:roomId/rolls") => {
-            data["body"].get("matchingPool").is_none()
-                && data["body"].get("matchingFollowUp").is_none()
-        }
-        Some("/api/rooms/:roomId/rolls/:visibility/:messageId/push") => true,
-        _ => false,
-    }
+    matches!(
+        data["resource"].as_str(),
+        Some("/api/rooms/:roomId/rolls" | "/api/rooms/:roomId/rolls/:visibility/:messageId/push")
+    )
 }
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or_default()
@@ -133,6 +129,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         return Err(bad(error));
     }
     let body = input["data"].take();
+    if body["matchingPool"].is_object() || body["matchingFollowUp"].is_object() {
+        return core::matching::begin(g, &role, &body);
+    }
     let custom = &body["customDie"];
     let save = &body["save"];
     let check = &body["check"];

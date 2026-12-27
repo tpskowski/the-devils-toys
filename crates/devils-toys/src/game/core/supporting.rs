@@ -161,16 +161,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
                     text(&b["deed"])
                 ))
             }
-            "lose-grit" if h["fate"] == "active" => {
-                let loss = n(&h["grit"]);
-                if loss > 0 {
-                    h["grit"] = json!(loss - 1);
-                    note = known.then(|| format!("{name} lost 1 Grit."))
-                } else {
-                    h["fate"] = json!("awaiting-rescue");
-                    note = known.then(|| format!("{name} needs a Spotlight rescue."))
-                }
-            }
+            "lose-grit" if h["fate"] == "active" => note = lose_grit(h),
             _ if h["fate"] != "awaiting-rescue" || kind == "lose-grit" => {
                 return Err(conflict(
                     "This Supporting Character has no pending rescue decision.",
@@ -250,4 +241,70 @@ pub(super) fn targets(g: &Game) -> Result<Vec<Value>> {
         .filter(|h| with_party(h) && h["fate"] == "active" && n(&h["grit"]) < 3)
         .map(|h| api::select(h, &["id", "name", "grit"]))
         .collect())
+}
+
+fn lose_grit(h: &mut Value) -> Option<String> {
+    let name = text(&h["name"]).to_string();
+    let known = h["introduced"] == true;
+    let loss = n(&h["grit"]);
+    if loss > 0 {
+        h["grit"] = json!(loss - 1);
+        known.then(|| format!("{name} lost 1 Grit."))
+    } else {
+        h["fate"] = json!("awaiting-rescue");
+        known.then(|| format!("{name} needs a Spotlight rescue."))
+    }
+}
+pub(super) fn source(g: &Game, id: &Value) -> Result<Option<Value>> {
+    Ok(roster(g, &group::stored(g.db, g.room())?.0)?
+        .into_iter()
+        .find(|v| v["id"] == *id && v["fate"] == "active"))
+}
+pub(super) fn keep(
+    g: &Game,
+    world: &World,
+    gm: bool,
+    roll: &Value,
+    loss: bool,
+) -> Result<Option<String>> {
+    let (mut state, _, _) = group::stored(g.db, g.room())?;
+    let mut people = roster(g, &state)?;
+    let person = people.iter_mut().find(|v| {
+        v["id"] == roll["supportingId"]
+            && v["fate"] == "active"
+            && (v["introduced"] == true || roll["private"] == true)
+    });
+    let Some(h) = person.filter(|_| gm && group::core(&world.def, &world.state)) else {
+        return Err(conflict(
+            "This Supporting Character roll is no longer available.",
+        ));
+    };
+    if !loss {
+        return Ok(None);
+    }
+    let note = lose_grit(h);
+    state[ROSTER] = Value::Array(people);
+    group::store(g.db, g.room(), &state)?;
+    Ok(note)
+}
+pub(super) fn treat(g: &Game, id: &Value, success: bool) -> Result<String> {
+    let (mut state, _, _) = group::stored(g.db, g.room())?;
+    let mut people = roster(g, &state)?;
+    let h = people
+        .iter_mut()
+        .find(|v| v["id"] == *id && v["fate"] == "active" && with_party(v))
+        .ok_or_else(|| {
+            conflict("That Supporting Character is no longer available for treatment.")
+        })?;
+    let name = text(&h["name"]).to_string();
+    if !success {
+        return Ok(format!("Treatment of {name} failed."));
+    }
+    if n(&h["grit"]) >= 3 {
+        return Ok(format!("{name} already has full Grit."));
+    }
+    h["grit"] = json!(n(&h["grit"]) + 1);
+    state[ROSTER] = Value::Array(people);
+    group::store(g.db, g.room(), &state)?;
+    Ok(format!("{name} recovered 1 Grit."))
 }

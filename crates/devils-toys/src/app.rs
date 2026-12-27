@@ -75,6 +75,7 @@ pub enum Task {
     Close(Uuid),
     Departure(Departure),
     Timer(u64),
+    AutoKeep(crate::game::Alarm),
     Resume(crate::jobs::Completed),
     Logout(String, oneshot::Sender<Result<axum::response::Response>>),
 }
@@ -135,6 +136,9 @@ impl App {
                             "Application task failed",
                             json!({"error":err.to_string()}),
                         );
+                    }
+                    for alarm in registry.rolls.alarms.drain(..) {
+                        schedule(alarm.delay(), Task::AutoKeep(alarm));
                     }
                     let mut host = engine.host.borrow_mut();
                     for (id, delay) in host.timers.drain(..) {
@@ -257,6 +261,10 @@ fn process(
             }
         }
         Task::Departure(item) => hub.confirm(engine, item)?,
+        Task::AutoKeep(alarm) => {
+            engine.host.borrow_mut().online = hub.online();
+            crate::game::auto_keep(engine, registry, alarm)?;
+        }
         Task::Timer(id) => {
             engine.host.borrow_mut().online = hub.online();
             invoke(&engine.ctx, "fireTimer", &json!(id), true)?;

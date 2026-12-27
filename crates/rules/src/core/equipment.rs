@@ -276,3 +276,25 @@ pub fn spend(sheet: &mut Value, weapon: &Value) {
     detail["coreAmmo"] = a;
     set(sheet, "inventory", i, &detail)
 }
+
+pub fn full_auto(weapon: &Value, range: &Value, carefree: bool) -> bool {
+    if carefree {
+        weapon["singleShot"] != true && weapon["shortRange"] != true
+    } else {
+        list(&weapon["fullAutoRanges"]).contains(range)
+    }
+}
+pub fn adjustment(weapon: &Value, range: &Value, carefree: &Value) -> Option<(i64, bool)> {
+    if carefree.is_string() {
+        return Some((i64::from(carefree == "two-handed"), false));
+    }
+    let delta = &weapon["ranges"][text(range)];
+    if delta == false {
+        return None;
+    }
+    Some((
+        n(&delta["modifier"]),
+        delta["gamble"] == true
+            || weapon["explosive"] == true && matches!(text(range), "melee" | "close"),
+    ))
+}

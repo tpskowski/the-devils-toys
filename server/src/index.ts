@@ -1,5 +1,5 @@
 import { castInput, mercurialInput } from "./dcc-cast-input.js";
-import { rollSchema } from "./roll-schema.js";
+import { rollSchema, keepMatchingSchema, coverInput, protectionInput } from "./roll-schema.js";
 import { spellSettings } from "@devils-toys/shared";
 import { roomThemeSchema, roomDiceSchema } from "./themes.js";
 import { meterCheckRouter } from "./meter-checks.js";
@@ -172,8 +172,6 @@ import {
   assessCoreDanger,
   CORE_COMBAT_RANGE_LABELS,
   CORE_COVER_LABELS,
-  CORE_COVER_LEVELS,
-  CORE_DIFFICULTIES,
   coreDifficultyLabel,
   coreCounterattackValue,
   coreDifficultyCost,
@@ -1107,18 +1105,7 @@ app.post("/api/rooms/:roomId/rolls/core-cover", requireAuth, (req: AuthedRequest
   const accountId = req.account!.id;
   const role = roomRole(accountId, roomId);
   if (!role) return res.status(404).json({ error: "Room not found." });
-  const body = parse(
-    z
-      .object({
-        targetId: z.number().int().positive(),
-        recipientId: z.number().int().positive(),
-        actionTurn: z.number().int().nonnegative(),
-        level: z.enum(CORE_COVER_LEVELS)
-      })
-      .strict(),
-    req.body,
-    res
-  );
+  const body = parse(coverInput, req.body, res);
   if (!body) return;
   const actor = activeCoreRollCharacter(roomId, accountId);
   const attack =
@@ -1241,7 +1228,7 @@ app.post("/api/rooms/:roomId/rolls/protection", requireAuth, (req: AuthedRequest
   if (!roomRole(accountId, roomId)) return res.status(404).json({ error: "Room not found." });
   if (!roomHasFeature(roomId, "core-combat-rolls", true))
     return res.status(409).json({ error: "Automated combat rolls are off in this room." });
-  const body = parse(z.object({ token: z.string().uuid(), request: z.boolean().optional() }).strict(), req.body, res);
+  const body = parse(protectionInput, req.body, res);
   if (!body) return;
   const key = `${roomId}:${accountId}`;
   const roll = matchingRolls.get(key);
@@ -1847,32 +1834,6 @@ app.post(
     res.json({ message });
   }
 );
-
-const keepMatchingSchema = z
-  .object({
-    token: z.string().uuid(),
-    difficulty: z.enum(CORE_DIFFICULTIES).optional(),
-    applyGamble: z.boolean().optional(),
-    applyShootingGamble: z.boolean().optional(),
-    applyDanger: z.boolean().optional(),
-    damageControl: z.number().int().min(0).max(18).optional(),
-    applyAttack: z.boolean().optional(),
-    attackHitLimit: z.number().int().min(1).max(27).optional(),
-    combo: z.number().int().min(1).max(6).optional(),
-    punchReload: z.boolean().optional(),
-    coverMove: z
-      .object({ level: z.enum(CORE_COVER_LEVELS), recipients: z.array(z.number().int().positive()).min(1).max(2) })
-      .strict()
-      .optional(),
-    supportingLoss: z.boolean().optional(),
-    protect: z
-      .array(z.object({ id: z.string().uuid(), count: z.number().int().min(1).max(2) }).strict())
-      .max(27)
-      .optional(),
-    rollerId: z.number().int().positive().optional(),
-    useDefaults: z.boolean().optional()
-  })
-  .strict();
 
 app.post("/api/rooms/:roomId/rolls/keep", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);

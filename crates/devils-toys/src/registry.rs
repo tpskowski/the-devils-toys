@@ -16,6 +16,7 @@ use std::{collections::HashSet, fs, path::PathBuf, sync::LazyLock, time::SystemT
 #[derive(Default)]
 pub struct Registry {
     pub previews: crate::theme::Cache,
+    pub rolls: crate::game::PendingRolls,
     validators: Option<rquickjs::Context>,
     installed: Vec<System>,
     loaded: bool,

@@ -6,8 +6,10 @@ use devils_rules::composition::sheets::fields;
 use devils_rules::core as rules;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 pub(super) mod chase;
+mod combat;
 mod feats;
 mod heat;
+pub(crate) mod matching;
 mod progression;
 mod rides;
 mod shopping;
@@ -25,6 +27,11 @@ pub(super) fn supports(path: &str) -> bool {
         "/api/rooms/:roomId/characters/:characterId/meter-check"
             | "/api/rooms/:roomId/characters/:characterId/spotlight"
             | "/api/rooms/:roomId/characters/:characterId/back-from-the-dead"
+            | "/api/rooms/:roomId/rolls/core-cover"
+            | "/api/rooms/:roomId/rolls/core-hero"
+            | "/api/rooms/:roomId/rolls/keep"
+            | "/api/rooms/:roomId/rolls/protection"
+            | "/api/rooms/:roomId/rolls/pending"
             | "/api/rooms/:roomId/roulette"
             | "/api/rooms/:roomId/roulette/:checkId"
             | "/api/rooms/:roomId/characters/:characterId/advancement/grant"
@@ -43,6 +50,11 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         "meter-check" => meter::roll(g),
         "spotlight" => spotlight::apply(g),
         "back-from-the-dead" => roulette::restore(g),
+        "core-hero" => matching::panel(g),
+        "protection" => matching::protect(g),
+        "keep" => matching::keep(g),
+        "pending" => matching::list_pending(g),
+        "core-cover" => combat::relocate(g),
         "roulette" => roulette::list_pending(g),
         ":checkId" => roulette::resolve(g),
         "core-heat" => heat::apply(g),

@@ -7,6 +7,7 @@ use rules::hero::has;
 use std::collections::HashSet;
 mod command;
 mod damage;
+pub(super) mod roll;
 mod special;
 mod view;
 
@@ -130,7 +131,7 @@ fn present(g: &Game, world: &World, s: &Value) -> Result<Vec<Hero>> {
         .filter(|h| list(&s["heroes"]).contains(&h.row["id"]))
         .collect())
 }
-fn notify(g: &Game, rows: Vec<Value>) -> Result<()> {
+pub(super) fn notify(g: &Game, rows: Vec<Value>) -> Result<()> {
     let mut ids = HashSet::new();
     for row in rows {
         if ids.insert(n(&row["id"])) {

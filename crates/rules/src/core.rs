@@ -5,6 +5,7 @@ use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 pub mod advancement;
 pub mod chase;
+pub mod combat;
 pub mod difficulty;
 pub mod equipment;
 pub mod heat;
@@ -60,12 +61,29 @@ pub fn party_member(rules: &Value, sheet: &Value) -> bool {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     ensure!(args.is_array(), "Expected arguments");
     Ok(match op {
+        "core.options" => combat::options(&args[0], &args[1]),
+        "core.pool" => combat::pool(
+            &args[0],
+            text(&args[1]),
+            text(&args[2]),
+            n(&args[3]),
+            args[4] == true,
+            n(&args[5]),
+            (args[6] == true, args[7] == true),
+        )
+        .unwrap_or_default(),
+        "core.statblock" => json!(combat::difficulty(&args[0])),
+        "core.attack" => combat::attack(&args[0], &args[1], n(&args[2]), n(&args[3]), n(&args[4])),
+        "core.range" => {
+            let adjustment = equipment::adjustment(&args[0], &args[1], &args[2]);
+            json!({"auto":equipment::full_auto(&args[0],&args[1],args[2].is_string()),"shot":adjustment.map(|(modifier,gamble)|json!({"modifier":modifier,"gamble":gamble})).unwrap_or(json!(false))})
+        }
         "core.grit" => difficulty::grit(n(&args[0]), n(&args[1]), n(&args[2])),
         "core.difficulty" => {
             let kind = text(&args[1]);
             let assessment = difficulty::assess(&args[0], kind);
             let protected = difficulty::protect(&assessment, n(&args[2]));
-            json!({"assessment":assessment,"protected":protected,"danger":difficulty::danger(&protected),"label":difficulty::label(kind),"cost":difficulty::cost(kind),"sets":difficulty::sets(kind),"requirement":difficulty::requirement(kind),"value":difficulty::value(&args[0]),"action":chase::action(&args[0])})
+            json!({"assessment":assessment,"counter":combat::counter(&protected),"protected":protected,"danger":difficulty::danger(&protected),"label":difficulty::label(kind),"cost":difficulty::cost(kind),"sets":difficulty::sets(kind),"requirement":difficulty::requirement(kind),"value":difficulty::value(&args[0]),"action":chase::action(&args[0])})
         }
         "core.speed" => chase::speed(n(&args[0]), n(&args[1]), n(&args[2]), args[3] == true),
         "core.special" => chase::special(text(&args[0])),

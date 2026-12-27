@@ -79,6 +79,28 @@ async function run(root) {
     if (!sheet) throw new Error("Generated allocation was invalid at " + i);
     if (i % 6 === 0) {
       await check("resources", [def, sheet], () => api.coreResourceCounts(def, sheet));
+      const sample = {
+        ...sheet,
+        hurt: true,
+        nervous: true,
+        distracted: true,
+        broken: i % 12 === 0,
+        brawn: i % 12 === 0 ? "1" : true
+      };
+      const options = await check("options", [def, sample], () => api.coreRollOptions(def, sample));
+      for (const { key } of [...options.attributes, { key: "absent" }]) {
+        const args = [
+          options,
+          key,
+          options.skills[i % options.skills.length].key,
+          (i % 22) - 11,
+          i % 12 === 0,
+          i % 7,
+          i % 18 === 0,
+          i % 24 === 0
+        ];
+        await check("pool", args, () => api.coreHeroPool(...args));
+      }
       const sheet2 = { ...sheet, advancements: i % 4 };
       const feat = catalogue.find(
         (f) => f.catalogueId !== d.youngFeat && !sheet.feats.some((v) => v.catalogueId === f.catalogueId)
@@ -138,11 +160,26 @@ try {
       for (let b = 1; b <= 7; b++)
         for (const aid of [0, 1, 2]) {
           const result = { successes: [a, b].filter((count) => count > 1).map((count) => ({ count })) };
+          if (aid === 0) {
+            const target = {
+              hpCurrent: 4,
+              hpMax: 6,
+              hotBoxes: [5, 1, 3, 4, 3, 6],
+              hardToKill: a % 2 === 1,
+              defense: kind
+            };
+            const budget = api.coreSuccessValue(result),
+              combo = b % 3;
+            await check("attack", [result, target, b, budget, combo], () =>
+              api.coreAttackGrit(result, kind, b, 4, 6, target.hotBoxes, target.hardToKill, budget, combo)
+            );
+          }
           await check("difficulty", [result, kind, aid], () => {
             const assessment = api.assessCoreDifficulty(result, kind);
             const protectedResult = api.applyCoreProtection(assessment, aid);
             return {
               assessment,
+              counter: api.coreCounterattackValue(protectedResult),
               protected: protectedResult,
               danger: api.assessCoreDanger(protectedResult),
               label: api.coreDifficultyLabel(kind),
@@ -154,6 +191,8 @@ try {
             };
           });
         }
+  for (const raw of [" 2    Basic", " critical", "EXTREME", "Impossible", "Hard", true, 42, null])
+    await check("statblock", [raw], () => api.coreStatblockDifficulty(raw));
   for (const feat of [
     "cash-flow",
     "always-prepared",
@@ -190,7 +229,16 @@ try {
     ]) {
       const w = { weapon: true, traits, range };
       const label = "Example";
-      await check("shooting", [label, w], () => api.coreShootingTraits(label, w));
+      const spec = await check("shooting", [label, w], () => api.coreShootingTraits(label, w));
+      if (spec)
+        for (const distance of [undefined, ...api.CORE_COMBAT_RANGES])
+          for (const carefree of [undefined, ...api.CORE_CAREFREE_WEAPONS]) {
+            const args = [spec, distance, carefree];
+            await check("range", args, () => ({
+              auto: api.coreMayUseFullAuto(...args),
+              shot: api.coreShotRange(...args)
+            }));
+          }
     }
   }
 } finally {

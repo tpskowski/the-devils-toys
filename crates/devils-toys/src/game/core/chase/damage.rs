@@ -16,10 +16,7 @@ pub(super) fn ride(g: &Game, s: &Value, i: usize) -> Result<Option<Ride>> {
         .into_iter()
         .find(|r| r.id() == s["rides"][i]["rideId"]))
 }
-pub(super) fn store(g: &Game, r: &Ride) -> Result<()> {
-    g.db.execute("UPDATE group_assets SET sheet_json=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE id=?",params![r.sheet.to_string(),r.id()])?;
-    Ok(())
-}
+pub(super) use rides::store;
 fn destroy(
     g: &Game,
     s: &mut Value,
