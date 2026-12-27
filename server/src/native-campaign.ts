@@ -5,8 +5,10 @@ import { pipeline } from "node:stream/promises";
 import type { Response } from "express";
 import { accountForSession, type AuthedRequest } from "./auth.js";
 import type { planRoomCampaign } from "./campaign-export.js";
+import { recheckCliAccount } from "./cli-keys.js";
 import { config } from "./config.js";
 import { logger } from "./logger.js";
+import { maintenanceBlocked } from "./maintenance.js";
 import { roomConfigAccess } from "./room-config-permissions.js";
 
 let active = 0;
@@ -61,9 +63,13 @@ export async function streamNativeCampaign(
       });
     });
     if (res.destroyed) return;
-    const account = accountForSession(req.cookies?.devils_session);
+    const keyId = res.locals.cliKeyId;
+    const account =
+      keyId === undefined ? accountForSession(req.cookies?.devils_session) : recheckCliAccount(req, keyId);
     if (!account || account.id !== req.account?.id || !roomConfigAccess(account, roomId))
       return res.status(404).json({ error: "Room not found." });
+    req.account = account;
+    if (maintenanceBlocked(req, res)) return;
     const archive = path.join(job, "campaign.zip");
     const bytes = fs.statSync(archive).size;
     logger.info("Campaign exported", { room: roomId, bytes, by: account.username });

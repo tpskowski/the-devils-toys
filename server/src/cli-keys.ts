@@ -69,13 +69,10 @@ function allowedOperation({ method, path, body }: AuthedRequest, accountId: numb
 
 const digest = (secret: string) => crypto.createHash("sha256").update(secret).digest("hex");
 
-export function cliAuthentication(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
-  const header = req.get("authorization");
-  if (!header || !/^Bearer\b/i.test(header)) return next();
-  res.setHeader("Cache-Control", "no-store");
-  const token = /^Bearer (tdt_[A-Za-z0-9_-]{43})$/i.exec(header)?.[1];
+function readCliGrant(req: AuthedRequest): { account: AuthAccount; keyId: number } | { status: number; error: string } {
+  const token = /^Bearer (tdt_[A-Za-z0-9_-]{43})$/i.exec(req.get("authorization") ?? "")?.[1];
   if (req.cookies?.devils_session !== undefined || !token) {
-    return res.status(401).json({ error: "Use a valid CLI key without a browser session." });
+    return { status: 401, error: "Use a valid CLI key without a browser session." };
   }
   const row = one<AuthAccount & { keyId: number }>(
     `
@@ -85,16 +82,33 @@ export function cliAuthentication(req: AuthedRequest, res: express.Response, nex
   `,
     digest(token)
   );
-  if (!row) return res.status(401).json({ error: "CLI key is invalid, expired or revoked." });
-  if (!allowedOperation(req, row.id)) return res.status(403).json({ error: "CLI keys cannot access this operation." });
+  if (!row) return { status: 401, error: "CLI key is invalid, expired or revoked." };
+  if (!allowedOperation(req, row.id)) return { status: 403, error: "CLI keys cannot access this operation." };
   const { keyId, ...account } = row;
   // Mirror Room Config's privacy screen. Keys never inherit a browser's
   // temporary admin session, even if their owner is playing in that room.
   const target = /^\/(?:room-config|rooms)\/(\d+)(?:\/|$)/.exec(req.path);
   if (account.isAdmin && target && !roomRole(account.id, Number(target[1])) && req.get("X-TDT-View-Private") !== "1") {
-    return res.status(403).json({ error: "Reviewing another GM's private room requires --view-private." });
+    return { status: 403, error: "Reviewing another GM's private room requires --view-private." };
   }
-  req.account = { ...account, isAdmin: Boolean(account.isAdmin) };
+  return { account: { ...account, isAdmin: Boolean(account.isAdmin) }, keyId };
+}
+
+// A long-running operation can outlive a key, its owner's role, or a GM
+// seat. Repeat the checks without updating last_used_at or logging twice.
+export function recheckCliAccount(req: AuthedRequest, keyId: number): AuthAccount | undefined {
+  const grant = readCliGrant(req);
+  if ("account" in grant && grant.keyId === keyId) return grant.account;
+}
+
+export function cliAuthentication(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
+  const header = req.get("authorization");
+  if (!header || !/^Bearer\b/i.test(header)) return next();
+  res.setHeader("Cache-Control", "no-store");
+  const grant = readCliGrant(req);
+  if ("error" in grant) return res.status(grant.status).json({ error: grant.error });
+  const { keyId, account } = grant;
+  req.account = account;
   // Refuse non-admin keys before buffering an uploaded system in memory.
   if (req.path.startsWith("/admin/") && !requireSystemAdmin(req, res)) return;
   res.locals.cliKeyId = keyId;
