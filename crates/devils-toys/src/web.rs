@@ -413,6 +413,10 @@ impl Server {
                         | "/api/rooms/:roomId/tables/roll"
                         | "/api/rooms/:roomId/rolls"
                         | "/api/rooms/:roomId/characters/:characterId/creation/roll"
+                        | "/api/rooms/:roomId/characters/:characterId/check"
+                        | "/api/rooms/:roomId/characters/:characterId/weapon-attack"
+                        | "/api/rooms/:roomId/thief-checks/:messageId/luck"
+                        | "/api/rooms/:roomId/dcc-attacks/:messageId/:action"
                         | "/api/rooms/:roomId/encounters/:encounterId/roll-initiative"
                 )
             {

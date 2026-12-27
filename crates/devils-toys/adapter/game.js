@@ -210,3 +210,9 @@ globalThis.encounterAttack = ({ attacks, bare, weaponRange }) => {
       : { range: itemRange({ name: bare }, weaponRange) }
   );
 };
+
+import { attackRequest, checkRequest } from "../../../server/src/dcc-attack-route.js";
+globalThis.dccInput = ({ kind, body }) => {
+  const parsed = (kind === "check" ? checkRequest : attackRequest).safeParse(body);
+  return JSON.stringify(parsed.success ? parsed.data : null);
+};

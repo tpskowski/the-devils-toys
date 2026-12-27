@@ -6,7 +6,7 @@ use std::collections::HashSet;
 mod legacy;
 use crate::composition::concurrent::same;
 pub use legacy::{catalog, occupation_label, read, upgrade};
-static DIE: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static DIE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r"(?i)^(?:[1-9]|1[0-9]|20)?d(?:{})(?:[+-][0-9]{{1,2}})?$",
         crate::tables::sides_pattern()

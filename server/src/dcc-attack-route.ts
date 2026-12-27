@@ -51,7 +51,7 @@ import { systemOrThrow } from "./systems.js";
 export const dccAttackRouter = Router();
 const die = z.string().regex(new RegExp(`^(?:[1-9]|1[0-9]|20)?d(?:${DIE_SIDES_PATTERN})(?:[+-]\\d{1,2})?$`, "i"));
 const damageValue = z.union([die, z.string().regex(/^\d{1,3}$/)]);
-const request = z.object({
+export const attackRequest = z.object({
   itemId: z.string().min(1).max(100).optional(),
   weapon: z.string().trim().min(1).max(500),
   sides: z.number().int(),
@@ -97,7 +97,7 @@ function saveMessage(
   )!;
   return publicMessage(row);
 }
-const checkRequest = z.object({
+export const checkRequest = z.object({
   key: z.enum(dccChecks),
   actionSides: z.number().int().optional(),
   twoHanded: z.boolean().optional(),
@@ -255,7 +255,7 @@ dccAttackRouter.post(
       return res.status(404).json({ error: "Character unavailable." });
     const rules = systemOrThrow(access.row.system).dccAdvancement;
     const sheet = characterSheet(access.row);
-    const input = request.safeParse(req.body);
+    const input = attackRequest.safeParse(req.body);
     const combat = rules?.combat;
     if (!combat || !rules || !input.success || !combat.dice.includes(input.data.sides))
       return res.status(400).json({ error: "Check the attack die, damage dice and modifiers." });

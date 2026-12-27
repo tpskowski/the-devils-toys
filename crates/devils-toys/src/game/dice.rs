@@ -163,6 +163,29 @@ pub(super) struct Roll {
     pub value: Value,
     pub replay: Value,
 }
+pub(super) enum Source<'a> {
+    Random,
+    Template,
+    Faces(&'a Value),
+}
+impl Source<'_> {
+    pub fn standard(&self, expr: &str, offset: usize) -> Result<Value> {
+        match self {
+            Self::Random => rules::parse(expr)?.roll(|n| Ok(bridge::random(n as u64)? as i64)),
+            Self::Template => rules::parse(expr)?.roll(|_| Ok(0)),
+            Self::Faces(values) => rules::evaluate(
+                "dice.faces",
+                &json!([
+                    expr,
+                    values
+                        .as_array()
+                        .and_then(|v| v.get(offset..))
+                        .context("Missing face")?
+                ]),
+            ),
+        }
+    }
+}
 impl Roller {
     pub fn new(g: &mut Game, context: &Value) -> Result<Self> {
         let room = g.room();
@@ -192,28 +215,19 @@ impl Roller {
             policy,
         })
     }
-    fn roll(
+    /// One asynchronous throw may contain multiple kinds of dice. Always
+    /// rebuild the same result from either random indexes or physical faces.
+    pub fn bundle(
         &mut self,
         g: &Game,
-        expr: &str,
-        custom: Option<(&Value, i64)>,
+        request: &Value,
         fixed: &Value,
+        evaluate: impl FnOnce(Source) -> Result<Value>,
     ) -> Result<Roll> {
-        let request = if let Some((die, n)) = custom {
-            json!([self.system, die, n])
-        } else {
-            json!([expr])
-        };
-        let random = |n| Ok(bridge::random(n as u64)? as i64);
         let invalid = |e: anyhow::Error| bad(e.to_string());
         if !self.enabled {
-            let value = match custom {
-                Some((die, n)) => rules::custom(&self.system, die, n, random),
-                None => rules::parse(expr).and_then(|p| p.roll(random)),
-            }
-            .map_err(invalid)?;
             return Ok(Roll {
-                value,
+                value: evaluate(Source::Random).map_err(invalid)?,
                 replay: Value::Null,
             });
         }
@@ -223,28 +237,12 @@ impl Roller {
                 return Err(changed());
             }
             self.cursor += 1;
-            let mut args = request;
-            args.as_array_mut().unwrap().push(prior["faces"].clone());
-            let value = rules::evaluate(
-                if custom.is_some() {
-                    "dice.customFaces"
-                } else {
-                    "dice.faces"
-                },
-                &args,
-            )
-            .map_err(invalid)?;
             return Ok(Roll {
-                value,
+                value: evaluate(Source::Faces(&prior["faces"])).map_err(invalid)?,
                 replay: prior["replay"].clone(),
             });
         }
-        let op = if custom.is_some() {
-            "dice.customTemplate"
-        } else {
-            "dice.prepare"
-        };
-        let mut pending = rules::evaluate(op, &request).map_err(invalid)?;
+        let mut pending = evaluate(Source::Template).map_err(invalid)?;
         Err(Pending {
             key,
             dice: pending["dice"].take(),
@@ -253,10 +251,27 @@ impl Roller {
         .into())
     }
     pub fn custom(&mut self, g: &Game, die: &Value, count: i64) -> Result<Roll> {
-        self.roll(g, "", Some((die, count)), &Value::Null)
+        let system = self.system.clone();
+        let request = json!([system, die, count]);
+        self.bundle(g, &request, &Value::Null, |mode| match mode {
+            Source::Random => {
+                rules::custom(
+                    &system,
+                    die,
+                    count,
+                    |n| Ok(bridge::random(n as u64)? as i64),
+                )
+            }
+            Source::Template => rules::custom(&system, die, count, |_| Ok(0)),
+            Source::Faces(faces) => {
+                rules::evaluate("dice.customFaces", &json!([system, die, count, faces]))
+            }
+        })
     }
     pub fn standard(&mut self, g: &Game, expr: &str) -> Result<Roll> {
-        self.roll(g, expr, None, &Value::Null)
+        self.bundle(g, &json!([expr]), &Value::Null, |mode| {
+            mode.standard(expr, 0)
+        })
     }
     /// Check before any write. Even a shorter series is a change.
     pub fn finish(&self, g: &Game) -> Result<()> {
