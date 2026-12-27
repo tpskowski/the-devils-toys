@@ -279,6 +279,15 @@ it("creates independent sheets with exactly one canonical Experiences record", a
   });
 });
 
+it("merges GM field edits into the shared record without changing either local sheet", async () => {
+  const pair = await createPair();
+  const path = `/rooms/${roomId}/characters/${pair.avatar.id}/fields`;
+  expect((await request(path, "PATCH", { experiences: [] })).status).toBe(404);
+  expect((await request(path, "PATCH", { experiences: [] }, 831)).status).toBe(200);
+  expect(characterSheet(row(pair.real.id))).toEqual({ experiences: [], strength: 3 });
+  expect(characterSheet(row(pair.avatar.id))).toMatchObject({ experiences: [], strength: 9 });
+});
+
 it("updates shared data from either sheet while retaining distinct names and stats", async () => {
   const pair = await createPair();
   const updated = [...experiences, { id: "memory-2", name: "Discovery", text: "Found the key" }];
@@ -465,6 +474,17 @@ it("rejects unavailable modes, other players and a second link without creating 
       .status
   ).toBe(409);
   expect(one<{ count: number }>("SELECT COUNT(*) AS count FROM characters")?.count).toBe(3);
+});
+
+it("refuses ownership changes and deletion if a linked sheet belongs to another room", async () => {
+  const pair = await createPair();
+  db.prepare("UPDATE characters SET pool_room_id = ? WHERE id = ?").run(plainRoom, pair.avatar.id);
+  const url = `/rooms/${roomId}/characters/${pair.real.id}`;
+  expect((await request(url + "/unassign", "POST", {}, 831)).status).toBe(403);
+  expect((await request(url, "DELETE", { confirmation: "DELETE" }, 831)).status).toBe(403);
+  expect(row(pair.real.id).owner_account_id).toBe(832);
+  expect(row(pair.avatar.id).pool_room_id).toBe(plainRoom);
+  expect(characterLink(pair.real.id)?.avatar_character_id).toBe(pair.avatar.id);
 });
 
 it("claims and unassigns both sheets together while allowing separate active identities", async () => {

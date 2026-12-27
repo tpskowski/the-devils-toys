@@ -369,6 +369,8 @@ export interface MediaAsset {
 export type AudioRepeatMode = "off" | "all" | "one";
 
 export interface AudioPlaybackState {
+  /** The server advances CLI playback, even when a GM browser is open. */
+  serverManaged?: boolean;
   trackId: number | null;
   playing: boolean;
   position: number;

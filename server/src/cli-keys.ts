@@ -15,6 +15,58 @@ const operations: Record<string, RegExp> = {
   DELETE: /^\/(?:cli-keys\/current|rooms\/\d+\/campaign\/[0-9a-f-]{36})$/
 };
 
+// These routes also serve players or browser admins in some contexts. Restrict
+// the extra automation surface to the GM seated in this exact room. Match the
+// method and the entire suffix so new routes don't silently accept keys.
+const gmOperations: Record<string, RegExp[]> = {
+  GET: [
+    /^(?:invitations|member-options|characters|system-configuration|tags|group|items|audio|playlists|private-rolls)$/,
+    /^npcs(?:\/spawned)?$/,
+    /^encounters(?:\/\d+)?$/,
+    /^tables(?:\/[^/]+\/[^/]+)?$/,
+    /^wiki(?:\/search|\/pages\/[a-z0-9-]+)?$/,
+    /^maps\/\d+\/notations$/
+  ],
+  POST: [
+    /^(?:invitations|members|characters|media\/bulk-delete|audio|playlists|rolls|tables\/roll)$/,
+    /^characters\/\d+\/(?:unassign|portrait)$/,
+    /^group\/(?:hirelings|assets)\/\d+\/image$/,
+    /^calendar\/(?:events|advance|set-time)$/,
+    /^items(?:\/[^/]+\/(?:customise|retire|restore))?$/,
+    /^group\/(?:hirelings|assets|obligations)$/,
+    /^npcs(?:\/from-catalog|\/\d+\/(?:clone|reveal))?$/,
+    /^encounters(?:\/\d+\/(?:activate|combatants|zones|roll-initiative|opening-saves|dcc-next-round|core-reaction-turn|cards))?$/,
+    /^wiki\/(?:folders|pages|pages\/[a-z0-9-]+\/reveal|pages\/from-reference\/\d+)$/,
+    /^maps\/\d+\/(?:legend|notations|notations\/undo)$/
+  ],
+  PATCH: [
+    /^(?:system-configuration|media\/(?:bulk|\d+)|audio\/(?:playback|\d+\/tags)|playlists\/\d+)$/,
+    /^characters\/\d+(?:\/(?:assignment|fields))?$/,
+    /^(?:items\/[^/]+|npcs\/\d+|wiki\/folders\/\d+)$/,
+    /^group(?:\/order|\/(?:hirelings|assets|obligations)\/\d+)?$/,
+    /^encounters\/\d+(?:\/combatants\/\d+|\/zones(?:\/\d+)?|\/sides\/[^/]+)?$/
+  ],
+  PUT: [/^(?:calendar|wiki\/pages\/[a-z0-9-]+|npcs\/catalog\/[^/]+)$/, /^tags\/(?:scene|character|npc|hireling)\/\d+$/],
+  DELETE: [
+    /^(?:characters\/\d+\/portrait|group\/(?:hirelings|assets)\/\d+\/image)$/,
+    /^(?:invitations|members|characters|media|npcs|audio|playlists|group\/(?:assets|hirelings|obligations))\/\d+$/,
+    /^(?:items\/[^/]+|wiki\/pages\/[a-z0-9-]+|wiki\/folders\/\d+)$/,
+    /^encounters\/\d+(?:\/activate|\/opening-saves|\/(?:combatants|zones)\/\d+)?$/,
+    /^maps\/\d+\/notations(?:\/\d+)?$/
+  ]
+};
+
+function allowedOperation({ method, path, body }: AuthedRequest, accountId: number) {
+  if (operations[method]?.test(path)) return true;
+  const room = /^\/rooms\/([1-9]\d*)\/(.+)$/.exec(path);
+  if (!room || !Number.isSafeInteger(Number(room[1])) || roomRole(accountId, Number(room[1])) !== "gm") return false;
+  // Copy operations also write to the room named by the body. Require a GM
+  // seat at both tables, including for a server administrator.
+  if (method === "POST" && /^(?:items|npcs\/\d+)\/copy-to$/.test(room[2]))
+    return Number.isSafeInteger(body?.roomId) && roomRole(accountId, body.roomId) === "gm";
+  return gmOperations[method]?.some((route) => route.test(room[2])) ?? false;
+}
+
 const digest = (secret: string) => crypto.createHash("sha256").update(secret).digest("hex");
 
 export function cliAuthentication(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
@@ -34,8 +86,7 @@ export function cliAuthentication(req: AuthedRequest, res: express.Response, nex
     digest(token)
   );
   if (!row) return res.status(401).json({ error: "CLI key is invalid, expired or revoked." });
-  if (!operations[req.method]?.test(req.path))
-    return res.status(403).json({ error: "CLI keys cannot access this operation." });
+  if (!allowedOperation(req, row.id)) return res.status(403).json({ error: "CLI keys cannot access this operation." });
   const { keyId, ...account } = row;
   // Mirror Room Config's privacy screen. Keys never inherit a browser's
   // temporary admin session, even if their owner is playing in that room.
@@ -48,7 +99,11 @@ export function cliAuthentication(req: AuthedRequest, res: express.Response, nex
   if (req.path.startsWith("/admin/") && !requireSystemAdmin(req, res)) return;
   res.locals.cliKeyId = keyId;
   if (req.method !== "GET") {
-    const operation = req.path.replace(/\/campaign\/[0-9a-f-]{36}/, "/campaign/:stage");
+    const operation = req.path
+      .replace(/\/campaign\/[0-9a-f-]{36}/, "/campaign/:stage")
+      .replace(/\/wiki\/pages\/[a-z0-9-]+/, "/wiki/pages/:slug")
+      .replace(/\/npcs\/catalog\/[^/]+/, "/npcs/catalog/:key")
+      .replace(/\/items\/[^/]+/, "/items/:item");
     res.on("finish", () =>
       logger.info("CLI operation", { keyId, by: account.id, method: req.method, operation, status: res.statusCode })
     );

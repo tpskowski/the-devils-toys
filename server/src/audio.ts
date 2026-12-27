@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { logger } from "./logger.js";
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
 import { checkUploadedFile } from "./maintenance.js";
+import { parseFile } from "music-metadata";
 import { z } from "zod";
 import type { AudioPlaybackState, MediaAsset, RoomAudioState } from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
@@ -159,6 +162,7 @@ function storedPlayback(roomId: number): AudioPlaybackState {
   return {
     trackId: typeof state.trackId === "number" ? state.trackId : null,
     playing: Boolean(state.playing),
+    serverManaged: state.serverManaged === true,
     position: Math.max(0, Number(state.position ?? 0) + elapsed),
     repeat: state.repeat === "all" || state.repeat === "one" ? state.repeat : "off",
     shuffle: Boolean(state.shuffle),
@@ -167,6 +171,82 @@ function storedPlayback(roomId: number): AudioPlaybackState {
     playlistId: typeof state.playlistId === "number" ? state.playlistId : null,
     updatedAt: new Date().toISOString()
   };
+}
+
+// Each save invalidates both pending metadata reads and outstanding timers.
+const advancing = new Map<number, AbortController>();
+
+export function cancelRoomPlayback(roomId: number) {
+  advancing.get(roomId)?.abort();
+  advancing.delete(roomId);
+}
+
+function schedulePlayback(roomId: number, state: AudioPlaybackState) {
+  cancelRoomPlayback(roomId);
+  if (!state.serverManaged || !state.playing || !state.trackId) return;
+  const job = new AbortController();
+  advancing.set(roomId, job);
+  void advancePlayback(roomId, state, job.signal)
+    .catch((error) => {
+      if (!job.signal.aborted) logger.error("Could not advance room audio", { roomId, error: String(error) });
+    })
+    .finally(() => {
+      if (advancing.get(roomId) === job) advancing.delete(roomId);
+    });
+}
+
+async function advancePlayback(roomId: number, state: AudioPlaybackState, signal: AbortSignal) {
+  if (!state.trackId) return;
+  function activePlayback() {
+    if (signal.aborted || !roomMusicEnabled(roomId)) return;
+    const current = storedPlayback(roomId);
+    if (current.serverManaged && current.playing && current.trackId === state.trackId) return current;
+  }
+  const row = one<{ stored_name: string }>(
+    "SELECT stored_name FROM media WHERE room_id = ? AND id = ? AND kind = 'audio'",
+    roomId,
+    state.trackId
+  );
+  let duration: number | undefined;
+  if (row && path.basename(row.stored_name) === row.stored_name) {
+    try {
+      duration = (await parseFile(path.join(uploadsDir, row.stored_name), { duration: true, skipCovers: true })).format
+        .duration;
+    } catch {
+      // An unreadable track cannot drive a timer. Fall back to browser playback.
+    }
+  }
+  const active = activePlayback();
+  if (!active) return;
+  if (!duration || !Number.isFinite(duration) || duration > 86400) {
+    const playback = savePlayback(roomId, { ...active, serverManaged: false });
+    broadcastRoom(roomId, { type: "audio-playback", playback });
+    return;
+  }
+  const remaining = (duration - state.position) * 1000 - (Date.now() - Date.parse(state.updatedAt));
+  await delay(Math.max(100, remaining), undefined, { signal, ref: false });
+  const current = activePlayback();
+  if (!current) return;
+  const playlist = current.playlistId && playlistsFor(roomId).find((p) => p.id === current.playlistId);
+  const ids = playlist
+    ? playlist.trackIds
+    : all<{ id: number }>("SELECT id FROM media WHERE room_id = ? AND kind = 'audio' ORDER BY id", roomId).map(
+        (row) => row.id
+      );
+  const index = ids.indexOf(current.trackId!);
+  let next = ids[index + 1] ?? (current.repeat === "all" ? ids[0] : undefined);
+  if (current.repeat === "one") next = current.trackId!;
+  else if (current.shuffle && ids.length > 1) {
+    const others = ids.filter((id) => id !== current.trackId);
+    next = others[Math.floor(Math.random() * others.length)];
+  }
+  const playback = savePlayback(roomId, {
+    ...current,
+    trackId: next ?? current.trackId,
+    playing: next !== undefined,
+    position: 0
+  });
+  broadcastRoom(roomId, { type: "audio-playback", playback });
 }
 
 function savePlayback(roomId: number, state: Omit<AudioPlaybackState, "updatedAt">) {
@@ -179,6 +259,7 @@ function savePlayback(roomId: number, state: Omit<AudioPlaybackState, "updatedAt
     `INSERT INTO room_state (room_id, audio_json, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
      ON CONFLICT(room_id) DO UPDATE SET audio_json = excluded.audio_json, updated_at = CURRENT_TIMESTAMP`
   ).run(roomId, JSON.stringify(playback));
+  schedulePlayback(roomId, playback);
   return playback;
 }
 
@@ -205,6 +286,8 @@ audioRouter.get("/rooms/:roomId/audio", requireAuth, (req: AuthedRequest, res) =
   // A playlist deleted while the room was playing through it leaves the room on
   // its whole library rather than on nothing.
   if (playback.playlistId && !playlists.some((entry) => entry.id === playback.playlistId)) playback.playlistId = null;
+  // Restore an active timer after a process restart when listeners reconnect.
+  if (playback.serverManaged && playback.playing && !advancing.has(roomId)) schedulePlayback(roomId, playback);
   res.json({ tracks, playback, playlists } satisfies RoomAudioState);
 });
 
@@ -275,6 +358,7 @@ audioRouter.patch("/rooms/:roomId/audio/playback", requireAuth, (req: AuthedRequ
     return res.status(404).json({ error: "Track not found." });
   const current = storedPlayback(roomId);
   const playback = savePlayback(roomId, {
+    serverManaged: Boolean(res.locals.cliKeyId),
     trackId: parsed.data.trackId,
     playing: parsed.data.trackId ? parsed.data.playing : false,
     position: parsed.data.trackId ? parsed.data.position : 0,

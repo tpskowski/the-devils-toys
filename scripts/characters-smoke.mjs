@@ -195,6 +195,13 @@ await runSmoke("Character ownership smoke test", async ({ base, request, setup, 
     headers: playerHeaders,
     body: JSON.stringify({ characterId: personal.character.id })
   });
+  const visiting = `${secondRoomPath}/characters/${personal.character.id}`;
+  await request(`${visiting}/unassign`, { method: "POST", headers: gmHeaders }, 403);
+  await request(
+    visiting,
+    { method: "DELETE", headers: gmHeaders, body: JSON.stringify({ confirmation: "DELETE" }) },
+    403
+  );
   const { events } = await connect(playerCookie, secondRoom.room.id);
   const showsActive = (id) => (event) =>
     event.type === "presence" &&

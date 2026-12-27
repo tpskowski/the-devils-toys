@@ -116,7 +116,11 @@ playlistRouter.patch("/rooms/:roomId/playlists/:playlistId", requireAuth, (req: 
           (track) => track.id
         )
       );
-      const ordered = parsed.data.trackIds.filter((id) => mine.has(id));
+      const ordered = parsed.data.trackIds;
+      if (ordered.some((id) => !mine.has(id))) {
+        db.exec("ROLLBACK");
+        return res.status(409).json({ error: "Choose tracks from this room's audio library." });
+      }
       db.prepare("DELETE FROM room_playlist_tracks WHERE playlist_id = ?").run(row.id);
       const insert = db.prepare(
         "INSERT OR IGNORE INTO room_playlist_tracks (playlist_id, media_id, sort_order) VALUES (?, ?, ?)"

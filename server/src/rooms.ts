@@ -1,3 +1,4 @@
+import { cancelRoomPlayback } from "./audio.js";
 import { refreshCharacterRosters } from "./realtime.js";
 import { deleteRoomCharacters } from "./character-rooms.js";
 import fs from "node:fs";
@@ -137,6 +138,7 @@ export function deleteRoom(roomId: number): boolean {
     db.exec("ROLLBACK");
     throw error;
   }
+  cancelRoomPlayback(roomId);
   refreshCharacterRosters(room.system);
   const uploadsDir = path.join(config.dataDir, "uploads");
   for (const media of storedNames) {
