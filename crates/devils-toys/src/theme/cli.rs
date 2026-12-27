@@ -144,12 +144,7 @@ impl Commands {
             }
             Self::Preview { out, variant, .. } => {
                 let dest = destination(input, out, ".preview.html")?;
-                let value = registry
-                    .validate("renderPreview", &json!({"theme":theme,"variant":variant}))?;
-                let mut html = value
-                    .as_str()
-                    .context("Failed to render preview")?
-                    .to_owned();
+                let mut html = compiler::preview(theme, variant.as_deref())?;
                 for asset in package.assets {
                     let url = format!("/api/theme-assets/{}", asset.hash);
                     let count = html.matches(&url).count();

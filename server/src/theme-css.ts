@@ -2,17 +2,8 @@ import postcss from "postcss";
 import { themeColors, type ThemeLook, type StyleGroup } from "@devils-toys/shared";
 import { hook } from "./theme-hooks.js";
 
-const states: Record<string, string> = {
-  active: ":is(.active,:active,[data-state=active],[aria-pressed=true])",
-  selected:
-    ":is(.selected,.is-current,.room-active,.active,[data-filled=true],[aria-selected=true],[aria-pressed=true],[data-state=selected],:checked)",
-  disabled: ":is(:disabled,[aria-disabled=true])",
-  warning: ":is([data-state=warning],.form-error,.room-config-error,[role=alert])",
-  critical: "[data-state=critical]",
-  success: "[data-state=success]",
-  failure: "[data-state=failure]",
-  loading: ":is([aria-busy=true],[data-state=loading])"
-};
+import { states, paints, fonts, functions, variables } from "./theme-grammar.js";
+
 function selector(input: string) {
   const m =
     /^\[data-ui="([a-z-]+)"\](?:\[data-(state|health|relation|combat|turn|level)="([a-z-]+)"\])?(?::(hover|active|focus-visible|focus-within|disabled|checked))?$/.exec(
@@ -31,22 +22,6 @@ function selector(input: string) {
   if (suffix === undefined) throw new Error("Unknown state: " + value);
   return { name, target: hook(name) + suffix + (pseudo ? ":" + pseudo : "") };
 }
-const paints = new Set(
-  "background background-color background-image background-size background-position background-repeat background-blend-mode color accent-color caret-color scrollbar-color border border-color border-style border-width border-radius border-top border-right border-bottom border-left border-image border-image-source border-image-slice border-image-repeat border-image-width image-rendering text-decoration-color text-decoration-style".split(
-    " "
-  )
-);
-const fonts = new Set(
-  "font-family font-size font-weight font-style letter-spacing line-height text-transform font-variant-numeric".split(
-    " "
-  )
-);
-const functions = new Set(
-  "linear-gradient radial-gradient conic-gradient repeating-linear-gradient repeating-radial-gradient repeating-conic-gradient rgb rgba hsl hsla var".split(
-    " "
-  )
-);
-const variables = new Set<string>([...themeColors, "health-percent", "resource-percent", "progress"]);
 const pixel = /^-?(?:\d+\.?\d*|\.\d+)px$/;
 
 export interface StylingContext {

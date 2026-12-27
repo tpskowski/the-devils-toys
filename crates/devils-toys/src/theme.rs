@@ -1,5 +1,6 @@
 mod bundle;
 mod cli;
+pub(crate) mod compiler;
 use crate::{api, registry::Registry};
 use anyhow::Result;
 pub use cli::Commands;
@@ -283,10 +284,7 @@ pub fn change(r: &Request, registry: &mut Registry) -> Result<Output> {
         return Err(bad(MISMATCH));
     }
     let compiler = if package.is_some() {
-        registry
-            .validate("compilerRevision", &Value::Null)?
-            .as_i64()
-            .context("Missing compiler revision")?
+        compiler::revision()
     } else {
         0
     };

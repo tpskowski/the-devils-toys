@@ -6,12 +6,6 @@ use rquickjs::{CatchResultExt, Context, Function, Runtime};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 
-fn url_info(text: &str) -> Result<Value> {
-    let url = url::Url::parse(text)?;
-    Ok(
-        json!({"href":url.as_str(),"protocol":format!("{}:",url.scheme()),"hostname":url.host_str().unwrap_or(""),"username":url.username(),"password":url.password().unwrap_or(""),"port":url.port().map(|v|v.to_string()).unwrap_or_default(),"pathname":url.path()}),
-    )
-}
 const VALIDATORS: &str = include_str!(concat!(env!("OUT_DIR"), "/validators.js"));
 const PHYSICS: &str = include_str!(concat!(env!("OUT_DIR"), "/physics.js"));
 
@@ -24,16 +18,7 @@ fn context() -> Result<Context> {
 pub fn validators() -> Result<Context> {
     let ctx = context()?;
     ctx.with(|js| -> Result<()> {
-        js.globals().set("utf8Length",Function::new(js.clone(),|value:String|value.len() as u32)?)?;
-        js.globals().set(
-            "resolveUrl",
-            Function::new(js.clone(), |input: String| -> rquickjs::Result<String> {
-                url_info(&input)
-                    .map(|url| url.to_string())
-                    .map_err(|_| rquickjs::Error::Unknown)
-            })?,
-        )?;
-        js.eval::<(),_>("globalThis.process={env:{}};globalThis.structuredClone=v=>v===undefined?v:JSON.parse(JSON.stringify(v));")?;
+        js.eval::<(), _>("globalThis.process={env:{}};")?;
         js.eval::<(), _>(VALIDATORS)
             .catch(&js)
             .map_err(|e| anyhow::anyhow!("Validator startup failed: {e}"))?;

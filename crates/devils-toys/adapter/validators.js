@@ -1,25 +1,8 @@
-// Shared parsers, CSS compilation, preview and JS-specific regular expressions.
-// This compartment has no host bindings for SQL, paths, networking or events.
-import { compileThemeDesign, themeCompilerRevision } from "../../../server/src/theme-bundle.js";
-
-globalThis.Buffer = { byteLength: utf8Length };
-globalThis.URL = class {
-  constructor(input) {
-    Object.assign(this, JSON.parse(resolveUrl(String(input))));
-  }
-  toString() {
-    return this.href;
-  }
-};
-globalThis.recompileDesign = ({ source, hash, notices }) => JSON.stringify(compileThemeDesign(source, hash, notices));
-globalThis.compilerRevision = () => JSON.stringify(themeCompilerRevision);
+// The parser compartment has no SQL, filesystem, network or message bindings.
+import "./css.js";
 
 import { classifyItem } from "@devils-toys/shared";
 globalThis.classify = (inputs) => JSON.stringify(inputs.map(classifyItem));
-
-import { themeSample } from "@devils-toys/shared";
-globalThis.renderPreview = ({ theme, variant }) =>
-  JSON.stringify(themeSample(theme, { variant: variant ?? undefined }));
 
 // Source offsets must agree with the rich-text client, even after escaping.
 import { wikiMentionSpans, plainWikiDirectives } from "@devils-toys/shared";

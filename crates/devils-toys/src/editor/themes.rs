@@ -31,8 +31,7 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
                         api::select(&design, &["hash", "version", "author", "preview"]);
                     item["designRef"]["compiler"] = json!(0);
                 } else if item["designRef"].is_object() {
-                    item["designRef"]["compiler"] =
-                        registry.validate("compilerRevision", &Value::Null)?;
+                    item["designRef"]["compiler"] = json!(crate::theme::compiler::revision());
                 }
                 if item["room"].is_object() {
                     ids.push(item["id"].as_str().context("Invalid theme")?.to_owned());
@@ -113,7 +112,7 @@ fn design(r: &Request<'_>, registry: &mut Registry) -> Result<Output> {
         }
         return respond(item["design"].take());
     }
-    if registry.validate("compilerRevision", &Value::Null)? != version {
+    if crate::theme::compiler::revision() != version {
         return Ok(absent());
     }
     let Some((compiled,stored,source))=r.db.query_row(
@@ -127,10 +126,7 @@ fn design(r: &Request<'_>, registry: &mut Registry) -> Result<Output> {
     let updated = serde_json::from_str::<Value>(&source)
         .map_err(anyhow::Error::from)
         .and_then(|value| {
-            registry.validate(
-                "recompileDesign",
-                &json!({"source":value,"hash":hash,"notices":design["notices"]}),
-            )
+            crate::theme::compiler::compile(registry, &value, hash, &design["notices"])
         })
         .map_err(|_| {
             reject(

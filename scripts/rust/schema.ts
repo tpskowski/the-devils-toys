@@ -1,5 +1,6 @@
 import { renderSystemJsonSchema } from "../../server/src/system-schema-json.js";
 import { compileDefinitions } from "./definitions.js";
+import { themeGrammar } from "./themes.js";
 import { compileContracts } from "./inputs.js";
 import * as eggs from "../../server/src/easter-egg-messages.js";
 import * as schema from "../../server/src/schema-sql.js";
@@ -58,6 +59,7 @@ export const resources = {
       return [shape, { ...geometry, resultFaces: diceResultFaces(shape, geometry) }];
     })
   ),
+  THEME_GRAMMAR: themeGrammar(),
   THEME_COLORS: themeColors,
   THEME_API: themeApi,
   REPOSITORY_TABLE_IMPORT_SCRIPT,

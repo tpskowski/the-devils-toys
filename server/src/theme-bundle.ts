@@ -226,7 +226,7 @@ export async function readThemeBundle(bytes: Buffer): Promise<ThemePackage> {
 const assetUrl = (asset: Pick<Asset, "hash">): `/api/theme-assets/${string}` => `/api/theme-assets/${asset.hash}`;
 
 // Bump when the hook adapter, CSS validation, or generated effects change.
-export const themeCompilerRevision = 1;
+export { themeCompilerRevision } from "./theme-manifest.js";
 export function compileThemeDesign(source: ThemeSource, hash: string, notices: string[]) {
   const m = manifestSchema.parse(source.manifest);
   check((m.minApi ?? 1) <= themeApi, "Unsupported theme API.");

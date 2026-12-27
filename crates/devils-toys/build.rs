@@ -41,6 +41,7 @@ fn main() {
         "scripts/rust/schema.ts",
         "scripts/rust/inputs.ts",
         "scripts/rust/definitions.ts",
+        "scripts/rust/themes.ts",
         "crates/devils-toys/adapter",
         "shared/src",
         "server/src",

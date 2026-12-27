@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { themeColors } from "@devils-toys/shared";
+export const themeCompilerRevision = 1;
 export { THEME_API as themeApi } from "@devils-toys/shared";
 const file = z
   .string()

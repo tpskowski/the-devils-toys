@@ -115,9 +115,12 @@ fn main() -> Result<()> {
         Command::Rules => {
             use std::io::{BufRead, Write};
             let mut out = std::io::stdout().lock();
+            let parsers = registry::Registry::default();
             for line in std::io::stdin().lock().lines() {
                 let (op, args): (String, serde_json::Value) = serde_json::from_str(&line?)?;
-                let response = if op == "input.references" {
+                let response = if op == "theme.compile" {
+                    theme::compiler::probe(&parsers, &args)
+                } else if op == "input.references" {
                     author::references::probe(args)
                 } else if let Some(contract) = op.strip_prefix("input.") {
                     contract::parse(contract, &args[0], args[1].as_u64())

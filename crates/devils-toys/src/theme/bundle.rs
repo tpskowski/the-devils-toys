@@ -320,10 +320,7 @@ impl Package {
             ));
         }
         let source = json!({"manifest":m,"sheets":sheets,"assets":info});
-        theme["design"] = registry.validate(
-            "recompileDesign",
-            &json!({"source":source,"hash":digest(bytes),"notices":notices}),
-        )?;
+        theme["design"] = compiler::compile(registry, &source, &digest(bytes), &json!(notices))?;
         Ok(Self {
             theme,
             assets,
