@@ -195,7 +195,7 @@ pub(super) fn assets(
         )?;
         if c["pool"] == 1 {
             pin(files, c)?;
-            g.invoke("detachCharacters", &json!([id]))?;
+            links::detach(g.db, id)?;
             g.db.execute(
                 "DELETE FROM characters WHERE id=? AND pool_room_id=? AND owner_account_id IS NULL",
                 [id, room],

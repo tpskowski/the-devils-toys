@@ -1,7 +1,6 @@
 use super::*;
 use devils_rules::calendar::Calendar;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
-use std::fs;
 
 const FIELDS:&str="r.id,r.name,r.system,r.theme,r.archived,r.calendar_enabled AS calendarEnabled,
 r.map_notation_enabled AS mapNotationEnabled,r.music_enabled AS musicEnabled,r.wiki_enabled AS wikiEnabled";
@@ -473,66 +472,61 @@ pub(super) fn delete(g: &Game) -> Result<Output> {
         return Err(reject(403, "Server admin access required."));
     }
     let id = g.room();
-    let tx = Transaction::new_unchecked(g.db, Immediate)?;
-    if g.role(id)?.as_deref() == Some("player") {
-        return Err(reject(403, "Players cannot delete their room."));
-    }
-    if let Some(count) = g.body().get("expectedCharacterCount")
-        && *count != roster::impact(&tx, id)?
-    {
-        return Err(reject(
-            409,
-            "The character count changed. Refresh the room before deleting it.",
-        ));
-    }
-    let system = tx
-        .query_row("SELECT system FROM rooms WHERE id=?", [id], |r| {
-            r.get::<_, String>(0)
-        })
-        .optional()?
-        .ok_or_else(missing_room)?;
-    let mut files=tx.prepare_cached("SELECT stored_name FROM media WHERE room_id=?1
+    let system = crate::uploads::edit(&g.r, |batch| {
+        let tx = g.db;
+        if g.role(id)?.as_deref() == Some("player") {
+            return Err(reject(403, "Players cannot delete their room."));
+        }
+        if let Some(count) = g.body().get("expectedCharacterCount")
+            && *count != roster::impact(tx, id)?
+        {
+            return Err(reject(
+                409,
+                "The character count changed. Refresh the room before deleting it.",
+            ));
+        }
+        let system = tx
+            .query_row("SELECT system FROM rooms WHERE id=?", [id], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+            .ok_or_else(missing_room)?;
+        let mut files=tx.prepare_cached("SELECT stored_name FROM media WHERE room_id=?1
         UNION ALL SELECT portrait_stored_name FROM group_hirelings WHERE room_id=?1 AND portrait_stored_name IS NOT NULL
         UNION ALL SELECT portrait_stored_name FROM group_assets WHERE room_id=?1 AND portrait_stored_name IS NOT NULL")?
         .query_map([id],|r|r.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    let characters = tx
-        .prepare_cached(&format!(
-            "WITH links AS ({}) {}",
-            roster::LINKS,
-            roster::AFFECTED
-        ))?
-        .query_map([id], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    if !characters.is_empty() {
-        g.invoke(
-            "detachCharacters",
-            &json!(characters.iter().map(|(id, _)| id).collect::<Vec<_>>()),
-        )?;
-        for (character, portrait) in characters {
-            tx.execute(
-                "UPDATE memberships SET active_character_id=NULL WHERE active_character_id=?",
-                [character],
-            )?;
-            tx.execute("DELETE FROM characters WHERE id=?", [character])?;
-            if let Some(file) = portrait {
-                files.push(file);
+        let characters = tx
+            .prepare_cached(&format!(
+                "WITH links AS ({}) {}",
+                roster::LINKS,
+                roster::AFFECTED
+            ))?
+            .query_map([id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if !characters.is_empty() {
+            for (character, portrait) in characters {
+                links::detach(tx, character)?;
+                tx.execute(
+                    "UPDATE memberships SET active_character_id=NULL WHERE active_character_id=?",
+                    [character],
+                )?;
+                tx.execute("DELETE FROM characters WHERE id=?", [character])?;
+                if let Some(file) = portrait {
+                    files.push(file);
+                }
             }
         }
-    }
-    tx.execute(&format!("WITH links AS MATERIALIZED ({}) UPDATE characters AS c SET origin_room_id=(
+        tx.execute(&format!("WITH links AS MATERIALIZED ({}) UPDATE characters AS c SET origin_room_id=(
         SELECT link.room_id FROM links link JOIN rooms r ON r.id=link.room_id WHERE link.character_id=c.id AND r.id<>?1
         ORDER BY r.archived,r.id LIMIT 1) WHERE COALESCE(c.pool_room_id,c.origin_room_id)=?1",roster::LINKS),[id])?;
-    tx.execute("DELETE FROM rooms WHERE id=?", [id])?;
-    tx.commit()?;
-    for name in files {
-        if !name.contains(['/', '\\'])
-            && let Ok(path) = g.config.paths.data(&format!("uploads/{name}"))
-        {
-            let _ = fs::remove_file(path);
+        tx.execute("DELETE FROM rooms WHERE id=?", [id])?;
+        for name in files {
+            batch.remove(&name)?
         }
-    }
+        Ok(system)
+    })?;
     roster::rosters(g, &system)?;
     roster::refresh(g, id, true)?;
     Ok(Output::empty(204))

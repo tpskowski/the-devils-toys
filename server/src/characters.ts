@@ -516,61 +516,48 @@ characterRouter.post("/rooms/:roomId/manual-build-preview", requireAuth, async (
   }
 });
 
-characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedRequest, res) => {
-  const roomId = Number(req.params.roomId);
-  const context = roomContext(req.account!.id, roomId);
-  if (!context) return res.status(404).json({ error: "Room not found." });
-  const parsed = z
-    .object({
-      name: z.string().trim().min(1).max(80),
-      sheet: sheetSchema.default({}),
-      dccFunnel: z.boolean().optional(),
-      dccBuildLevel: buildTarget.optional(),
-      dccManual: manualAnswers.optional(),
-      dccAlignment: z.string().trim().min(1).max(160).optional(),
-      coreHero: coreHeroChoices.optional(),
-      unassigned: z.boolean().default(false),
-      ruleContext: characterRuleContextSchema.optional()
-    })
-    .safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
-  if (parsed.data.unassigned && context.role !== "gm")
-    return res.status(403).json({ error: "Only the room GM can create an unassigned character." });
-  let contextRules;
-  let requestedSheet = parsed.data.sheet;
+export const newCharacterInput = z.object({
+  name: z.string().trim().min(1).max(80),
+  sheet: sheetSchema.default({}),
+  dccFunnel: z.boolean().optional(),
+  dccBuildLevel: buildTarget.optional(),
+  dccManual: manualAnswers.optional(),
+  dccAlignment: z.string().trim().min(1).max(160).optional(),
+  coreHero: coreHeroChoices.optional(),
+  unassigned: z.boolean().default(false),
+  ruleContext: characterRuleContextSchema.optional()
+});
+export function prepareCharacterSheet(
+  roomId: number,
+  context: { system: SystemId; role: RoomRole },
+  data: z.infer<typeof newCharacterInput>
+) {
+  let requestedSheet = data.sheet;
   try {
-    const buildLevel = parsed.data.dccBuildLevel;
-    if (parsed.data.dccManual) {
-      if (
-        buildLevel === undefined ||
-        parsed.data.dccFunnel ||
-        parsed.data.coreHero ||
-        Object.keys(requestedSheet).length
-      )
+    const buildLevel = data.dccBuildLevel;
+    if (data.dccManual) {
+      if (buildLevel === undefined || data.dccFunnel || data.coreHero || Object.keys(requestedSheet).length)
         throw new Error("Choose a starting level for manual creation.");
-      const built = manualRoomBuild(roomId, context, buildLevel, parsed.data.dccManual);
-      if (built.fields.some((field) => parsed.data.dccManual![field.key] !== field.value))
+      const built = manualRoomBuild(roomId, context, buildLevel, data.dccManual);
+      if (built.fields.some((field) => data.dccManual![field.key] !== field.value))
         throw new Error("Review the current choices before continuing.");
       requestedSheet = built.sheet;
-    } else if (parsed.data.dccFunnel || parsed.data.dccAlignment || buildLevel !== undefined) {
+    } else if (data.dccFunnel || data.dccAlignment || buildLevel !== undefined) {
       const advancement = systemOrThrow(context.system).dccAdvancement;
-      if (!advancement || parsed.data.coreHero || Object.keys(requestedSheet).length)
-        return res.status(400).json({ error: "The level 0 roller requires a new DCC character." });
-      if (
-        parsed.data.dccAlignment &&
-        !Object.hasOwn(advancement.creation.alignmentDescriptions, parsed.data.dccAlignment)
-      )
-        return res.status(400).json({ error: "Unknown starting alignment." });
+      if (!advancement || data.coreHero || Object.keys(requestedSheet).length)
+        return { status: 400, error: "The level 0 roller requires a new DCC character." } as const;
+      if (data.dccAlignment && !Object.hasOwn(advancement.creation.alignmentDescriptions, data.dccAlignment))
+        return { status: 400, error: "Unknown starting alignment." } as const;
       const tables = funnelTables(context.system, roomId, context.role);
-      if (!tables.length) return res.status(403).json({ error: "The starting tables are unavailable in this room." });
-      requestedSheet = rollFunnelCharacter(advancement, tables, parsed.data.dccAlignment);
+      if (!tables.length) return { status: 403, error: "The starting tables are unavailable in this room." } as const;
+      requestedSheet = rollFunnelCharacter(advancement, tables, data.dccAlignment);
       if (buildLevel !== undefined) prepareStartingSheet(requestedSheet, advancement, buildLevel);
     }
-    if (parsed.data.coreHero) {
+    if (data.coreHero) {
       const creation = coreCreationForRoom(roomId, context.system);
-      if (!creation || parsed.data.ruleContext || Object.keys(requestedSheet).length)
-        return res.status(400).json({ error: "Guided Core creation requires a Core room and its default Hero rules." });
-      const startingSheet = coreStartingSheet(creation, parsed.data.coreHero, (inventory) => {
+      if (!creation || data.ruleContext || Object.keys(requestedSheet).length)
+        return { status: 400, error: "Guided Core creation requires a Core room and its default Hero rules." } as const;
+      const startingSheet = coreStartingSheet(creation, data.coreHero, (inventory) => {
         const definition = systemForRoom(roomId).characterSheet;
         return new Set(
           coreCarriedWeapons(roomId, definition, { inventory })
@@ -589,6 +576,25 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
         })
       };
     }
+
+    return { sheet: requestedSheet } as const;
+  } catch (error) {
+    return { status: 400, error: (error as Error).message } as const;
+  }
+}
+characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = Number(req.params.roomId);
+  const context = roomContext(req.account!.id, roomId);
+  if (!context) return res.status(404).json({ error: "Room not found." });
+  const parsed = newCharacterInput.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid character." });
+  if (parsed.data.unassigned && context.role !== "gm")
+    return res.status(403).json({ error: "Only the room GM can create an unassigned character." });
+  let contextRules;
+  const result = prepareCharacterSheet(roomId, context, parsed.data);
+  if (result.status !== undefined) return res.status(result.status).json({ error: result.error });
+  const requestedSheet = result.sheet;
+  try {
     if (parsed.data.ruleContext && !systemOrThrow(context.system).composition)
       return res.status(400).json({ error: "This system does not offer character rule contexts." });
     const requested = parsed.data.ruleContext ?? newRoomCharacterRules(context.system, roomId);

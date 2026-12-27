@@ -96,3 +96,40 @@ impl Change {
         Ok(())
     }
 }
+
+/// Detaching materializes the sole shared copy on the remaining sheet.
+/// The caller owns the transaction, including when deleting an entire room.
+pub(super) fn detach(db: &Connection, id: i64) -> Result<()> {
+    let Some(link) = read(db, id)? else {
+        return Ok(());
+    };
+    let other = if link["real_character_id"] == id {
+        &link["avatar_character_id"]
+    } else {
+        &link["real_character_id"]
+    };
+    if let Some(row) = api::rows(
+        db,
+        "SELECT sheet_json FROM characters WHERE id=?",
+        [other.as_i64()],
+    )?
+    .pop()
+    {
+        let mut sheet = object(&row["sheet_json"]);
+        if let Some(fields) = object(&link["shared_json"]).as_object() {
+            sheet
+                .as_object_mut()
+                .context("Expected character sheet")?
+                .extend(fields.clone());
+        }
+        db.execute(
+            "UPDATE characters SET sheet_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            params![sheet.to_string(), other.as_i64()],
+        )?;
+    }
+    db.execute(
+        "DELETE FROM character_links WHERE id=?",
+        [link["id"].as_i64()],
+    )?;
+    Ok(())
+}

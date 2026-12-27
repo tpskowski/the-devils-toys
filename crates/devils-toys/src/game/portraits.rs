@@ -126,6 +126,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         let filename = api::clip(info["originalname"].as_str().unwrap_or(noun), 200);
         Some((file, mime, ext, size, filename))
     };
+    let world = character.then(|| characters::World::new(g)).transpose()?;
     let (updated, out) = uploads::edit(&g.r, |files| {
         let rev = if character {
             ""
@@ -156,7 +157,8 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         }
         let (updated, body) = if character {
             let row = characters::row(g, id)?;
-            let public = characters::public(g, &row)?;
+            let public =
+                characters::public(g, world.as_ref().context("Missing rule context")?, &row)?;
             (row, json!({"character":public}))
         } else if remove {
             (Value::Null, json!({"removed":id}))

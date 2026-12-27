@@ -2,6 +2,61 @@
 //! Legacy characters can have several homes. Visiting characters require a
 //! non-archived home. A seat never confers write access for another player.
 use super::*;
+mod context;
+mod ownership;
+mod read;
+pub(super) use context::World;
+
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+fn assign(dest: &mut Value, from: &Value) -> Result<()> {
+    if let Some(o) = from.as_object() {
+        dest.as_object_mut()
+            .context("Expected a sheet object")?
+            .extend(o.clone())
+    }
+    Ok(())
+}
+fn invalid(e: anyhow::Error) -> anyhow::Error {
+    bad(e.to_string())
+}
+pub(super) fn supports(method: &str, path: &str) -> bool {
+    matches!(
+        path,
+        "/api/rooms/:roomId/characters"
+            | "/api/rooms/:roomId/characters/:characterId/claim"
+            | "/api/rooms/:roomId/characters/:characterId/unassign"
+            | "/api/rooms/:roomId/characters/:characterId/linked-character"
+    ) || method == "DELETE" && path == "/api/rooms/:roomId/characters/:characterId"
+}
+pub(super) fn handle(g: &mut Game) -> Result<Output> {
+    let role = g.role(g.room())?;
+    let action = g.r.data["resource"]
+        .as_str()
+        .unwrap_or_default()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
+    if action == "unassign" && role.as_deref() != Some("gm") {
+        return Err(reject(403, "Only the room GM can unassign characters."));
+    }
+    let role = role.ok_or_else(|| {
+        missing(if matches!(action, "characters" | "claim") {
+            "Room not found."
+        } else {
+            "Character not found."
+        })
+    })?;
+    let world = World::new(g)?;
+    match action {
+        "characters" if g.method() == "GET" => read::roster(g, &world, &role),
+        "characters" => ownership::create(g, &world, &role),
+        "claim" | "unassign" => ownership::transfer(g, &world, &role, action == "claim"),
+        "linked-character" => ownership::attach(g, &world, &role),
+        _ => ownership::delete(g, &role),
+    }
+}
 
 pub(super) fn visible(g: &Game, room: i64, id: i64, role: &str, edit: bool) -> Result<bool> {
     // Wiki reads admit configuration access for an unseated GM.
@@ -33,9 +88,7 @@ pub(super) fn visible(g: &Game, room: i64, id: i64, role: &str, edit: bool) -> R
 pub(super) fn row(g: &Game, id: i64) -> Result<Value> {
     api::rows(g.db,"SELECT c.*,a.username AS owner_username FROM characters c LEFT JOIN accounts a ON a.id=c.owner_account_id WHERE c.id=?",[id])?.pop().ok_or_else(||missing("Character not found."))
 }
-pub(super) fn public(g: &Game, row: &Value) -> Result<Value> {
-    g.invoke("describeCharacter", &json!({"room":g.room(),"row":row}))
-}
+pub(super) use read::describe as public;
 pub(super) fn changed(g: &Game, row: &Value) -> Result<()> {
     let mut q=g.db.prepare_cached("SELECT room_id FROM memberships m JOIN rooms r ON r.id=m.room_id WHERE account_id=? AND r.system=? UNION SELECT ?3 WHERE ?3 IS NOT NULL")?;
     let targets = q.query_map(

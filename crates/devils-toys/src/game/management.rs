@@ -423,6 +423,24 @@ fn owner(data: &Value, fallback: Option<i64>) -> Result<Option<i64>> {
 fn characters(g: &mut Game) -> Result<Output> {
     let db = g.r.db;
     let body = g.r.body();
+    if g.method() == "DELETE" {
+        let id = g.id("characterId");
+        let old = crate::uploads::edit(&g.r, |files| {
+            let old = managed_character(g, id)?.ok_or_else(|| missing("Character not found."))?;
+            db.execute(
+                "UPDATE memberships SET active_character_id=NULL WHERE active_character_id=?",
+                [id],
+            )?;
+            links::detach(db, id)?;
+            db.execute("DELETE FROM characters WHERE id=?", [id])?;
+            if let Some(file) = old["portrait"].as_str() {
+                files.remove(file)?
+            }
+            Ok(old)
+        })?;
+        announce(g, &old)?;
+        return Ok(Output::empty(204));
+    }
     let tx = Transaction::new_unchecked(db, Immediate)?;
     let (id, status) = if g.method() == "POST" {
         let name = api::bounded(&body["name"], 1, 80)?;
@@ -457,23 +475,6 @@ fn characters(g: &mut Game) -> Result<Output> {
     } else {
         let id = g.id("characterId");
         let old = managed_character(g, id)?.ok_or_else(|| missing("Character not found."))?;
-        if g.method() == "DELETE" {
-            tx.execute(
-                "UPDATE memberships SET active_character_id=NULL WHERE active_character_id=?",
-                [id],
-            )?;
-            g.invoke("detachCharacters", &json!([id]))?;
-            tx.execute("DELETE FROM characters WHERE id=?", [id])?;
-            tx.commit()?;
-            if let Some(file) = old["portrait"].as_str()
-                && !file.contains(['/', '\\'])
-                && let Ok(path) = g.config.paths.data(&format!("uploads/{file}"))
-            {
-                let _ = std::fs::remove_file(path);
-            }
-            announce(g, &old)?;
-            return Ok(Output::empty(204));
-        }
         if !["name", "ownerAccountId", "roomId"]
             .iter()
             .any(|key| body.get(*key).is_some())

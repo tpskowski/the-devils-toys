@@ -34,7 +34,6 @@ globalThis.restoreSystem = ({ id, installed }) => {
 import { systemConfigurationSchema } from "../../../server/src/system-schema.js";
 import { sectionsFor } from "../../../server/src/room-config.js";
 import { characterIsAdmitted, characterAdmission } from "../../../server/src/character-context.js";
-import { detachCharacterForDeletion } from "../../../server/src/character-links.js";
 import * as eggs from "../../../server/src/easter-eggs.js";
 
 globalThis.bookInput = (config) => {
@@ -46,10 +45,6 @@ globalThis.bookInput = (config) => {
 globalThis.roomSections = (room) => JSON.stringify(sectionsFor(room));
 globalThis.admittedIds = ({ room, ids }) => JSON.stringify(ids.filter((id) => characterIsAdmitted(id, room)));
 globalThis.activeAdmission = ({ row, room }) => JSON.stringify(characterAdmission(row, room));
-globalThis.detachCharacters = (ids) => {
-  ids.forEach((id) => detachCharacterForDeletion(id));
-  return "true";
-};
 globalThis.roomEggs = () =>
   JSON.stringify([
     [eggs.CALENDAR_STRICT_TIME_EGG_ID, eggs.CALENDAR_STRICT_TIME_EGG_MESSAGE],
@@ -77,9 +72,6 @@ globalThis.initialCharacter = ({ system, roomId, ruleContext }) => {
   }
 };
 
-import { publicCharacter } from "../../../server/src/characters.js";
-globalThis.describeCharacter = ({ row, room }) => JSON.stringify(publicCharacter(row, room));
-
 import { wikiMentionSpans, plainWikiDirectives } from "@devils-toys/shared";
 import { characterItemsFor } from "../../../server/src/character-items.js";
 globalThis.wikiSpans = (markdown) => JSON.stringify(wikiMentionSpans(markdown));
@@ -106,3 +98,40 @@ globalThis.rollFields = ({ row, room }) => {
     fields: characterRules(row, room, sheet).sheetDefinition.sections.flatMap((s) => s.fields)
   });
 };
+import { initializeDccInventory, CREATION_NAME_KEY } from "@devils-toys/shared";
+import {
+  resolveCreationDefinition,
+  readCreationDraft,
+  creationRatingReview,
+  guidedCreationIssues
+} from "../../../server/src/character-creation.js";
+import { newCharacterInput, prepareCharacterSheet } from "../../../server/src/characters.js";
+import { linkedCharacterInput } from "../../../server/src/character-link-routes.js";
+globalThis.dccSheet = (row) => JSON.stringify(characterSheet(row));
+globalThis.startInventory = ({ system, sheet }) =>
+  JSON.stringify({ error: initializeDccInventory(sheet, findSystem(system).dccAdvancement), sheet });
+globalThis.creationDefinition = ({ system, room }) => JSON.stringify(resolveCreationDefinition(system, room));
+globalThis.creationReview = (row) => {
+  const definition = findSystem(row.system).characterCreation;
+  const creation = readCreationDraft(row.system, row.creation_json) ?? null;
+  const target = { ...JSON.parse(row.sheet_json), [CREATION_NAME_KEY]: row.name };
+  const ratingReview = creation ? creationRatingReview(definition, creation, target) : {};
+  return JSON.stringify({
+    creation,
+    ...(definition.guidedFinish && { creationIssues: guidedCreationIssues(definition, creation ?? undefined, target) }),
+    ...(Object.keys(ratingReview).length ? { ratingReview } : {})
+  });
+};
+globalThis.readNewCharacter = ({ body, link }) => {
+  const result = (link ? linkedCharacterInput : newCharacterInput).safeParse(body);
+  return JSON.stringify(
+    result.success
+      ? { data: result.data }
+      : {
+          error: link
+            ? "Choose a name and enabled linked-character mode."
+            : (result.error.issues[0]?.message ?? "Invalid character.")
+        }
+  );
+};
+globalThis.startingSheet = ({ room, context, data }) => JSON.stringify(prepareCharacterSheet(room, context, data));

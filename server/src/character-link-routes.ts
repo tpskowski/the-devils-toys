@@ -10,6 +10,17 @@ import { characterRuleContextSchema } from "./system-schema.js";
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemOrThrow } from "./systems.js";
 
+export const linkedCharacterInput = z
+  .object({
+    modeId: z.string().min(1),
+    name: z.string().trim().min(1).max(80),
+    ruleContext: characterRuleContextSchema.optional(),
+    sheet: z
+      .record(z.unknown())
+      .refine((value) => JSON.stringify(value).length <= 250_000)
+      .default({})
+  })
+  .strict();
 export const characterLinkRouter = express.Router();
 characterLinkRouter.post(
   "/rooms/:roomId/characters/:characterId/linked-character",
@@ -18,18 +29,7 @@ characterLinkRouter.post(
     const roomId = Number(req.params.roomId);
     const source = findAccessibleCharacter(req.account!.id, roomId, Number(req.params.characterId));
     if (!source) return res.status(404).json({ error: "Character not found." });
-    const parsed = z
-      .object({
-        modeId: z.string().min(1),
-        name: z.string().trim().min(1).max(80),
-        ruleContext: characterRuleContextSchema.optional(),
-        sheet: z
-          .record(z.unknown())
-          .refine((value) => JSON.stringify(value).length <= 250_000)
-          .default({})
-      })
-      .strict()
-      .safeParse(req.body);
+    const parsed = linkedCharacterInput.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Choose a name and enabled linked-character mode." });
     const selected = roomSystemConfiguration(roomId)?.resolved.characterLinks.find(
       (choice) => choice.modeId === parsed.data.modeId
