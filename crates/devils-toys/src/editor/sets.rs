@@ -52,19 +52,19 @@ struct Entry {
     file: String,
     name: String,
 }
-pub(super) struct Set {
+pub(crate) struct Set {
     pub id: String,
     pub name: String,
     pub tags: Vec<String>,
     pub tables: Vec<Table>,
-    pub custom: Option<Record>,
+    pub(super) custom: Option<Record>,
     pub usage_count: usize,
 }
 impl Set {
     fn origin(&self) -> &str {
         self.id.split_once(':').map_or("", |s| s.0)
     }
-    fn summary(&self) -> Value {
+    pub(crate) fn summary(&self) -> Value {
         let summaries=self.tables.iter().map(|t|{
             let mut summary=json!({"id":t.id,"name":t.name,"section":t.section,"category":t.category,"dice":t.dice,
             "columns":t.columns,"tags":t.tags,"rowCount":t.rows.len(),"unreachableRows":t.unreachable()});

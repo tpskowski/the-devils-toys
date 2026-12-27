@@ -38,7 +38,6 @@ struct Pending {
 struct Workers {
     network: Arc<Semaphore>,
     passwords: Arc<Semaphore>,
-    simulations: Arc<Semaphore>,
     transport: std::sync::OnceLock<Transport>,
 }
 impl Workers {
@@ -54,14 +53,7 @@ impl Workers {
                     client.get(serde_json::from_value(data)?).await?,
                 ))
             }
-            "simulate" => {
-                let permit = self.simulations.clone().acquire_owned().await?;
-                tokio::task::spawn_blocking(move || {
-                    let _permit = permit;
-                    crate::physics::simulate(&data).map(Reply::Data)
-                })
-                .await?
-            }
+            "simulate" => crate::physics::prepare(data).await.map(Reply::Data),
             "hash" | "verify" => {
                 let permit = self.passwords.clone().acquire_owned().await?;
                 tokio::task::spawn_blocking(move || {
@@ -98,7 +90,6 @@ impl Scheduler {
             workers: Arc::new(Workers {
                 network: Arc::new(Semaphore::new(4)),
                 passwords: Arc::new(Semaphore::new(2)),
-                simulations: Arc::new(Semaphore::new(2)),
                 transport: std::sync::OnceLock::new(),
             }),
         }

@@ -192,6 +192,16 @@ pub fn booleans(value: &mut Value, fields: &[&str]) {
         }
     }
 }
+pub fn kind(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Number(_) => "number",
+        Value::Bool(_) => "boolean",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
 pub fn bounded(value: &Value, min: usize, max: usize) -> Result<&str> {
     let s = value.as_str().ok_or_else(|| bad("Required"))?.trim();
     let len = s.encode_utf16().count();

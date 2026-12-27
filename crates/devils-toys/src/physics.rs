@@ -56,3 +56,50 @@ pub fn fixtures(name: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// These two lanes serve native handlers and bundled evaluators alike. Keeping
+/// each QuickJS runtime on one thread also bounds retained memory after a burst
+/// of concurrent physics, upload, thumbnail and password jobs.
+type Work = (Value, tokio::sync::oneshot::Sender<Result<Value>>);
+pub async fn prepare(data: Value) -> Result<Value> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    use tokio::sync::{mpsc, oneshot};
+    static QUEUE: OnceLock<mpsc::Sender<Work>> = OnceLock::new();
+    let queue = QUEUE.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Work>(32);
+        let input = Arc::new(Mutex::new(rx));
+        for i in 0..2 {
+            let input = input.clone();
+            std::thread::Builder::new()
+                .name(format!("physics-{i}"))
+                .stack_size(8 * 1024 * 1024)
+                .spawn(move || {
+                    loop {
+                        let Some((data, send)) =
+                            input.lock().expect("physics queue").blocking_recv()
+                        else {
+                            break;
+                        };
+                        if send.is_closed() {
+                            continue;
+                        }
+                        let result =
+                            std::panic::catch_unwind(|| simulate(&data)).unwrap_or_else(|_| {
+                                Err(anyhow::anyhow!(
+                                    "The dice did not settle. Please roll again."
+                                ))
+                            });
+                        let _ = send.send(result);
+                    }
+                })
+                .expect("physics worker");
+        }
+        tx
+    });
+    let (send, reply) = oneshot::channel();
+    queue
+        .send((data, send))
+        .await
+        .map_err(|_| anyhow::anyhow!("Dice workers are unavailable."))?;
+    reply.await?
+}

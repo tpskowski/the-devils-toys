@@ -10,6 +10,8 @@ import { zodToJsonSchema } from "zod-to-json-schema";
 import { manifestSchema, listingSchema, themeApi } from "../../server/src/theme-manifest.js";
 import {
   DICE_SHAPES,
+  DEFAULT_DICE_PREFERENCES,
+  DICE_THEMES,
   diceGeometry,
   diceResultFaces,
   MAP_NOTATION_COLORS,
@@ -35,6 +37,9 @@ export const resources = {
     ) + "\n",
   LISTING_SCHEMA: JSON.stringify(zodToJsonSchema(listingSchema, { $refStrategy: "none" }), null, 2) + "\n",
   MAP_NOTATION_COLORS,
+  DICE_THEMES,
+  DEFAULT_DICE_PREFERENCES,
+  RETIRED_DICE_THEMES: [...retiredDiceThemes],
   DICE_MESHES: Object.fromEntries(
     DICE_SHAPES.map((shape) => {
       const geometry = diceGeometry(shape);

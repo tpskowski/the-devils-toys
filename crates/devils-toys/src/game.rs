@@ -4,6 +4,10 @@
 mod audio;
 mod calendar;
 mod characters;
+mod chat;
+mod dice;
+pub(crate) use dice::{Pending, submit};
+mod composition;
 mod group;
 mod guide;
 mod management;
@@ -14,6 +18,7 @@ mod portraits;
 mod preview;
 mod rooms;
 mod roster;
+mod tables;
 mod tags;
 mod wiki;
 pub(crate) use roster::members;
@@ -35,7 +40,11 @@ pub fn supports(data: &Value) -> bool {
     let method = data["method"].as_str().unwrap_or_default();
     matches!(
         path,
-        "/api/management/themes"
+        "/api/me/dice"
+            | "/api/rooms/:roomId/dice"
+            | "/api/rooms/:roomId/messages"
+            | "/api/rooms/:roomId/private-rolls"
+            | "/api/management/themes"
             | "/api/management/themes/:id"
             | "/api/rooms/:roomId/characters/:characterId/portrait"
             | "/api/rooms/:roomId/group/:kind/:rowId/image"
@@ -56,6 +65,7 @@ pub fn supports(data: &Value) -> bool {
             path,
             "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
         )
+        || tables::supports(path)
         || wiki::supports(path)
         || media::supports(path)
         || management::supports(path)
@@ -84,7 +94,13 @@ pub fn handle(engine: &Engine, registry: &mut Registry, data: &Value) -> Result<
             user,
             preview,
         };
-        let output = api::finish(game.dispatch())?;
+        let output = match api::finish(game.dispatch()) {
+            Err(e) if e.is::<Pending>() => Output {
+                throw: Some(Box::new(e.downcast::<Pending>()?)),
+                ..Default::default()
+            },
+            other => other?,
+        };
         if let Some(scope) = &game.preview {
             scope.rewrite(output)
         } else {
@@ -135,6 +151,11 @@ impl Game<'_> {
             "/api/rooms/:roomId/audio/:mediaId/tags" => playlists::tags(self),
             "/api/rooms/:roomId/characters/:characterId/portrait"
             | "/api/rooms/:roomId/group/:kind/:rowId/image" => portraits::handle(self),
+            "/api/rooms/:roomId/messages" | "/api/rooms/:roomId/private-rolls" => {
+                chat::handle(self)
+            }
+            "/api/me/dice" | "/api/rooms/:roomId/dice" => dice::handle(self),
+            path if tables::supports(path) => tables::handle(self),
             path if wiki::supports(path) => wiki::handle(self),
             path if media::supports(path) => media::handle(self),
             path if management::supports(path) => management::handle(self),
@@ -215,6 +236,13 @@ impl Game<'_> {
     }
     fn invoke(&self, name: &str, arg: &Value) -> Result<Value> {
         bridge::invoke(&self.engine.ctx, name, arg, false)
+    }
+    fn send_to(&self, account: i64, room: i64, event: Value) {
+        self.engine
+            .host
+            .borrow_mut()
+            .events
+            .push(json!({"target":"account","roomId":room,"accountId":account,"event":event}));
     }
     fn send(&self, target: &str, room: i64, event: Value) {
         self.engine

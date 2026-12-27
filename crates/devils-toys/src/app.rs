@@ -40,6 +40,8 @@ pub struct Output {
     pub raw: Option<Vec<u8>>,
     #[serde(skip)]
     pub thumbnail: Option<crate::thumbnails::Job>,
+    #[serde(skip)]
+    pub throw: Option<Box<crate::game::Pending>>,
     pub file: Option<String>,
     pub export: Option<Export>,
     #[serde(skip)]

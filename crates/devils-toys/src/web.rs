@@ -406,7 +406,16 @@ impl Server {
                 .request(&self.config, &self.app, data, file)
                 .await?
         } else {
-            if route.path.ends_with("/media/:mediaId/thumbnail") {
+            if route.method == "POST"
+                && matches!(
+                    route.path.as_str(),
+                    "/api/rooms/:roomId/messages"
+                        | "/api/rooms/:roomId/tables/roll"
+                        | "/api/rooms/:roomId/rolls"
+                )
+            {
+                crate::game::submit(&self.app, data).await?
+            } else if route.path.ends_with("/media/:mediaId/thumbnail") {
                 let mut output = self.app.request(data.clone(), None).await?;
                 if let Some(job) = output.thumbnail.take() {
                     let generated = self.thumbnails.ensure(&self.config.paths, job).await;

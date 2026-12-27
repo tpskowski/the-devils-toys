@@ -2,6 +2,7 @@
 //! Keep the standalone editor free of room state and game controllers.
 mod bundles;
 mod sets;
+pub(crate) use sets::Set;
 mod tags;
 mod themes;
 use crate::{
@@ -178,6 +179,36 @@ fn dispatch(r: &Request<'_>, registry: &mut Registry) -> Result<Output> {
         ("DELETE", "/api/table-tags/:slug") => editor.delete_tag(),
         _ => Err(missing("Not found.")),
     }
+}
+/// The caller checks the room's role and filters the result using the
+/// room's selected books. Editor-level player restrictions don't apply to a
+/// seated GM, and rules-table access checks the individual classification.
+pub(crate) fn room_sets(
+    r: &Request,
+    registry: &mut Registry,
+    account: &Account,
+    wanted: Option<&str>,
+) -> Result<Vec<Set>> {
+    let vocab = Vocabulary::read(r.db)?;
+    if let Some(num) = wanted.and_then(|s| s.strip_prefix("custom:"))
+        && (!num
+            .parse::<i64>()
+            .is_ok_and(|id| id > 0 && id.to_string() == num)
+            || !r.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM table_sets WHERE id=?)",
+                [num],
+                |row| row.get::<_, bool>(0),
+            )?)
+    {
+        return Ok(Vec::new());
+    }
+    Editor {
+        r,
+        registry,
+        account: account.clone(),
+        vocab,
+    }
+    .sets(wanted, true)
 }
 struct Editor<'a> {
     r: &'a Request<'a>,
