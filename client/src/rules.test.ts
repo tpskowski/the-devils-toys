@@ -110,6 +110,27 @@ describe("rules reference search", () => {
     expect(findRuleAnchorId(markdown, "Choose a Trope")).toBe("guide");
   });
 
+  it("excludes multiline comments from search, excerpts and the outline without shifting duplicate anchors", () => {
+    const markdown = [
+      "## Travel",
+      "<!-- draft only",
+      "## Travel",
+      "private note -->",
+      "On foot.",
+      "",
+      "## Travel",
+      "By boat. <!-- draft only -->"
+    ].join("\r\n");
+    expect(filterRules(markdown, "draft only")).toBe("");
+    expect(findRuleExcerpt(markdown, "private note")).toBe("");
+    expect(filterRuleReference(markdown, "").headings.map(({ id }) => id)).toEqual(["travel", "travel-2"]);
+    const result = filterRuleReference(markdown, "boat");
+    const html = renderToStaticMarkup(createElement(RulesMarkdown, { ...result, idPrefix: "reader" }));
+    expect(html).toContain('<h2 id="reader-travel-2">Travel</h2>');
+    expect(html).toContain("By boat.");
+    expect(html).not.toContain("draft only");
+  });
+
   it("returns one best-matching section for an anchored rules preview", () => {
     expect(findRuleExcerpt(rules, "Armor")).toBe("### Armor\nArmor reduces incoming damage.");
     expect(findRuleExcerpt(rules, "damage")).toBe("### Armor\nArmor reduces incoming damage.");

@@ -1,14 +1,55 @@
 import { isSystemId, type RoomSummary, type SystemId } from "@devils-toys/shared";
+import type { Nodes, PhrasingContent } from "mdast";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { previewSelection } from "./player-preview";
+
+const rulesParser = unified().use(remarkParse).use(remarkGfm);
+const comment = /<!--[\s\S]*?-->/g;
+let lastReference: { source: string; visible: string } | undefined;
+
+function stripRuleComments(source: string): string {
+  if (!source.includes("<!--")) return source;
+  if (lastReference?.source === source) return lastReference.visible;
+  // Large imported books often have a source note on every page. When there
+  // are no possible code delimiters, indents or escapes, skip a second parse.
+  if (!/[`\\\t]|~~~| {4}/.test(source)) return source.replace(comment, "");
+
+  // Edit only parsed HTML ranges in the original source. Reserializing the
+  // document would also rewrite fences, table cells and heading positions.
+  let visible = "";
+  let cursor = 0;
+  function visit(node: Nodes | PhrasingContent) {
+    if (node.type === "html" && node.value.includes("<!--")) {
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) return;
+      const html = source.slice(start, end);
+      // A block comment owns the rest of its closing line in CommonMark.
+      // Read any trailing examples as Markdown once the comment is gone.
+      const block = /^(?:[ \t]*<!--[\s\S]*?-->)+/.exec(html);
+      visible += source.slice(cursor, start);
+      visible += block ? stripRuleComments(html.slice(block[0].length)) : html.replace(comment, "");
+      cursor = end;
+    } else if ("children" in node) {
+      for (const child of node.children) visit(child);
+    }
+  }
+  visit(rulesParser.parse(source));
+  visible += source.slice(cursor);
+  // Search and sheet excerpts repeatedly query the same book. Keep only the
+  // last result, never the parser's tree or a history of documents.
+  lastReference = { source, visible };
+  return visible;
+}
+
 export function stripMarkdownMetadata(markdown: string) {
   const withoutBom = markdown.replace(/^\uFEFF/, "");
   const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(withoutBom);
 
   const body = frontMatter ? withoutBom.slice(frontMatter[0].length).replace(/^(?:\r?\n)+/, "") : withoutBom;
-  return body.replace(
-    /^[ \t]*<!-- (?:PDF page \d+(?:; printed page \d+)?|(?:source: [^;\r\n]+|[^;\r\n]+\.pdf); PDF pages? [\d, –-]+) -->[ \t]*$/gm,
-    ""
-  );
+  return stripRuleComments(body);
 }
 
 export function filterRules(markdown: string, query: string) {
