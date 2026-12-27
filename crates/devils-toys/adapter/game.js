@@ -152,8 +152,18 @@ import {
   obligationSchema,
   sheetWriteSchema
 } from "../../../server/src/group.js";
-import { coreHeatStatus } from "../../../server/src/core-heat.js";
-import { corePlanBView, syncCorePlanBFlags } from "../../../server/src/core-plan-b.js";
+import { planBInput, savedCampaign } from "../../../server/src/core-plan-b.js";
+import { coreSupportingInput, supportingSchema } from "../../../server/src/core-supporting.js";
+const coreSchemas = {
+  plan: planBInput,
+  ledger: z.array(savedCampaign),
+  supporting: coreSupportingInput,
+  roster: z.array(supportingSchema).max(200)
+};
+globalThis.coreValidate = ({ kind, value }) => {
+  const parsed = coreSchemas[kind].safeParse(value);
+  return JSON.stringify(parsed.success ? { data: parsed.data } : { error: parsed.error.issues[0]?.message });
+};
 import { preserveChaseState } from "../../../server/src/core-chase.js";
 globalThis.groupWrite = ({ kind, body, create }) => {
   const schema = {
@@ -176,13 +186,7 @@ globalThis.groupWrite = ({ kind, body, create }) => {
     error: create || kind === "obligations" || kind === "order" ? error : (result.error.issues[0]?.message ?? error)
   });
 };
-globalThis.coreGroupRead = ({ room, system, account, gm, plan, heat, state }) =>
-  JSON.stringify({
-    coreHeat: heat ? coreHeatStatus(room, state) : undefined,
-    corePlanB: plan ? corePlanBView(room, system, account, gm, state) : undefined
-  });
-globalThis.coreGroupWrite = ({ plan, current, proposed }) => {
-  if (plan) syncCorePlanBFlags(proposed);
+globalThis.coreGroupWrite = ({ current, proposed }) => {
   preserveChaseState(current, proposed);
   return JSON.stringify(proposed);
 };

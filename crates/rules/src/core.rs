@@ -1,0 +1,71 @@
+//! Rules for systems that opt into the Core profile. The server holds
+//! the write transaction while applying a decision to a roster.
+use crate::composition::sheets::fields;
+use anyhow::{Result, bail, ensure};
+use serde_json::{Value, json};
+pub mod heat;
+fn text(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+fn n(v: &Value) -> i64 {
+    v.as_i64().unwrap_or_default()
+}
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+pub fn conditions(def: &Value) -> impl Iterator<Item = &Value> {
+    list(&def["sections"])
+        .iter()
+        .find(|s| s["id"] == "conditions")
+        .into_iter()
+        .flat_map(|s| list(&s["fields"]))
+        .filter(|f| f["kind"] == "checkbox" && f["key"] != "left-for-dead")
+}
+pub fn count(def: &Value, sheet: &Value, key: &str, max: i64) -> Option<i64> {
+    let f = fields(def).find(|f| f["key"] == key && f["meter"]["max"] == max)?;
+    sheet
+        .get(key)
+        .filter(|v| !v.is_null())
+        .unwrap_or(&f["defaultValue"])
+        .as_i64()
+        .filter(|v| (0..=max).contains(v))
+}
+pub fn party_member(rules: &Value, sheet: &Value) -> bool {
+    if sheet["left-for-dead"] == true
+        || !rules["context"].is_null()
+            && (rules["context"]["profile"] != "core"
+                || rules["mechanics"]["recovery-resource"] != "adrenaline"
+                || rules["mechanics"]["end-of-hero"] != "death-roulette")
+    {
+        return false;
+    }
+    let def = &rules["sheetDefinition"];
+    let Some(grit) = fields(def).find(|f| f["key"] == "gritLost" && f["meter"]["max"] == 12) else {
+        return false;
+    };
+    let capacity = text(&grit["meter"]["capacityKey"]);
+    capacity.is_empty()
+        || !fields(def).any(|f| {
+            f["key"] == capacity
+                && f["kind"] == "number"
+                && (sheet.get(capacity).is_some() || f.get("defaultValue").is_some())
+        })
+}
+pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
+    ensure!(args.is_array(), "Expected arguments");
+    Ok(match op {
+        "core.heat" => heat::status(&args[0], args[1] != false),
+        "core.resources" => {
+            let mut out = json!({});
+            for (k, max) in [("adrenaline", 6), ("spotlight", 3)] {
+                if let Some(v) = count(&args[0], &args[1], k, max) {
+                    out[k] = json!(v)
+                }
+            }
+            out
+        }
+        "core.conditions" => json!(conditions(&args[0]).collect::<Vec<_>>()),
+        _ => bail!("Unknown Core operation"),
+    })
+}

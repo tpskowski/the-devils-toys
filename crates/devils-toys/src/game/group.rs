@@ -87,18 +87,18 @@ pub(super) fn supports(path: &str) -> bool {
 pub(super) fn core(def: &Value, state: &Value) -> bool {
     def["coreHeroCreation"].is_object() && (state.is_null() || state["base"]["id"] == "core")
 }
-struct Page {
-    gm: bool,
-    core: bool,
-    plan: bool,
-    heat: bool,
+pub(super) struct Page {
+    pub(super) gm: bool,
+    pub(super) core: bool,
+    pub(super) plan: bool,
+    pub(super) heat: bool,
     hidden: HashSet<String>,
     def: std::sync::Arc<Value>,
     state: Value,
     page: Value,
 }
 impl Page {
-    fn for_reader(g: &mut Game, invalid: fn() -> anyhow::Error) -> Result<Self> {
+    pub(super) fn for_reader(g: &mut Game, invalid: fn() -> anyhow::Error) -> Result<Self> {
         let gm = g.access(g.room())?.ok_or_else(invalid)? == "gm";
         let def = g.room_definition().map_err(|_| invalid())?;
         let state = composition::current(g.db, &def, g.room())?;
@@ -165,13 +165,15 @@ impl Page {
             "itemCatalogue":items::overlay(g,&self.def,&self.state)?,
             "updatedAt":stamp,"revision":revision
         });
-        if self.heat || self.plan {
-            let parts=g.invoke("coreGroupRead",&json!({"system":self.def["id"],"room":g.room(),"account":g.user.id,"gm":self.gm,"heat":self.heat,"plan":self.plan,"state":state}))?;
-            for key in ["coreHeat", "corePlanB"] {
-                if let Some(v) = parts.get(key) {
-                    out[key] = v.clone()
-                }
-            }
+        if self.heat {
+            out["coreHeat"] = devils_rules::core::heat::status(&state, true)
+        }
+        if self.plan {
+            let world = characters::World {
+                def: self.def.clone(),
+                state: self.state.clone(),
+            };
+            out["corePlanB"] = core::plan::view(g, &world, self.gm, &state)?;
         }
         out["state"] = self.visible(state);
         for key in ["hirelings", "assets", "obligations"] {

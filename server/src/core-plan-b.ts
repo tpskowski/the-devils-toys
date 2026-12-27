@@ -25,7 +25,7 @@ const proposalSchema = z.object({
   voters: z.array(identity),
   agreed: z.array(identity)
 });
-const savedCampaign = z.object({
+export const savedCampaign = z.object({
   key: z.string(),
   legacy: z.array(option),
   uses: z.array(use).max(3),

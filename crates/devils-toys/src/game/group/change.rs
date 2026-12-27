@@ -49,10 +49,13 @@ fn document(g: &Game, ctx: &Page) -> Result<Output> {
     {
         proposed["heat"] = v.clone()
     }
+    if ctx.plan {
+        core::plan::sync(g, &mut proposed)?;
+    }
     if ctx.core {
         proposed = g.invoke(
             "coreGroupWrite",
-            &json!({"plan":ctx.plan,"current":current,"proposed":proposed}),
+            &json!({"current":current,"proposed":proposed}),
         )?;
     }
     if proposed.to_string().encode_utf16().count() > 250_000 {

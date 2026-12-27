@@ -31,7 +31,7 @@ const profile = z
     attributes
   })
   .strict();
-const supportingSchema = profile.extend({
+export const supportingSchema = profile.extend({
   id: z.string().uuid(),
   grit: z.number().int().min(0).max(3),
   fate: z.enum(["active", "awaiting-rescue", "left-for-dead"])
