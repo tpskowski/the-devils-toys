@@ -25,15 +25,19 @@ test("startup recovers from failed status and session requests without signing o
 
 test("Retry now bypasses the startup delay", async ({ page }) => {
   await prepareTable(page.request);
-  let available = false;
+  // Keep the automatic retry from racing with the click. With page timers
+  // paused, only the button can issue a second request and restore the room.
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  let attempts = 0;
   await page.route("**/api/status", (route) =>
-    available ? route.continue() : route.fulfill({ status: 503, body: "Restarting" })
+    ++attempts === 1 ? route.fulfill({ status: 503, body: "Restarting" }) : route.continue()
   );
   await page.goto("/");
   await expect(page.getByRole("status")).toBeVisible();
-  available = true;
   await page.getByRole("button", { name: "Retry now" }).click();
   await expect(page.getByRole("navigation", { name: "Rooms" })).toBeVisible();
+  expect(attempts).toBe(2);
 });
 
 test("a stalled startup request times out and retries", async ({ page }) => {

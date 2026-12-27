@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 const port = 4321;
+const previousClient = Boolean(process.env.DEVILS_TEST_PREVIOUS_CLIENT);
+const servicePort = previousClient ? port + 1 : port;
 const dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".visual-playwright");
 
 /**
@@ -36,23 +38,36 @@ export default defineConfig({
       ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH }
       : undefined
   },
-  webServer: {
-    // `&&` is the one operator both `sh` and `cmd` agree on. Everything else the
-    // server needs is passed as environment rather than written into the line,
-    // since `VAR=value command` is shell syntax that `cmd` does not have.
-    command: process.env.DEVILS_TEST_GAME_BIN
-      ? `"${process.env.DEVILS_TEST_GAME_BIN}" serve`
-      : "npm run build && node server/dist/index.js",
-    env: {
-      NODE_ENV: "production",
-      PORT: String(port),
-      DEVILS_TOYS_DATA_DIR: dataDir,
-      // No catalogue: a test run must not depend on what someone published, or
-      // on the network being there at all.
-      DEVILS_TOYS_SYSTEM_CATALOG_URL: ""
+  webServer: [
+    {
+      // `&&` is the one operator both `sh` and `cmd` agree on. Everything else the
+      // server needs is passed as environment rather than written into the line,
+      // since `VAR=value command` is shell syntax that `cmd` does not have.
+      command: process.env.DEVILS_TEST_GAME_BIN
+        ? `"${process.env.DEVILS_TEST_GAME_BIN}" serve`
+        : process.env.DEVILS_TEST_USE_BUILD === "1"
+          ? "node server/dist/index.js"
+          : "npm run build && node server/dist/index.js",
+      env: {
+        NODE_ENV: "production",
+        PORT: String(servicePort),
+        DEVILS_TOYS_DATA_DIR: dataDir,
+        // No catalogue: a test run must not depend on what someone published, or
+        // on the network being there at all.
+        DEVILS_TOYS_SYSTEM_CATALOG_URL: ""
+      },
+      url: `http://127.0.0.1:${servicePort}/api/status`,
+      reuseExistingServer: false,
+      timeout: 120_000
     },
-    url: `http://127.0.0.1:${port}/api/status`,
-    reuseExistingServer: false,
-    timeout: 120_000
-  }
+    ...(previousClient
+      ? [
+          {
+            command: `node scripts/rust/previous-client.mjs ${port} ${servicePort}`,
+            url: `http://127.0.0.1:${port}/`,
+            reuseExistingServer: false
+          }
+        ]
+      : [])
+  ]
 });

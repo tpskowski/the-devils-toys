@@ -152,6 +152,16 @@ test("GM configures shared calendar and persistent map notation", async ({ page,
   // plane rather than the surrounding viewer (which includes empty space).
   const map = page.locator(".map-notation-content");
   await expect(map).toBeVisible();
+  // The left navigation closes five seconds after opening a room. That moves
+  // the plane even though its dimensions stay at 320 by 240. Let the layout
+  // finish moving before converting a stroke to absolute mouse coordinates.
+  const workspace = page.locator(".workspace.rail-collapsed");
+  await expect(workspace).toBeVisible({ timeout: 10_000 });
+  await workspace.evaluate(async (root) => {
+    const layout = [root, ...root.querySelectorAll(".table-grid")];
+    await Promise.all(layout.flatMap((el) => el.getAnimations().map((animation) => animation.finished)));
+  });
+  await map.scrollIntoViewIfNeeded();
   const bounds = await map.boundingBox();
   expect(bounds).not.toBeNull();
   expect(bounds!.width).toBeCloseTo(320, 0);

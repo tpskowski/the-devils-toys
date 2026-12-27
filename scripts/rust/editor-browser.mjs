@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import path from "node:path";
 import { runSmoke } from "../harness.mjs";
+import { previousClient } from "./previous-client.mjs";
 
 const args = process.argv.slice(2);
 const plain = args.includes("--plain");
 const binary = args.find((arg) => arg !== "--plain");
 if (binary) process.env.DEVILS_TEST_GAME_BIN = process.env.DEVILS_TEST_TABLES_BIN = path.resolve(binary);
+const previous = Boolean(process.env.DEVILS_TEST_PREVIOUS_CLIENT);
+if (previous) assert(plain, "Use --plain to exercise the older editor");
 const modes = plain ? ["plain", "small"] : ["load", "blocked", "pending", "small"];
 await runSmoke(
   "Editor browser",
@@ -16,7 +19,10 @@ await runSmoke(
     const { cookie, headers } = await setup("EditorTester", "disposable-browser-test");
     await stopGameServer();
     const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROME_PATH });
+    let reference;
     try {
+      if (previous) reference = await previousClient(tablesBase, true);
+      const url = reference?.url ?? tablesBase;
       for (const mode of modes) {
         const count = mode === "small" ? 4 : 80;
         const markdown = Array.from(
@@ -48,7 +54,7 @@ await runSmoke(
         });
         page.setDefaultTimeout(15000);
         const [key, value] = cookie.split("=");
-        await page.context().addCookies([{ name: key, value, url: tablesBase }]);
+        await page.context().addCookies([{ name: key, value, url }]);
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
         let attempts = 0;
@@ -72,7 +78,7 @@ await runSmoke(
           };
         });
         const start = performance.now();
-        await page.goto(tablesBase);
+        await page.goto(url);
         const select = page.locator(".sets-open").filter({ hasText: name });
         await select.waitFor();
         const ready = performance.now() - start;
@@ -134,6 +140,7 @@ await runSmoke(
       }
     } finally {
       await browser.close();
+      await reference?.close();
     }
   },
   { withTablesServer: true }
