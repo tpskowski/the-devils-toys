@@ -19,7 +19,7 @@ await runSmoke(
       assert.match(body.key, /^tdt_[A-Za-z0-9_-]{43}$/);
       return { ...body, headers: { authorization: "Bearer " + body.key, "content-type": "application/json" } };
     };
-    assert.deepEqual((await request("/api/status")).cli, { version: 1, auth: ["key"] });
+    assert.deepEqual((await request("/api/status")).cli, { version: 1, auth: ["key"], systemInstall: true, gm: true });
     assert.equal((await tablesJson("/api/status")).body.cli, undefined);
     await json(keys, { headers: admin.headers }, 403);
     await json(keys, { headers: { ...admin.headers, "X-TDT-Keys": "1" } }, 409);
@@ -90,12 +90,55 @@ await runSmoke(
       201
     );
     const config = "/api/room-config/" + room.id;
+    const scope = "/api/rooms/" + room.id;
+    await request(scope + "/npcs", { headers: gmKey.headers });
+    await json(scope + "/npcs", { headers: { ...key.headers, "X-TDT-View-Private": "1" } }, 403);
+    const privateRoom = await request(
+      "/api/rooms",
+      {
+        method: "POST",
+        headers: key.headers,
+        body: JSON.stringify({ name: "Private", system: "toybox" })
+      },
+      201
+    );
+    for (const operation of ["/npcs/1/copy-to", "/items/copy-to"]) {
+      await json(
+        scope + operation,
+        {
+          method: "POST",
+          headers: gmKey.headers,
+          body: JSON.stringify({ roomId: privateRoom.room.id })
+        },
+        403
+      );
+      await json(
+        "/api/rooms/" + privateRoom.room.id + operation,
+        {
+          method: "POST",
+          headers: { ...key.headers, "X-TDT-View-Private": "1" },
+          body: JSON.stringify({ roomId: room.id })
+        },
+        403
+      );
+    }
+    await json(scope + "/characters/1/claim", { method: "POST", headers: gmKey.headers }, 403);
+    await json("/api/management", { headers: gmKey.headers }, 403);
     await request(config, { headers: gmKey.headers });
     await json(config, { headers: key.headers }, 403);
     await request(config, { headers: { ...key.headers, "X-TDT-View-Private": "1" } });
-    assert.equal((await request("/api/rooms", { headers: key.headers })).rooms.length, 0);
+    assert.deepEqual(
+      (await request("/api/rooms", { headers: key.headers })).rooms.map((r) => r.id),
+      [privateRoom.room.id]
+    );
     await request("/api/admin/systems", { headers: key.headers });
     await json("/api/admin/systems", { headers: gmKey.headers }, 403);
+    await json("/api/admin/systems/catalog", { headers: gmKey.headers }, 403);
+    for (const suffix of ["", "/import", "/toybox/update"]) {
+      await json("/api/admin/systems" + suffix, { method: "POST", headers: gmKey.headers }, 403);
+    }
+    await json("/api/admin/systems/toybox", { method: "DELETE", headers: key.headers }, 403);
+    await json("/api/admin/systems/toybox/export", { headers: key.headers }, 403);
 
     // Temporary elevated access belongs exclusively to the browser session.
     await json(
@@ -107,8 +150,12 @@ await runSmoke(
     await json("/api/rooms/" + room.id + "/admin-access", { ...elevate, headers: key.headers }, 403);
     await json("/api/rooms/" + room.id + "/admin-access", { ...elevate, headers: admin.headers }, 204);
     await request(config, { headers: admin.headers });
+    await json(scope + "/characters", { headers: key.headers }, 403);
     await json(config, { headers: { ...key.headers, "X-TDT-View-Private": "1" } }, 404);
-    assert.deepEqual((await request("/api/room-config/rooms", { headers: key.headers })).rooms, []);
+    assert.deepEqual(
+      (await request("/api/room-config/rooms", { headers: key.headers })).rooms.map((r) => r.id),
+      [privateRoom.room.id]
+    );
 
     const temporary = await issue(gm);
     await json(keys + "/" + temporary.id, { method: "DELETE", headers: browser(gm) }, 204);
@@ -119,6 +166,7 @@ await runSmoke(
       204
     );
     assert.equal((await request(me, { headers: gmKey.headers })).account.role, "player");
+    await json(scope + "/npcs", { headers: gmKey.headers }, 403);
     await json(config, { headers: { ...gmKey.headers, "X-TDT-View-Private": "1" } }, 403);
     await json(
       "/api/accounts/" + gm.account.id + "/password",

@@ -10,6 +10,10 @@ mod ownership;
 mod read;
 mod save;
 pub(super) use context::World;
+/// A visiting character is visible to its host but can only be reassigned,
+/// returned to a pool or deleted by the room responsible for the sheet.
+pub(super) const HOME_ROOM: &str = "COALESCE(c.pool_room_id,c.origin_room_id,
+    (SELECT MIN(room_id) FROM legacy_character_rooms WHERE character_id=c.id))";
 pub(super) use save::{clear_incompatible, update};
 
 fn list(v: &Value) -> &[Value] {
@@ -35,6 +39,7 @@ pub(super) fn supports(data: &Value) -> bool {
             | "/api/rooms/:roomId/characters/:characterId/creation/roll"
             | "/api/rooms/:roomId/characters/:characterId/creation/finish"
             | "/api/rooms/:roomId/characters"
+            | "/api/rooms/:roomId/characters/:characterId/fields"
             | "/api/rooms/:roomId/characters/:characterId/claim"
             | "/api/rooms/:roomId/characters/:characterId/unassign"
             | "/api/rooms/:roomId/characters/:characterId/linked-character"
@@ -53,6 +58,9 @@ pub(super) fn supports(data: &Value) -> bool {
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if g.resource().contains("/creation") {
         return builder::handle(g);
+    }
+    if g.resource().ends_with("/fields") {
+        return save::fields(g);
     }
     if g.method() == "PATCH" {
         return save::patch(g);

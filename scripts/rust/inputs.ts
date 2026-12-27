@@ -2,6 +2,7 @@
 // Keep this list explicit. A new Zod construct fails the build until its
 // behavior, error and parity cases are covered by the native reader.
 import { z } from "zod";
+import { advanceCalendarInput } from "../../server/src/calendar.js";
 import { accountInputs } from "../../server/src/account-schema.js";
 import * as character from "../../server/src/input/characters.js";
 import { roomItemInput } from "../../server/src/input/inventory.js";
@@ -21,6 +22,7 @@ import * as encounter from "../../server/src/encounter-schema.js";
 export const contracts = (deckSize: number) => ({
   ...Object.fromEntries(Object.entries(accountInputs).map(([name, schema]) => ["account." + name, schema])),
   roll: rollSchema,
+  calendarAdvance: advanceCalendarInput,
   character: character.newCharacterInput,
   linked: character.linkedCharacterInput,
   manual: character.manualCharacterInput,

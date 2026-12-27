@@ -1,13 +1,15 @@
-//! Track storage, lazy metadata, and the server's clock for browser playback.
+//! Track storage, lazy metadata, and synchronized playback for browsers and CLI.
+mod timer;
 use super::*;
 use crate::{id3, uploads};
 use devils_contracts::{AudioPlaybackState, AudioRepeatMode};
 use std::{fs::File, io::Read, path::Path};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+pub(crate) use timer::Timers;
 
-fn playback(g: &Game, room: i64) -> Result<AudioPlaybackState> {
-    let raw =
-        g.db.query_row(
+fn playback(db: &Connection, room: i64) -> Result<AudioPlaybackState> {
+    let raw = db
+        .query_row(
             "SELECT audio_json FROM room_state WHERE room_id=?",
             [room],
             |r| r.get::<_, Option<String>>(0),
@@ -33,6 +35,7 @@ fn playback(g: &Game, room: i64) -> Result<AudioPlaybackState> {
         .and_then(AudioRepeatMode::parse)
         .unwrap_or(AudioRepeatMode::Off);
     Ok(AudioPlaybackState {
+        server_managed: Some(state["serverManaged"] == true),
         track_id: state["trackId"].as_i64(),
         playing,
         position: (state["position"].as_f64().unwrap_or_default() + delta).max(0.),
@@ -42,16 +45,16 @@ fn playback(g: &Game, room: i64) -> Result<AudioPlaybackState> {
         updated_at: now,
     })
 }
-fn save(g: &Game, room: i64, state: &mut AudioPlaybackState) -> Result<()> {
+fn save(db: &Connection, room: i64, state: &mut AudioPlaybackState) -> Result<()> {
     state.updated_at = api::iso_now()?;
-    g.db.execute("INSERT INTO room_state(room_id,audio_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)
+    db.execute("INSERT INTO room_state(room_id,audio_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP)
         ON CONFLICT(room_id) DO UPDATE SET audio_json=excluded.audio_json,updated_at=CURRENT_TIMESTAMP",params![room,serde_json::to_string(state)?])?;
     Ok(())
 }
 pub(super) fn pause(g: &Game, room: i64) -> Result<Value> {
-    let mut state = playback(g, room)?;
+    let mut state = playback(g.db, room)?;
     state.playing = false;
-    save(g, room, &mut state)?;
+    save(g.db, room, &mut state)?;
     Ok(json!(ServerEvent::AudioPlayback { playback: state }))
 }
 fn reset(state: &mut AudioPlaybackState) {
@@ -77,7 +80,7 @@ fn play(g: &Game) -> Result<Output> {
     {
         return Err(invalid());
     }
-    let mut state = playback(g, room)?;
+    let mut state = playback(g.db, room)?;
     if let Some(id) = b["trackId"].as_i64() {
         if !g.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM media WHERE id=? AND room_id=? AND kind='audio')",
@@ -104,7 +107,9 @@ fn play(g: &Game) -> Result<Output> {
     if let Some(v) = b.get("playlistId") {
         state.playlist_id = v.as_i64();
     }
-    save(g, room, &mut state)?;
+    state.server_managed = Some(g.data.get("cliGrant").is_some());
+    save(g.db, room, &mut state)?;
+    g.engine.audio.schedule(g.engine, room, &state)?;
     let response = Output::ok(json!({"playback":state}));
     g.send(
         "room",
@@ -182,7 +187,7 @@ fn upload(g: &Game) -> Result<Output> {
 fn remove(g: &Game) -> Result<Output> {
     let room = g.room();
     let id = g.id("mediaId");
-    uploads::edit(&g.r, |files| {
+    let stopped = uploads::edit(&g.r, |files| {
         let name =
             g.db.query_row(
                 "SELECT stored_name FROM media WHERE id=? AND room_id=? AND kind='audio'",
@@ -192,14 +197,19 @@ fn remove(g: &Game) -> Result<Output> {
             .optional()?
             .ok_or_else(|| missing("Track not found."))?;
         files.remove(&name)?;
-        let mut state = playback(g, room)?;
-        if state.track_id == Some(id) {
+        let mut state = playback(g.db, room)?;
+        let stopped = state.track_id == Some(id);
+        if stopped {
             reset(&mut state);
-            save(g, room, &mut state)?
+            state.server_managed = None;
+            save(g.db, room, &mut state)?
         }
         g.db.execute("DELETE FROM media WHERE id=?", [id])?;
-        Ok(())
+        Ok(stopped)
     })?;
+    if stopped {
+        g.engine.audio.cancel(room);
+    }
     g.send("room", room, json!(ServerEvent::AudioUpdated));
     Ok(Output::empty(204))
 }
@@ -224,7 +234,7 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
         "DELETE" => remove(g),
         _ => {
             let tracks = tracks(g, room, None)?;
-            let mut state = playback(g, room)?;
+            let mut state = playback(g.db, room)?;
             if state
                 .track_id
                 .is_some_and(|id| !tracks.iter().any(|t| t.id == id))
@@ -237,6 +247,9 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
                 .is_some_and(|id| !playlists.iter().any(|p| p.id == id))
             {
                 state.playlist_id = None
+            }
+            if state.server_managed == Some(true) && state.playing && !g.engine.audio.active(room) {
+                g.engine.audio.schedule(g.engine, room, &state)?;
             }
             Ok(Output::ok(json!(devils_contracts::RoomAudioState {
                 playback: state,

@@ -41,9 +41,10 @@ fn document(g: &Game, ctx: &Page) -> Result<Output> {
             "The group changed elsewhere. Reload before saving.",
         ));
     }
+    let partial = g.data.get("cliGrant").is_some();
     let mut proposed = json!({});
     for (k, v) in current.as_object().into_iter().flatten() {
-        if k.starts_with("$director.") || ctx.hidden.contains(k) {
+        if partial || k.starts_with("$director.") || ctx.hidden.contains(k) {
             proposed[k] = v.clone()
         }
     }

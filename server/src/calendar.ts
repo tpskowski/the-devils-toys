@@ -2,6 +2,13 @@ import { z } from "zod";
 import { type RoomCalendar, newRoomCalendar } from "@devils-toys/shared";
 export { advanceCalendar } from "@devils-toys/shared";
 
+export const advanceCalendarInput = z
+  .object({
+    count: z.number().int().positive().max(1_000_000).optional(),
+    unit: z.enum(["segment", "day"]).default("segment")
+  })
+  .strict();
+
 const calendarEventSchema = z.object({
   id: z.string().min(1).max(80),
   name: z.string().trim().min(1).max(100),

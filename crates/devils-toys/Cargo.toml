@@ -45,6 +45,7 @@ same-file = "1"
 libm = { version = "0.2", optional = true }
 rapier3d-f64 = { version = "0.36.1", features = ["enhanced-determinism"], optional = true }
 fs4 = { version = "1.1.1", default-features = false }
+lofty = { version = "0.26.0", default-features = false }
 
 [features]
 default = ["native-physics"]

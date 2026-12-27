@@ -68,7 +68,7 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
                 themes: ids,
                 installed_themes: palettes,
                 cli: (r.config.mode == crate::config::Mode::Game)
-                    .then(|| json!({"version":1,"auth":["key"]})),
+                    .then(|| json!({"version":1,"auth":["key"],"systemInstall":true,"gm":true})),
             })
         }
         "/api/theme-assets/:hash" => {

@@ -20,8 +20,10 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { runSmoke } from "../harness.mjs";
+import { cliSystems } from "./cli-source.mjs";
 
 const names = ["codeload.github.com", "raw.githubusercontent.com", "pictures.test"];
+const loopback = [...names, "localhost", "127.0.0.1", "::1"].join(",");
 const release = "debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979";
 
 function launch(exe) {
@@ -84,6 +86,10 @@ function launch(exe) {
     for (const name of names) args.push("--add-host", name + ":127.0.0.1");
     mount(process.execPath, "/usr/local/bin/node");
     mount(exe, "/devils-toys");
+    if (process.argv[3]) {
+      mount(process.argv[3], "/tdt");
+      mount("scripts/cli-systems.mjs", "/app/scripts/cli-systems.mjs");
+    }
     for (const file of ["tls/ca.crt", "tls/server.key", "tls/server.crt", "1.0.0.tgz", "1.0.1.tgz", "marker.json"])
       mount(path.join(dir, file), "/test/" + file);
     for (const file of ["scripts/harness.mjs", "scripts/rust", "fixtures/toybox", "fixtures/plainbox", "node_modules"])
@@ -133,6 +139,7 @@ async function isolated() {
     .png()
     .toBuffer();
   let version = "1.0.0";
+  let pauseDownload;
   const hits = [];
   const server = createServer(
     { key: readFileSync("/test/tls/server.key"), cert: readFileSync("/test/tls/server.crt") },
@@ -140,7 +147,13 @@ async function isolated() {
       hits.push([req.headers.host, req.url, !!req.headers.authorization]);
       if (req.headers.host === names[0] && req.url === "/example/books/tar.gz/main") {
         if (version === "broken") return res.end("truncated");
-        return res.end(readFileSync("/test/" + version + ".tgz"));
+        const payload = readFileSync("/test/" + version + ".tgz");
+        if (pauseDownload) {
+          const pause = pauseDownload;
+          pauseDownload = undefined;
+          return pause(() => res.end(payload));
+        }
+        return res.end(payload);
       }
       if (req.headers.host === names[1] && req.url === "/example/books/main/devilsystem.json")
         return res.end(readFileSync("/test/marker.json"));
@@ -175,7 +188,7 @@ async function isolated() {
             },
             201
           );
-          const { headers } = await login(username, password);
+          const { headers, account } = await login(username, password);
           const post = async (path, data, status = 200) => {
             const res = await fetch(origin + path, { method: "POST", headers, body: JSON.stringify(data) });
             const body = await res.json();
@@ -191,6 +204,48 @@ async function isolated() {
           const entry = async () => (await json(base, { headers })).body.systems.find((row) => row.id === "toybox");
           const updates = (await json(base + "/updates", { headers })).body.systems;
           assert.equal(updates.find((row) => row.id === "toybox").state, "newer");
+          // The installed row can change between checking the marker and
+          // receiving the archive. An in-flight CLI request must not overwrite
+          // a separate installation, even when it uses the same repository.
+          const { body: credential } = await json(
+            "/api/account/cli-keys",
+            {
+              method: "POST",
+              headers: { ...headers, "X-TDT-Keys": "1", "X-TDT-Account": String(account.id) },
+              body: JSON.stringify({ label: "Update test", days: 1 })
+            },
+            201
+          );
+          const update = (body) =>
+            json(
+              base + "/toybox/update",
+              {
+                method: "POST",
+                headers: { authorization: "Bearer " + credential.key, "content-type": "application/json" },
+                body: JSON.stringify(body)
+              },
+              400
+            );
+          assert.match((await update({ reinstall: "true" })).body.error, /reinstall option/);
+          version = "1.0.1";
+          const arrived = new Promise((resolve) => {
+            pauseDownload = resolve;
+          });
+          const pending = update({});
+          const deliver = await Promise.race([
+            arrived,
+            pending.then(() => {
+              throw Error("Update returned before downloading");
+            })
+          ]);
+          try {
+            version = "1.0.0";
+            await post(base + "/import", { repository: repo, ref: "main" });
+          } finally {
+            deliver();
+          }
+          assert.match((await pending).body.error, /installed system changed/);
+          assert.equal((await entry()).version, "1.0.0");
           version = "broken";
           await post(base + "/toybox/update", {}, 400);
           assert.equal((await entry()).version, "1.0.0");
@@ -215,13 +270,13 @@ async function isolated() {
           assert.equal((await sharp(result.bytes).metadata()).exif, undefined);
           await post(image, { url: "https://pictures.test/redirect" }, 400);
           assert(!hits.some(([, path, auth]) => auth || path === "/denied"));
-          assert.equal(hits.filter(([host]) => host === names[0]).length, 3);
+          assert.equal(hits.filter(([host]) => host === names[0]).length, 5);
         },
         {
           env: {
             // Docker may inject a client proxy. Every fixture host resolves to loopback.
-            NO_PROXY: names.join(","),
-            no_proxy: names.join(","),
+            NO_PROXY: loopback,
+            no_proxy: loopback,
             SSL_CERT_FILE: cert,
             NODE_EXTRA_CA_CERTS: cert,
             DEVILS_TOYS_GITHUB_TOKEN: "fixture-only",
@@ -229,6 +284,16 @@ async function isolated() {
           }
         }
       );
+    }
+    if (existsSync("/tdt")) {
+      server.closeAllConnections();
+      server.removeAllListeners("request");
+      await cliSystems("/tdt", server, "/devils-toys", {
+        NO_PROXY: loopback,
+        no_proxy: loopback,
+        SSL_CERT_FILE: cert,
+        NODE_EXTRA_CA_CERTS: cert
+      });
     }
   } finally {
     server.closeAllConnections();

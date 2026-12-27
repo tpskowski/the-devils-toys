@@ -1,7 +1,7 @@
 //! Dispatch authenticated game operations on the same thread as SQLite and
 //! the WebSocket hub. Scoped previews have a separate effective account and
 //! can only read a single room. The real session is never changed to a player.
-mod audio;
+pub(crate) mod audio;
 mod calendar;
 pub(crate) mod campaign;
 mod characters;

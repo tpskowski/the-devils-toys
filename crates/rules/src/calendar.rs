@@ -177,12 +177,13 @@ impl Calendar {
             index.rem_euclid(self.days_per_month) + 1,
         )
     }
-    pub fn advance(&mut self) {
-        self.segment = (self.segment + 1) % self.segments_per_day;
-        if self.segment == 0 {
-            (self.year, self.month, self.day) =
-                self.date_at(self.index(self.year, self.month, self.day) + 1);
-        }
+    /// Use a single date conversion even when advancing a million days.
+    pub fn advance(&mut self, segments: u32) {
+        let next = self.segment + i64::from(segments);
+        self.segment = next % self.segments_per_day;
+        let days = next / self.segments_per_day;
+        (self.year, self.month, self.day) =
+            self.date_at(self.index(self.year, self.month, self.day) + days);
     }
     pub fn message(&self) -> String {
         let suffix = match (self.day % 100, self.day % 10) {
@@ -252,7 +253,7 @@ pub(super) fn evaluate(op: &str, args: &Value) -> Result<Value> {
         "calendar.read" => json!(c),
         "calendar.view" => c.view(args[1] == "gm"),
         "calendar.advance" => {
-            c.advance();
+            c.advance(args.get(1).map(u32::deserialize).transpose()?.unwrap_or(1));
             json!(c)
         }
         "calendar.message" => json!(c.message()),
@@ -290,7 +291,7 @@ mod tests {
         assert_eq!(c.events[0].start_year, Some(1));
         assert_eq!(c.events_on(1, 0, 17).len(), 1);
         assert_eq!(c.view(false)["events"].as_array().unwrap().len(), 1);
-        c.advance();
+        c.advance(1);
         assert_eq!(c.message(), "It is now Night, January 1st, 1.");
     }
 }

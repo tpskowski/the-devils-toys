@@ -335,8 +335,7 @@ fn character_select() -> String {
        a.username AS ownerUsername,c.pool_room_id AS pool,c.portrait_stored_name AS portrait,c.created_by AS creator,
        c.sheet_json,c.rule_context_json,r.id AS roomId,r.name AS roomName,c.updated_at AS updatedAt,
        NOT EXISTS(SELECT 1 FROM links l JOIN rooms active ON active.id=l.room_id WHERE l.character_id=c.id AND active.archived=0) AS archived
-       FROM characters c LEFT JOIN accounts a ON a.id=c.owner_account_id LEFT JOIN rooms r ON r.id=COALESCE(c.pool_room_id,c.origin_room_id,
-            (SELECT MIN(room_id) FROM legacy_character_rooms WHERE character_id=c.id))",roster::LINKS)
+       FROM characters c LEFT JOIN accounts a ON a.id=c.owner_account_id LEFT JOIN rooms r ON r.id={}",roster::LINKS,characters::HOME_ROOM)
 }
 fn managed_character(g: &Game, id: i64) -> Result<Option<Value>> {
     let Some(row) = rows(g.db, &format!("{} WHERE c.id=?", character_select()), [id])?.pop() else {
@@ -419,7 +418,11 @@ fn owner(data: &Value, fallback: Option<i64>) -> Result<Option<i64>> {
         Some(v) => Ok(Some(api::integer(v, 1, i64::MAX)?)),
     }
 }
+const ASSIGNMENT: &str = "/api/rooms/:roomId/characters/:characterId/assignment";
+
 fn characters(g: &mut Game) -> Result<Output> {
+    let scope = (g.resource() == ASSIGNMENT).then(|| g.room());
+    let in_scope = |row: &Value| scope.is_none_or(|id| row["roomId"] == id);
     let db = g.r.db;
     let body = g.r.body();
     if g.method() == "DELETE" {
@@ -486,7 +489,9 @@ fn characters(g: &mut Game) -> Result<Output> {
         (id, 201)
     } else {
         let id = g.id("characterId");
-        let old = managed_character(g, id)?.ok_or_else(|| missing("Character not found."))?;
+        let old = managed_character(g, id)?
+            .filter(in_scope)
+            .ok_or_else(|| missing("Character not found."))?;
         if !["name", "ownerAccountId", "roomId"]
             .iter()
             .any(|key| body.get(*key).is_some())
@@ -522,6 +527,7 @@ fn characters(g: &mut Game) -> Result<Output> {
         let world = characters::World::for_room(db, g.registry, room)?;
         for &linked in &ids {
             let row = managed_character(g, linked)?
+                .filter(in_scope)
                 .ok_or_else(|| reject(403, "You must be able to manage both linked sheets."))?;
             let link = links::read(db, linked)?.unwrap_or_default();
             if let Some(reason) = world.admission(&row, &link) {
@@ -560,11 +566,22 @@ pub(super) fn supports(path: &str) -> bool {
             | "/api/management/players/:playerId/rooms/:roomId"
             | "/api/management/characters"
             | "/api/management/characters/:characterId"
+            | ASSIGNMENT
     )
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if g.resource().ends_with("/role") {
         return change_role(g);
+    }
+    if g.resource() == ASSIGNMENT {
+        if g.role(g.room())?.as_deref() != Some("gm") {
+            return Err(reject(403, "Only the room GM can assign a character."));
+        }
+        if !g.body().as_object().is_some_and(|o| o.len() == 1)
+            || !g.body()["ownerAccountId"].as_i64().is_some_and(|id| id > 0)
+        {
+            return Err(bad("Choose a player in this room."));
+        }
     }
     require_manager(g)?;
     match g.resource() {

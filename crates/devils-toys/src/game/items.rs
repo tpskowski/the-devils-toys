@@ -252,6 +252,7 @@ fn copy(g: &mut Game, def: &Value) -> Result<(i64, Output)> {
     if ids.len() != list(&g.body()["itemIds"]).len()
         || !(1..=500).contains(&ids.len())
         || ids.iter().any(|v| v.is_empty())
+        || g.body().get("replace").is_some_and(|v| !v.is_boolean())
     {
         return Err(invalid());
     }
@@ -295,8 +296,18 @@ fn copy(g: &mut Game, def: &Value) -> Result<(i64, Output)> {
         ));
     }
     let mut classifier = Classifier::new(target, def, &state)?;
+    let mut taken = std::collections::HashSet::new();
+    if g.body()["replace"] != true {
+        for row in load(g.db, target)? {
+            taken.insert(text(&row["item_id"]).to_owned());
+        }
+    }
     for (key, entry) in &chosen {
         let item = classifier.read(key, entry, &entry["requires"])?;
+        let id = text(&item["id"]);
+        if !taken.insert(id.to_owned()) {
+            return Err(reject(409, format!("Duplicate destination item: {id}")));
+        }
         classifier.write(g, key, &item)?;
     }
     Ok((target, Output::json(201, json!({"copied":chosen.len()}))))
@@ -381,6 +392,9 @@ fn change(g: &mut Game, def: &Value, state: &Value) -> Result<Output> {
             if customise {
                 let mut classifier = Classifier::new(room, def, state)?;
                 let item = classifier.read(key, entry, &entry["requires"])?;
+                if load(g.db, room)?.iter().any(|r| r["item_id"] == item["id"]) {
+                    return Err(reject(409, "This room already has an item by that name."));
+                }
                 classifier.write(g, key, &item)?;
                 return Ok(Output::json(201, json!({"item":item,"retired":id})));
             }

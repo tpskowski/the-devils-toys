@@ -79,6 +79,21 @@ fn pair(link: &Value, id: i64) -> Vec<i64> {
         _ => vec![id],
     }
 }
+fn require_home(g: &Game, ids: &[i64], action: &str) -> Result<()> {
+    let mut q = g.db.prepare_cached(&format!(
+        "SELECT EXISTS(SELECT 1 FROM characters c WHERE c.id=? AND {HOME_ROOM}=?)"
+    ))?;
+    for &id in ids {
+        if !q.query_row([id, g.room()], |row| row.get::<_, bool>(0))? {
+            return Err(reject(
+                403,
+                format!("Only the home room can {action} a character."),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn transfer(g: &Game, world: &World, role: &str, claim: bool) -> Result<Output> {
     let room = g.room();
     let id = g.id("characterId");
@@ -119,6 +134,7 @@ pub(super) fn transfer(g: &Game, world: &World, role: &str, claim: bool) -> Resu
         if role != "gm" || !visible(g, room, id, role, true)? {
             return Err(reject(403, "Only the room GM can unassign characters."));
         }
+        require_home(g, &ids, "unassign")?;
         let original = row(g, id)?;
         for &other in &ids {
             if other != id && !visible(g, room, other, role, true)? {
@@ -155,6 +171,8 @@ pub(super) fn delete(g: &Game, role: &str) -> Result<Output> {
     if role != "gm" {
         return Err(reject(403, "Only the room GM can delete a character."));
     }
+    let link = links::read(g.db, id)?.unwrap_or_default();
+    require_home(g, &pair(&link, id), "delete")?;
     if g.body()["confirmation"] != "DELETE" {
         return Err(bad("Type DELETE to confirm."));
     }

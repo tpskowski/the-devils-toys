@@ -25,19 +25,10 @@ const BAD_HEADER: &str = "Use a valid CLI key without a browser session.";
 const REVOKED: &str = "CLI key is invalid, expired or revoked.";
 const PRIVATE: &str = "Reviewing another GM's private room requires --view-private.";
 
-fn operations(method: &str, path: &str) -> bool {
-    static ALLOWED: LazyLock<[(&str, Regex); 4]> = LazyLock::new(|| {
-        [
-        ("GET",r"^/(?:me|status|help|rooms(?:/[0-9]+(?:/media|/campaign/(?:export|[0-9a-f-]{36}))?)?|room-config/(?:rooms|[0-9]+)|admin/systems(?:/updates)?)$"),
-        ("POST",r"^/(?:rooms(?:/from-campaign|/[0-9]+/(?:media|campaign/(?:stage|[0-9a-f-]{36}/apply)))?|admin/systems/[a-z][a-z0-9-]{1,31}/(?:retire|restore))$"),
-        ("PATCH",r"^/rooms/[0-9]+(?:/(?:map|scene|media/[0-9]+/visibility))?$"),
-        ("DELETE",r"^/(?:cli-keys/current|rooms/[0-9]+/campaign/[0-9a-f-]{36})$"),
-    ].map(|(method,pattern)|(method,Regex::new(pattern).unwrap()))
-    });
-    ALLOWED
-        .iter()
-        .any(|(verb, re)| *verb == method && re.is_match(path))
-}
+mod permissions;
+use permissions::Scope;
+pub use permissions::copy_request;
+
 fn digest(key: &str) -> String {
     hex::encode(Sha256::digest(key.as_bytes()))
 }
@@ -70,6 +61,7 @@ pub struct Grant {
     pub key: i64,
     pub owner: i64,
     check_room: Option<i64>,
+    scope: Scope,
 }
 impl Grant {
     pub fn read(data: &Value) -> Result<Option<Self>> {
@@ -91,7 +83,7 @@ impl Grant {
             .query_row([self.key, self.owner], auth::account)
             .optional()?;
         if let Some(ref user) = user
-            && self.private(db, user)?
+            && (self.private(db, user)? || !self.scope.permits(db, user)?)
         {
             return Ok(None);
         }
@@ -104,9 +96,7 @@ impl Grant {
         if method == "GET" {
             return;
         }
-        static STAGE: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"/campaign/[0-9a-f-]{36}").unwrap());
-        let operation = STAGE.replace(path, "/campaign/:stage");
+        let operation = permissions::audit_path(path);
         cfg.log("info","CLI operation",json!({"keyId":self.key,"by":self.owner,"method":method,"operation":operation,"status":status}));
     }
 }
@@ -120,6 +110,7 @@ pub async fn authenticate(
     headers: &HeaderMap,
     method: &str,
     path: &str,
+    destination: Option<i64>,
 ) -> Result<Access> {
     static TOKEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^(?i-u:bearer) ((?i-u:tdt_)[A-Za-z0-9_-]{43})$").unwrap());
@@ -133,7 +124,7 @@ pub async fn authenticate(
     else {
         return Ok(Access::Deny(401, BAD_HEADER));
     };
-    let allowed = operations(method, path);
+    let scope = Scope::for_operation(method, path, destination);
     let hash = digest(&key[1]);
     let db_path = config.paths.data(DB)?;
     let check_room = if has(headers, "x-tdt-view-private", "1") {
@@ -158,13 +149,17 @@ pub async fn authenticate(
         let Some((account, key)) = row else {
             return Ok(Access::Deny(401, REVOKED));
         };
-        if !allowed {
-            return Ok(Access::Deny(403, "CLI keys cannot access this operation."));
+        let Some(scope) = scope else {
+            return Ok(Access::Deny(403, permissions::DENIED));
+        };
+        if !scope.permits(&db, &account)? {
+            return Ok(Access::Deny(403, scope.denial()));
         }
         let grant = Grant {
             key,
             owner: account.id,
             check_room,
+            scope,
         };
         if grant.private(&db, &account)? {
             return Ok(Access::Deny(403, PRIVATE));
@@ -288,25 +283,68 @@ mod tests {
             ("GET", "/me"),
             ("GET", "/rooms/1/media"),
             ("GET", "/admin/systems/updates"),
+            ("GET", "/admin/systems/catalog"),
+            ("POST", "/admin/systems"),
+            ("POST", "/admin/systems/import"),
+            ("POST", "/admin/systems/demo/update"),
             ("POST", "/admin/systems/demo/retire"),
             ("POST", "/rooms/11/campaign/stage"),
             ("PATCH", "/rooms/42/media/5/visibility"),
             ("DELETE", "/cli-keys/current"),
         ] {
-            assert!(operations(method, path));
+            assert!(Scope::for_operation(method, path, None).is_some());
         }
         for (method, path) in [
             ("POST", "/account/cli-keys"),
             ("GET", "/rooms/1/messages"),
             ("PATCH", "/accounts/1/password"),
-            ("POST", "/admin/systems"),
+            ("DELETE", "/admin/systems/demo"),
             ("DELETE", "/rooms/11"),
             ("GET", "/player-preview/1/generic/rooms/1"),
             ("PUT", "/rooms/42/admin-access"),
             ("GET", "/rooms/5/campaign/export/more"),
         ] {
-            assert!(!operations(method, path));
+            assert!(Scope::for_operation(method, path, None).is_none());
         }
+    }
+
+    #[test]
+    fn changing_either_seat_or_the_admin_role_invalidates_queued_writes() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let cfg = Config::load(Mode::Game, Some(root.path().to_owned()), None, None)?;
+        let db = migrations::open(&cfg.paths)?;
+        db.execute_batch("
+        INSERT INTO accounts(id,username,password_hash,is_admin,account_role) VALUES(1,'Example','old',1,'admin');
+        INSERT INTO systems(id,name,origin) VALUES('demokey','Example','installed');
+        INSERT INTO rooms(id,name,system,theme,created_by) VALUES(1,'Table','demokey','grim',1),(2,'Next','demokey','grim',1);
+        INSERT INTO memberships(room_id,account_id,role) VALUES(1,1,'gm'),(2,1,'gm');
+        INSERT INTO cli_keys(id,account_id,secret_hash,label,created_at,expires_at)
+        VALUES(1,1,'dummy','Temporary',datetime('now'),datetime('now','+1 day'));")?;
+        let copy = Grant {
+            owner: 1,
+            key: 1,
+            check_room: None,
+            scope: Scope::for_operation("POST", "/rooms/1/items/copy-to", Some(2)).unwrap(),
+        };
+        let install = Grant {
+            scope: Scope::Admin,
+            ..copy
+        };
+        assert!(copy.resolve(&db)?.is_some());
+        assert!(install.resolve(&db)?.is_some());
+        for room in [1, 2] {
+            db.execute(
+                "UPDATE memberships SET role='player' WHERE room_id=?",
+                [room],
+            )?;
+            assert!(copy.resolve(&db)?.is_none());
+            db.execute("UPDATE memberships SET role='gm' WHERE room_id=?", [room])?;
+            assert!(copy.resolve(&db)?.is_some());
+        }
+        db.execute("UPDATE accounts SET account_role='gm',is_admin=0", [])?;
+        assert!(install.resolve(&db)?.is_none());
+        assert!(copy.resolve(&db)?.is_some());
+        Ok(())
     }
 
     #[test]
@@ -325,6 +363,7 @@ mod tests {
             owner: 1,
             key: 1,
             check_room: Some(1),
+            scope: Scope::Account,
         };
         let data = json!({"cliGrant":grant});
         let r = Request {

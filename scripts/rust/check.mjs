@@ -114,6 +114,9 @@ try {
       assert(script, "Update acceptance runner for changed smoke command");
       run(mode + " " + path.basename(script, ".mjs"), [], { script, extra });
     }
+    for (const name of ["gm-contract", "playback-contract"]) run(name, [], { extra });
+    if (mode === "node" && opts.tdt)
+      run("node CLI systems", [path.resolve(opts.tdt)], { script: "scripts/cli-systems.mjs" });
     if (opts.tdt) run(mode + " tdt", [path.resolve(opts.tdt)], { script: "scripts/cli-integration.mjs", extra });
     for (const name of ["account-contract", "media-contract", "table-contract", "system-rollback", "download-contract"])
       run(name, mode === "node" ? [] : [bin]);
@@ -154,7 +157,7 @@ try {
     run(name);
   run("campaign-restart", [bin, reference]);
   for (const seed of opts.legacy ?? [reference]) run("migration-contract", [bin, reference, path.resolve(seed)]);
-  if (opts.source) run("source-contract");
+  if (opts.source) run("source-contract", opts.tdt ? [bin, path.resolve(opts.tdt)] : [bin]);
   run("archive-parity", [bin, ...(opts.importer ? [path.resolve(opts.importer)] : [])], tsx);
   for (const name of ["repository-contract", "css-parity", "input-parity", "dice-parity"]) run(name, [bin], tsx);
   const local = external.length > 0;

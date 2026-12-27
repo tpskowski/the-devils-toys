@@ -64,6 +64,13 @@ export function notices(adapters, wasm, target) {
         // Workspace licence at upstream revision 7182ad8289596097235406b715fa04506443b4ad.
         texts.push(read("scripts/rust/licenses/ts-rs.LICENSE"));
       } else if (
+        pkg.repository === "https://github.com/Serial-ATA/lofty-rs" &&
+        ["lofty@0.26.0", "lofty_attr@0.14.0", "ogg_pager@0.8.0"].includes(pkg.name + "@" + pkg.version)
+      ) {
+        // Each crate's published .cargo_vcs_info.json points to the same
+        // workspace LICENSE-MIT at bdd04c1, 2e7481b and 0c9c822 respectively.
+        texts.push(read("scripts/rust/licenses/lofty-rs.LICENSE-MIT"), apache);
+      } else if (
         ["parry3d-f64", "rapier3d-f64", "rstar", "profiling", "profiling-procmacros"].includes(pkg.name) &&
         pkg.license.includes("Apache-2.0")
       )

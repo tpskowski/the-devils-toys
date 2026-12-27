@@ -102,7 +102,8 @@ export function CliKeysPage({ account }: { account: Account }) {
       <h1>CLI keys</h1>
       <p>
         Use a separate key for each device or script. A key lets its holder use your current TDT permissions for
-        supported commands. Only create one for a terminal you trust.
+        supported commands. In rooms you run, this includes managing players, reading private notes and deleting
+        characters. Only create one for a terminal you trust.
       </p>
       {secret ? (
         <section className="stack-form">

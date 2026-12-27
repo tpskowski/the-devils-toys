@@ -109,6 +109,40 @@ fn ack_valid(data: &Value) -> bool {
         })
     })
 }
+/// Keep the exact installed row across a network round trip. Compare it under
+/// the install transaction before a download can replace newer local data.
+pub(super) struct Update {
+    row: Stored,
+    decision: Option<&'static str>,
+}
+
+impl Update {
+    pub(super) fn verify(&self, current: Option<&Stored>, next: &Release) -> Result<()> {
+        if let Some(decision) = self.decision {
+            if current.is_none_or(|row| !row.same_installation(&self.row)) {
+                return Err(bad(
+                    "The installed system changed during the download. Check for updates again.",
+                ));
+            }
+            if update_state(
+                self.row.version(),
+                next.version.as_deref().unwrap_or_default(),
+            ) != decision
+            {
+                return Err(bad(
+                    "The repository release changed during the download. Check for updates again.",
+                ));
+            }
+        } else if current.and_then(|row| row.source.as_ref()) != self.row.source.as_ref() {
+            return Err(reject(
+                409,
+                "The installed system or its source changed during the update. Check for updates again.",
+            ));
+        }
+        Ok(())
+    }
+}
+
 pub struct Service {
     client: OnceCell<Transport>,
     url: String,
@@ -313,7 +347,25 @@ impl Service {
                 .into_iter()
                 .find(|s| s.id == id)
                 .ok_or_else(|| missing(format!("No such system: {id}.")))?;
-            let source = row.source.ok_or_else(|| {
+            if (!body.is_null() && !body.is_object())
+                || !ack_valid(body)
+                || body.get("reinstall").is_some_and(|v| !v.is_boolean())
+            {
+                return Err(bad(
+                    "Check the reinstall option and breaking-change acknowledgement.",
+                ));
+            }
+            let decision = if data.get("cliGrant").is_some() {
+                let answer = self.update(&row).await;
+                match answer["state"].as_str() {
+                    Some("newer") => Some("newer"),
+                    Some("differs") if body["reinstall"] == true => Some("differs"),
+                    _ => return Ok(Prepared::reply(Output::ok(json!({"update":answer})))),
+                }
+            } else {
+                None
+            };
+            let source = row.source.as_ref().ok_or_else(|| {
                 reject(
                     409,
                     format!(
@@ -322,12 +374,9 @@ impl Service {
                     ),
                 )
             })?;
-            if (!body.is_null() && !body.is_object()) || !ack_valid(body) {
-                return Err(bad(ACK_HINT));
-            }
             repo = source["repository"].as_str().unwrap_or_default().to_owned();
             branch = source["ref"].as_str().unwrap_or_default().to_owned();
-            previous = Some(source);
+            previous = Some(Update { row, decision });
             expected = Some(id.to_owned());
         } else {
             if !body.is_object()
@@ -374,7 +423,8 @@ impl Service {
             if let Some(id) = expected {
                 ensure!(
                     content.id()? == id,
-                    "The downloaded system has a different id."
+                    r#"Expected system "{id}", but the repository supplied "{}"."#,
+                    content.id()?
                 );
             }
             if content.release.version.as_deref().is_none_or(str::is_empty) && !fallback.is_empty()

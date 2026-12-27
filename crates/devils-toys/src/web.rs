@@ -36,6 +36,30 @@ use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
 #[derive(Clone)]
+struct CopyPayload(Value);
+
+fn is_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.split(';').next())
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("application/json"))
+}
+
+async fn json_payload(body: Body, cap: usize) -> std::result::Result<Value, Response> {
+    let bytes = to_bytes(body, cap)
+        .await
+        .map_err(|_| error(413, "Request too large."))?;
+    if bytes.is_empty() {
+        return Ok(json!({}));
+    }
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(payload) if payload.is_object() || payload.is_array() => Ok(payload),
+        _ => Err(error(400, "Invalid JSON.")),
+    }
+}
+
+#[derive(Clone)]
 struct Server {
     config: Config,
     routes: Arc<Vec<Route>>,
@@ -342,8 +366,25 @@ impl Server {
         }
         let path = request.uri().path()["/api".len()..].to_owned();
         let method = request.method().clone();
-        let access =
-            cli_keys::authenticate(&self.config, request.headers(), method.as_str(), &path).await?;
+        // Both rooms must be known before recording use of a copy operation.
+        // Parse the bounded JSON once and pass exactly that value to dispatch.
+        let mut destination = None;
+        if cli_keys::copy_request(method.as_str(), &path) && is_json(request.headers()) {
+            let body = match json_payload(std::mem::take(request.body_mut()), 1 << 20).await {
+                Ok(value) => value,
+                Err(response) => return Ok(response),
+            };
+            destination = body["roomId"].as_i64();
+            request.extensions_mut().insert(CopyPayload(body));
+        }
+        let access = cli_keys::authenticate(
+            &self.config,
+            request.headers(),
+            method.as_str(),
+            &path,
+            destination,
+        )
+        .await?;
         request.headers_mut().remove(header::AUTHORIZATION);
         match access {
             Access::Paused(grant, message) => {
@@ -366,7 +407,7 @@ impl Server {
     }
     async fn respond(
         &self,
-        request: Request,
+        mut request: Request,
         cli: Option<(Grant, auth::Account)>,
     ) -> Result<Response> {
         let path = request.uri().path().to_owned();
@@ -476,30 +517,18 @@ impl Server {
                 Ok(value) => file = value,
                 Err(code) => data["uploadError"] = json!(code),
             }
-        } else if content
-            .split(';')
-            .next()
-            .is_some_and(|s| s.trim() == "application/json")
-        {
+        } else if let Some(CopyPayload(body)) = request.extensions_mut().remove::<CopyPayload>() {
+            data["body"] = body;
+        } else if is_json(&headers) {
             let cap = if self.config.mode == Mode::Tables {
                 8 << 20
             } else {
                 1 << 20
             };
-            let Ok(bytes) = to_bytes(request.into_body(), cap).await else {
-                return Ok(error(413, "Request too large."));
+            data["body"] = match json_payload(request.into_body(), cap).await {
+                Ok(body) => body,
+                Err(response) => return Ok(response),
             };
-            if !bytes.is_empty() {
-                let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
-                    return Ok(error(400, "Invalid JSON."));
-                };
-                if !payload.is_object() && !payload.is_array() {
-                    return Ok(error(400, "Invalid JSON."));
-                }
-                data["body"] = payload;
-            } else {
-                data["body"] = json!({});
-            }
         }
         if preview.is_none() {
             match route.path.as_str() {

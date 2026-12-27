@@ -71,7 +71,21 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
         }
         c = value;
     } else if path.ends_with("/advance") {
-        c.advance();
+        let empty = json!({});
+        let step = input::parse(
+            "calendarAdvance",
+            if data.is_null() { &empty } else { data },
+        )?;
+        let count = step["count"].as_i64().unwrap_or(1);
+        let per_unit = if step["unit"] == "day" {
+            c.segments_per_day
+        } else {
+            1
+        };
+        c.advance(u32::try_from(count * per_unit)?);
+        if c.year > 99_999 {
+            return Err(bad("That date exceeds the calendar's year range."));
+        }
         announce = true;
     } else {
         let year = api::integer(&data["year"], -99999, 99999)?;

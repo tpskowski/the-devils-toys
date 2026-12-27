@@ -173,6 +173,9 @@ try {
       await check("calendar.events", reference.calendarEventsOn, value, date.year, date.month, date.day);
       await check("calendar.message", reference.calendarNowMessage, value);
       await check("calendar.advance", reference.advanceCalendar, value);
+      for (const segments of [2, 137, 3_000_000]) {
+        await check("calendar.advance", reference.advanceCalendar, value, segments);
+      }
       await check("calendar.view", reference.calendarForRole, value, "player");
     }
     const legacy = structuredClone(c);

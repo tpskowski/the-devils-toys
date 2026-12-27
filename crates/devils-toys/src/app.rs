@@ -23,14 +23,16 @@ pub struct Engine {
     pub db: rusqlite::Connection,
     pub events: RefCell<Vec<Value>>,
     pub online: RefCell<BTreeMap<i64, Vec<i64>>>,
+    pub audio: crate::game::audio::Timers,
 }
 impl Engine {
-    fn open(config: Config) -> Result<Self> {
+    fn open(config: Config, audio: crate::game::audio::Timers) -> Result<Self> {
         Ok(Self {
             db: crate::migrations::open(&config.paths)?,
             config,
             events: RefCell::default(),
             online: RefCell::default(),
+            audio,
         })
     }
 }
@@ -96,6 +98,11 @@ pub enum Task {
     Close(Uuid),
     Departure(Departure),
     AutoKeep(crate::game::Alarm),
+    AudioExpired {
+        room: i64,
+        serial: u64,
+        valid: bool,
+    },
     Account(String, oneshot::Sender<Result<Option<auth::Account>>>),
     Logout(String, oneshot::Sender<Result<axum::response::Response>>),
 }
@@ -139,7 +146,8 @@ impl App {
                     return crate::editor::run(config, rx, ready);
                 }
                 let mut registry = crate::registry::Registry::default();
-                let engine = match Engine::open(config.clone()) {
+                let timers = crate::game::audio::Timers::new(runtime.clone(), weak.clone());
+                let engine = match Engine::open(config.clone(), timers) {
                     Ok(engine) => engine,
                     Err(error) => {
                         let _ = ready.send(Err(error));
@@ -300,6 +308,11 @@ fn process(
             }
         }
         Task::Departure(item) => hub.confirm(engine, registry, item)?,
+        Task::AudioExpired {
+            room,
+            serial,
+            valid,
+        } => engine.audio.expired(engine, room, serial, valid)?,
         Task::AutoKeep(alarm) => {
             if !alarm.current(&registry.rolls) {
                 return Ok(());

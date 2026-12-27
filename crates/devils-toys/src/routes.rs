@@ -44,6 +44,7 @@ const GAME: &[(&str, &str)] = &[
         "POST",
         "/api/rooms/:roomId/characters/:characterId/advancement",
     ),
+    ("PATCH", "/api/rooms/:roomId/characters/:characterId/fields"),
     ("PATCH", "/api/rooms/:roomId/characters/:characterId"),
     (
         "POST",
@@ -293,6 +294,10 @@ const OTHER_MOUNTS: &[(&str, &str)] = &[
     ("DELETE", "/api/management/players/:playerId/rooms/:roomId"),
     ("POST", "/api/management/characters"),
     ("PATCH", "/api/management/characters/:characterId"),
+    (
+        "PATCH",
+        "/api/rooms/:roomId/characters/:characterId/assignment",
+    ),
     ("DELETE", "/api/management/characters/:characterId"),
     ("GET", "/api/theme-assets/:hash"),
     ("GET", "/api/themes/:id/design/:hash/:compiler"),

@@ -42,11 +42,10 @@ pub struct Installation {
     licenses: Value,
     manifest: Value,
     files: BTreeMap<String, Vec<u8>>,
-    /// Refuse a stale "update" if the source changed while fetching.
-    previous_source: Option<Value>,
+    update: Option<network::Update>,
 }
 impl Installation {
-    fn prepare(content: Content, previous_source: Option<Value>) -> Result<Prepared> {
+    fn prepare(content: Content, update: Option<network::Update>) -> Result<Prepared> {
         content.validate()?;
         let id = content.id()?;
         ensure!(valid_id(id), "Unusable system id.");
@@ -64,7 +63,7 @@ impl Installation {
             files,
             licenses,
             manifest,
-            previous_source,
+            update,
         })))
     }
     fn stage(&self, dir: &Path) -> Result<()> {
@@ -84,7 +83,7 @@ impl Installation {
 }
 fn require_admin(r: &Request) -> Result<Account> {
     let user = r.account()?;
-    if !user.is_admin {
+    if user.role != devils_contracts::AccountRole::Admin {
         return Err(reject(
             403,
             "Only an admin can install or retire a game system.",
@@ -208,14 +207,8 @@ fn install(registry: &mut Registry, r: &Request, package: Installation) -> Resul
     let tx = Transaction::new_unchecked(r.db, Immediate)?;
     let user = require_admin(r)?;
     let previous = release::find(&tx, id)?;
-    if let Some(source) = &package.previous_source
-        && (r.param("systemId") != id
-            || previous.as_ref().and_then(|old| old.source.as_ref()) != Some(source))
-    {
-        return Err(reject(
-            409,
-            "The installed system or its source changed during the update. Check for updates again.",
-        ));
+    if let Some(update) = &package.update {
+        update.verify(previous.as_ref(), &package.release)?;
     }
     let mut accepted = false;
     if let Some(old) = &previous
@@ -232,6 +225,15 @@ fn install(registry: &mut Registry, r: &Request, package: Installation) -> Resul
             ));
         }
         accepted = true;
+    }
+    if let Some(review) = r.body()["acknowledgeBreaking"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        && review != release::fingerprint(id, &package.release)
+    {
+        return Err(bad(
+            "The reviewed release changed. Check the new release and retry without the previous acknowledgement.",
+        ));
     }
     let current = registry
         .systems(r)?
@@ -257,7 +259,7 @@ fn install(registry: &mut Registry, r: &Request, package: Installation) -> Resul
     })();
     let (staged, replaced) = settle(r, id, &op, result)?;
     registry.publish(staged);
-    let update = package.previous_source.is_some();
+    let update = package.update.is_some();
     let mut body = json!({"system":reported(r,registry,id)?,"replaced":replaced,"breakingAcknowledged":accepted,"licenses":package.licenses});
     if let Some(source) = package.manifest.get("source") {
         body["source"] = source.clone();

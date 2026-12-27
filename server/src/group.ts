@@ -575,7 +575,8 @@ groupRouter.patch("/rooms/:roomId/group", requireAuth, (req: AuthedRequest, res)
       if (field in previousState) privateValues[field] = previousState[field];
     }
     if (context.coreHeat && CORE_HEAT_STATE in previousState) parsed.data.state.heat = previousState.heat;
-    const proposed = { ...privateValues, ...parsed.data.state };
+    // CLI edits are partial. Browser saves still replace the visible form.
+    const proposed = { ...(res.locals.cliKeyId ? previousState : privateValues), ...parsed.data.state };
     if (context.corePlanB) syncCorePlanBFlags(proposed);
     if (context.core) preserveChaseState(previousState, proposed);
     const merged = groupStateSchema.safeParse(proposed);

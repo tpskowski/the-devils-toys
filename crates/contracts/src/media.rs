@@ -84,6 +84,10 @@ pub struct MediaAsset {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AudioPlaybackState {
+    /// The server advances CLI playback, even when a GM browser is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub server_managed: Option<bool>,
     pub track_id: Option<i64>,
     pub playing: bool,
     pub position: f64,

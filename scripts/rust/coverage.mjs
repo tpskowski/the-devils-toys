@@ -73,7 +73,13 @@ function summarize(dir, out) {
   const groups = { game: new Map(), editor: new Map() };
   for (const [name, routes] of Object.entries(map)) {
     for (const route of routes)
-      groups[name].set(route, { node: {}, rust: {}, tests: new Set(), success: { node: new Set(), rust: new Set() } });
+      groups[name].set(route, {
+        node: {},
+        rust: {},
+        serverErrors: new Map(),
+        tests: new Set(),
+        success: { node: new Set(), rust: new Set() }
+      });
   }
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".observed.json"))) {
     const { script, rows } = load(path.join(dir, file));
@@ -82,6 +88,12 @@ function summarize(dir, out) {
       r.tests.add(script);
       if (status.startsWith("2")) r.success[mode].add(script);
       r[mode][status] = (r[mode][status] ?? 0) + n;
+      // Retain the cause of deliberate failures and make an unexpected 5xx
+      // traceable after the temporary data and individual hit files are gone.
+      if (status.startsWith("5")) {
+        const key = [mode, status, script].join(" ");
+        r.serverErrors.set(key, (r.serverErrors.get(key) ?? 0) + n);
+      }
     }
   }
   const report = {};
@@ -98,10 +110,18 @@ function summarize(dir, out) {
       ).length;
       console.log(name, host, { total, seen, ok, denied, both });
     }
-    report[name] = all.map(([route, { node, rust, tests, success }]) => ({
+    report[name] = all.map(([route, { node, rust, serverErrors, tests, success }]) => ({
       route,
       node,
       rust,
+      ...(serverErrors.size
+        ? {
+            serverErrors: [...serverErrors].sort().map(([key, count]) => {
+              const [host, status, test] = key.split(" ");
+              return { host, status: Number(status), test, count };
+            })
+          }
+        : {}),
       pairedTests: [...success.node].filter((file) => success.rust.has(file)).sort(),
       tests: [...tests].sort()
     }));

@@ -42,6 +42,7 @@ describe("room calendar day segments", () => {
       segment: 2
     };
     expect(advanceCalendar(calendar)).toMatchObject({ year: 9, month: 0, day: 1, segment: 0 });
+    expect(advanceCalendar(calendar, 3 * 363)).toMatchObject({ year: 10, month: 0, day: 3, segment: 2 });
   });
 
   it("normalizes the current segment when the GM lowers the segment count", () => {

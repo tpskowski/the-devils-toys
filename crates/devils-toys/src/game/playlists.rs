@@ -72,13 +72,15 @@ pub(super) fn handle(g: &Game) -> Result<Output> {
                     "SELECT EXISTS(SELECT 1 FROM media WHERE room_id=? AND id=? AND kind='audio')",
                 )?;
                 let mut insert=tx.prepare_cached("INSERT OR IGNORE INTO room_playlist_tracks(playlist_id,media_id,sort_order) VALUES(?,?,?)")?;
-                let mut order = 0;
-                for value in ids {
-                    let track = value.as_i64().filter(|id| *id > 0).ok_or_else(invalid)?;
-                    if owns.query_row([room, track], |r| r.get::<_, bool>(0))? {
-                        insert.execute(params![id, track, order])?;
-                        order += 1;
+                let tracks = ids
+                    .iter()
+                    .map(|value| value.as_i64().filter(|id| *id > 0).ok_or_else(invalid))
+                    .collect::<Result<Vec<_>>>()?;
+                for (order, track) in tracks.into_iter().enumerate() {
+                    if !owns.query_row([room, track], |r| r.get::<_, bool>(0))? {
+                        return Err(reject(409, "Choose tracks from this room's audio library."));
                     }
+                    insert.execute(params![id, track, order as i64])?;
                 }
             }
             (id, 200)

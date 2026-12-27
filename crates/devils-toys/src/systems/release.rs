@@ -13,6 +13,7 @@ pub(super) struct Stored {
     pub source: Option<Value>,
     installed: String,
     updated: String,
+    manifest_json: String,
     rooms: i64,
     characters: i64,
 }
@@ -20,7 +21,8 @@ const SELECT: &str = "SELECT id,name,origin,retired,manifest_json,installed_at,u
     (SELECT COUNT(*) FROM rooms WHERE system=systems.id),
     (SELECT COUNT(*) FROM characters WHERE system=systems.id) FROM systems";
 fn stored(row: &rusqlite::Row) -> rusqlite::Result<Stored> {
-    let metadata: Value = serde_json::from_str(&row.get::<_, String>(4)?).unwrap_or_default();
+    let manifest_json: String = row.get(4)?;
+    let metadata: Value = serde_json::from_str(&manifest_json).unwrap_or_default();
     let release = Release {
         version: metadata["version"].as_str().map(str::to_owned),
         breaking: metadata["breaking"].as_bool().unwrap_or_default(),
@@ -40,6 +42,7 @@ fn stored(row: &rusqlite::Row) -> rusqlite::Result<Stored> {
         source,
         installed: row.get(5)?,
         updated: row.get(6)?,
+        manifest_json,
         rooms: row.get(7)?,
         characters: row.get(8)?,
     })
@@ -65,6 +68,11 @@ pub(super) fn fingerprint(id: &str, release: &Release) -> String {
     hex::encode(Sha256::digest(words.to_string().as_bytes()))
 }
 impl Stored {
+    pub fn same_installation(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.manifest_json == other.manifest_json
+            && self.updated == other.updated
+    }
     pub fn public(&self, systems: &[System]) -> Value {
         let loaded = systems.iter().find(|s| s.id == self.id);
         let tagline = loaded

@@ -1054,6 +1054,10 @@ export type RoomMediaState = {
   revealedReferenceIds?: Array<number>;
 };
 export type AudioPlaybackState = {
+  /**
+   * The server advances CLI playback, even when a GM browser is open.
+   */
+  serverManaged?: boolean;
   trackId: number | null;
   playing: boolean;
   position: number;

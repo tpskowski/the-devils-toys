@@ -346,7 +346,7 @@ export function AudioDock({
         onDurationChange={(event) =>
           setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)
         }
-        onEnded={() => isGm && changeTrack(1, true)}
+        onEnded={() => isGm && !audio.playback.serverManaged && changeTrack(1, true)}
         onPlay={() => setSounding(true)}
         onPause={() => setSounding(false)}
       />

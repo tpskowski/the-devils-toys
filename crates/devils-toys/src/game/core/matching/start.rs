@@ -27,6 +27,13 @@ struct Action {
 impl Action {
     fn new(g: &Game, b: &Value, prior: Value, gm: bool) -> Result<Self> {
         let m = &b["matchingPool"];
+        if prior.is_object()
+            && ["invisible", "private"]
+                .iter()
+                .any(|key| b[*key] == true && prior[*key] != true)
+        {
+            return Err(bad("Follow-ups inherit the original roll's visibility."));
+        }
         let invisible = prior.get("invisible").unwrap_or(&b["invisible"]) == true;
         if invisible && !gm {
             return Err(reject(403, "Invisible rolls are reserved for the GM."));

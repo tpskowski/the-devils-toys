@@ -22,7 +22,7 @@ import {
   canDeleteRoom,
   canHoldRoomGm
 } from "./room-management-permissions.js";
-import { hasActiveCharacterRoom, roomCharacterImpact } from "./character-rooms.js";
+import { characterHomeRoom, hasActiveCharacterRoom, roomCharacterImpact } from "./character-rooms.js";
 import { assignRoomGm, createRoom, deleteRoom } from "./rooms.js";
 import { characterSheetDefaults } from "./sheet-choices.js";
 import { characterAdmission, characterRules, newRoomCharacterRules } from "./character-context.js";
@@ -211,8 +211,7 @@ function managerContext(req: AuthedRequest, res: express.Response) {
 const managedCharacterSelect = `SELECT c.*, NOT ${hasActiveCharacterRoom} AS archived,
   a.username AS owner_username, r.name AS room_name, r.id AS home_room_id
   FROM characters c LEFT JOIN accounts a ON a.id = c.owner_account_id
-  LEFT JOIN rooms r ON r.id = COALESCE(c.pool_room_id, c.origin_room_id,
-    (SELECT MIN(room_id) FROM legacy_character_rooms WHERE character_id = c.id))`;
+  LEFT JOIN rooms r ON r.id = ${characterHomeRoom}`;
 
 function manageableCharacterRows(context: NonNullable<ReturnType<typeof managerContext>>, account: AuthAccount) {
   const rows = all<ManagedCharacter>(`${managedCharacterSelect} ORDER BY c.name`);
@@ -646,12 +645,28 @@ managementRouter.post("/management/characters", requireAuth, (req: AuthedRequest
   res.status(201).json({ character: publicCharacter(row) });
 });
 
-managementRouter.patch("/management/characters/:characterId", requireAuth, (req: AuthedRequest, res) => {
+managementRouter.patch("/management/characters/:characterId", requireAuth, (req: AuthedRequest, res) =>
+  editCharacter(req, res)
+);
+
+// A room key can assign sheets in this room, never transfer a sheet from a
+// different room or access the server-wide management ledger.
+managementRouter.patch("/rooms/:roomId/characters/:characterId/assignment", requireAuth, (req: AuthedRequest, res) => {
+  const roomId = Number(req.params.roomId);
+  if (roomRole(req.account!.id, roomId) !== "gm")
+    return res.status(403).json({ error: "Only the room GM can assign a character." });
+  const input = z.object({ ownerAccountId: z.number().int().positive() }).strict().safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Choose a player in this room." });
+  return editCharacter(req, res, roomId);
+});
+
+function editCharacter(req: AuthedRequest, res: express.Response, scope?: number) {
   const context = managerContext(req, res);
   if (!context) return;
   const characterId = Number(req.params.characterId);
   const original = manageableCharacterRows(context, req.account!).find((character) => character.id === characterId);
-  if (!original) return res.status(404).json({ error: "Character not found." });
+  if (!original || (scope !== undefined && original.home_room_id !== scope))
+    return res.status(404).json({ error: "Character not found." });
   const parsed = z
     .object({
       name: z.string().trim().min(1).max(80).optional(),
@@ -670,7 +685,8 @@ managementRouter.patch("/management/characters/:characterId", requireAuth, (req:
   const manageable = manageableCharacterRows(context, req.account!);
   for (const id of assignmentIds) {
     const linked = manageable.find((character) => character.id === id);
-    if (!linked) return res.status(403).json({ error: "You must be able to manage both linked sheets." });
+    if (!linked || (scope !== undefined && linked.home_room_id !== scope))
+      return res.status(403).json({ error: "You must be able to manage both linked sheets." });
     const admission = characterAdmission(linked, roomId);
     if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   }
@@ -699,7 +715,7 @@ managementRouter.patch("/management/characters/:characterId", requireAuth, (req:
   broadcastCharacter(original);
   broadcastCharacter(row);
   res.json({ character: publicCharacter(row) });
-});
+}
 
 managementRouter.delete("/management/characters/:characterId", requireAuth, (req: AuthedRequest, res) => {
   const context = managerContext(req, res);

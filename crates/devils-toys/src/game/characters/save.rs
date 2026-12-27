@@ -8,6 +8,82 @@ use devils_rules::{
 };
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 
+/// Merge only fields present on the saved sheet. Keep the usual admission,
+/// optimistic concurrency, inventory and linked sheet checks in the writer.
+pub(super) fn fields(g: &mut Game) -> Result<Output> {
+    let id = g.id("characterId");
+    if g.role(g.room())?.as_deref() != Some("gm") || !visible(g, g.room(), id, "gm", true)? {
+        return Err(missing("Character not found."));
+    }
+    let fields = g.body();
+    if size(fields).is_err() || fields.as_object().is_none_or(|o| o.is_empty()) {
+        return Err(bad("Supply one or more sheet fields."));
+    }
+    let original = row(g, id)?;
+    let link = links::read(g.db, id)?.unwrap_or_default();
+    let world = World::new(g)?;
+    let current = world.sheet(g, &original, &link)?;
+    let rules = world
+        .rules(&original, &current, &link, None)
+        .map_err(invalid)?;
+    let sheet = merge_fields(&current, g.body(), &rules["sheetDefinition"]["lists"])?;
+    let changes = json!({"sheet":sheet,"expectedSharedFields":current,"expectedSheetJson":original["sheet_json"]});
+    Ok(Output::ok(update(
+        g,
+        &world,
+        "gm",
+        id,
+        changes,
+        |_| Ok(()),
+    )?))
+}
+
+fn merge_fields(current: &Value, fields: &Value, lists: &Value) -> Result<Value> {
+    if fields
+        .as_object()
+        .into_iter()
+        .flatten()
+        .any(|(key, _)| current.get(key).is_none())
+    {
+        return Err(bad("Choose existing fields from this character's sheet."));
+    }
+    let mut sheet = current.clone();
+    assign(&mut sheet, fields)?;
+    for key in list(lists).iter().filter_map(|def| def["key"].as_str()) {
+        let overrides = format!("{key}Weapons");
+        if fields.get(key).is_none() || fields.get(&overrides).is_some() {
+            continue;
+        }
+        let Some(records) = current[&overrides].as_array() else {
+            continue;
+        };
+        // Slot flags describe a particular item. A replacement item must
+        // never inherit the weapon metadata of the old one.
+        let mut kept = records.clone();
+        for (index, record) in kept.iter_mut().enumerate() {
+            let unchanged = current[key]
+                .get(index)
+                .zip(sheet[key].get(index))
+                .is_some_and(|(a, b)| !a.is_array() && !a.is_object() && a == b);
+            if !unchanged {
+                *record = Value::Null;
+            }
+        }
+        while kept.last().is_some_and(Value::is_null) {
+            kept.pop();
+        }
+        if kept.is_empty() {
+            sheet
+                .as_object_mut()
+                .context("Missing sheet")?
+                .remove(&overrides);
+        } else {
+            sheet[overrides] = Value::Array(kept);
+        }
+    }
+    Ok(sheet)
+}
+
 pub(super) fn patch(g: &mut Game) -> Result<Output> {
     let parsed = input::parse("edit", g.body())?;
     let role = g
@@ -231,7 +307,7 @@ pub(in crate::game) fn update(
         db.execute("INSERT INTO character_resource_spends(character_id,request_id,request_json) VALUES (?,?,?)",params![id,receipt["requestId"].as_str(),receipt["requestJson"].as_str()])?;
     }
     if dcc && let Some(sheet) = &mut sheet {
-        if expected.is_none() && stale(&raw, sheet) {
+        if (expected.is_none() || changes.get("sheet").is_some()) && stale(&raw, sheet) {
             return Err(reject(
                 409,
                 "The character advanced or changed in another view. Reload before saving.",
@@ -255,4 +331,27 @@ pub(in crate::game) fn update(
     tx.commit()?;
     changed(g, &updated)?;
     Ok(json!({"character":result}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partial_changes_cannot_create_fields_or_move_slot_flags() -> Result<()> {
+        let old = json!({"health":9,"kit":["bow","sword","axe"],"kitWeapons":[true,{"weapon":true},false]});
+        let lists = json!([{"key":"kit"}]);
+        let apply = |fields| merge_fields(&old, &fields, &lists);
+        assert!(apply(json!({"new":1})).is_err());
+        assert_eq!(apply(json!({"health":4}))?["kitWeapons"], old["kitWeapons"]);
+        assert_eq!(
+            apply(json!({"kit":["bag","sword"]}))?["kitWeapons"],
+            json!([null,{"weapon":true}])
+        );
+        assert!(apply(json!({"kit":[]}))?.get("kitWeapons").is_none());
+        assert_eq!(
+            apply(json!({"kit":["bag"],"kitWeapons":[false]}))?["kitWeapons"],
+            json!([false])
+        );
+        Ok(())
+    }
 }

@@ -433,6 +433,7 @@ fn patch(g: &mut Game) -> Result<Output> {
         .transpose()?;
     tx.commit()?;
     if let Some(event) = pause {
+        g.engine.audio.cancel(id);
         g.send("room", id, event);
     }
     if data.get("archived").is_some() {
@@ -530,6 +531,7 @@ pub(super) fn delete(g: &Game) -> Result<Output> {
         }
         Ok(system)
     })?;
+    g.engine.audio.cancel(id);
     roster::rosters(g, &system)?;
     roster::refresh(g, id, true)?;
     Ok(Output::empty(204))

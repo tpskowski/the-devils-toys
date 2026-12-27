@@ -213,7 +213,14 @@ import {
   type ThemeId,
   type DiceThemeId
 } from "@devils-toys/shared";
-import { advanceCalendar, calendarInput, calendarSchema, normalizeCalendar, readCalendar } from "./calendar.js";
+import {
+  advanceCalendar,
+  advanceCalendarInput,
+  calendarInput,
+  calendarSchema,
+  normalizeCalendar,
+  readCalendar
+} from "./calendar.js";
 import {
   CALENDAR_STRICT_TIME_EGG_ID,
   CALENDAR_STRICT_TIME_EGG_MESSAGE,
@@ -227,7 +234,7 @@ import {
 loadInstalledSystems();
 
 const app = express();
-app.locals.cli = { version: 1, auth: ["key"] };
+app.locals.cli = { version: 1, auth: ["key"], systemInstall: true, gm: true };
 app.disable("x-powered-by");
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
@@ -814,6 +821,8 @@ app.post("/api/rooms/:roomId/calendar/advance", requireAuth, (req: AuthedRequest
   const roomId = Number(req.params.roomId);
   if (roomRole(req.account!.id, roomId) !== "gm")
     return res.status(403).json({ error: "Only the room GM can advance time." });
+  const step = parse(advanceCalendarInput, req.body ?? {}, res);
+  if (!step) return;
   let calendar: ReturnType<typeof advanceCalendar> & { revision: number };
   let message: ReturnType<typeof recordSystemMessage>;
   db.exec("BEGIN IMMEDIATE");
@@ -824,7 +833,13 @@ app.post("/api/rooms/:roomId/calendar/advance", requireAuth, (req: AuthedRequest
       return res.status(404).json({ error: "Room not found." });
     }
     const current = readCalendar(row.calendar_json);
-    calendar = { ...advanceCalendar(current), revision: current.revision + 1 };
+    // One transaction, revision and chat entry even when skipping several days.
+    const segments = (step.count ?? 1) * (step.unit === "day" ? current.segmentsPerDay : 1);
+    calendar = { ...advanceCalendar(current, segments), revision: current.revision + 1 };
+    if (calendar.year > 99999) {
+      db.exec("ROLLBACK");
+      return res.status(400).json({ error: "That date exceeds the calendar's year range." });
+    }
     db.prepare("UPDATE rooms SET calendar_json = ? WHERE id = ?").run(JSON.stringify(calendar), roomId);
     message = recordSystemMessage(roomId, req.account!.id, calendarNowMessage(calendar));
     db.exec("COMMIT");
@@ -2412,6 +2427,8 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     return res.status(400).json({ error: "Give a dice expression to roll." });
   if (body.customDie && (body.expression || body.attack || body.save || body.check))
     return res.status(400).json({ error: "Roll a custom die separately from standard checks and attacks." });
+  if (previous && ((body.invisible && !previous.invisible) || (body.private && !previous.private)))
+    return res.status(400).json({ error: "Follow-ups inherit the original roll's visibility." });
   const invisible = previous?.invisible ?? body.invisible ?? false;
   const hidden = invisible || (previous?.private ?? body.private ?? false);
   // Anyone may keep a roll between themselves and the GM. Leaving no trace at
