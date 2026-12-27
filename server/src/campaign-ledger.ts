@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
+export { digestOfFile } from "./file-digest.js";
 import { all, db, one } from "./db.js";
 
 /**
@@ -49,11 +49,6 @@ export function digestOf(...parts: (string | number | null | undefined)[]) {
     .createHash("sha256")
     .update(parts.map((part) => String(part ?? "")).join("\u0000"))
     .digest("hex");
-}
-
-/** A file's contents, for the one kind whose identity is its bytes. */
-export function digestOfFile(file: string) {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
 
 interface EntryRow {

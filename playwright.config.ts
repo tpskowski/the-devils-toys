@@ -40,7 +40,9 @@ export default defineConfig({
     // `&&` is the one operator both `sh` and `cmd` agree on. Everything else the
     // server needs is passed as environment rather than written into the line,
     // since `VAR=value command` is shell syntax that `cmd` does not have.
-    command: "npm run build && node server/dist/index.js",
+    command: process.env.DEVILS_TEST_GAME_BIN
+      ? `"${process.env.DEVILS_TEST_GAME_BIN}" serve`
+      : "npm run build && node server/dist/index.js",
     env: {
       NODE_ENV: "production",
       PORT: String(port),

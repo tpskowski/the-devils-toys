@@ -1,0 +1,197 @@
+//! Serialize the game state, SQLite transactions and publication of changes.
+//! Slow HTTP bodies never occupy this thread. Bounded mailboxes apply
+//! backpressure before another upload or socket can consume unbounded memory.
+use crate::{
+    auth,
+    bridge::{Engine, invoke},
+    config::Config,
+    exports::{Export, Snapshot},
+    live::{Departure, Hub, Sender},
+};
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, time::Duration};
+use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
+
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Upload {
+    pub field: String,
+    pub limit: u64,
+    pub max_fields: Option<usize>,
+}
+#[derive(Deserialize, Debug)]
+pub struct Route {
+    pub method: String,
+    pub path: String,
+    pub upload: Option<Upload>,
+}
+#[derive(Deserialize)]
+pub struct Output {
+    pub status: u16,
+    pub headers: BTreeMap<String, String>,
+    pub body: Option<String>,
+    pub bytes: Option<String>,
+    pub file: Option<String>,
+    pub export: Option<Export>,
+    #[serde(skip)]
+    pub snapshot: Option<Snapshot>,
+}
+
+pub enum Task {
+    Request(
+        Value,
+        Option<tempfile::TempPath>,
+        oneshot::Sender<Result<Output>>,
+    ),
+    Connect(Uuid, String, Sender, oneshot::Sender<Result<bool>>),
+    Check(Uuid),
+    Message(Uuid, Value),
+    Close(Uuid),
+    Departure(Departure),
+    Timer(u64),
+    Logout(String, oneshot::Sender<Result<axum::response::Response>>),
+}
+#[derive(Clone)]
+pub struct App {
+    pub tx: mpsc::Sender<Task>,
+}
+impl App {
+    pub async fn start(config: Config) -> Result<(Self, Vec<Route>)> {
+        let (tx, mut rx) = mpsc::channel(128);
+        let (ready, started) = oneshot::channel();
+        let runtime = tokio::runtime::Handle::current();
+        let weak = tx.downgrade();
+        std::thread::Builder::new()
+            .name("application".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let engine = match Engine::open(config.clone()) {
+                    Ok(engine) => engine,
+                    Err(error) => {
+                        let _ = ready.send(Err(error));
+                        return;
+                    }
+                };
+                let routes = engine
+                    .manifest()
+                    .and_then(|v| Ok(serde_json::from_value::<Vec<Route>>(v)?));
+                if ready.send(routes).is_err() {
+                    return;
+                }
+                let mut hub = Hub::default();
+                let schedule = |delay, task| {
+                    let weak = weak.clone();
+                    runtime.spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(delay)).await;
+                        if let Some(sender) = weak.upgrade() {
+                            let _ = sender.send(task).await;
+                        }
+                    });
+                };
+                while let Some(task) = rx.blocking_recv() {
+                    let result = process(task, &engine, &mut hub, &schedule);
+                    if let Err(err) = result {
+                        config.log(
+                            "error",
+                            "Application task failed",
+                            json!({"error":err.to_string()}),
+                        );
+                    }
+                    let mut host = engine.host.borrow_mut();
+                    for (id, delay) in host.timers.drain(..) {
+                        schedule(delay, Task::Timer(id));
+                    }
+                    for delivery in std::mem::take(&mut host.events) {
+                        if let Ok(db) = host.store.main()
+                            && let Err(error) = hub.publish(db, &delivery)
+                        {
+                            config.log(
+                                "error",
+                                "Room event failed",
+                                json!({"error":error.to_string()}),
+                            );
+                        }
+                    }
+                }
+            })?;
+        let mut routes = started.await??;
+        // Theme preview wraps the upload middleware to translate its errors.
+        if let Some(route) = routes
+            .iter_mut()
+            .find(|r| r.path == "/api/management/themes/preview")
+        {
+            route.upload = Some(Upload {
+                field: "bundle".into(),
+                limit: 8 * 1024 * 1024,
+                max_fields: Some(0),
+            });
+        }
+        Ok((Self { tx }, routes))
+    }
+    pub async fn request(&self, data: Value, file: Option<tempfile::TempPath>) -> Result<Output> {
+        let (tx, rx) = oneshot::channel();
+        self.tx
+            .send(Task::Request(data, file, tx))
+            .await
+            .map_err(|_| anyhow::anyhow!("Application unavailable"))?;
+        rx.await?
+    }
+}
+fn process(
+    task: Task,
+    engine: &Engine,
+    hub: &mut Hub,
+    schedule: &impl Fn(u64, Task),
+) -> Result<()> {
+    match task {
+        Task::Request(data, _file, send) => {
+            if send.is_closed() {
+                return Ok(());
+            }
+            engine.host.borrow_mut().online = hub.online();
+            let result = engine.request(&data).and_then(|response| {
+                let mut output: Output = serde_json::from_value(response)?;
+                if let Some(export) = output.export.take() {
+                    let host = engine.host.borrow();
+                    output.snapshot = Some(Snapshot::pin(
+                        &host.config,
+                        host.store.main()?,
+                        export,
+                        data["session"].as_str().context("Missing export session")?,
+                    )?);
+                }
+                Ok(output)
+            });
+            if result.is_err() {
+                engine.host.borrow_mut().events.clear();
+            }
+            let _ = send.send(result);
+        }
+        Task::Connect(id, session, tx, reply) => {
+            let _ = reply.send(hub.connect(engine.host.borrow().store.main()?, id, session, tx));
+        }
+        Task::Check(id) => hub.check(engine.host.borrow().store.main()?, id)?,
+        Task::Message(id, data) => hub.on_message(engine, id, data)?,
+        Task::Close(id) => {
+            if let Some(item) = hub.close(engine, id)? {
+                schedule(10_000, Task::Departure(item));
+            }
+        }
+        Task::Departure(item) => hub.confirm(engine, item)?,
+        Task::Timer(id) => {
+            engine.host.borrow_mut().online = hub.online();
+            invoke(&engine.ctx, "fireTimer", &json!(id), true)?;
+        }
+        Task::Logout(session, send) => {
+            let host = engine.host.borrow();
+            let db = host.store.main()?;
+            let response = auth::logout(db, &session)?;
+            hub.publish(db, &json!({"target":"session","event":session}))?;
+            let _ = send.send(Ok(response));
+        }
+    }
+    Ok(())
+}

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_TABLE_TAGS, THEME_IDS } from "@devils-toys/shared";
@@ -431,6 +431,20 @@ function seedGroupBlobDatabase(directory: string) {
 
 /** Applies the real schema and migrations to `directory`, as a server start would. */
 async function openDatabase(directory: string) {
+  const native = process.env.DEVILS_TEST_MIGRATE_BIN;
+  if (native) {
+    // Inspect the candidate's result directly. Importing db.js here would
+    // silently repair any upgrades the Rust command missed.
+    execFileSync(native, ["migrate", "--data-dir", directory]);
+    const db = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
+    const loaded: LoadedDatabase = {
+      db,
+      all: <T>(sql: string, ...params: (string | number)[]) => db.prepare(sql).all(...params) as T[]
+    };
+    opened.push(loaded);
+    return loaded;
+  }
   process.env.DEVILS_TOYS_DATA_DIR = directory;
   vi.resetModules();
   const loaded = (await import("./db.js")) as unknown as LoadedDatabase;

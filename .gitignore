@@ -84,3 +84,6 @@ desktop.ini
 # Exporter files
 /custom-*-repo
 custom-*-repo.zip
+
+# Rust workspace output
+/target/

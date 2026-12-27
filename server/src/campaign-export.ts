@@ -56,10 +56,8 @@ function slugger() {
   };
 }
 
-const json = (value: unknown): [Uint8Array, typeof DEFLATE] => [
-  strToU8(`${JSON.stringify(value, null, 2)}\n`),
-  DEFLATE
-];
+export type ExportSource = { text: string } | { upload: string; stored: boolean };
+const json = (value: unknown): ExportSource => ({ text: `${JSON.stringify(value, null, 2)}\n` });
 
 /** A set's stored tags, which are an array rather than an object. */
 function parseTags(value: string | null | undefined): string[] {
@@ -113,7 +111,7 @@ export interface ExportedCampaign {
   warnings: string[];
 }
 
-export function exportRoomCampaign(roomId: number): ExportedCampaign {
+export function planRoomCampaign(roomId: number) {
   const room = one<{
     name: string;
     system: string;
@@ -132,7 +130,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
   );
   if (!room) throw new Error("Room not found.");
 
-  const files: Zippable = {};
+  const files: Record<string, ExportSource> = Object.create(null);
   const warnings: string[] = [];
   const campaignId =
     room.name
@@ -196,7 +194,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
     const relative = `${folder}/${file}`;
     // Stored rather than deflated: a PNG or an MP3 is already compressed, and
     // spending the whole export's CPU to save nothing is the wrong trade.
-    files[relative] = [new Uint8Array(fs.readFileSync(stored)), row.mime_type === "text/markdown" ? DEFLATE : STORE];
+    files[relative] = { upload: row.stored_name, stored: row.mime_type !== "text/markdown" };
     mediaPaths.set(row.id, relative);
 
     (indexes[folder] ??= []).push({
@@ -266,7 +264,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
     const stored = path.join(uploadsDir(), row.portrait_stored_name);
     if (!fs.existsSync(stored)) return;
     const relative = `${folder}/${base}${path.extname(row.portrait_filename ?? row.portrait_stored_name) || ".png"}`;
-    files[relative] = [new Uint8Array(fs.readFileSync(stored)), STORE];
+    files[relative] = { upload: row.portrait_stored_name, stored: true };
     return relative;
   };
 
@@ -569,7 +567,7 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
     };
     for (const page of wikiPages) {
       const relative = wikiPaths.get(page.id)!;
-      files[relative] = [strToU8(portablePage(page.markdown, relative)), DEFLATE];
+      files[relative] = { text: portablePage(page.markdown, relative) };
       index.files.push({
         file: relative.slice("wiki/".length),
         title: page.title,
@@ -582,8 +580,21 @@ export function exportRoomCampaign(roomId: number): ExportedCampaign {
   }
 
   return {
-    archive: zipSync(files),
+    files,
     filename: `${campaignId}.devilcampaign.zip`,
     warnings
   };
+}
+
+/** Retain the reference encoder for the default Node service and compatibility tests. */
+export function exportRoomCampaign(roomId: number): ExportedCampaign {
+  const { files, ...info } = planRoomCampaign(roomId);
+  const archive: Zippable = Object.create(null);
+  for (const [name, src] of Object.entries(files)) {
+    archive[name] =
+      "text" in src
+        ? [strToU8(src.text), DEFLATE]
+        : [new Uint8Array(fs.readFileSync(path.join(uploadsDir(), src.upload))), src.stored ? STORE : DEFLATE];
+  }
+  return { ...info, archive: zipSync(archive) };
 }

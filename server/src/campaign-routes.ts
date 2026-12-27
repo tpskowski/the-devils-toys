@@ -23,7 +23,8 @@ import {
   incomingBytes
 } from "./campaign-apply.js";
 import { roomItemId } from "./room-items.js";
-import { exportRoomCampaign } from "./campaign-export.js";
+import { exportRoomCampaign, planRoomCampaign } from "./campaign-export.js";
+import { streamNativeCampaign } from "./native-campaign.js";
 import { previousImport, type PreviousImport } from "./campaign-ledger.js";
 import {
   discardStage,
@@ -436,6 +437,9 @@ campaignRouter.post(
 campaignRouter.get("/rooms/:roomId/campaign/export", requireAuth, (req: AuthedRequest, res: express.Response) => {
   const roomId = requireRoomConfig(req, res);
   if (!roomId) return;
+  if (process.env.DEVILS_TOYS_ARCHIVE_BIN) {
+    return streamNativeCampaign(process.env.DEVILS_TOYS_ARCHIVE_BIN, req, res, roomId, () => planRoomCampaign(roomId));
+  }
   const exported = exportRoomCampaign(roomId);
   logger.info("Campaign exported", { room: roomId, bytes: exported.archive.byteLength, by: req.account!.username });
   for (const warning of exported.warnings) logger.warn("Campaign export warning", { room: roomId, warning });

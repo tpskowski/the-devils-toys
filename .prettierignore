@@ -22,3 +22,6 @@ fixtures/*/rules
 fixtures/*/tables
 fixtures/*/items.json
 fixtures/*/traits.json
+
+# Cargo build output
+target

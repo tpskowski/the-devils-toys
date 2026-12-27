@@ -8,12 +8,11 @@ import { projectFile } from "./paths.js";
 const execute = promisify(execFile);
 const initialPassword = " initial test password ";
 function ensure(username: string, role: string, password = "") {
+  const native = process.env.DEVILS_TEST_ACCOUNTS_BIN;
   return execute(
-    process.execPath,
+    native ?? process.execPath,
     [
-      "--import",
-      "tsx",
-      projectFile("server/src/accounts-cli.ts"),
+      ...(native ? ["accounts"] : ["--import", "tsx", projectFile("server/src/accounts-cli.ts")]),
       "ensure",
       username,
       "--role",
@@ -57,15 +56,16 @@ it.each(["\n", "\r", "\r\n"])("rejects a line break (%j) in a provisioned secret
 });
 
 it("preserves piped spaces for ensure and trims both piped reset entries", async () => {
-  const cli = ["--import", "tsx", projectFile("server/src/accounts-cli.ts")];
-  const create = execute(process.execPath, [...cli, "ensure", "Warden", "--role", "gm"]);
+  const native = process.env.DEVILS_TEST_ACCOUNTS_BIN;
+  const cli = native ? ["accounts"] : ["--import", "tsx", projectFile("server/src/accounts-cli.ts")];
+  const create = execute(native ?? process.execPath, [...cli, "ensure", "Warden", "--role", "gm"]);
   create.child.stdin!.end(`${initialPassword}\n${initialPassword}\n`);
   await create;
   const storedPassword = () =>
     String(db.prepare("SELECT password_hash FROM accounts WHERE username = 'Warden'").get()!.password_hash);
   expect(await bcrypt.compare(initialPassword, storedPassword())).toBe(true);
 
-  const reset = execute(process.execPath, [...cli, "reset", "Warden"]);
+  const reset = execute(native ?? process.execPath, [...cli, "reset", "Warden"]);
   reset.child.stdin!.end(`${initialPassword}\n${initialPassword.trim()}\n`);
   await reset;
   expect(await bcrypt.compare(initialPassword.trim(), storedPassword())).toBe(true);

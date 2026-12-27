@@ -45,7 +45,7 @@ export async function bundleSystemRepo(directory) {
           systemId: marker.systemId,
           systemName: marker.systemName,
           exportedAt: new Date().toISOString(),
-          licenses: marker.licenses,
+          licenses: [...new Set([...marker.licenses, ...(system.sounds ?? []).map((sound) => sound.license)])],
           ...(marker.version ? { version: marker.version } : {}),
           ...(marker.breaking === undefined ? {} : { breaking: marker.breaking }),
           ...(marker.releaseNotes === undefined ? {} : { releaseNotes: marker.releaseNotes })
@@ -63,6 +63,10 @@ export async function bundleSystemRepo(directory) {
     if (document.correctionsFile)
       files[`rules/${document.correctionsFile}`] = await read("rules", document.correctionsFile);
     if (document.tablesFile) files[`tables/${document.tablesFile}`] = await read("tables", document.tablesFile);
+  }
+  for (const sound of system.sounds ?? []) {
+    assert.match(sound.file, /^[a-z0-9][a-z0-9_-]*\.(?:mp3|wav|ogg)$/);
+    files["sounds/" + sound.file] = await read("sounds", sound.file);
   }
   return { id: marker.systemId, zip: Buffer.from(zipSync(files, { level: 6 })) };
 }
@@ -100,7 +104,9 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
    * asking again later would wait for an event that has already been and gone.
    */
   function start(entry, extraEnv) {
-    const child = spawn(process.execPath, [entry], {
+    const tables = entry.endsWith("tables-server.js");
+    const binary = tables ? process.env.DEVILS_TEST_TABLES_BIN : process.env.DEVILS_TEST_GAME_BIN;
+    const child = spawn(binary ?? process.execPath, binary ? [tables ? "tables" : "serve"] : [entry], {
       cwd: process.cwd(),
       env: {
         ...process.env,
@@ -114,9 +120,12 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
       },
       stdio: ["ignore", "pipe", "pipe"]
     });
+    child.on("error", (err) => {
+      output += err.message;
+    });
     child.stdout.on("data", (chunk) => (output += chunk.toString()));
     child.stderr.on("data", (chunk) => (output += chunk.toString()));
-    const exited = new Promise((resolve) => child.once("exit", resolve));
+    const exited = new Promise((resolve) => child.once("close", resolve));
     return {
       child,
       stop: async () => {
@@ -298,6 +307,8 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
       socket.once("error", reject);
     });
     socket.send(JSON.stringify({ type: mode, roomId }));
+    // An open socket is still idle until the server processes the join.
+    if (mode === "join") await waitFor(events, "presence", "the server to seat the connection");
     return { socket, events };
   }
 

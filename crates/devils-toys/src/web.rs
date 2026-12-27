@@ -1,0 +1,554 @@
+use crate::{
+    app::{App, Output, Route, Task},
+    auth::{self, error},
+    config::{Config, Mode},
+    files::asset,
+    live::Frame,
+    store::{DB, connect},
+};
+use anyhow::Result;
+use axum::{
+    Json, Router,
+    body::{Body, Bytes, to_bytes},
+    extract::{
+        DefaultBodyLimit, Request, State, WebSocketUpgrade,
+        ws::{CloseFrame, Message, WebSocket},
+    },
+    http::{HeaderMap, Method, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use futures_util::StreamExt;
+use serde_json::{Value, json};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::{
+    fs::File,
+    io::{AsyncReadExt, AsyncSeekExt},
+    sync::{Mutex, Semaphore, mpsc, oneshot},
+};
+use tokio_util::io::ReaderStream;
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct Server {
+    config: Config,
+    routes: Arc<Vec<Route>>,
+    app: App,
+    passwords: Arc<Semaphore>,
+    exports: Arc<Semaphore>,
+    streams: Arc<Semaphore>,
+    tables: Arc<Mutex<Option<(Instant, bool)>>>,
+}
+pub async fn run(config: Config) -> Result<()> {
+    let (app, routes) = App::start(config.clone()).await?;
+    let server = Server {
+        config: config.clone(),
+        app,
+        routes: Arc::new(routes),
+        passwords: Arc::new(Semaphore::new(2)),
+        exports: Arc::new(Semaphore::new(2)),
+        streams: Arc::new(Semaphore::new(8)),
+        tables: Arc::default(),
+    };
+    let mut router = Router::new();
+    if config.mode == Mode::Game {
+        router = router.route("/ws", get(upgrade));
+    }
+    let router = router
+        .fallback(handle)
+        .layer(DefaultBodyLimit::disable())
+        .with_state(server);
+    let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
+    let label = if config.mode == Mode::Game {
+        "The Devil's Toys is ready"
+    } else {
+        "The Devil's Tables is ready"
+    };
+    config.log(
+        "info",
+        label,
+        json!({"port":listener.local_addr()?.port(),"dataDir":config.data_dir()}),
+    );
+    axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown())
+        .await?;
+    Ok(())
+}
+async fn shutdown() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {_=term.recv()=>(),_=tokio::signal::ctrl_c()=>()}
+        return;
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+async fn handle(State(server): State<Server>, req: Request) -> Response {
+    let head = req.method() == Method::HEAD;
+    let mut response = match server.respond(req).await {
+        Ok(res) => res,
+        Err(err) => {
+            server
+                .config
+                .log("error", "Request failed", json!({"error":err.to_string()}));
+            error(500, "The server could not complete that request.")
+        }
+    };
+    if head {
+        *response.body_mut() = Body::empty();
+    }
+    response
+}
+
+fn decode(s: &str) -> Option<String> {
+    percent_encoding::percent_decode_str(s)
+        .decode_utf8()
+        .ok()
+        .map(|s| s.into_owned())
+}
+fn match_path(pattern: &str, path: &str) -> Option<Value> {
+    let mut actual = path.trim_end_matches('/').split('/');
+    let mut params = json!({});
+    for part in pattern.split('/') {
+        let input = actual.next()?;
+        if let Some(name) = part.strip_prefix(':') {
+            if input.is_empty() {
+                return None;
+            }
+            params[name] = json!(decode(input)?);
+        } else if !part.eq_ignore_ascii_case(input) {
+            return None;
+        }
+    }
+    if actual.next().is_some() {
+        return None;
+    }
+    Some(params)
+}
+fn route_path(path: &str) -> Option<String> {
+    if !path.starts_with("/api/player-preview/") {
+        return None;
+    }
+    let mut parts = path.splitn(6, '/');
+    let room = parts.nth(3)?;
+    let who = parts.next()?;
+    let rest = parts.next()?;
+    if room.is_empty()
+        || who.is_empty()
+        || !room.bytes().all(|c| c.is_ascii_digit())
+        || who != "generic" && !who.bytes().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    Some(format!("/api/{rest}"))
+}
+fn query(raw: &str) -> Value {
+    let mut fields = json!({});
+    for (name, value) in url::form_urlencoded::parse(raw.as_bytes()).take(1000) {
+        crate::multipart::add_field(&mut fields, &name, value.into_owned());
+    }
+    fields
+}
+fn static_file(config: &Config, path: &str) -> Response {
+    let name = decode(path).unwrap_or_default();
+    let root = config.mode.client();
+    let target = format!("{root}/{}", name.trim_start_matches('/'));
+    let (name, body) = if let Some(body) = asset(&target) {
+        (target, body)
+    } else {
+        let index = format!("{root}/index.html");
+        let Some(body) = asset(&index) else {
+            return error(
+                404,
+                "Build the client assets before compiling this executable.",
+            );
+        };
+        (index, body)
+    };
+    (
+        [(
+            header::CONTENT_TYPE,
+            mime_guess::from_path(name)
+                .first_or_octet_stream()
+                .to_string(),
+        )],
+        Bytes::from_static(body),
+    )
+        .into_response()
+}
+
+impl Server {
+    async fn account(&self, token: &str) -> Result<Option<auth::Account>> {
+        if token.is_empty() {
+            return Ok(None);
+        }
+        let db = self.config.paths.data(DB)?;
+        let id = token.to_owned();
+        tokio::task::spawn_blocking(move || auth::lookup(&connect(&db)?, &id)).await?
+    }
+    async fn editor(&self, token: &str) -> Result<Response> {
+        let Some(user) = self.account(token).await? else {
+            return Ok(error(401, "Sign in required."));
+        };
+        if user.role == "player" {
+            return Ok(error(403, "Only a GM can manage table sets."));
+        }
+        let env = &self.config.settings;
+        let url = env["DEVILS_TABLES_URL"].as_str().unwrap_or_default();
+        let port = env["DEVILS_TABLES_PORT"]
+            .as_str()
+            .unwrap_or("4100")
+            .parse::<u16>()?;
+        let mut state = self.tables.lock().await;
+        let running = if let Some((time, ok)) = *state
+            && time.elapsed() < Duration::from_secs(2)
+        {
+            ok
+        } else {
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_millis(500))
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+                .build()?;
+            let ok = client
+                .get(format!("http://127.0.0.1:{port}/api/status"))
+                .send()
+                .await
+                .is_ok_and(|r| r.status().is_success());
+            *state = Some((Instant::now(), ok));
+            ok
+        };
+        Ok(
+            Json(json!({"url":url,"port":port,"running":running,"command":"devils-toys tables"}))
+                .into_response(),
+        )
+    }
+    async fn respond(&self, request: Request) -> Result<Response> {
+        let path = request.uri().path().to_owned();
+        let method = if request.method() == Method::HEAD {
+            "GET"
+        } else {
+            request.method().as_str()
+        }
+        .to_string();
+        let preview = if self.config.mode == Mode::Game {
+            route_path(&path)
+        } else {
+            None
+        };
+        let lookup = preview.as_deref().unwrap_or(&path);
+        let Some((index, route, params)) = self
+            .routes
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.method == method)
+            .find_map(|(i, r)| match_path(&r.path, lookup).map(|p| (i, r, p)))
+        else {
+            if preview.is_some() {
+                return Ok(error(403, "Player preview is limited to this room."));
+            }
+            if method == "GET" {
+                return Ok(static_file(&self.config, &path));
+            }
+            return Ok(error(404, "Not found."));
+        };
+        let url = request.uri().to_string();
+        let fields = query(request.uri().query().unwrap_or(""));
+        let headers = request.headers().clone();
+        let session = auth::session(&headers).unwrap_or_default();
+        let content = headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let mut data = json!({"route":index,"method":request.method().as_str(),"path":path,"url":url,"params":params,"query":fields,"session":session});
+        let mut file = None;
+        let _stream;
+        if content.starts_with("multipart/form-data")
+            && let Some(spec) = route.upload.as_ref()
+        {
+            if preview.is_some() {
+                return Ok(error(
+                    403,
+                    "Player preview is read-only. Changes must be made from the GM tab.",
+                ));
+            }
+            let Some(account) = self.account(&session).await? else {
+                return Ok(error(401, "Sign in required."));
+            };
+            if (route.path == "/api/admin/systems"
+                || route.path == "/api/management/themes/preview")
+                && !account.is_admin
+            {
+                return Ok(error(403, "Admin access required."));
+            }
+            _stream = self.streams.clone().acquire_owned().await?;
+            match crate::multipart::receive(request, &self.config, spec, &mut data).await {
+                Ok(value) => file = value,
+                Err(code) => data["uploadError"] = json!(code),
+            }
+        } else if content
+            .split(';')
+            .next()
+            .is_some_and(|s| s.trim() == "application/json")
+        {
+            let cap = if self.config.mode == Mode::Tables {
+                8 << 20
+            } else {
+                1 << 20
+            };
+            let Ok(bytes) = to_bytes(request.into_body(), cap).await else {
+                return Ok(error(413, "Request too large."));
+            };
+            if !bytes.is_empty() {
+                let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
+                    return Ok(error(400, "Invalid JSON."));
+                };
+                if !payload.is_object() && !payload.is_array() {
+                    return Ok(error(400, "Invalid JSON."));
+                }
+                data["body"] = payload;
+            } else {
+                data["body"] = json!({});
+            }
+        }
+        if preview.is_none() {
+            match route.path.as_str() {
+                "/api/login" | "/api/setup" => {
+                    let setup = route.path == "/api/setup";
+                    let cfg = self.config.clone();
+                    let slot = self.passwords.clone().acquire_owned().await?;
+                    return tokio::task::spawn_blocking(move || {
+                        let _slot = slot;
+                        auth::authenticate(&cfg, setup, &data["body"])
+                    })
+                    .await?;
+                }
+                "/api/me" => {
+                    return Ok(match self.account(&session).await? {
+                        Some(user) => Json(json!({"account":user})).into_response(),
+                        None => error(401, "Sign in required."),
+                    });
+                }
+                "/api/logout" => {
+                    let (tx, rx) = oneshot::channel();
+                    self.app
+                        .tx
+                        .send(Task::Logout(session, tx))
+                        .await
+                        .map_err(|_| anyhow::anyhow!("Server stopped"))?;
+                    return rx.await?;
+                }
+                "/api/tables-app" => return self.editor(&session).await,
+                _ => {}
+            }
+        }
+        let permit = if route.path.ends_with("/campaign/export") {
+            let Ok(permit) = self.exports.clone().try_acquire_owned() else {
+                return Ok(error(503, "Campaign exports are busy. Please try again."));
+            };
+            Some(permit)
+        } else {
+            None
+        };
+        let mut output = self.app.request(data, file).await?;
+        if let Some(snapshot) = output.snapshot.take() {
+            let cfg = self.config.clone();
+            let packed = tokio::task::spawn_blocking(move || {
+                let _slot = permit;
+                snapshot.pack(&cfg)
+            })
+            .await??;
+            let Some((zip, guard)) = packed else {
+                return Ok(error(404, "Room not found."));
+            };
+            return serve_file(File::from_std(zip), output, &headers, Some(guard)).await;
+        }
+        if let Some(path) = output.file.take() {
+            if !output.headers.contains_key("content-type") {
+                output.headers.insert(
+                    "content-type".into(),
+                    mime_guess::from_path(&path)
+                        .first_or_octet_stream()
+                        .to_string(),
+                );
+            }
+            if let Some(key) = path.strip_prefix("/app/") {
+                let Some(bytes) = asset(key) else {
+                    return Ok(error(404, "File not found."));
+                };
+                return response(output, Body::from(Bytes::from_static(bytes)));
+            }
+            let file_path = self.config.paths.resolve(&path)?;
+            let Ok(source) = File::open(file_path).await else {
+                return Ok(error(404, "File not found."));
+            };
+            return serve_file(source, output, &headers, None).await;
+        }
+        let body = if let Some(encoded) = output.bytes.take() {
+            Body::from(STANDARD.decode(encoded)?)
+        } else {
+            Body::from(output.body.take().unwrap_or_default())
+        };
+        response(output, body)
+    }
+}
+fn response(out: Output, body: Body) -> Result<Response> {
+    let mut response = Response::builder().status(out.status);
+    for (k, v) in out.headers {
+        response = response.header(k, v);
+    }
+    Ok(response.body(body)?)
+}
+fn range(value: &str, length: u64) -> Option<(u64, u64)> {
+    let (start, end) = value.strip_prefix("bytes=")?.split_once('-')?;
+    if length == 0 {
+        return None;
+    }
+    let last = length - 1;
+    if start.is_empty() {
+        let length = length.min(end.parse::<u64>().ok()?);
+        return (length > 0).then(|| (last + 1 - length, last));
+    }
+    let lo = start.parse::<u64>().ok()?;
+    let hi = if end.is_empty() {
+        last
+    } else {
+        last.min(end.parse().ok()?)
+    };
+    (lo <= hi).then_some((lo, hi))
+}
+async fn serve_file(
+    mut file: File,
+    mut output: Output,
+    headers: &HeaderMap,
+    guard: Option<tempfile::TempDir>,
+) -> Result<Response> {
+    let meta = file.metadata().await?;
+    if !meta.is_file() {
+        return Ok(error(404, "File not found."));
+    }
+    let len = meta.len();
+    let mut count = len;
+    output
+        .headers
+        .insert("accept-ranges".into(), "bytes".into());
+    if let Ok(modified) = meta.modified() {
+        output
+            .headers
+            .insert("last-modified".into(), httpdate::fmt_http_date(modified));
+    }
+    if let Some(value) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
+        && value.starts_with("bytes=")
+        && !value.contains(',')
+    {
+        let Some((lo, hi)) = range(value, len) else {
+            return Ok((
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(header::CONTENT_RANGE, format!("bytes */{len}"))],
+            )
+                .into_response());
+        };
+        file.seek(std::io::SeekFrom::Start(lo)).await?;
+        count = hi - lo + 1;
+        output.status = 206;
+        output
+            .headers
+            .insert("content-range".into(), format!("bytes {lo}-{hi}/{len}"));
+    }
+    output
+        .headers
+        .insert("content-length".into(), count.to_string());
+    let stream = ReaderStream::with_capacity(file.take(count), 64 * 1024).map(move |item| {
+        let _ = &guard;
+        item
+    });
+    response(output, Body::from_stream(stream))
+}
+
+async fn upgrade(
+    State(server): State<Server>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let Some(session) = auth::session(&headers) else {
+        return error(401, "Sign in required.");
+    };
+    let (sender, receive) = mpsc::channel(128);
+    let (tx, rx) = oneshot::channel();
+    let id = Uuid::new_v4();
+    let app = server.app;
+    if app
+        .tx
+        .send(Task::Connect(id, session, sender, tx))
+        .await
+        .is_err()
+        || !matches!(rx.await, Ok(Ok(true)))
+    {
+        return error(401, "Sign in required.");
+    }
+    let events = app.tx.clone();
+    ws.max_message_size(64 * 1024)
+        .on_failed_upgrade(move |_| {
+            let _ = events.try_send(Task::Close(id));
+        })
+        .on_upgrade(move |ws| socket(ws, app, receive, id))
+}
+async fn socket(mut ws: WebSocket, app: App, mut events: mpsc::Receiver<Frame>, id: Uuid) {
+    let period = Duration::from_secs(25);
+    let mut heartbeat = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+    let mut waiting = false;
+    loop {
+        tokio::select! {
+           _=heartbeat.tick()=>{
+              if waiting||ws.send(Message::Ping(Bytes::new())).await.is_err(){break}
+              waiting=true;
+              if app.tx.send(Task::Check(id)).await.is_err(){break}
+           },
+           frame=events.recv()=>match frame{
+              Some(Frame::Text(text))=>if ws.send(Message::Text(text.into())).await.is_err(){break},
+              _=>{let _=ws.send(Message::Close(Some(CloseFrame{code:4001,reason:"Session revoked".into()}))).await;break}
+           },
+           message=ws.recv()=>{
+              let data=match message{
+                 Some(Ok(Message::Text(text)))=>serde_json::from_str(text.as_str()),
+                 Some(Ok(Message::Binary(bytes)))=>serde_json::from_slice(&bytes),
+                 Some(Ok(Message::Pong(_)))=>{waiting=false;continue},
+                 Some(Ok(Message::Ping(_)))=>continue,
+                 _=>break
+              };
+              if let Ok(value)=data && app.tx.send(Task::Message(id,value)).await.is_err(){break}
+           }
+        }
+    }
+    let _ = app.tx.send(Task::Close(id)).await;
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn single_ranges() {
+        assert_eq!(range("bytes=-4", 9), Some((5, 8)));
+        assert_eq!(range("bytes=4-12", 9), Some((4, 8)));
+        assert_eq!(range("bytes=8-", 9), Some((8, 8)));
+        assert_eq!(range("bytes=13-", 9), None);
+        assert_eq!(range("bytes=0-", 0), None);
+    }
+    #[test]
+    fn route_and_scope() {
+        assert_eq!(
+            match_path("/api/rooms/:id", "/api/rooms/%C3%A9").unwrap()["id"],
+            "é"
+        );
+        assert!(match_path("/api/rooms/:id", "/api/rooms/1/private").is_none());
+        assert_eq!(
+            route_path("/api/player-preview/42/generic/rooms/42").as_deref(),
+            Some("/api/rooms/42")
+        );
+        assert!(route_path("/api/player-preview/42/bypass/rooms/42").is_none());
+    }
+}

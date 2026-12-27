@@ -1,0 +1,39 @@
+[package]
+name = "devils-toys"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+devils-archives = { path = "../archives" }
+devils-rules = { path = "../rules" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+sha2.workspace = true
+regex.workspace = true
+axum = { version = "0.8", features = ["ws", "multipart"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "fs", "io-util", "sync", "signal"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", features = ["fs"] }
+futures-util = "0.3"
+rusqlite = { version = "0.44", features = ["bundled"] }
+rquickjs = { version = "0.15", features = ["array-buffer"] }
+clap = { version = "4", features = ["derive"] }
+bcrypt = "0.17"
+base64 = "0.22"
+getrandom = "0.3"
+hmac = "0.12"
+uuid = {version = "1", features = ["v4"]}
+time = { version = "0.3", features = ["formatting", "parsing","macros"] }
+reqwest = {version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "blocking", "json", "stream"]}
+mime_guess = "2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+percent-encoding = "2"
+url = "2"
+rpassword = "7"
+httpdate = "1"
+flate2="1"
+matchit="0.8"
+hex="0.4"
