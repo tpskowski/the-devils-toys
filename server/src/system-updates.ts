@@ -81,7 +81,7 @@ export function updateStateFor(installedVersion: string, availableVersion: strin
   return "unknown";
 }
 
-async function updateFor(row: SystemRow): Promise<SystemUpdate> {
+export async function updateFor(row: SystemRow): Promise<SystemUpdate> {
   const source = storedSystemSource(row);
   const answer: SystemUpdate = {
     id: row.id,

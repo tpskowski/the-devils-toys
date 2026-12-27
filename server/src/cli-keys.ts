@@ -4,12 +4,13 @@ import { z } from "zod";
 import { requireAuth, roomRole, type AuthAccount, type AuthedRequest } from "./auth.js";
 import { db, all, one } from "./db.js";
 import { logger } from "./logger.js";
+import { requireSystemAdmin } from "./system-permissions.js";
 
 // Limit bearer access to this client's HTTP operations. Each actual handler
 // still applies the same membership, role and feature checks as for a cookie.
 const operations: Record<string, RegExp> = {
-  GET: /^\/(?:me|status|help|rooms(?:\/\d+(?:\/media|\/campaign\/(?:export|[0-9a-f-]{36}))?)?|room-config\/(?:rooms|\d+)|admin\/systems(?:\/updates)?)$/,
-  POST: /^\/(?:rooms(?:\/from-campaign|\/\d+\/(?:media|campaign\/(?:stage|[0-9a-f-]{36}\/apply)))?|admin\/systems\/[a-z][a-z0-9-]{1,31}\/(?:retire|restore))$/,
+  GET: /^\/(?:me|status|help|rooms(?:\/\d+(?:\/media|\/campaign\/(?:export|[0-9a-f-]{36}))?)?|room-config\/(?:rooms|\d+)|admin\/systems(?:\/(?:updates|catalog))?)$/,
+  POST: /^\/(?:rooms(?:\/from-campaign|\/\d+\/(?:media|campaign\/(?:stage|[0-9a-f-]{36}\/apply)))?|admin\/systems(?:\/import|\/[a-z][a-z0-9-]{1,31}\/(?:retire|restore|update))?)$/,
   PATCH: /^\/rooms\/\d+(?:\/(?:map|scene|media\/\d+\/visibility))?$/,
   DELETE: /^\/(?:cli-keys\/current|rooms\/\d+\/campaign\/[0-9a-f-]{36})$/
 };
@@ -43,6 +44,8 @@ export function cliAuthentication(req: AuthedRequest, res: express.Response, nex
     return res.status(403).json({ error: "Reviewing another GM's private room requires --view-private." });
   }
   req.account = { ...account, isAdmin: Boolean(account.isAdmin) };
+  // Refuse non-admin keys before buffering an uploaded system in memory.
+  if (req.path.startsWith("/admin/") && !requireSystemAdmin(req, res)) return;
   res.locals.cliKeyId = keyId;
   db.prepare("UPDATE cli_keys SET last_used_at = ? WHERE id = ?").run(new Date().toISOString(), keyId);
   if (req.method !== "GET") {
