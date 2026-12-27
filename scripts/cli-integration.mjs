@@ -26,7 +26,7 @@ await runSmoke("Rust CLI integration", async ({ base, setup, request, login, dat
         "/api/account/cli-keys",
         {
           method: "POST",
-          headers: { ...actor.headers, "X-TDT-Keys": "1" },
+          headers: { ...actor.headers, "X-TDT-Keys": "1", "X-TDT-Account": String(actor.account.id) },
           body: JSON.stringify({ label: "Integration", days: 1 })
         },
         201

@@ -59,7 +59,7 @@ const path = "/account/cli-keys";
 
 // Browser only. The custom header requires a same-origin request or a CORS
 // preflight, which the game server does not allow from other origins.
-cliKeysRouter.use(path, requireAuth, (req, res, next) => {
+cliKeysRouter.use(path, requireAuth, (req: AuthedRequest, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   if (
     !req.cookies?.devils_session ||
@@ -69,6 +69,10 @@ cliKeysRouter.use(path, requireAuth, (req, res, next) => {
   ) {
     return res.status(403).json({ error: "Manage CLI keys from your account page." });
   }
+  // A second tab can change the shared session between page load and submit.
+  // Only the session determines ownership. The header pins the account shown.
+  if (req.get("X-TDT-Account") !== String(req.account!.id))
+    return res.status(409).json({ error: "Your signed-in account changed. Reload the CLI keys page." });
   next();
 });
 
@@ -78,7 +82,7 @@ cliKeysRouter.get(path, (req: AuthedRequest, res) => {
     FROM cli_keys WHERE account_id = ? AND revoked_at IS NULL ORDER BY id DESC`,
     req.account!.id
   );
-  res.json({ keys });
+  res.json({ keys, account: req.account });
 });
 
 cliKeysRouter.post(path, (req: AuthedRequest, res) => {

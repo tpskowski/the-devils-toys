@@ -8,7 +8,7 @@ await runSmoke(
   async ({ setup, request, json, tablesJson, login, dataDir, serverOutput }) => {
     const admin = await setup("CliAdmin", "test-admin-for-cli");
     const keys = "/api/account/cli-keys";
-    const browser = (user) => ({ ...user.headers, "X-TDT-Keys": "1" });
+    const browser = (user) => ({ ...user.headers, "X-TDT-Keys": "1", "X-TDT-Account": String(user.account.id) });
     const issue = async (user) => {
       const { response, body } = await json(
         keys,
@@ -22,6 +22,7 @@ await runSmoke(
     assert.deepEqual((await request("/api/status")).cli, { version: 1, auth: ["key"] });
     assert.equal((await tablesJson("/api/status")).body.cli, undefined);
     await json(keys, { headers: admin.headers }, 403);
+    await json(keys, { headers: { ...admin.headers, "X-TDT-Keys": "1" } }, 409);
     await json(keys, { headers: { ...browser(admin), "sec-fetch-site": "cross-site" } }, 403);
     await json(keys, { method: "POST", headers: browser(admin), body: JSON.stringify({ label: "", days: -1 }) }, 400);
     const key = await issue(admin);
@@ -58,6 +59,13 @@ await runSmoke(
     );
     const gm = await login("CliGM", "test-password-cli");
     const gmKey = await issue(gm);
+    const stale = { ...browser(admin), "X-TDT-Account": String(gm.account.id) };
+    const before = await request(keys, { headers: browser(admin) });
+    assert.equal(before.account.id, admin.account.id);
+    await json(keys, { headers: stale }, 409);
+    await json(keys, { method: "POST", headers: stale, body: JSON.stringify({ label: "Stale", days: 7 }) }, 409);
+    await json(keys + "/" + key.id, { method: "DELETE", headers: stale }, 409);
+    assert.deepEqual(await request(keys, { headers: browser(admin) }), before);
     await json(keys + "/" + key.id, { method: "DELETE", headers: browser(gm) }, 404);
     const { room } = await request(
       "/api/rooms",

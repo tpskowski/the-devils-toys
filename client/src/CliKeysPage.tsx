@@ -1,6 +1,6 @@
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type FormEvent } from "react";
 import type { Account } from "@devils-toys/shared";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import "./cli-keys.css";
 
 interface KeyInfo {
@@ -11,23 +11,51 @@ interface KeyInfo {
 }
 
 const path = "/api/account/cli-keys";
-const headers = { "X-TDT-Keys": "1" };
 
 export function CliKeysPage({ account }: { account: Account }) {
+  const headers = useMemo(() => ({ "X-TDT-Keys": "1", "X-TDT-Account": String(account.id) }), [account.id]);
+  const [viewer, setViewer] = useState(account);
+  const [stale, setStale] = useState(false);
+  const latest = useRef(0);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
-  async function load() {
-    const result = await api<{ keys: KeyInfo[] }>(path, { headers });
-    setKeys(result.keys);
-  }
+  const failed = useCallback((e: unknown) => {
+    if (e instanceof ApiError && (e.status === 401 || e.status === 409)) {
+      setStale(true);
+      setSecret("");
+      setKeys([]);
+    } else setError((e as Error).message);
+  }, []);
+
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const result = await api<{ keys: KeyInfo[]; account: Account }>(path, { headers });
+      if (request === latest.current) {
+        setKeys(result.keys);
+        setViewer(result.account);
+      }
+    } catch (e) {
+      if (request === latest.current) failed(e);
+    }
+  }, [headers, failed]);
 
   useEffect(() => {
-    void load().catch((e) => setError(e.message));
-  }, []);
+    if (stale) return;
+    const refresh = () => void load();
+    refresh();
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      ++latest.current;
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, [load, stale]);
 
   async function update(action: () => Promise<void>) {
     setBusy(true);
@@ -36,7 +64,7 @@ export function CliKeysPage({ account }: { account: Account }) {
       await action();
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      failed(e);
     } finally {
       setBusy(false);
     }
@@ -56,11 +84,20 @@ export function CliKeysPage({ account }: { account: Account }) {
     });
   }
 
+  if (stale)
+    return (
+      <main className="cli-keys">
+        <h1>CLI keys</h1>
+        <p role="alert">Your sign-in changed. Reload to check the current account before managing keys.</p>
+        <a href="/account/cli-keys">Reload CLI keys</a>
+      </main>
+    );
+
   return (
     <main className="cli-keys">
       <a href="/">← Return to the table</a>
       <p className="eyebrow">
-        {account.username} · {account.role}
+        {viewer.username} · {viewer.role}
       </p>
       <h1>CLI keys</h1>
       <p>
