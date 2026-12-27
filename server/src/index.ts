@@ -76,7 +76,13 @@ import {
   protectionAssessment
 } from "./core-protection.js";
 import { applyCoreProtection, savePoolExpression } from "@devils-toys/shared";
-import { publicMessage, privateRollHistory, recordPrivateRoll } from "./chat-messages.js";
+import {
+  gmRollLogQuery,
+  privateRollHistory,
+  publicHistoryQuery,
+  publicMessage,
+  recordPrivateRoll
+} from "./chat-messages.js";
 import {
   freeRollForRoom,
   roomHasSupplements,
@@ -886,15 +892,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   const roomId = Number(req.params.roomId);
   const role = roomRole(req.account!.id, roomId);
   if (!role) return res.status(404).json({ error: "Room not found." });
-  const publicMessages = all<any>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
-     FROM messages m JOIN accounts a ON a.id = m.account_id
-     LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
-     LEFT JOIN characters c ON c.id = rm.active_character_id
-     WHERE m.room_id = ? ORDER BY m.id DESC LIMIT 200`,
-    roomId
-  )
+  const publicMessages = all<Parameters<typeof publicMessage>[0]>(publicHistoryQuery, roomId)
     .reverse()
     .map(publicMessage)
     .filter((message) => role !== "gm" || message.body !== DEFAULT_TABLE_ROLL_NOTICE);
@@ -3765,17 +3763,14 @@ app.get("/api/rooms/:roomId/private-rolls", requireAuth, (req: AuthedRequest, re
   const roomId = Number(req.params.roomId);
   if (roomRole(req.account!.id, roomId) !== "gm")
     return res.status(403).json({ error: "Only the room GM can view private rolls." });
-  const rolls = all<{ id: number; expression: string; result: string; created_at: string }>(
-    `SELECT id, expression, result, created_at FROM private_rolls
-     WHERE room_id = ?
-     ORDER BY id DESC LIMIT 100`,
-    roomId
-  ).map((row) => ({
-    id: row.id,
-    expression: row.expression,
-    result: JSON.parse(row.result),
-    createdAt: row.created_at
-  }));
+  const rolls = all<{ id: number; expression: string; result: string; created_at: string }>(gmRollLogQuery, roomId).map(
+    (row) => ({
+      id: row.id,
+      expression: row.expression,
+      result: JSON.parse(row.result),
+      createdAt: row.created_at
+    })
+  );
   res.json({ rolls });
 });
 

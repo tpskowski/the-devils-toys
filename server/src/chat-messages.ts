@@ -61,9 +61,26 @@ export function publicMessage(row: {
   };
 }
 
-// A GM can push a player's check. The author changes, but the private audience stays the same.
+export const publicHistoryQuery = `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
+    m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id,
+    m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id,
+    m.mercurial_effect_index, m.mercurial_option, m.mercurial_target,
+    json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+  FROM messages m JOIN accounts a ON a.id = m.account_id
+  LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
+  LEFT JOIN characters c ON c.id = rm.active_character_id
+  WHERE m.room_id = ? ORDER BY m.id DESC LIMIT 200`;
+
 const privateRollSelect = `SELECT pr.id, pr.room_id, pr.account_id, a.username, pr.expression, pr.result, pr.created_at
   FROM private_rolls pr JOIN accounts a ON a.id = pr.account_id`;
+
+// A GM can push a player's check. The author changes, but the private audience stays the same.
+export const privateHistoryQuery = `${privateRollSelect}
+  WHERE pr.room_id = ? AND (COALESCE(json_extract(pr.result, '$.recipientId'), pr.account_id) = ? OR ? = 'gm')
+  ORDER BY pr.id DESC LIMIT 200`;
+
+export const gmRollLogQuery = `SELECT id, expression, result, created_at FROM private_rolls
+  WHERE room_id = ? ORDER BY id DESC LIMIT 100`;
 
 export function recordPrivateRoll(
   roomId: number,
@@ -82,14 +99,7 @@ export function recordPrivateRoll(
 }
 
 export function privateRollHistory(roomId: number, accountId: number, role: "gm" | "player") {
-  return all<Parameters<typeof privateRollMessage>[0]>(
-    `${privateRollSelect}
-     WHERE pr.room_id = ? AND (COALESCE(json_extract(pr.result, '$.recipientId'), pr.account_id) = ? OR ? = 'gm')
-     ORDER BY pr.id DESC LIMIT 200`,
-    roomId,
-    accountId,
-    role
-  )
+  return all<Parameters<typeof privateRollMessage>[0]>(privateHistoryQuery, roomId, accountId, role)
     .reverse()
     .map(privateRollMessage);
 }

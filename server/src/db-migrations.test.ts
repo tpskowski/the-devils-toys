@@ -496,6 +496,35 @@ afterEach(() => {
 });
 
 describe("database migrations", () => {
+  it("indexes existing room history once and keeps both histories on restart", async () => {
+    const directory = dataDir();
+    const old = await openDatabase(directory);
+    old.db.exec(`
+      DROP INDEX IF EXISTS messages_room;
+      DROP INDEX IF EXISTS private_rolls_room;
+      INSERT INTO accounts (id, username, password_hash) VALUES (1, 'GM', '');
+      INSERT INTO systems (id, name, origin) VALUES ('test', 'Test', 'installed');
+      INSERT INTO rooms (id, name, system, theme, created_by) VALUES (1, 'Room', 'test', 'used', 1);
+      INSERT INTO messages (room_id, account_id, kind, body) VALUES (1, 1, 'chat', 'Hello');
+      INSERT INTO private_rolls (room_id, account_id, expression, result) VALUES (1, 1, 'd6', '{"total":4}');
+    `);
+    old.db.close();
+    opened.splice(opened.indexOf(old), 1);
+
+    const migrated = await openDatabase(directory);
+    for (const index of ["messages_room", "private_rolls_room"]) {
+      expect(migrated.all(`SELECT name FROM pragma_index_info(?) ORDER BY seqno`, index)).toEqual([
+        { name: "room_id" },
+        { name: "id" }
+      ]);
+    }
+    const version = migrated.all("PRAGMA schema_version");
+    const restarted = await openDatabase(directory);
+    expect(restarted.all("PRAGMA schema_version")).toEqual(version);
+    expect(restarted.all("SELECT body FROM messages")).toEqual([{ body: "Hello" }]);
+    expect(restarted.all("SELECT result FROM private_rolls")).toEqual([{ result: '{"total":4}' }]);
+  });
+
   it.each([false, true])(
     "preserves dealt cards across the slot migration (Waiting column: %s)",
     async (withWaiting) => {

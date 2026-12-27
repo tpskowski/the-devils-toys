@@ -294,6 +294,7 @@ function initializeDatabase() {
     matching_result_json TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE INDEX IF NOT EXISTS messages_room ON messages (room_id, id);
   CREATE TABLE IF NOT EXISTS meter_checks (
     message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
     request_id TEXT NOT NULL UNIQUE,
@@ -317,6 +318,7 @@ function initializeDatabase() {
     result TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE INDEX IF NOT EXISTS private_rolls_room ON private_rolls (room_id, id);
   CREATE TABLE IF NOT EXISTS core_roll_spends (
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
