@@ -147,6 +147,9 @@ try {
         'test "$(id -u)" = 10001',
         "test -w /data",
         'test -s "$SSL_CERT_FILE"',
+        "test -s /app/rust/COPYRIGHT-library.html",
+        'grep -q "^cargo lofty " /app/THIRD-PARTY.txt',
+        'grep -q "Serial-ATA" /app/THIRD-PARTY.txt',
         'for c in node npm sqlite3 cargo; do if command -v "$c"; then exit 1; fi; done',
         "/app/devils-toys --version"
       ].join("\n")

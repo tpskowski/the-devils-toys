@@ -65,8 +65,19 @@ assert.equal(release.crossTarget, triple);
 for (const lock of ["package-lock.json", "Cargo.lock"])
   assert.equal(release.dependencyLocks[lock], digest(await readFile(lock)));
 const notices = Buffer.from(contents[name + "/THIRD-PARTY.txt"]).toString();
-for (const key of ["QuickJS-NG", "SQLite", "npm react ", "cargo rapier3d-f64 ", "OFL-1.1", "Rust standard library"])
+for (const key of [
+  "QuickJS-NG",
+  "SQLite",
+  "npm react ",
+  "cargo rapier3d-f64 ",
+  "cargo lofty ",
+  "cargo lofty_attr ",
+  "cargo ogg_pager ",
+  "OFL-1.1",
+  "Rust standard library"
+])
   assert(notices.includes(key), key);
+assert(notices.includes((await readFile("scripts/rust/licenses/lofty-rs.LICENSE-MIT", "utf8")).trim()));
 const inventory = assets(process.cwd(), true);
 assert.deepEqual(
   release.assets.map((a) => a.path),

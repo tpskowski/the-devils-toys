@@ -21,8 +21,10 @@
 !scripts/rust/build.mjs
 !scripts/rust/contracts.mjs
 !scripts/rust/release.mjs
+!scripts/rust/platform.mjs
 !scripts/rust/wasm.mjs
 !scripts/rust/notices.mjs
+!scripts/rust/licenses/lofty-rs.LICENSE-MIT
 !scripts/rust/licenses/ts-rs.LICENSE
 !scripts/rust/*.ts
 !utils/run-rust.sh
