@@ -208,6 +208,22 @@ impl App {
         rx.await?
     }
 }
+/// A successful reply, a refusal and a dropped client all end ownership of
+/// the incoming file. Remove the staging name before waking the HTTP task.
+/// Sending first lets a client observe an already rejected upload on disk.
+pub(crate) fn answer_request(
+    file: Option<tempfile::TempPath>,
+    send: oneshot::Sender<Result<Output>>,
+    handle: impl FnOnce() -> Result<Output>,
+) {
+    if send.is_closed() {
+        return;
+    }
+    let result = handle();
+    drop(file);
+    let _ = send.send(result);
+}
+
 fn process(
     task: Task,
     engine: &Engine,
@@ -216,26 +232,16 @@ fn process(
     schedule: &impl Fn(u64, Task),
 ) -> Result<()> {
     match task {
-        Task::Request(data, _file, send) => {
-            if send.is_closed() {
-                return Ok(());
-            }
+        Task::Request(data, file, send) => answer_request(file, send, || {
             if data["preview"] == true || crate::game::supports(&data) {
                 *engine.online.borrow_mut() = hub.online();
-                let _ = send.send(crate::game::handle(engine, registry, &data));
-                return Ok(());
+                crate::game::handle(engine, registry, &data)
+            } else if crate::editor::shared(&data) {
+                crate::editor::handle(&engine.config, &engine.db, registry, &data)
+            } else {
+                Err(anyhow::anyhow!("Missing native handler"))
             }
-            if crate::editor::shared(&data) {
-                let _ = send.send(crate::editor::handle(
-                    &engine.config,
-                    &engine.db,
-                    registry,
-                    &data,
-                ));
-                return Ok(());
-            }
-            let _ = send.send(Err(anyhow::anyhow!("Missing native handler")));
-        }
+        }),
         Task::Campaign(data, work, send) => {
             if !send.is_closed() {
                 let _ = send.send(crate::game::campaign::finish(
@@ -318,4 +324,57 @@ fn process(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        path::PathBuf,
+        sync::Arc,
+        task::{Context, Wake, Waker},
+    };
+
+    // A custom waker observes the exact instant the reply becomes available.
+    // Checking only after answer_request returns would miss the race.
+    struct Client(PathBuf);
+    impl Wake for Client {
+        fn wake(self: Arc<Self>) {
+            assert!(
+                !self.0.try_exists().unwrap(),
+                "reply preceded staging cleanup"
+            );
+        }
+    }
+
+    #[test]
+    fn remove_incoming_upload_before_waking_http() {
+        let temp = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        let path = temp.to_path_buf();
+        let (send, receive) = oneshot::channel();
+        let mut receive = std::pin::pin!(receive);
+        let waker = Waker::from(Arc::new(Client(path.clone())));
+        assert!(
+            receive
+                .as_mut()
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        answer_request(Some(temp), send, || {
+            assert!(path.try_exists().unwrap());
+            Err(anyhow::anyhow!("rejected"))
+        });
+        assert!(receive.try_recv().unwrap().is_err());
+        assert!(!path.try_exists().unwrap());
+    }
+
+    #[test]
+    fn abandoned_upload_is_removed_without_dispatch() {
+        let temp = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        let path = temp.to_path_buf();
+        let (send, receive) = oneshot::channel();
+        drop(receive);
+        answer_request(Some(temp), send, || panic!("client disconnected"));
+        assert!(!path.try_exists().unwrap());
+    }
 }

@@ -85,8 +85,10 @@ pub fn run(
     while let Some(task) = tasks.blocking_recv() {
         backlog.observe(&tasks);
         match task {
-            Task::Request(data, _file, send) if !send.is_closed() => {
-                let _ = send.send(handle(&config, &db, &mut registry, &data));
+            Task::Request(data, file, send) => {
+                crate::app::answer_request(file, send, || {
+                    handle(&config, &db, &mut registry, &data)
+                });
             }
             Task::Admission(session, send) => {
                 let _ = send.send(crate::maintenance::blocked(&db, &session));
