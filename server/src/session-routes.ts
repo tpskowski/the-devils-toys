@@ -13,6 +13,7 @@ import { disconnectSession } from "./realtime.js";
 
 const offeredSystems = () => offeredSystemIds().map(systemOrThrow);
 import { itemTraitsFor } from "./character-items.js";
+import { maintenanceResponse, readMaintenance } from "./maintenance.js";
 
 /**
  * Signing in, signing out, and asking who you are. These live apart from the
@@ -124,6 +125,10 @@ sessionRouter.get("/themes/:id/design/:hash/:compiler", requireAuth, (req, res) 
 // Both applications can refresh palettes without loading the system catalogues.
 sessionRouter.get("/themes", (_req, res) => res.json(installedThemes()));
 
+sessionRouter.get("/maintenance", (req: AuthedRequest, res) => {
+  res.set("Cache-Control", "no-store").json({ ...readMaintenance(), isAdmin: !!req.account?.isAdmin });
+});
+
 sessionRouter.get("/status", (req, res) => {
   const count = one<{ count: number }>("SELECT COUNT(*) AS count FROM accounts")?.count ?? 0;
   const palettes = installedThemes();
@@ -167,6 +172,11 @@ sessionRouter.post(
       if (!current) {
         db.exec("ROLLBACK");
         return res.status(401).json({ error: "Username or password is incorrect." });
+      }
+      const state = readMaintenance();
+      if (state.enabled && !current.is_admin) {
+        db.exec("ROLLBACK");
+        return maintenanceResponse(res, state);
       }
       createSession(res, current.id);
       db.exec("COMMIT");

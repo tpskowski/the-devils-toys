@@ -1,5 +1,24 @@
 # Deployment
 
+## Experimental Rust host
+
+Use the [Rust host guide](rust-host.md) for the packaged executable, settings, account recovery, maintenance, backups and rollback. Trial the native services on a separate volume. The Rust game and editor share a SQLite database. Run one of each at most. Keep the existing Node distribution and a verified offline backup from the same point in time.
+
+The optional Compose file builds a separate Debian-based image with the two clients and a single executable. BuildKit and a current Docker Compose plugin are required. From a clean checkout, with ports 4000 and 4100 available and access restricted to the local host by your firewall, run
+
+```sh
+docker compose -p devils-rust-trial -f docker-compose.yml -f docker-compose.rust.yml config -q
+docker compose -p devils-rust-trial -f docker-compose.yml -f docker-compose.rust.yml up --build -d
+docker compose -p devils-rust-trial -f docker-compose.yml -f docker-compose.rust.yml logs --tail 40
+docker compose -p devils-rust-trial -f docker-compose.yml -f docker-compose.rust.yml stop
+```
+
+The base file publishes both ports on all interfaces. To restrict them to loopback, bind the port mappings to `127.0.0.1` in a trial copy of the base file before starting. Keep using both file arguments and the same project name. A distinct project name isolates volumes and networks, while published ports must be unique across projects. The container runs as UID and GID 10001. The named volume initializes from `/data`. A restored copy needs matching write access and hard links on the same local filesystem. Never remove a volume to fix permissions. Test your restore on another copy.
+
+Set `DEVILS_TABLES_URL` if the public editor URL differs from the default address. Proxy both HTTP and the game WebSocket upgrade. Expose the editor only to trusted users. Configure additional limits and private-source credentials through the service environment or a protected deployment override. Keep credentials out of image builds and version control.
+
+The existing WSLC instructions below build the Node image. The Rust container recipe depends on BuildKit mounts. Its use with WSLC is unverified. On Windows, a Linux installation inside WSL with a compatible glibc and filesystem can be used to trial the Linux package. Keep the working data under the Linux home directory. Check the platform test results before choosing a host.
+
 ## Local Node.js
 
 Install Node.js 22.5 or later, run `npm ci`, then `npm run build` and `npm start`. Put the process behind a reverse proxy for TLS when exposing it beyond a trusted local network. Persist and back up the directory configured by `DEVILS_TOYS_DATA_DIR`.

@@ -328,7 +328,7 @@ export function CharacterBuilder<C extends BuilderCharacter>({
     for (const section of sheetDefinition.sections)
       for (const field of section.fields) if (field.key === key) return field.label;
     for (const list of sheetDefinition.lists) if (list.key === key) return list.label;
-    return key;
+    return definition.specialtyLabels?.[key] ?? key;
   }
 
   const stepLabels = new Map(steps.map((candidate) => [candidate.step.id, candidate.step.label]));

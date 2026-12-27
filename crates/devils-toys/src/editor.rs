@@ -28,6 +28,7 @@ pub fn routes() -> Vec<Route> {
         ("GET", "/api/theme-assets/:hash"),
         ("GET", "/api/themes/:id/design/:hash/:compiler"),
         ("GET", "/api/themes"),
+        ("GET", "/api/maintenance"),
         ("GET", "/api/status"),
         ("POST", "/api/login"),
         ("POST", "/api/logout"),
@@ -87,6 +88,9 @@ pub fn run(
             Task::Request(data, _file, send) if !send.is_closed() => {
                 let _ = send.send(handle(&config, &db, &mut registry, &data));
             }
+            Task::Admission(session, send) => {
+                let _ = send.send(crate::maintenance::blocked(&db, &session));
+            }
             Task::Account(session, send) if !send.is_closed() => {
                 let _ = send.send(auth::lookup(&db, &session));
             }
@@ -109,7 +113,10 @@ pub fn shared(data: &Value) -> bool {
         || resource.starts_with("/api/table-tags")
         || matches!(
             resource,
-            "/api/status" | "/api/themes" | "/api/themes/:id/design/:hash/:compiler"
+            "/api/maintenance"
+                | "/api/status"
+                | "/api/themes"
+                | "/api/themes/:id/design/:hash/:compiler"
         )
 }
 pub fn handle(
@@ -138,7 +145,11 @@ pub fn handle(
     api::finish(result)
 }
 fn dispatch(r: &Request<'_>, registry: &mut Registry) -> Result<Output> {
+    if r.method() != "GET" {
+        crate::maintenance::recheck(r)?;
+    }
     match r.resource() {
+        "/api/maintenance" => return crate::maintenance::status(r),
         "/api/status"
         | "/api/themes"
         | "/api/theme-assets/:hash"

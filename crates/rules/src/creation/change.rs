@@ -181,10 +181,23 @@ pub fn apply(
     let previous = record["applied"].clone();
     draft["stepId"] = step["id"].clone();
     if let Some(skip) = change["skip"].as_bool() {
-        if skip && record["skipped"] != true && previous.is_object() {
+        if previous.is_object()
+            && skip != (record["skipped"] == true)
+            && step["kind"] == "grant"
+            && step["entryChoices"].is_object()
+            && step["entryInto"].is_object()
+        {
+            record["skipped"] = json!(skip);
+            grants::replace(
+                sheet,
+                step,
+                &draft["steps"][id],
+                &mut record,
+                Some(ledger::limit(&step["entryChoices"], sheet)),
+            )?;
+        } else if skip && record["skipped"] != true && previous.is_object() {
             ledger::revert(sheet, &previous)?
-        }
-        if !skip && record["skipped"] == true && previous.is_object() {
+        } else if !skip && record["skipped"] == true && previous.is_object() {
             ledger::apply(sheet, &previous, &Value::Null)?
         }
         record["skipped"] = json!(skip);

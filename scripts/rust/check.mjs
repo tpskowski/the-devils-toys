@@ -1,0 +1,200 @@
+// Linux acceptance suite. Run after the Node, native and wasm builds.
+// All servers start on loopback with fresh data trees. No external systems
+// are needed for the public run. Read optional sources only as data.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+
+const string = { type: "string" };
+const { values: opts } = parseArgs({
+  options: {
+    binary: string,
+    reference: string,
+    coverage: string,
+    system: { ...string, multiple: true },
+    core: string,
+    dcc: string,
+    importer: string,
+    tdt: string,
+    source: { type: "boolean" },
+    expiry: { type: "boolean" }
+  }
+});
+assert.equal(process.platform, "linux", "Use Linux for the interruption and file tests");
+assert(!opts.expiry || opts.core, "--expiry requires --core");
+const bin = path.resolve(opts.binary ?? "target/release/devils-toys");
+const reference = path.resolve(opts.reference ?? ".");
+const out = path.resolve(opts.coverage ?? "target/http-coverage.json");
+const external = [
+  ...new Set([...(opts.system ?? []), opts.core, opts.dcc].filter(Boolean).map((p) => path.resolve(p)))
+];
+const wire = path.resolve("target/debug/devils-contracts");
+const wasm = path.resolve("target/rules/nodejs/devils_rules.js");
+const tables = path.resolve("target/editor/nodejs/devils_tables.js");
+for (const [file, command] of [
+  [path.join(reference, "server/dist/index.js"), "build at the reference checkout"],
+  [bin, "rust:package"],
+  [wire, "rust:contracts"],
+  [wasm, "rust:rules"],
+  [tables, "rust:editor"]
+])
+  assert(existsSync(file), "Build prerequisite missing. Run npm run " + command);
+for (const root of external) assert(existsSync(path.join(root, "system.json")), "Expected a system source directory");
+const temp = mkdtempSync(path.join(tmpdir(), "devils-check-"));
+const hits = path.join(temp, "hits");
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => !/^DEVILS_|^(HOST|PORT|GITHUB_TOKEN|GH_TOKEN)$/.test(k))
+);
+Object.assign(env, {
+  DEVILS_TOYS_DATA_DIR: path.join(temp, "offline"),
+  DEVILS_TOYS_SYSTEM_CATALOG_URL: "",
+  DEVILS_TOYS_THEME_CATALOG_URL: "",
+  DEVILS_TEST_WIRE_BIN: wire,
+  DEVILS_TEST_REFERENCE_ROOT: reference,
+  DEVILS_TEST_COVERAGE_DIR: hits,
+  DEVILS_TEST_WASM: wasm,
+  DEVILS_TOYS_DICE_ENGINE: "rapier",
+  HOST: "127.0.0.1",
+  TDT_TEST_KEYRING: "0"
+});
+const native = { DEVILS_TEST_GAME_BIN: bin, DEVILS_TEST_TABLES_BIN: bin };
+let total = 0;
+function run(
+  name,
+  args = [bin],
+  { tsx = false, extra = {}, local = false, script = "scripts/rust/" + name + ".mjs" } = {}
+) {
+  const start = performance.now();
+  console.log("Running", name);
+  const r = spawnSync(process.execPath, [...(tsx ? ["--import", "tsx"] : []), script, ...args], {
+    env: { ...env, ...extra },
+    maxBuffer: 16 * 1024 * 1024,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  if (r.status !== 0) {
+    // An assertion may include a book excerpt, path, or JSON diff. Keep all
+    // output for these runs private, even on a failed comparison.
+    if (!local) console.error(r.stdout, r.stderr);
+    throw Error(
+      "Failed " +
+        name +
+        " (" +
+        (r.error?.code ?? r.signal ?? r.status) +
+        ")" +
+        (local ? ". Local system output suppressed." : "")
+    );
+  }
+  const summary = r.stdout
+    .split("\n")
+    .filter((l) => /^(?:Matched|Checked|Compared|Passed|Verified|Replayed) \d+ /.test(l));
+  if (!local) for (const line of summary) console.log(line);
+  else if (summary.length) console.log("Local comparison counts", summary.map((l) => l.split(" ")[1]).join(", "));
+  console.log("Passed", name, "in", ((performance.now() - start) / 1000).toFixed(1) + "s");
+  total++;
+}
+const tsx = { tsx: true };
+try {
+  run("coverage", ["init", hits, bin]);
+  run("route-contract", [bin, reference], tsx);
+  if (opts.reference) run("type-parity", [reference], tsx);
+  const smokes = JSON.parse(readFileSync("package.json", "utf8")).scripts.smoke.split(" && ");
+  for (const [mode, extra] of [
+    ["node", {}],
+    ["rust", native]
+  ]) {
+    for (const command of smokes) {
+      const [, script] = /^node (scripts\/[a-z-]+\.mjs)$/.exec(command) ?? [];
+      assert(script, "Update acceptance runner for changed smoke command");
+      run(mode + " " + path.basename(script, ".mjs"), [], { script, extra });
+    }
+    if (opts.tdt) run(mode + " tdt", [path.resolve(opts.tdt)], { script: "scripts/cli-integration.mjs", extra });
+    for (const name of ["account-contract", "media-contract", "table-contract", "system-rollback", "download-contract"])
+      run(name, mode === "node" ? [] : [bin]);
+  }
+  for (const scenario of [
+    "room",
+    "upgrade",
+    "ownership",
+    "creation",
+    "supplement",
+    "group",
+    "encounter",
+    "roll",
+    "theme",
+    "chat",
+    "book",
+    "campaign",
+    "wiki",
+    "npc",
+    "cli",
+    "export",
+    "http",
+    "switches",
+    "shared"
+  ])
+    run(scenario + "-contract");
+  for (const name of ["campaign-errors", "campaign-books", "room-actions", "campaign-interrupt", "export-pressure"])
+    run(name);
+  run("campaign-restart", [bin, reference]);
+  if (opts.source) run("source-contract");
+  run("archive-parity", [bin, ...(opts.importer ? [path.resolve(opts.importer)] : [])], tsx);
+  for (const name of ["repository-contract", "css-parity", "input-parity", "dice-parity"]) run(name, [bin], tsx);
+  const local = external.length > 0;
+  for (const name of [
+    "definition",
+    "reference",
+    "markdown",
+    "rules",
+    "inventory",
+    "composition",
+    "creation",
+    ...(opts.core ? ["core"] : []),
+    ...(opts.dcc ? ["level", "spell"] : [])
+  ])
+    run(name + "-parity", [bin, ...external], { tsx: true, local });
+  run("editor-parity", [tables, ...external], { tsx: true, local });
+  run("author-parity", [bin, ...external], { local });
+  if (opts.importer) run("importer-contract", [bin, path.resolve(opts.importer), ...external], { local });
+  if (local) for (const name of ["systems-parity", "campaign-systems"]) run(name, [bin, ...external], { local });
+  if (opts.dcc)
+    for (const scenario of ["dcc", "level", "spell"])
+      run(scenario + "-contract", [bin, path.resolve(opts.dcc)], { tsx: true, local });
+  if (opts.core)
+    for (const scenario of [
+      "hero",
+      "support",
+      "growth",
+      "feats",
+      "time",
+      "chase",
+      "matching",
+      "combat",
+      "pursuit",
+      "recovery",
+      "tactics",
+      "arsenal",
+      "decision",
+      ...(opts.expiry ? ["expiry"] : [])
+    ])
+      run(scenario + "-contract", [bin, path.resolve(opts.core)], { tsx: true, local });
+  mkdirSync(path.dirname(out), { recursive: true });
+  run("coverage", ["report", hits, out]);
+  const result = JSON.parse(readFileSync(out, "utf8"));
+  for (const [role, rows] of Object.entries(result)) {
+    const successes = (mode) =>
+      rows.filter((row) => Object.keys(row[mode]).some((code) => code.startsWith("2"))).map((row) => row.route);
+    const paired = successes("node");
+    assert.deepEqual(successes("rust"), paired, role + " HTTP coverage differs");
+    console.log(role, paired.length, "of", rows.length, "routes observed with 2xx on both hosts");
+    const missing = rows.filter((r) => !paired.includes(r.route)).map((r) => r.route);
+    if (role === "editor" || (opts.source && opts.core && opts.dcc)) assert.deepEqual(missing, []);
+    else if (missing.length) console.log("Outside this run", missing);
+  }
+  console.log("All", total, "acceptance commands passed.");
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

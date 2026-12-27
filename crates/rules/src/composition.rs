@@ -97,6 +97,13 @@ pub fn validate(d: &Value, content: &Value) -> Result<()> {
     let mut options = HashSet::new();
     for m in array(&d["modules"]) {
         visit(&by_id, id(m), &mut seen)?;
+        let sheet = &m["characterSheet"];
+        ensure!(
+            text(&sheet["addToSheet"]).is_empty()
+                || sheet["scope"] == "character" && m["kind"] == "mechanic",
+            "Only character mechanics can offer optional sheet fields: {}.",
+            id(m)
+        );
         for other in strings(&m["conflictsWith"]) {
             ensure!(
                 by_id.contains_key(other),
@@ -325,6 +332,12 @@ pub fn resolve(d: &Value, config: &Value, previous: &Value, allow_removal: bool)
     for m in &modules {
         let label = text(&m["label"]);
         ensure!(
+            !(m["kind"] == "mechanic"
+                && m["characterSheet"]["protect"] == true
+                && array(&config["modules"]).contains(&m["id"])),
+            "Select the supplement that provides {label}."
+        );
+        ensure!(
             m["crossoverOnly"] != true || cross > 0 || fixed.contains(id(m)),
             "{label} requires a crossover mode."
         );
@@ -464,6 +477,8 @@ pub fn merge(d: &Value, current: &Value, incoming: &Value) -> Result<Value> {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     let (a, b, c, d) = (&args[0], &args[1], &args[2], &args[3]);
     match op {
+        "books.recovery" => Ok(sheets::recovery_option(a, b, c).unwrap_or_default()),
+        "books.fullRecovery" => Ok(sheets::full_recovery(a, b).unwrap_or_default()),
         "books.validate" => {
             validate(a, b)?;
             Ok(Value::Null)

@@ -238,6 +238,21 @@ await compare("campaign operations", async (ctx) => {
     assert.deepEqual(query("SELECT id FROM rooms"), held);
     db.exec("DROP TRIGGER refuse_campaign");
     save("retry", await proceed(locked));
+    const calendar = files["calendar.json"];
+    const live = { ...calendar, revision: 7, year: 250 };
+    db.prepare("UPDATE rooms SET calendar_json=? WHERE id=?").run(JSON.stringify(live), room);
+    for (const [original, expected] of [
+      [1, 8],
+      [200, 9]
+    ]) {
+      const staged = await stage(ctx, { "calendar.json": { ...calendar, revision: original } });
+      await proceed(staged.token, { takeRoomSettings: true });
+      const saved = JSON.parse(db.prepare("SELECT calendar_json FROM rooms WHERE id=?").get(room).calendar_json);
+      assert.equal(saved.revision, expected);
+      assert.equal(saved.year, calendar.year);
+      save("revision " + expected, saved);
+      save("stale edit " + expected, await ctx.action("PUT", prefix + "/calendar", live, 409));
+    }
     if (native) {
       const retry = await stage(ctx, { "campaign.md": "simultaneous", "npcs/new.json": { name: "Single" } });
       const calls = await Promise.all(

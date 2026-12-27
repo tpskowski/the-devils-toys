@@ -63,7 +63,14 @@ const { db } = await import("../../server/src/db.ts");
 const { characterItemsFor } = await import("../../server/src/character-items.ts");
 const { characterVicesFor } = await import("../../server/src/character-vices.ts");
 const { compactTables } = await import("../../server/src/roll-tables.ts");
+const { supplementCreation } = await import("../../server/src/creation-supplements.ts");
 const reference = {
+  supplement: supplementCreation,
+  replace: (source, step, previous, value, count) => {
+    const next = structuredClone(value);
+    const sheet = api.replaceCreationEntries(source, step, previous, next, count);
+    return { sheet, next };
+  },
   options: (md, _, step) => api.creationPacketOptions(md, compactTables("toybox", step.under), step),
   perform: (step, context, source, unit) =>
     api.performCreationStep(step, {
@@ -88,6 +95,82 @@ const reference = {
   }
 };
 try {
+  const training = {
+    kind: "derive",
+    id: "train",
+    derive: [{ key: "skill", source: "score" }],
+    selection: { groups: { s: { fields: [], specialties: { skill: [] } } } }
+  };
+  const grant = {
+    kind: "grant",
+    id: "start",
+    entryInto: { field: "talents" },
+    entryChoices: {
+      entryText: "Grade One",
+      ratingStep: "train",
+      common: ["Kick"],
+      byRating: { skill: [] },
+      marking: { label: "Active", field: "level", ladder: [{ atLeast: 1, value: 1 }] }
+    }
+  };
+  const book = {
+    id: "addon",
+    requires: ["fields"],
+    characterSheet: { specialties: { step: "train", like: "skill", group: "s", ratings: { aim: ["skill"] } } }
+  };
+  const fields = {
+    id: "fields",
+    requires: [],
+    characterSheet: { sections: [{ fields: [{ key: "aim", kind: "number" }] }] }
+  };
+  const arrow = {
+    title: "Arrow",
+    text: "Grade One\r\nSharp",
+    id: "addon/arrow",
+    startingChoice: { step: "start", rating: "aim" }
+  };
+  const guide = { steps: [training, grant] };
+  const catalogues = {
+    talents: [arrow, { title: "Kick", text: "Grade One", id: "addon/kick", startingChoice: { step: "start" } }]
+  };
+  const modules = [fields, book];
+  const extended = await check("supplement", guide, modules, catalogues);
+  for (const mutate of [
+    ([, b]) => (b.characterSheet.specialties.step = "absent"),
+    ([, b]) => (b.characterSheet.specialties.like = "absent"),
+    ([, b]) => (b.requires = []),
+    ([, b]) => (b.characterSheet.specialties.ratings.aim = ["absent"]),
+    (_, c) => (c.talents[0].startingChoice.step = "train"),
+    (_, c) => (c.talents[0].startingChoice.rating = "missing"),
+    (_, c) => (c.talents[0].text = "Bad header"),
+    (_, c) => c.talents.push(c.talents[0]),
+    (m) => m.push(m[1])
+  ]) {
+    const [books, choices] = structuredClone([modules, catalogues]);
+    mutate(books, choices);
+    await check("supplement", guide, books, choices);
+  }
+  const step = extended.steps[1];
+  const item = step.entryChoices.catalogue[0];
+  const make = (items) => ({
+    applied: { stow: [{ key: "talents", items }] },
+    selectedEntries: items.map((i) => i.title),
+    markedEntries: []
+  });
+  const first = await check("replace", { talents: [item] }, step, null, make([item]));
+  for (const legacy of [false, true]) {
+    for (const version of ["Grade One · Active\r\nSharp\nNote", "Grade One\nAltered", "Free text", "", item.text]) {
+      const previous = legacy ? make([item]) : first.next;
+      const edited = { ...previous.applied.stow[0].items[0], text: version };
+      for (const talents of [[edited], [edited, edited], [{ ...edited, title: "Custom" }], [item, edited], []]) {
+        for (const next of [make([item]), make([]), { ...make([item]), skipped: true }]) {
+          const result = await check("replace", { talents }, step, previous, next, 1);
+          if (next.skipped)
+            await check("replace", result.sheet, step, result.next, { ...result.next, skipped: false }, 1);
+        }
+      }
+    }
+  }
   for (const v of [
     "*Title*: Text",
     "***Example:*** Long\nmessage",

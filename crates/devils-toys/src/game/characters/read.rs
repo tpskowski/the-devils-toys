@@ -75,12 +75,13 @@ pub(in crate::game) fn describe(g: &Game, world: &World, row: &Value) -> Result<
             }
         }
     }
-    let creation = &d["characterCreation"];
+    let resolved = world.creation()?;
+    let creation = resolved.as_ref();
     if creation.is_object() {
         let mut target = group::sheet(row);
         target["$name"] = row["name"].clone();
         let draft = ledger::read(
-            creation,
+            &d["characterCreation"],
             row["system"].as_str().unwrap_or_default(),
             &row["creation_json"],
         )
@@ -189,7 +190,11 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
     out["unavailableCharacters"] = Value::Array(unavailable);
     out["activeCharacterId"] = json!(active);
     out["creationDefinition"] = if d["characterCreation"].is_object() {
-        builder::book(g, world, None)?.definition(&d["characterCreation"])
+        let mut definition = builder::book(g, world, None)?.definition(world.creation()?.as_ref());
+        if let Some(labels) = devils_rules::creation::supplements::labels(&world.state["modules"]) {
+            definition["specialtyLabels"] = labels;
+        }
+        definition
     } else {
         Value::Null
     };

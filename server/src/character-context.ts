@@ -9,6 +9,7 @@ import { systemOrThrow } from "./systems.js";
 import { roomSystemConfiguration } from "./system-composition.js";
 import { characterRuleContextSchema } from "./system-schema.js";
 import { characterLink } from "./character-links.js";
+import { readCreationDraft } from "./character-creation.js";
 
 import { hasActiveCharacterRoom } from "./character-rooms.js";
 
@@ -32,6 +33,7 @@ interface ContextRow {
   id: number;
   system: string;
   sheet_json: string;
+  creation_json?: string | null;
   rule_context_json?: string | null;
 }
 
@@ -71,9 +73,38 @@ export function characterRules(
   return { ...resolved, lockedResolutions };
 }
 
+/** Admission and book removal must also account for writes a skipped step can restore.
+ * Keep them out of the live sheet and never replace an actual choice with a draft value. */
+export function characterDependencies(row: ContextRow, roomId: number) {
+  const system = systemOrThrow(row.system);
+  if (!row.creation_json || !system.composition?.modules.some((module) => module.characterSheet?.protect))
+    return characterRules(row, roomId);
+  const draft = readCreationDraft(row.system, row.creation_json);
+  if (!draft) return characterRules(row, roomId);
+  const sheet: Record<string, unknown> = JSON.parse(row.sheet_json);
+  const protectedKeys = new Set(
+    system.composition.modules.flatMap((module) =>
+      module.characterSheet?.protect
+        ? (module.characterSheet.sections?.flatMap((section) => section.fields.map(({ key }) => key)) ?? [])
+        : []
+    )
+  );
+  const catalogues = new Set(system.entryCatalogues?.map(({ fieldKey }) => fieldKey));
+  for (const record of Object.values(draft.steps)) {
+    for (const key of record.selectedRatings ?? []) if (protectedKeys.has(key) && !sheet[key]) sheet[key] = true;
+    for (const [key, value] of Object.entries(record.applied?.set ?? {}))
+      if (protectedKeys.has(key) && !sheet[key]) sheet[key] = value;
+    for (const { key, items } of record.applied?.stow ?? []) {
+      if (!catalogues.has(key) && !protectedKeys.has(key)) continue;
+      sheet[key] = [...(Array.isArray(sheet[key]) ? sheet[key] : []), ...items];
+    }
+  }
+  return characterRules(row, roomId, sheet);
+}
+
 export function characterAdmission(row: ContextRow, roomId: number) {
   try {
-    const resolved = characterRules(row, roomId);
+    const resolved = characterDependencies(row, roomId);
     const link = characterLink(row.id);
     if (link?.avatar_character_id === row.id) {
       const room = roomSystemConfiguration(roomId)?.resolved;
@@ -119,6 +150,9 @@ export function availableCharacterContexts(roomId: number) {
   if (!state) return undefined;
   const { definition, resolved } = state;
   return {
+    sheetOptions: resolved.modules.flatMap(({ id, label, characterSheet }) =>
+      characterSheet?.addToSheet ? [{ id, label, group: characterSheet.addToSheet }] : []
+    ),
     profiles: definition
       .composition!.bases.filter((profile) => {
         const context = newCharacterRuleContext(definition, resolved.configuration, profile.id)!;

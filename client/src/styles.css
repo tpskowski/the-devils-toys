@@ -315,6 +315,32 @@ button:disabled {
   color: var(--text);
   font-size: 12px;
 }
+.invite-link button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 8.75em;
+}
+.invite-copy-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .invite-copy-check {
+    animation: invite-copy-check 300ms var(--ease);
+  }
+  @keyframes invite-copy-check {
+    from {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+    65% {
+      transform: scale(1.2);
+    }
+  }
+}
 .invite-list {
   margin-top: 4px;
   border-top: 1px solid var(--line);
@@ -2293,13 +2319,18 @@ input.combat-tracker-position {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
-.chat-clear {
+.chat-clear-actions {
   position: sticky;
   z-index: 1;
   top: -8px;
-  float: right;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: -8px 0 14px;
+}
+.chat-clear {
   min-height: 30px;
-  margin: -8px 0 14px 14px;
   padding: 0 9px;
   display: inline-flex;
   align-items: center;
@@ -2308,6 +2339,21 @@ input.combat-tracker-position {
   background: var(--surface);
   color: var(--muted);
   font-size: 10px;
+}
+.private-roll-cleanup {
+  padding: 0 24px 24px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.private-roll-cleanup > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 24px;
+}
+.private-roll-cleanup .danger-button {
+  padding: 8px 14px;
 }
 .message {
   margin: 0 0 22px;
@@ -2540,7 +2586,8 @@ input.combat-tracker-position {
 .rules-search a:hover {
   color: var(--accent);
 }
-.rules-search .sr-only {
+.rules-search .sr-only,
+.invite-link .sr-only {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;
@@ -2859,7 +2906,8 @@ input.combat-tracker-position {
 .rules-reading .markdown-table-scroll td {
   min-width: 0;
   white-space: normal;
-  overflow-wrap: anywhere;
+  /* Size columns to whole words like D66 and let the table wrapper scroll. */
+  overflow-wrap: normal;
 }
 .markdown th,
 .markdown td {

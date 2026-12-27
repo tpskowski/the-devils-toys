@@ -242,6 +242,20 @@ pub fn resolve_sheet(system: &Value, world: &Value, sheet: &Value, input: &Value
         strings(roots).chain(strings(&context["modules"])),
         "character dependency",
     )?;
+    for module in array(&d["modules"]) {
+        let extra = &module["characterSheet"];
+        if extra["protect"] == true
+            && sheets::fields(extra).any(|f| {
+                let v = &sheet[text(&f["key"])];
+                match v {
+                    Value::Array(list) => !list.is_empty(),
+                    _ => !v.is_null() && v != false && v != "" && v.as_f64() != Some(0.),
+                }
+            })
+        {
+            needs.extend(required(&by_id, [id(module)], "character dependency")?);
+        }
+    }
     let options = Options::read(d, sheet);
     for &(key, source) in &options.sources {
         if options.hidden.contains(key) {
@@ -329,6 +343,16 @@ pub fn resolve_sheet(system: &Value, world: &Value, sheet: &Value, input: &Value
         }
     }
     sheets::adjust(&mut def, &modules, sheet, &options, world)?;
+    let protected = array(&world["modules"])
+        .iter()
+        .map(|m| &m["characterSheet"])
+        .filter(|s| s["protect"] == true)
+        .flat_map(sheets::fields)
+        .map(|f| json!({"key": f["key"],"label":f["label"]}))
+        .collect::<Vec<_>>();
+    if !protected.is_empty() {
+        def["protectedFields"] = Value::Array(protected);
+    }
     let sorted = ordered(pairs(&mechanics).map(|(k, _)| k.as_str()))
         .into_iter()
         .map(|key| (key.to_owned(), mechanics[key].clone()))

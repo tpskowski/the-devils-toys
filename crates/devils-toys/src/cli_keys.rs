@@ -112,6 +112,7 @@ impl Grant {
 }
 pub enum Access {
     Allow(Grant, Account),
+    Paused(Grant, String),
     Deny(u16, &'static str),
 }
 pub async fn authenticate(
@@ -167,6 +168,12 @@ pub async fn authenticate(
         };
         if grant.private(&db, &account)? {
             return Ok(Access::Deny(403, PRIVATE));
+        }
+        if !account.is_admin {
+            let state = crate::maintenance::read(&db)?;
+            if state.enabled {
+                return Ok(Access::Paused(grant, state.message));
+            }
         }
         let changed = db.execute(
             "UPDATE cli_keys SET last_used_at=? WHERE id=? AND revoked_at IS NULL
@@ -334,17 +341,30 @@ mod tests {
                 },
             )
         };
-        assert!(pin()?.pack(&cfg)?.is_some());
+        assert!(pin()?.pack(&cfg, || false)?.is_some());
+        let cancelled = pin()?.pack(&cfg, || true);
+        assert!(cancelled.is_err());
+        assert_eq!(cfg.paths.data("exports")?.read_dir()?.count(), 0);
+        let pending = pin()?;
+        db.execute_batch(
+            "UPDATE accounts SET is_admin=0,account_role='gm' WHERE id=1;
+            INSERT INTO maintenance(id,message) VALUES(1,'Mid-export pause');",
+        )?;
+        let Err(paused) = pending.pack(&cfg, || false) else {
+            panic!("Released a paused export")
+        };
+        assert_eq!(crate::api::finish(Err(paused))?.status, 503);
+        db.execute_batch("DELETE FROM maintenance; UPDATE accounts SET is_admin=1,account_role='admin' WHERE id=1;")?;
         let pending = pin()?;
         db.execute("DELETE FROM memberships WHERE account_id=1", [])?;
-        assert!(pending.pack(&cfg)?.is_none());
+        assert!(pending.pack(&cfg, || false)?.is_none());
         db.execute(
             "INSERT INTO memberships(room_id,account_id,role) VALUES(1,1,'gm')",
             [],
         )?;
         let pending = pin()?;
         db.execute("UPDATE accounts SET password_hash='changed' WHERE id=1", [])?;
-        assert!(pending.pack(&cfg)?.is_none());
+        assert!(pending.pack(&cfg, || false)?.is_none());
         assert!(grant.resolve(&db)?.is_none());
         assert_eq!(cfg.paths.data("exports")?.read_dir()?.count(), 0);
         Ok(())

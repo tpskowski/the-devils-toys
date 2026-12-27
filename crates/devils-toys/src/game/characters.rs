@@ -157,7 +157,7 @@ pub(super) fn admitted(
     if ids.is_empty() {
         return Ok(admitted);
     }
-    let candidates=api::rows(db,&format!("WITH links AS ({}) SELECT c.id,c.sheet_json,c.rule_context_json
+    let candidates=api::rows(db,&format!("WITH links AS ({}) SELECT c.id,c.sheet_json,c.rule_context_json,c.creation_json
  FROM characters c JOIN rooms r ON c.system=r.system
  WHERE r.id=? AND c.id IN (SELECT value FROM json_each(?)) AND (
  COALESCE(c.pool_room_id,c.origin_room_id)=r.id

@@ -1,6 +1,7 @@
 //! Mirror the implicit OPTIONS replies of the existing routers. They are
 //! method discovery, not permission to read or mutate any of these routes.
 use super::*;
+use crate::routes::Mount;
 use std::collections::BTreeSet;
 pub(super) async fn reply(server: &Server, path: &str, headers: &HeaderMap) -> Result<Response> {
     let game = server.config.mode == Mode::Game;
@@ -30,7 +31,11 @@ pub(super) async fn reply(server: &Server, path: &str, headers: &HeaderMap) -> R
     let mut methods = BTreeSet::new();
     let mut mount = None;
     for (index, route) in server.routes.iter().enumerate() {
-        let current = if game { crate::routes::mount(index) } else { 0 };
+        let current = if game {
+            crate::routes::mount(index)
+        } else {
+            Mount::Game
+        };
         if mount.is_some_and(|previous| current != previous) {
             break;
         }
@@ -39,7 +44,7 @@ pub(super) async fn reply(server: &Server, path: &str, headers: &HeaderMap) -> R
             mount = Some(current);
         }
     }
-    if methods.is_empty() || mount == Some(2) {
+    if methods.is_empty() || mount == Some(Mount::Direct) {
         methods.insert("GET");
     }
     if methods.contains("GET") {

@@ -70,12 +70,18 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     }
     let world = World::new(g)?;
     let row = super::row(g, id)?;
-    let d = &world.def["characterCreation"];
+    let definition = world.creation()?;
+    let d = definition.as_ref();
     let system = str_field(&row, "system");
     if !finish && d.is_null() {
         return Err(missing("This system has no character creation."));
     }
-    let mut draft = ledger::read(d, system, &row["creation_json"]).unwrap_or_else(|| {
+    let mut draft = ledger::read(
+        &world.def["characterCreation"],
+        system,
+        &row["creation_json"],
+    )
+    .unwrap_or_else(|| {
         if finish {
             Value::Null
         } else {
@@ -172,6 +178,10 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         return Err(reject(409,"The draft changed. Reopen it to continue."))
     }
     let updated = super::row(g, id)?;
+    if let Some(reason) = world.admission(&updated, &links::read(g.db, id)?.unwrap_or_default()) {
+        return Err(reject(409, reason));
+    }
+    clear_incompatible(g.db, &world, &updated)?;
     let mut response = json!({"character":read::describe(g,&world,&updated)?});
     if action == "roll" {
         response["diceAnimations"] = Value::Array(animations)
@@ -355,6 +365,13 @@ fn record(
         value["applied"] = outcome["applied"].clone()
     }
     value["runs"] = json!(saved["runs"].as_u64().unwrap_or(0).saturating_add(1));
+    if step["kind"] == "grant" && step["entryChoices"].is_object() && step["entryInto"].is_object()
+    {
+        devils_rules::creation::grants::replace(target, step, saved, &mut value, None)?;
+        draft["steps"][key] = value;
+        draft["stepId"] = json!(key);
+        return Ok(());
+    }
     if previous.is_object() && saved["skipped"] != true {
         ledger::revert(target, previous)?
     }

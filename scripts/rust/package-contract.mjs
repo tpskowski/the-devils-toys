@@ -1,0 +1,202 @@
+// Validate the shipped archive, then execute the extracted binary from a new
+// directory with an empty PATH. Use two separate restores to test rollback.
+import { execFileSync } from "node:child_process";
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile, chmod } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { unzipSync } from "fflate";
+import { assets } from "./assets.mjs";
+import { host } from "./restart.mjs";
+import { call, login, trial, verifySession, digest } from "./host-cases.mjs";
+
+const win = process.platform === "win32";
+const platform = win ? "windows" : process.platform === "darwin" ? "macos" : process.platform;
+const bin = win ? "devils-toys.exe" : "devils-toys";
+const launcher = win ? "run-rust.ps1" : "run-rust.sh";
+const suffix = "-experimental-" + platform + "-" + process.arch + ".zip";
+const found = (await readdir("target/package")).filter((f) => f.endsWith(suffix));
+assert.equal(found.length, 1, "Build a single experimental package for this platform.");
+const archive = path.join("target/package", found[0]);
+const name = found[0].slice(0, -4);
+assert.match(name, /^devils-toys-[a-zA-Z0-9_.-]+$/);
+const zip = await readFile(archive);
+assert.equal((await readFile(archive + ".sha256", "utf8")).trim(), digest(zip) + "  " + found[0]);
+const contents = unzipSync(zip);
+const expected = [
+  bin,
+  launcher,
+  "LICENSE",
+  "NOTICE.md",
+  "credits.md",
+  "START-HERE.md",
+  "release.json",
+  "THIRD-PARTY.txt",
+  "rust/COPYRIGHT-library.html"
+].map((f) => name + "/" + f);
+assert.deepEqual(Object.keys(contents).sort(), expected.sort());
+// Check the stored Unix permissions in the fixed-format, comment-free ZIP.
+const end = zip.length - 22;
+assert.equal(zip.readUInt32LE(end), 0x06054b50);
+assert.equal(zip.readUInt16LE(end + 10), expected.length);
+let offset = zip.readUInt32LE(end + 16);
+const files = new Map();
+for (let i = 0; i < expected.length; i++) {
+  assert.equal(zip.readUInt32LE(offset), 0x02014b50);
+  const len = zip.readUInt16LE(offset + 28);
+  const file = zip.toString("utf8", offset + 46, offset + 46 + len);
+  const mode = zip.readUInt32LE(offset + 38) >>> 16;
+  assert.equal(mode, file === name + "/" + bin || file.endsWith(".sh") ? 0o100755 : 0o100644);
+  files.set(file, mode & 0o777);
+  offset += 46 + len + zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32);
+}
+assert.equal(offset, end);
+assert.deepEqual([...files.keys()].sort(), expected);
+const release = JSON.parse(Buffer.from(contents[name + "/release.json"]));
+assert.equal(digest(contents[name + "/" + bin]), release.sha256);
+assert.equal(release.name, name);
+assert.equal(release.platform, platform);
+assert.equal(release.architecture, process.arch);
+for (const lock of ["package-lock.json", "Cargo.lock"])
+  assert.equal(release.dependencyLocks[lock], digest(await readFile(lock)));
+const notices = Buffer.from(contents[name + "/THIRD-PARTY.txt"]).toString();
+for (const key of ["QuickJS-NG", "SQLite", "npm react ", "cargo rapier3d-f64 ", "OFL-1.1", "Rust standard library"])
+  assert(notices.includes(key), key);
+const inventory = assets(process.cwd(), true);
+assert.deepEqual(
+  release.assets.map((a) => a.path),
+  inventory
+);
+assert(
+  !inventory.some((f) => /(^|\/)(\.data|fixtures|uploads|systems|node_modules|\.git|\.env|logs|\.vite)(\/|$)/.test(f))
+);
+assert.equal(
+  inventory.some((p) => p.endsWith(".wasm")),
+  release.wasm
+);
+const roots = [];
+async function temporary(label) {
+  const dir = await mkdtemp(path.join(tmpdir(), "devils-" + label + " Dîce 夜 "));
+  roots.push(dir);
+  return dir;
+}
+async function address(dataDir) {
+  const spec = createServer();
+  spec.listen(0, "127.0.0.1");
+  await once(spec, "listening");
+  const port = spec.address().port;
+  await new Promise((resolve) => spec.close(resolve));
+  return { dataDir, base: "http://127.0.0.1:" + port, port };
+}
+const checkDb = (dir) => {
+  const db = new DatabaseSync(path.join(dir, "devils-toys.sqlite"), { readOnly: true });
+  try {
+    assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+    assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM systems").get().n, 1);
+  } finally {
+    db.close();
+  }
+};
+try {
+  const directory = await temporary("package");
+  for (const [file, mode] of files) {
+    const dest = path.join(directory, file);
+    await mkdir(path.dirname(dest), { recursive: true });
+    await writeFile(dest, contents[file], { flag: "wx" });
+    if (!win) await chmod(dest, mode);
+  }
+  const executable = path.join(directory, name, bin);
+  const dataDir = await temporary("data");
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("DEVILS_") && k.toUpperCase() !== "PATH")
+  );
+  const cli = (args, input) =>
+    execFileSync(executable, args, {
+      cwd: directory,
+      encoding: "utf8",
+      input,
+      env: { ...env, PATH: path.join(directory, "empty"), DEVILS_TOYS_DATA_DIR: dataDir }
+    });
+  assert.deepEqual(JSON.parse(cli(["assets"])), release.assets);
+  assert.match(cli(["maintenance", "enable", "Taking a break"]), /enabled.*Taking a break/);
+  assert.match(cli(["maintenance", "status"]), /enabled.*Taking a break/);
+  assert.match(cli(["maintenance", "disable"]), /disabled/);
+  for (const args of [
+    ["accounts", "list"],
+    ["maintenance", "status"],
+    ["campaign", "--help"],
+    ["themes", "--help"],
+    ["systems", "--help"],
+    ["tables", "import", "--help"]
+  ])
+    assert(cli(args).trim());
+  if (!win) {
+    const output = execFileSync(path.join(directory, name, launcher), ["--version"], {
+      encoding: "utf8",
+      cwd: directory
+    });
+    assert.equal(output.trim(), "devils-toys " + release.version);
+  }
+  async function run(dir, binary, callback) {
+    const editor = await address(dir);
+    const cwd = process.env.DEVILS_TEST_REFERENCE_ROOT || process.cwd();
+    const b = await host(editor, binary, { cwd, tables: true });
+    try {
+      const game = await address(dir);
+      const a = await host(game, binary, { cwd, env: { DEVILS_TABLES_PORT: String(editor.port) } });
+      try {
+        return await callback(game.base, editor.base);
+      } finally {
+        await a.stop();
+      }
+    } finally {
+      await b.stop();
+    }
+  }
+  const state = await run(dataDir, executable, async (base, editor) => {
+    const state = await trial(base, editor);
+    assert.equal(state.link.command, "devils-toys tables");
+    for (const asset of release.assets) {
+      const m = asset.path.match(/^(client|tables-client)\/dist\/(.*)$/);
+      if (!m) continue;
+      const res = await call(m[1] === "client" ? base : editor, "/" + m[2]);
+      if (m[2].endsWith(".wasm")) assert.match(res.headers.get("content-type"), /^application\/wasm/);
+      const contents = new Uint8Array(await res.arrayBuffer());
+      assert.equal(contents.length, asset.bytes, asset.path);
+      assert.equal(digest(contents), asset.sha256, asset.path);
+    }
+    return state;
+  });
+  checkDb(dataDir);
+  const restored = await temporary("restore");
+  await cp(dataDir, restored, { recursive: true });
+  // Undo by pointing the reference servers at a distinct copy of the backup.
+  // A release-only build has no Node server and skips this one leg.
+  if (process.env.DEVILS_TEST_REFERENCE_ROOT) {
+    await run(restored, undefined, (base, editor) => verifySession(base, editor, state));
+    checkDb(restored);
+    console.log("Reference host served the restored backup.");
+  }
+  for (let i = 0; i < 2; i++) cli(["migrate", "--data-dir", dataDir]);
+  assert.match(cli(["accounts", "list"]), /SampleAdmin/);
+  const next = randomBytes(20).toString("hex");
+  cli(["accounts", "reset", state.username], next + "\n" + next + "\n");
+  await run(dataDir, executable, async (base, editor) => {
+    for (const service of [base, editor]) await call(service, "/api/me", { headers: { cookie: state.cookie } }, 401);
+    const cookie = await login(base, state.username, next);
+    await verifySession(base, editor, { ...state, cookie });
+  });
+  checkDb(dataDir);
+  console.log(
+    "Verified package, " +
+      inventory.length +
+      " assets, shared accounts, live roll, media, campaign, migration and restart."
+  );
+} finally {
+  for (const dir of roots) await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+}

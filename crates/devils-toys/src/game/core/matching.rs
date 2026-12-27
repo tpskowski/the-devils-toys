@@ -25,6 +25,9 @@ pub(crate) struct Alarm {
     expires: i64,
 }
 impl Alarm {
+    pub fn current(&self, rolls: &PendingRolls) -> bool {
+        rolls.get(self.room, self.account)["token"] == self.token
+    }
     pub fn delay(&self) -> u64 {
         (self.expires - now()).max(0) as u64
     }
@@ -35,6 +38,9 @@ pub(crate) struct PendingRolls {
     pub alarms: Vec<Alarm>,
 }
 impl PendingRolls {
+    pub fn has_private(&self, room: i64) -> bool {
+        self.all(room).iter().any(|roll| roll["private"] == true)
+    }
     fn all(&self, room: i64) -> &[Value] {
         self.rooms.get(&room).map(Vec::as_slice).unwrap_or_default()
     }

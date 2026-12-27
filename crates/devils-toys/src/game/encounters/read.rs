@@ -32,8 +32,10 @@ pub(super) fn slots(db: &Connection, id: i64, actors: &[Value]) -> Result<Vec<Va
     let mut out: Vec<Value> = vec![];
     for mut row in api::rows(
         db,
-        "SELECT s.rank,m.combatant_id AS combatantId,s.used,s.waited FROM initiative_slots s
+        "SELECT s.rank,m.combatant_id AS combatantId,
+        CASE WHEN u.slot_id IS NULL THEN s.used ELSE u.used END AS used,s.waited FROM initiative_slots s
         JOIN initiative_slot_members m ON m.slot_id=s.id
+        LEFT JOIN initiative_member_uses u ON u.slot_id=s.id AND u.combatant_id=m.combatant_id
         JOIN encounter_combatants c ON c.id=m.combatant_id
         WHERE s.encounter_id=? AND c.included=1 ORDER BY s.rank,m.combatant_id",
         [id],
@@ -47,13 +49,55 @@ pub(super) fn slots(db: &Connection, id: i64, actors: &[Value]) -> Result<Vec<Va
                 .as_array_mut()
                 .context("Missing slot members")?
                 .push(json!(actor));
+            prev["memberUses"][actor.to_string()] = row["used"].clone();
+            if row["used"].is_null() { prev["used"] = Value::Null; }
         } else {
+            row["memberUses"] = json!({(actor.to_string()):row["used"]});
             row["combatantIds"] = json!([actor]);
             api::booleans(&mut row, &["waited"]);
             out.push(row);
         }
     }
     Ok(out)
+}
+// Only the GM may see pending choices. Recheck roster membership even for a
+// saved draft, since visitors can leave between drawing and keeping a card.
+fn card_draft(db: &Connection, id: i64, actors: &[Value]) -> Result<Option<Value>> {
+    let row = db
+        .query_row(
+            "SELECT draft_json FROM encounter_card_drafts WHERE encounter_id=?",
+            [id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    let Some(raw) = row else { return Ok(None) };
+    let mut draft: Value = serde_json::from_str(&raw)?;
+    let included = actors
+        .iter()
+        .filter(|v| v["included"] == true)
+        .map(|v| number(&v["id"]))
+        .collect::<HashSet<_>>();
+    if let Some(groups) = draft.get_mut("groups").and_then(Value::as_array_mut) {
+        groups.retain_mut(|entry| {
+            let Some(ids) = entry.as_array_mut() else {
+                return false;
+            };
+            ids.retain(|id| included.contains(&number(id)));
+            ids.len() > 1
+        });
+    }
+    let visible = |v: &Value| included.contains(&number(&v["combatantId"]));
+    draft["picks"]
+        .as_array_mut()
+        .context("Missing draft picks")?
+        .retain(visible);
+    if !visible(&draft["offer"]) {
+        draft
+            .as_object_mut()
+            .context("Missing draft")?
+            .shift_remove("offer");
+    }
+    Ok(Some(draft))
 }
 fn tie_values(rules: &[Value], stats: &Value) -> Vec<i64> {
     static HIT: LazyLock<Regex> =
@@ -421,7 +465,12 @@ impl<'a> View<'a> {
             )?
             .pop()
             .unwrap_or_default();
-            v["cardRound"] = json!({"round":number(&state["round"]),"revision":number(&state["revision"]),"slots":slots(g.db,id,&actors)?})
+            v["cardRound"] = json!({"round":number(&state["round"]),"revision":number(&state["revision"]),"slots":slots(g.db,id,&actors)?});
+            if self.ctx.gm()
+                && let Some(draft) = card_draft(g.db, id, &actors)?
+            {
+                v["cardRound"]["draft"] = draft;
+            }
         }
         v["combatants"] = Value::Array(actors);
         v["system"] = d["id"].clone();

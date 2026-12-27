@@ -9,6 +9,7 @@ import { z } from "zod";
 import { type AccountRole, type SystemId, type ThemeId } from "@devils-toys/shared";
 import type { AuthedRequest, AuthAccount } from "./auth.js";
 import { requireAuth, roomRole } from "./auth.js";
+import { maintenanceInput, setMaintenance, maintenanceBlocked } from "./maintenance.js";
 import { all, db, one } from "./db.js";
 import { removeStoredPortrait } from "./portrait-files.js";
 import { broadcastRoom, disconnectAccount, refreshRoomAccess } from "./realtime.js";
@@ -31,6 +32,14 @@ import { linkedCharacterIds, detachCharacterForDeletion } from "./character-link
 export const managementRouter = express.Router();
 
 managementRouter.use("/management/themes", themeRouter);
+
+managementRouter.put("/management/maintenance", requireAuth, (req: AuthedRequest, res) => {
+  if (!req.account!.isAdmin)
+    return res.status(403).json({ error: "Only an administrator can change maintenance mode." });
+  const input = maintenanceInput.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: "Check the maintenance setting and message." });
+  res.json(setMaintenance(input.data));
+});
 
 interface ManagedRoom {
   id: number;
@@ -410,6 +419,7 @@ managementRouter.post(
     if (!canCreateAccountRole(req.account!.role, parsed.data.role))
       return res.status(403).json({ error: "GMs can only create player-level accounts." });
     const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+    if (maintenanceBlocked(req, res)) return;
     try {
       const result = db
         .prepare(
@@ -459,6 +469,7 @@ managementRouter.patch(
       .safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Passwords must contain 14–128 characters." });
     const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+    if (maintenanceBlocked(req, res)) return;
     db.exec("BEGIN");
     try {
       db.prepare("UPDATE accounts SET password_hash = ? WHERE id = ?").run(passwordHash, playerId);

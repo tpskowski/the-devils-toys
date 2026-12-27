@@ -1,5 +1,6 @@
 //! Public chat and private roll history have independent limits and audiences.
 //! Queries use the authenticated viewer, including scoped player previews.
+mod cleanup;
 use super::*;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 pub(super) const NOTICE: &str = "Rolled on a random table";
@@ -147,12 +148,18 @@ fn history(g: &Game) -> Result<Output> {
     }
     messages.sort_by(|a, b| a["createdAt"].as_str().cmp(&b["createdAt"].as_str()));
     Ok(Output::ok(
-        json!({"messages":&messages[messages.len().saturating_sub(200)..]}),
+        json!({"messages":&messages[messages.len().saturating_sub(200)..],"clearedPrivateThrough":cleanup::boundary(g,&role)?}),
     ))
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     let room = g.room();
+    if g.resource().ends_with("/private-rolls/clear-preview") {
+        return cleanup::preview(g);
+    }
     if g.resource().ends_with("/private-rolls") {
+        if g.method() == "DELETE" {
+            return cleanup::clear(g);
+        }
         if g.role(room)?.as_deref() != Some("gm") {
             return Err(reject(403, "Only the room GM can view private rolls."));
         }

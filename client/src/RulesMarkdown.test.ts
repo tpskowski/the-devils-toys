@@ -3,6 +3,56 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RulesMarkdown, rulesMarkdownPlugins } from "./RulesMarkdown";
 
+it("hides comments without enabling HTML or dropping adjacent rules and table text", () => {
+  const markdown = [
+    "<!-- HIDDEN_AUDIT_COMMENT -->",
+    "",
+    "Roll <!-- a note -->**twice**<!-- another note -->.",
+    "",
+    "| Result |",
+    "| --- |",
+    "| Safe<!-- next-table: travel --> |",
+    "",
+    "<script>example()</script>"
+  ].join("\n");
+  const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "rules" }));
+  expect(html).not.toContain("HIDDEN_AUDIT_COMMENT");
+  expect(html).toContain("Roll <strong>twice</strong>.");
+  expect(html).toContain("<td>Safe</td>");
+  expect(html).toContain("&lt;script&gt;example()&lt;/script&gt;");
+  expect(html).not.toContain("<script>");
+});
+
+it("keeps literal comments in code, including examples of source page markers", () => {
+  const markdown = [
+    "Use `<!-- inline -->` or ``a ` <!-- longer -->``. <!-- hidden -->",
+    "",
+    "```html",
+    "<!-- PDF page 97 -->",
+    "```",
+    "",
+    "~~~",
+    "<!-- fenced -->",
+    "~~~",
+    "",
+    "    <!-- indented -->"
+  ].join("\n");
+  const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "rules" }));
+  expect(html).not.toContain("hidden");
+  expect(html).toContain("<code>&lt;!-- inline --&gt;</code>");
+  expect(html).toContain("<code>a ` &lt;!-- longer --&gt;</code>");
+  expect(html).toContain("&lt;!-- PDF page 97 --&gt;");
+  expect(html).toContain("<code>&lt;!-- fenced --&gt;\n</code>");
+  expect(html).toContain("<code>&lt;!-- indented --&gt;\n</code>");
+});
+
+it("preserves inline code and escaped comment syntax following a block comment on the same line", () => {
+  const markdown = "<!-- hidden --><!-- hidden --> `<!-- example -->` and \\<!-- escaped --> <!-- also hidden -->";
+  const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "rules" }));
+  expect(html).not.toContain("hidden");
+  expect(html).toContain("<code>&lt;!-- example --&gt;</code> and &lt;!-- escaped --&gt;");
+});
+
 it("renders generated table links as roll buttons only in a room", () => {
   const props = { markdown: "[Names](devils-table:toybox%2Fcore/names)", idPrefix: "rules" };
   const inRoom = renderToStaticMarkup(createElement(RulesMarkdown, { ...props, roomId: 1 }));

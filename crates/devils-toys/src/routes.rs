@@ -280,6 +280,7 @@ const OTHER_MOUNTS: &[(&str, &str)] = &[
     ("POST", "/api/management/themes"),
     ("PUT", "/api/management/themes/:id"),
     ("DELETE", "/api/management/themes/:id"),
+    ("PUT", "/api/management/maintenance"),
     ("GET", "/api/management"),
     ("POST", "/api/management/rooms"),
     ("PATCH", "/api/management/rooms/:roomId"),
@@ -296,6 +297,7 @@ const OTHER_MOUNTS: &[(&str, &str)] = &[
     ("GET", "/api/theme-assets/:hash"),
     ("GET", "/api/themes/:id/design/:hash/:compiler"),
     ("GET", "/api/themes"),
+    ("GET", "/api/maintenance"),
     ("GET", "/api/status"),
     ("POST", "/api/login"),
     ("POST", "/api/logout"),
@@ -385,6 +387,12 @@ const DIRECT: &[(&str, &str)] = &[
     ("POST", "/api/rooms/:roomId/messages"),
     ("GET", "/api/rooms/:roomId/rolls/core-hero"),
     ("POST", "/api/rooms/:roomId/rolls/core-cover"),
+];
+const CLEANUP: &[(&str, &str)] = &[
+    ("GET", "/api/rooms/:roomId/private-rolls/clear-preview"),
+    ("DELETE", "/api/rooms/:roomId/private-rolls"),
+];
+const ROLLS: &[(&str, &str)] = &[
     ("GET", "/api/rooms/:roomId/rolls/pending"),
     ("POST", "/api/rooms/:roomId/rolls/protection"),
     (
@@ -455,17 +463,34 @@ fn upload(config: &Config, method: &str, path: &str) -> Result<Option<Upload>> {
 /// OPTIONS answers stop at a matching mounted router. The room admin
 /// route for /rooms/:roomId precedes both campaign creation and the
 /// direct room handlers. Direct routes share a GET fallback with the SPA.
-pub fn mount(index: usize) -> usize {
+/// The cleanup router handles DELETE before the later history GET.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mount {
+    Game,
+    Other,
+    Cleanup,
+    Direct,
+}
+
+pub fn mount(index: usize) -> Mount {
+    let direct = GAME.len() + OTHER_MOUNTS.len();
+    let cleanup = direct + DIRECT.len();
     if index < GAME.len() {
-        0
-    } else if index < GAME.len() + OTHER_MOUNTS.len() {
-        1
+        Mount::Game
+    } else if index < direct {
+        Mount::Other
+    } else if (cleanup..cleanup + CLEANUP.len()).contains(&index) {
+        Mount::Cleanup
     } else {
-        2
+        Mount::Direct
     }
 }
 fn handlers() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
-    GAME.iter().chain(OTHER_MOUNTS).chain(DIRECT)
+    GAME.iter()
+        .chain(OTHER_MOUNTS)
+        .chain(DIRECT)
+        .chain(CLEANUP)
+        .chain(ROLLS)
 }
 pub fn game(config: &Config) -> Result<Vec<Route>> {
     handlers()

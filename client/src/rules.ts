@@ -1,14 +1,90 @@
 import { isSystemId, type RoomSummary, type SystemId } from "@devils-toys/shared";
+import type { Nodes, PhrasingContent } from "mdast";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import { previewSelection } from "./player-preview";
+
+const rulesParser = unified().use(remarkParse).use(remarkGfm);
+const comment = /<!--[\s\S]*?-->/g;
+let lastReference: { source: string; visible: string } | undefined;
+
+function ruleCodeRanges(source: string, from = 0) {
+  const code: { start: number; end: number }[] = [];
+  function visit(node: Nodes | PhrasingContent, offset: number) {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (node.type === "code" || node.type === "inlineCode") {
+      if (start !== undefined && end !== undefined) code.push({ start: start + offset, end: end + offset });
+    } else if (offset === from && node.type === "html" && node.value.startsWith("<!--")) {
+      // A block comment owns the rest of its closing line. Parse trailing
+      // examples with a one-character prefix to force inline Markdown.
+      if (start === undefined || end === undefined) return;
+      const close = source.indexOf("-->", offset + start + 4);
+      if (close < 0) return;
+      const tailStart = close + 3;
+      const tail = source.slice(tailStart, offset + end);
+      if (tail.includes("`") && tail.includes("<!--")) visit(rulesParser.parse("." + tail), tailStart - 1);
+    } else if ("children" in node) {
+      for (const child of node.children) visit(child, offset);
+    }
+  }
+  visit(rulesParser.parse(source.slice(from)), from);
+  return code;
+}
+
+function stripRuleComments(source: string): string {
+  if (!source.includes("<!--")) return source;
+  if (lastReference?.source === source) return lastReference.visible;
+  // Large imported books often have a source note on every page. When there
+  // are no possible code delimiters, indents or escapes, skip a second parse.
+  if (!/[`\\\t]|~~~| {4}/.test(source)) return source.replace(comment, "");
+
+  // Comment boundaries can cross paragraphs, headings or table cells. Find
+  // them in the complete source, skipping code and escaped opening markers.
+  let code = ruleCodeRanges(source);
+  let visible = "";
+  let cursor = 0;
+  let range = 0;
+  let start = source.indexOf("<!--");
+  while (start !== -1) {
+    while (range < code.length && code[range].end <= start) range++;
+    if (range < code.length && code[range].start <= start) {
+      start = source.indexOf("<!--", code[range].end);
+      continue;
+    }
+    let prefix = start;
+    while (prefix > 0 && source[prefix - 1] === "\\") prefix--;
+    if ((start - prefix) % 2) {
+      start = source.indexOf("<!--", start + 4);
+      continue;
+    }
+    const end = source.indexOf("-->", start + 4);
+    if (end < 0) break;
+    visible += source.slice(cursor, start);
+    cursor = end + 3;
+    // If a fence opened inside this comment, it cannot protect anything
+    // beyond the comment. Resume parsing with that opener out of scope.
+    while (range < code.length && code[range].end <= cursor) range++;
+    if (range < code.length && code[range].start < cursor) {
+      code = ruleCodeRanges(source, cursor);
+      range = 0;
+    }
+    start = source.indexOf("<!--", cursor);
+  }
+  visible += source.slice(cursor);
+  // Search and sheet excerpts repeatedly query the same book. Keep only the
+  // last result, never the parser's tree or a history of documents.
+  lastReference = { source, visible };
+  return visible;
+}
+
 export function stripMarkdownMetadata(markdown: string) {
   const withoutBom = markdown.replace(/^\uFEFF/, "");
   const frontMatter = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(withoutBom);
 
   const body = frontMatter ? withoutBom.slice(frontMatter[0].length).replace(/^(?:\r?\n)+/, "") : withoutBom;
-  return body.replace(
-    /^[ \t]*<!-- (?:PDF page \d+(?:; printed page \d+)?|(?:source: [^;\r\n]+|[^;\r\n]+\.pdf); PDF pages? [\d, –-]+) -->[ \t]*$/gm,
-    ""
-  );
+  return stripRuleComments(body);
 }
 
 export function filterRules(markdown: string, query: string) {

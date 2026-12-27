@@ -52,6 +52,30 @@ impl<'a> Fields<'a> {
                 "Pushed checks require a declared room module, condition checkboxes and sheet roll fields."
             );
         }
+        for module in list(&d["composition"]["modules"]) {
+            let sheet = &module["characterSheet"];
+            for (name, costs) in sheet["spendOptions"].as_object().into_iter().flatten() {
+                let field = self.all.iter().find(|f| key(f) == name);
+                ensure!(
+                    field.is_some_and(|f| kind(f) == "number"
+                        && distinct(
+                            list(&f["spendOptions"])
+                                .iter()
+                                .chain(list(costs))
+                                .map(|cost| text(&cost["label"]))
+                        )),
+                    "Invalid supplemental spending options for {name}."
+                );
+            }
+            for name in keys(&sheet["entryCategories"]) {
+                ensure!(
+                    self.all
+                        .iter()
+                        .any(|f| key(f) == name && f["entryMarking"].is_object()),
+                    "Supplemental categories need entry marking for {name}."
+                );
+            }
+        }
         let init = &d["initiative"];
         if init["model"] == "cards" {
             ensure!(
@@ -62,7 +86,16 @@ impl<'a> Fields<'a> {
                 "Card initiative requires a deck and a numeric NPC turn-count field."
             );
         }
-        for section in self.profiles.iter().flat_map(|s| list(&s["sections"])) {
+        for section in self
+            .profiles
+            .iter()
+            .flat_map(|s| list(&s["sections"]))
+            .chain(
+                list(&d["composition"]["modules"])
+                    .iter()
+                    .flat_map(|m| list(&m["characterSheet"]["sections"])),
+            )
+        {
             let section_id = id(section);
             if let Some(a) = section.get("advancement") {
                 ensure!(
@@ -82,6 +115,15 @@ impl<'a> Fields<'a> {
                 continue;
             };
             let pools = list(&r["pools"]);
+            for limit in list(&r["limits"]) {
+                ensure!(
+                    flag(text(&limit["field"]))
+                        && list(&limit["allow"])
+                            .iter()
+                            .all(|key| pools.iter().any(|pool| pool["current"] == *key)),
+                    "Recovery limits require a checkbox and declared pools."
+                );
+            }
             for pool in pools {
                 let k = text(&pool["current"]);
                 let max = text(&pool["maximum"]);

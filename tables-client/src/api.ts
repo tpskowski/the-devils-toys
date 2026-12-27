@@ -1,3 +1,5 @@
+import { refreshMaintenance, reportBlockedRead } from "@devils-toys/shared";
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const hasJsonBody = init?.body && !(init.body instanceof FormData);
   const response = await fetch(path, {
@@ -6,8 +8,13 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({ error: "Request failed." }));
+    if (response.status === 503 && payload?.code === "MAINTENANCE") {
+      if ((init?.method ?? "GET") === "GET") reportBlockedRead();
+      else refreshMaintenance();
+    }
     throw new Error(payload.error ?? "Request failed.");
   }
+  if (path === "/api/logout" || path === "/api/login") refreshMaintenance();
   if (response.status === 204) return undefined as T;
   const type = response.headers.get("content-type") ?? "";
   return (type.includes("application/json") ? response.json() : response.text()) as Promise<T>;

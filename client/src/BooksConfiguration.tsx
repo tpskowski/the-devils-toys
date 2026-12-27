@@ -11,6 +11,7 @@ import { api } from "./api";
 import "./BooksConfiguration.css";
 
 interface BookState {
+  booksInUse?: string[];
   archived: boolean;
   declaration: SystemComposition;
   configuration: SystemConfiguration;
@@ -140,11 +141,14 @@ export function BooksConfiguration({
           <legend>Saved modules</legend>
           {saved.configuration.modules.map((id) => (
             <label className="toggle-row" key={id}>
-              <span>{selected.byId.get(id)!.label}</span>
+              <span>
+                {selected.byId.get(id)!.label}
+                {saved.booksInUse?.includes(id) && " · in use by a character or draft"}
+              </span>
               <input
                 type="checkbox"
                 checked={draft.modules.includes(id)}
-                disabled={busy || !saved.archived}
+                disabled={busy || !saved.archived || saved.booksInUse?.includes(id)}
                 onChange={(event) => change(id, event.target.checked)}
               />
             </label>
@@ -167,12 +171,16 @@ export function BooksConfiguration({
               <label className="toggle-row" key={module.id}>
                 <span>
                   {module.label}
-                  {locked.has(module.id) ? " · enabled" : ""}
+                  {saved.booksInUse?.includes(module.id)
+                    ? " · in use by a character or draft"
+                    : locked.has(module.id)
+                      ? " · enabled"
+                      : ""}
                 </span>
                 <input
                   type="checkbox"
                   checked={enabled.has(module.id)}
-                  disabled={busy || required.has(module.id)}
+                  disabled={busy || required.has(module.id) || saved.booksInUse?.includes(module.id)}
                   onChange={(event) => change(module.id, event.target.checked)}
                 />
               </label>

@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { LifeBuoy, Search } from "lucide-react";
 import { HELP_GUIDES, helpGuideForRole, type HelpGuideId, type HelpPayload } from "@devils-toys/shared";
+import { useInitialGet } from "@devils-toys/shared/maintenance";
 import { api } from "./api";
 import { helpDocumentHref, helpHeading, helpImageSrc, helpPath, helpTargetFromPath, resolveHelpHref } from "./help";
 import { headingSlug } from "./rules";
@@ -24,21 +25,9 @@ function firstHit(markdown: string, needle: string) {
 }
 
 export function HelpPage() {
-  const [payload, setPayload] = useState<HelpPayload>();
-  const [signedOut, setSignedOut] = useState(false);
-  const [error, setError] = useState("");
+  const { data: payload, error } = useInitialGet<HelpPayload>(api, "/api/help");
   const [target, setTarget] = useState(() => helpTargetFromPath(window.location.pathname));
   const [query, setQuery] = useState("");
-
-  useEffect(() => {
-    api<HelpPayload>("/api/help")
-      .then(setPayload)
-      .catch((cause) => {
-        const message = (cause as Error).message;
-        if (message === "Sign in required.") setSignedOut(true);
-        else setError(message);
-      });
-  }, []);
 
   // No guide in the address means the reader's own role picks one.
   const guideId: HelpGuideId = target.guide ?? (payload ? helpGuideForRole(payload.viewerRole) : "player");
@@ -86,7 +75,7 @@ export function HelpPage() {
       .filter((entry) => entry.count > 0);
   }, [needle, payload, guideId]);
 
-  if (signedOut)
+  if (error === "Sign in required.")
     return (
       <main className="help-page theme-used">
         <div className="help-empty">

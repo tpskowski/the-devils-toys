@@ -20,6 +20,22 @@ Use either:
 - Node.js 22.5 or newer with npm 10 or newer, or
 - Windows with WSL Containers (`wslc`) from WSL 2.9.3 or newer.
 
+## Experimental Rust host
+
+On the `experimental/rust-port` branch, one native executable can run either service. The game and the editor can share a data directory. The release bundle includes both web clients. For an isolated trial, start with the [Rust host guide](docs/rust-host.md) and [deployment notes](docs/deployment.md#experimental-rust-host). Use a fresh data directory or a stopped copy. The normal npm and Compose commands continue to run the Node version.
+
+To build the experimental package from this checkout, install Node 22, Rust 1.101, the Rust WebAssembly target and the matching generator. A C toolchain is required for the bundled dependencies. Run these commands from the repository root.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked wasm-bindgen-cli --version 0.2.131
+npm ci
+npm run rust:contracts
+npm run rust:package
+```
+
+The ZIP and its checksum go to `target/package/`. For a build with the TypeScript editor engine, skip the Rust WebAssembly target and generator and run `npm run rust:package -- --no-wasm`. Neither package needs Node on the machine running the server. Keep the executable and license files together.
+
 ## Start developing
 
 ```sh
@@ -214,6 +230,22 @@ Maps and Scenes use `DEVILS_TOYS_SCENE_IMAGE_LIMIT_MB` (60 MB by default); image
 
 To provision accounts from a setup script or a production terminal, use the
 [`accounts ensure` command](docs/guide/admin/accounts.md#provisioning-accounts-from-the-command-line).
+
+## Maintenance mode
+
+An administrator can pause both apps in **Management → Maintenance**. Enter an
+optional public message and choose **Start maintenance**. Choose **End maintenance**
+to reopen the server. From the repository root, the same controls are available
+to the server operator.
+
+```sh
+npm run maintenance -- enable "Installing an update. Back at 20:00 UTC."
+npm run maintenance -- status
+npm run maintenance -- disable
+```
+
+The setting survives restarts. See [Operating the server](docs/guide/admin/operating.md#maintenance-mode)
+for session behaviour, drafts and administrator recovery.
 
 ## Accounts, when nobody can sign in
 

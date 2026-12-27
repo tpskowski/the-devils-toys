@@ -39,6 +39,8 @@ export const MAP_NOTATION_COLORS = ["#e53935", "#ffb300", "#43a047", "#1e88e5", 
 export const TABLE_ROLL_VISIBILITIES = ["public", "private", "invisible", "reveal"] as const;
 export const HELP_GUIDES = ["player", "gm", "admin", "tables"] as const;
 export const NPC_STATBLOCK_PARSERS = ["inline", "labelled"] as const;
+export const MAINTENANCE_MESSAGE_LIMIT = 500;
+export const DEFAULT_MAINTENANCE_MESSAGE = "The server is temporarily unavailable for maintenance.";
 export const SUPPORTED_DIE_SIDES = [100, 66, 44, 30, 24, 20, 16, 14, 12, 10, 8, 7, 6, 5, 4, 3] as const;
 export function newRoomCalendar(): RoomCalendar {
   return {
@@ -94,6 +96,15 @@ export type SystemOptionalRule = {
 export type RoomRole = "gm" | "player";
 export type AccountRole = "admin" | "gm" | "player";
 export type Account = { id: number; username: string; isAdmin: boolean; role: AccountRole };
+export type MaintenanceState = { enabled: boolean; message: string };
+export type MaintenanceStatus = { isAdmin: boolean; enabled: boolean; message: string };
+export type PrivateRollClearPreview = {
+  roomId: number;
+  roomName: string;
+  privateCount: number;
+  invisibleCount: number;
+  lastId: number;
+};
 export type RoomSummary = {
   id: number;
   name: string;
@@ -546,6 +557,8 @@ export type ServerEvent =
   | { type: "presence-notice"; message: ChatMessage }
   | { type: "message"; message: ChatMessage }
   | { type: "messages-cleared" }
+  | { type: "private-rolls-cleared"; throughId: number }
+  | { type: "maintenance"; code?: string; enabled: boolean; message: string }
   | { type: "characters-updated" }
   | { type: "media-updated" }
   | { type: "wiki-updated" }

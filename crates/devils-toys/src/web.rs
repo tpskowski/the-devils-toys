@@ -19,6 +19,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
+    serve::ListenerExt,
 };
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -83,6 +84,12 @@ pub async fn run(config: Config) -> Result<()> {
         json!({"port":listener.local_addr()?.port(),"dataDir":config.data_dir(),
             "diceEngine":(config.mode==Mode::Game).then(crate::physics::selected).transpose()?}),
     );
+    // Match Node's HTTP defaults. A streamed body can become ready just
+    // after its headers or a short WebSocket message. Avoid holding that
+    // second write until the peer's delayed acknowledgement arrives.
+    let listener = listener.tap_io(|stream| {
+        let _ = stream.set_nodelay(true);
+    });
     axum::serve(listener, router)
         .with_graceful_shutdown(shutdown())
         .await?;
@@ -248,6 +255,10 @@ fn invalid_path(path: &str) -> bool {
 // Reply to ordinary rejected uploads cleanly even if the client is still
 // writing the last chunk. Never parse or spool unauthorised data.
 async fn refuse_upload(request: Request, status: u16, message: &'static str) -> Response {
+    drain(request).await;
+    error(status, message)
+}
+async fn drain(request: Request) {
     let mut stream = request.into_body().into_data_stream();
     let _ = tokio::time::timeout(Duration::from_secs(1), async {
         let mut remaining = 1024 * 1024;
@@ -259,7 +270,6 @@ async fn refuse_upload(request: Request, status: u16, message: &'static str) -> 
         }
     })
     .await;
-    error(status, message)
 }
 impl Server {
     async fn account(&self, token: &str) -> Result<Option<auth::Account>> {
@@ -333,6 +343,11 @@ impl Server {
             cli_keys::authenticate(&self.config, request.headers(), method.as_str(), &path).await?;
         request.headers_mut().remove(header::AUTHORIZATION);
         match access {
+            Access::Paused(grant, message) => {
+                grant.audit(&self.config, method.as_str(), &path, 503);
+                drain(request).await;
+                Ok(crate::maintenance::unavailable(&message))
+            }
             Access::Deny(status, reason) => Ok(refuse_upload(request, status, reason).await),
             Access::Allow(grant, account) => {
                 let result = self.respond(request, Some((grant, account))).await;
@@ -358,6 +373,27 @@ impl Server {
             request.method().as_str()
         }
         .to_string();
+        // CLI keys are gated after live authentication and before the
+        // last-used timestamp. Cookies share this check across both hosts.
+        if cli.is_none()
+            && path
+                .get(..4)
+                .is_some_and(|v| v.eq_ignore_ascii_case("/api"))
+            && (path.len() == 4 || path.as_bytes()[4] == b'/')
+            && !crate::maintenance::public(&method, &path)
+        {
+            let session = auth::session(request.headers()).unwrap_or_default();
+            let (tx, rx) = oneshot::channel();
+            self.app
+                .tx
+                .send(Task::Admission(session, tx))
+                .await
+                .map_err(|_| anyhow::anyhow!("Application unavailable"))?;
+            if let Some(message) = rx.await?? {
+                drain(request).await;
+                return Ok(crate::maintenance::unavailable(&message));
+            }
+        }
         let preview = if self.config.mode == Mode::Game {
             route_path(&path)
         } else {
@@ -574,15 +610,34 @@ impl Server {
         };
         if let Some(snapshot) = output.snapshot.take() {
             let cfg = self.config.clone();
+            let permit = permit.ok_or_else(|| anyhow::anyhow!("Missing export permit"))?;
+            let (cancel, active) = oneshot::channel::<()>();
             let packed = tokio::task::spawn_blocking(move || {
-                let _slot = permit;
-                snapshot.pack(&cfg)
+                let result = snapshot.pack(&cfg, || cancel.is_closed());
+                result.map(|archive| (archive, permit))
             })
-            .await??;
-            let Some((zip, guard)) = packed else {
-                return Ok(error(404, "Room not found."));
+            .await?;
+            drop(active);
+            let (zip, guard, permit) = match packed {
+                Ok((Some((zip, dir)), permit)) => (zip, dir, permit),
+                Ok((None, _)) => return Ok(error(404, "Room not found.")),
+                Err(e)
+                    if e.chain().any(|cause| {
+                        cause
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|io| io.kind() == std::io::ErrorKind::StorageFull)
+                    }) =>
+                {
+                    return Ok(error(507, crate::exports::SPACE_ERROR));
+                }
+                Err(e) => {
+                    let mut out = crate::api::finish(Err(e))?;
+                    let bytes = out.body.take().unwrap_or_default();
+                    return response(out, Body::from(bytes));
+                }
             };
-            return serve_file(File::from_std(zip), output, &headers, Some(guard)).await;
+            // The ZIP occupies space until the response completes or is dropped.
+            return serve_file(File::from_std(zip), output, &headers, Some((guard, permit))).await;
         }
         if let Some(path) = output.file.take() {
             if !output.headers.contains_key("content-type") {
@@ -645,7 +700,7 @@ async fn serve_file(
     mut file: File,
     mut output: Output,
     headers: &HeaderMap,
-    guard: Option<tempfile::TempDir>,
+    guard: Option<(tempfile::TempDir, tokio::sync::OwnedSemaphorePermit)>,
 ) -> Result<Response> {
     let meta = file.metadata().await?;
     if !meta.is_file() {

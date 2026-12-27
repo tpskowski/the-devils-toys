@@ -33,7 +33,7 @@ function characterValueIssue(kind: string, value: unknown) {
               typeof entry === "string" ||
               (record(entry) &&
                 (typeof entry.title === "string" || typeof entry.text === "string") &&
-                [entry.title, entry.text, entry.catalogueId].every(
+                [entry.title, entry.text, entry.catalogueId, entry.creationGrant].every(
                   (part) => part === undefined || typeof part === "string"
                 ))
           ))

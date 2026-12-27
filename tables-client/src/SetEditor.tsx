@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, Code, Download, Plus, Save } from "lucide-react";
+import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import {
   appendTable,
   parseRollTables,
@@ -50,7 +51,8 @@ export function SetEditor({
   const [tags, setTags] = useState<TableTag[]>([]);
   const [markdown, setMarkdown] = useState<string>();
   const [systemTables, setSystemTables] = useState<RollTable[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const readKey = useMaintenanceReadKey();
+  const [loadedId, setLoadedId] = useState<string>();
   const [locked, setLocked] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [raw, setRaw] = useState(false);
@@ -77,22 +79,30 @@ export function SetEditor({
   }, [tagFilter, tallies]);
 
   const reload = useCallback(
-    () =>
-      api<{ set: StoredSet }>(`/api/table-sets/${setId}`).then((result) => {
+    (signal?: AbortSignal) =>
+      api<{ set: StoredSet }>(`/api/table-sets/${setId}`, { signal }).then((result) => {
+        if (signal?.aborted) return;
+        setError("");
         setName(result.set.name);
         setTags(result.set.tags);
         setMarkdown(result.set.markdown);
         setSystemTables(result.set.tables ?? []);
         setLocked(result.set.readOnly);
-        setLoaded(true);
+        setLoadedId(setId);
         setDirty(false);
       }),
     [setId]
   );
 
   useEffect(() => {
-    reload().catch((cause: Error) => setError(cause.message));
-  }, [reload]);
+    // Retry an interrupted open only. An already open set owns its draft.
+    if (readKey === null || loadedId === setId) return;
+    const controller = new AbortController();
+    reload(controller.signal).catch((cause: Error) => {
+      if (!controller.signal.aborted) setError(cause.message);
+    });
+    return () => controller.abort();
+  }, [reload, readKey, loadedId, setId]);
 
   function openTable(table: RollTable) {
     if (!readOnly && markdown !== undefined) void editor.warm(tables.length);
@@ -145,7 +155,7 @@ export function SetEditor({
     }
   }
 
-  if (!loaded) return <main className="loading">{error || "Loading…"}</main>;
+  if (loadedId !== setId) return <main className="loading">{error || "Loading…"}</main>;
 
   return (
     <section className="set-editor">

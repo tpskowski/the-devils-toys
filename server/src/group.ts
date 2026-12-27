@@ -3,6 +3,7 @@ export { obligationSchema, sheetWriteSchema, groupWriteInput, assetWriteInput, o
 import path from "node:path";
 import express from "express";
 import multer from "multer";
+import { checkUploadedFile } from "./maintenance.js";
 import { z } from "zod";
 import {
   DIRECTOR_GROUP_PREFIX,
@@ -887,6 +888,7 @@ groupRouter.post(
   "/rooms/:roomId/group/:kind/:rowId/image",
   requireAuth,
   groupImageUpload.single("file"),
+  checkUploadedFile,
   (req: AuthedRequest, res) => {
     const roomId = Number(req.params.roomId);
     const kind = portraitKind(String(req.params.kind));

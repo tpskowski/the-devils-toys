@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { db, one } from "./db.js";
 import { clearSession } from "./auth.js";
+import { maintenanceResponse, readMaintenance } from "./maintenance.js";
 import { asyncRoute, parse } from "./session-routes.js";
 import { disconnectAccount, disconnectSession } from "./realtime.js";
 
@@ -26,8 +27,8 @@ export function createPasswordReset(accountId: number) {
 }
 
 function pendingReset(token: string) {
-  return one<{ account_id: number; username: string }>(
-    `SELECT r.account_id, a.username FROM password_resets r
+  return one<{ account_id: number; username: string; is_admin: number }>(
+    `SELECT r.account_id, a.username, a.is_admin FROM password_resets r
      JOIN accounts a ON a.id = r.account_id AND a.password_hash = r.password_hash
      WHERE r.token_hash = ? AND julianday(r.expires_at) > julianday('now')`,
     digest(token)
@@ -35,8 +36,15 @@ function pendingReset(token: string) {
 }
 
 export const passwordResetRouter = express.Router();
-passwordResetRouter.use("/password-reset", (_req, res, next) => {
+passwordResetRouter.use("/password-reset", (req, res, next) => {
   res.set("Cache-Control", "no-store");
+  // Recovery is public. Verify the target before either handler signs out
+  // the current browser or changes any credentials.
+  const state = readMaintenance();
+  if (state.enabled) {
+    const token = tokenSchema.safeParse(req.body?.token);
+    if (!token.success || !pendingReset(token.data)?.is_admin) return maintenanceResponse(res, state);
+  }
   next();
 });
 
@@ -49,7 +57,7 @@ passwordResetRouter.post(
     if (!body) return;
     const reset = pendingReset(body.token);
     if (!reset) return res.status(400).json({ error: unavailable });
-    res.json({ username: reset.username });
+    res.json({ username: reset.username, adminRecovery: reset.is_admin ? true : undefined });
   })
 );
 
@@ -76,6 +84,11 @@ passwordResetRouter.post(
       if (!reset) {
         db.exec("ROLLBACK");
         return res.status(400).json({ error: unavailable });
+      }
+      const state = readMaintenance();
+      if (state.enabled && !reset.is_admin) {
+        db.exec("ROLLBACK");
+        return maintenanceResponse(res, state);
       }
       accountId = reset.account_id;
       db.prepare("UPDATE accounts SET password_hash = ? WHERE id = ?").run(hash, accountId);

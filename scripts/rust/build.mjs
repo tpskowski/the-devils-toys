@@ -1,6 +1,7 @@
 // Bundle the trusted syntax and dice helpers at compile time. No node/npm, dynamic
 // module loader or executable extension point is shipped with the service.
 import { build } from "esbuild";
+import { assets } from "./assets.mjs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import fs from "node:fs";
@@ -44,6 +45,18 @@ const manifest = [
 ].sort();
 fs.writeFileSync(path.join(outdir, "dependencies.txt"), manifest.join("\n"));
 
+const packages = new Set();
+for (const output of Object.values(result.metafile.outputs)) {
+  for (const [file, contribution] of Object.entries(output.inputs)) {
+    if (!contribution.bytesInOutput || !file.startsWith("node_modules/")) continue;
+    const parts = file.split("/");
+    const start = parts.lastIndexOf("node_modules") + 1;
+    const dir = parts.slice(0, start + (parts[start].startsWith("@") ? 2 : 1)).join("/");
+    packages.add(dir);
+  }
+}
+fs.writeFileSync(path.join(outdir, "packages.json"), JSON.stringify([...packages].sort()));
+fs.writeFileSync(path.join(outdir, "assets.txt"), assets(root, process.env.DEVILS_TOYS_PACKAGE === "1").join("\n"));
 const schemaModule = path.join(outdir, "schema.mjs");
 await build({
   absWorkingDir: root,
@@ -60,6 +73,7 @@ for (const [key, value] of Object.entries(resources)) {
 for (const name of [
   "baseSchema",
   "roomsColumns",
+  "privateRollColumns",
   "charactersColumns",
   "wikiFolderColumns",
   "encounterCombatantColumns"

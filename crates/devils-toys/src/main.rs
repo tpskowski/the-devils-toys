@@ -16,6 +16,7 @@ mod id3;
 mod identity;
 mod images;
 mod live;
+mod maintenance;
 mod markdown;
 mod migrations;
 mod multipart;
@@ -58,6 +59,8 @@ enum Command {
     Themes(theme::Commands),
     /// Local account provisioning and recovery.
     Accounts(accounts::Accounts),
+    /// Pause non-administrator access or reopen both servers.
+    Maintenance(maintenance::Control),
     /// Apply any missing schema upgrades to the specified data directory.
     Migrate {
         #[arg(long)]
@@ -76,6 +79,8 @@ enum Command {
     /// Build a private snapshot exported by the Node service.
     #[command(hide = true)]
     PackJob { directory: PathBuf },
+    /// List the embedded application files and their SHA-256 digests.
+    Assets,
     /// Inspect the HTTP contract in an isolated database.
     Routes {
         #[arg(long)]
@@ -117,6 +122,18 @@ fn serve(mode: Mode, opts: Serve) -> Result<()> {
 }
 fn main() -> Result<()> {
     match Options::parse().command {
+        Command::Assets => {
+            use sha2::{Digest, Sha256};
+            let assets = files::ASSETS
+                .iter()
+                .map(|(path, bytes)| {
+                    serde_json::json!({
+                        "path":path,"bytes":bytes.len(),"sha256":hex::encode(Sha256::digest(bytes))
+                    })
+                })
+                .collect::<Vec<_>>();
+            println!("{}", serde_json::to_string(&assets)?);
+        }
         Command::Systems(cmd) => std::thread::Builder::new()
             .stack_size(16 * 1024 * 1024)
             .spawn(move || cmd.run())?
@@ -160,6 +177,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Accounts(args) => accounts::run(args)?,
+        Command::Maintenance(args) => maintenance::run(args)?,
         Command::Migrate { data_dir } => {
             let cfg = Config::load(Mode::Game, Some(data_dir), None, None)?;
             migrations::open(&cfg.paths)?;

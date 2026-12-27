@@ -146,6 +146,7 @@ const characterSection = z
         label: nonEmpty,
         pools: z.array(z.object({ current: nonEmpty, maximum: nonEmpty }).strict()).min(1),
         clear: z.array(nonEmpty),
+        limits: z.array(z.object({ field: nonEmpty, allow: z.array(nonEmpty) }).strict()).optional(),
         partial: z
           .object({
             reportField: nonEmpty,
@@ -417,6 +418,8 @@ const initiative = z
         size: z.number().int().min(2).max(100),
         slotsFrom: nonEmpty,
         firstRoundPicks: z.boolean().optional(),
+        retainLabel: nonEmpty.optional(),
+        drawTwoLabel: nonEmpty.optional(),
         waiting: z.boolean().optional(),
         npcGroups: z.boolean().optional()
       })
@@ -1101,6 +1104,19 @@ const composition = z
             .optional(),
           characterSheet: z
             .object({
+              protect: z.boolean().optional(),
+              addToSheet: nonEmpty.optional(),
+              spendOptions: z.record(nonEmpty, characterField.shape.spendOptions.unwrap()).optional(),
+              entryCategories: z.record(nonEmpty, z.array(nonEmpty).min(1)).optional(),
+              specialties: z
+                .object({
+                  step: creationStepId,
+                  group: nonEmpty,
+                  like: nonEmpty,
+                  ratings: z.record(nonEmpty, z.array(nonEmpty))
+                })
+                .strict()
+                .optional(),
               sections: z.array(characterSection).optional(),
               lists: z.array(characterList).optional(),
               scope: z.enum(["room", "character"]).optional(),
@@ -1287,6 +1303,7 @@ export const gameSystemSchema = z
                   title: nonEmpty,
                   text: nonEmpty,
                   sourceLabel: nonEmpty.optional(),
+                  startingChoice: z.object({ step: creationStepId, rating: nonEmpty.optional() }).strict().optional(),
                   requires: z.array(nonEmpty).optional(),
                   providers: z.array(nonEmpty).min(1).optional()
                 })

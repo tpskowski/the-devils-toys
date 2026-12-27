@@ -13,6 +13,61 @@ pub fn defaults(definition: &Value) -> Value {
     }
     out
 }
+fn recovery_limits<'a>(rule: &'a Value, sheet: &Value) -> Vec<&'a Value> {
+    array(&rule["limits"])
+        .iter()
+        .filter(|limit| sheet[text(&limit["field"])] == true)
+        .collect()
+}
+fn recovery_allowed(limits: &[&Value], pool: &Value) -> bool {
+    limits
+        .iter()
+        .all(|limit| array(&limit["allow"]).contains(&pool["current"]))
+}
+pub fn recovery_option(rule: &Value, option: &Value, sheet: &Value) -> Option<Value> {
+    let limits = recovery_limits(rule, sheet);
+    let mut choice = option.clone();
+    if !limits.is_empty() {
+        let rolls = choice["rolls"].as_array_mut()?;
+        rolls.retain(|roll| recovery_allowed(&limits, roll));
+        if rolls.is_empty() {
+            return None;
+        }
+        choice["clearOne"] = Value::Bool(false);
+    }
+    Some(choice)
+}
+pub fn full_recovery(rule: &Value, sheet: &Value) -> Option<Value> {
+    let limits = recovery_limits(rule, sheet);
+    let mut changes = json!({});
+    for pool in array(&rule["pools"])
+        .iter()
+        .filter(|pool| recovery_allowed(&limits, pool))
+    {
+        let raw = &sheet[text(&pool["maximum"])];
+        if !raw.is_number() && text(raw).trim().is_empty() {
+            return None;
+        }
+        let value = crate::warnings::number(raw).filter(|n| n.is_finite() && *n >= 0.)?;
+        let field = text(&pool["current"]);
+        if sheet[field].as_f64() != Some(value) {
+            changes[field] = json!(value);
+        }
+    }
+    if limits.is_empty() {
+        for key in strings(&rule["clear"]).filter(|key| sheet[*key] == true) {
+            changes[key] = Value::Bool(false);
+        }
+    }
+    for item in array(&rule["partial"]["options"]) {
+        let key = text(&item["usedField"]);
+        if sheet[key] == true {
+            changes[key] = Value::Bool(false);
+        }
+    }
+    Some(changes)
+}
+
 pub fn choices(definition: &Value, sheet: &Value) -> Result<()> {
     for f in fields(definition) {
         let Some(options) = f.get("options") else {
@@ -42,7 +97,7 @@ fn imported_issue(kind: &str, v: &Value) -> Option<&'static str> {
                     e.is_string()
                         || e.is_object()
                             && (e["title"].is_string() || e["text"].is_string())
-                            && ["title", "text", "catalogueId"]
+                            && ["title", "text", "catalogueId", "creationGrant"]
                                 .iter()
                                 .all(|k| e.get(*k).is_none_or(Value::is_string))
                 }) =>
@@ -108,15 +163,63 @@ pub fn compose(base: &Value, modules: &[&Value]) -> Result<Value> {
         )?;
         append(&mut lists, &m["characterSheet"]["lists"], "key", "list")?;
     }
-    let mut seen = HashSet::new();
+    let mut keys = HashSet::new();
+    for field in sections.iter().flat_map(|s| array(&s["fields"])) {
+        ensure!(
+            keys.insert(text(&field["key"]).to_owned()),
+            "Composed sheet fields and lists must have unique storage keys."
+        );
+    }
+    let mut list_keys = HashSet::new();
     ensure!(
-        sections
+        lists
             .iter()
-            .flat_map(|s| array(&s["fields"]))
-            .chain(lists.iter())
-            .all(|v| seen.insert(text(&v["key"]))),
+            .all(|v| !keys.contains(text(&v["key"])) && list_keys.insert(text(&v["key"]))),
         "Composed sheet fields and lists must have unique storage keys."
     );
+    // Only expose advancement actions when both the rating and its mark exist.
+    for section in &mut sections {
+        if let Some(rule) = section.get_mut("advancement") {
+            let suffix = text(&rule["markSuffix"]).to_owned();
+            let ratings = rule["ratings"]
+                .as_array_mut()
+                .context("Missing advancement ratings")?;
+            let before = ratings.len();
+            ratings.retain(|v| {
+                let key = text(v);
+                keys.contains(key) && keys.contains(&format!("{key}{suffix}"))
+            });
+            if before > 0 && ratings.is_empty() {
+                section
+                    .as_object_mut()
+                    .context("Missing section")?
+                    .shift_remove("advancement");
+            }
+        }
+    }
+    for m in modules {
+        let extra = &m["characterSheet"];
+        if !extra["spendOptions"].is_object() && !extra["entryCategories"].is_object() {
+            continue;
+        }
+        for section in &mut sections {
+            for field in section["fields"].as_array_mut().context("Missing fields")? {
+                let key = text(&field["key"]);
+                if let Some(costs) = extra["spendOptions"].get(key) {
+                    let mut options = array(&field["spendOptions"]).to_vec();
+                    options.extend_from_slice(array(costs));
+                    field["spendOptions"] = Value::Array(options);
+                } else if let Some(categories) = extra["entryCategories"].get(key)
+                    && field["entryMarking"].is_object()
+                {
+                    field["entryMarking"]["categories"]
+                        .as_array_mut()
+                        .context("Missing categories")?
+                        .extend_from_slice(array(categories));
+                }
+            }
+        }
+    }
     let mut def = base.clone();
     def["sections"] = Value::Array(sections);
     def["lists"] = Value::Array(lists);

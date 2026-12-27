@@ -1,5 +1,7 @@
 import { ThemesManagement } from "./ThemesManagement";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useContext, useEffect, useMemo, useState, type FormEvent } from "react";
+import { MaintenanceContext } from "@devils-toys/shared/maintenance";
+import { DEFAULT_MAINTENANCE_MESSAGE, MAINTENANCE_MESSAGE_LIMIT, refreshMaintenance } from "@devils-toys/shared";
 import {
   Palette,
   Boxes,
@@ -12,6 +14,7 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
+  Wrench,
   UsersRound
 } from "lucide-react";
 import type { AccountRole, SystemId } from "@devils-toys/shared";
@@ -70,7 +73,7 @@ interface ManagementData {
   characters: ManagedCharacter[];
 }
 
-type Section = "rooms" | "players" | "characters" | "systems" | "themes";
+type Section = "rooms" | "players" | "characters" | "systems" | "themes" | "maintenance";
 
 export function ManagementWorkspace({
   onSystemsChanged,
@@ -174,6 +177,11 @@ export function ManagementWorkspace({
             <Palette size={17} /> Themes
           </button>
         )}
+        {data?.viewerRole === "admin" && (
+          <button className={section === "maintenance" ? "active" : ""} onClick={() => setSection("maintenance")}>
+            <Wrench size={17} /> Maintenance
+          </button>
+        )}
       </nav>
 
       {(error || notice) && (
@@ -184,6 +192,8 @@ export function ManagementWorkspace({
 
       {!data ? (
         <div className="management-loading">Opening the company ledger…</div>
+      ) : section === "maintenance" && data.viewerRole === "admin" ? (
+        <MaintenanceSettings />
       ) : section === "themes" && data.viewerRole === "admin" ? (
         <ThemesManagement refresh={onSystemsChanged} />
       ) : section === "systems" ? (
@@ -1043,5 +1053,57 @@ function CharacterManagement({
         </div>
       </div>
     </>
+  );
+}
+
+function MaintenanceSettings() {
+  const { enabled, message } = useContext(MaintenanceContext);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function change() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/management/maintenance", {
+        method: "PUT",
+        body: JSON.stringify({ enabled: !enabled, message: enabled ? undefined : draft })
+      });
+      setDraft("");
+      refreshMaintenance();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="maintenance-settings">
+      <h2>Maintenance is {enabled ? "on" : "off"}</h2>
+      <p>
+        Maintenance pauses The Devil’s Toys and The Devil’s Tables for everyone except administrators. Players and GMs
+        see the message below. They must save any rejected edits again after the pause.
+      </p>
+      {enabled ? (
+        <p className="maintenance-notice">{message}</p>
+      ) : (
+        <label>
+          Public message (optional)
+          <textarea
+            rows={3}
+            maxLength={MAINTENANCE_MESSAGE_LIMIT}
+            placeholder={DEFAULT_MAINTENANCE_MESSAGE}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </label>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <button className={enabled ? "primary-button" : "danger-button"} type="button" onClick={change} disabled={busy}>
+        {busy ? "Saving…" : enabled ? "End maintenance" : "Start maintenance"}
+      </button>
+    </section>
   );
 }

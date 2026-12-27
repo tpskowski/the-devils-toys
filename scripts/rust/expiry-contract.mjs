@@ -39,9 +39,18 @@ await compare("matching expiry", async (ctx) => {
   );
   const expires = publicRoll.matchingProgress.expiresAt;
   assert(Math.abs(expires - Date.now() - 180000) < 10000);
-  step("automatic expiry");
+  step("expiry during maintenance");
+  const last = Math.max(...[publicRoll, secret, invisible].map((r) => r.matchingProgress.expiresAt));
+  const pause = (enabled) => ctx.action("PUT", "/api/management/maintenance", { enabled });
+  await sleep(Math.max(0, expires - Date.now() - 8000));
+  await pause(true);
+  await sleep(Math.max(0, last - Date.now() + 1800));
+  assert.deepEqual(lengths(), [3, 1, 2]);
+  assert.equal((await get(prefix + "/messages")).messages.filter((m) => m.keptMatchingResult?.automatic).length, 0);
+  await pause(false);
+  step("automatic expiry after service resumes");
   await waitFor(logs[0], (e) => e.closedToken === invisible.matchingProgress.nextToken, "all roll expirations", {
-    timeoutMs: 210000
+    timeoutMs: 15000
   });
   await sleep(200);
   assert(Date.now() >= expires);

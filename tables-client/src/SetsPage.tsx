@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import { Copy, Plus, Search, Trash2 } from "lucide-react";
 import { tagLabel, type RollTableSet, type TableTag, type TableTagDefinition } from "@devils-toys/shared";
 import { api } from "./api";
@@ -26,7 +27,9 @@ export function SetsPage({
   vocabulary: readonly TableTagDefinition[];
   onCreateTag: (label: string) => Promise<TableTag>;
 }) {
+  const readKey = useMaintenanceReadKey();
   const [sets, setSets] = useState<CatalogueSet[]>([]);
+  const [readError, setReadError] = useState("");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string>();
   const [error, setError] = useState("");
@@ -34,11 +37,12 @@ export function SetsPage({
   const load = useCallback(async () => {
     const result = await api<{ sets: CatalogueSet[] }>("/api/table-sets");
     setSets(result.sets);
+    setReadError("");
   }, []);
 
   useEffect(() => {
-    load().catch((cause: Error) => setError(cause.message));
-  }, [load]);
+    if (readKey !== null) load().catch((cause: Error) => setReadError(cause.message));
+  }, [load, readKey]);
 
   /** The tags a set carries, taken from the tables it holds. */
   function setTags(entry: CatalogueSet): TableTag[] {
@@ -117,6 +121,7 @@ export function SetsPage({
         )}
       </div>
 
+      {readError && <p className="form-error">{readError}</p>}
       {error && <p className="form-error">{error}</p>}
 
       <ul className="sets-list">

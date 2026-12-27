@@ -3,7 +3,21 @@
 use super::*;
 use std::collections::HashMap;
 
-fn deal(g: &Game, id: i64, config: &Value, view: &Value, b: &Value, round: i64) -> Result<()> {
+fn deal(
+    g: &Game,
+    id: i64,
+    config: &Value,
+    view: &Value,
+    b: &Value,
+    round: i64,
+) -> Result<Option<Value>> {
+    let draft = &view["cardRound"]["draft"];
+    if draft.is_object() && (draft["offer"].is_object() || b.get("picks").is_some()) {
+        return Err(bad(
+            "Finish the current draw without changing reservations.",
+        ));
+    }
+    let deal_groups = list(b.get("groups").unwrap_or(&draft["groups"]));
     let actors = list(&view["combatants"])
         .iter()
         .filter(|v| v["included"] == true)
@@ -16,7 +30,7 @@ fn deal(g: &Game, id: i64, config: &Value, view: &Value, b: &Value, round: i64) 
     let size = number(&config["size"]);
     let mut groups = HashMap::new();
     let invalid = || bad("Group distinct included ordinary NPCs on the same side.");
-    for group in list(&b["groups"]) {
+    for group in deal_groups {
         let ids = list(group).iter().map(number).collect::<Vec<_>>();
         let first = index
             .get(ids.first().ok_or_else(invalid)?)
@@ -59,25 +73,52 @@ fn deal(g: &Game, id: i64, config: &Value, view: &Value, b: &Value, round: i64) 
         return Err(bad("Include a combatant before dealing."));
     }
     let mut ranks = (1..=size).collect::<Vec<_>>();
-    let mut reserved = HashMap::new();
-    for pick in list(&b["picks"]) {
+    let character = |who| index.get(&who).is_some_and(|v| v["kind"] == "character");
+    // Keep the order in which reservations were made across multiple draws.
+    let mut reserved = Vec::new();
+    let picks = list(draft.get("picks").unwrap_or(&b["picks"]));
+    for pick in picks {
         let who = owner(number(&pick["combatantId"]));
         let rank = number(&pick["rank"]);
-        let error = || {
-            bad(
-                "First-round picks must assign distinct available cards to distinct included combatants.",
-            )
-        };
+        let error = || bad("Choose distinct available cards or retain a character’s own card.");
         let at = ranks.iter().position(|n| *n == rank).ok_or_else(error)?;
-        if round != 0
-            || config["firstRoundPicks"] != true
-            || !slots.contains(&who)
-            || reserved.insert(who, rank).is_some()
-        {
+        let allowed = draft.is_object()
+            || if pick["retain"] == true {
+                !text(&config["retainLabel"]).is_empty()
+                    && character(who)
+                    && list(&view["cardRound"]["slots"])
+                        .iter()
+                        .any(|slot| slot["rank"] == rank && slot["combatantId"] == who)
+            } else {
+                round == 0 && config["firstRoundPicks"] == true
+            };
+        if !allowed || !slots.contains(&who) || reserved.iter().any(|(id, _)| *id == who) {
             return Err(error());
         }
         ranks.remove(at);
+        reserved.push((who, rank));
     }
+    if let Some(who) = b.get("drawFor").and_then(Value::as_i64) {
+        if text(&config["drawTwoLabel"]).is_empty()
+            || !character(who)
+            || reserved.iter().any(|(id, _)| *id == who)
+            || ranks.len() < 2
+        {
+            return Err(bad(
+                "Choose a character without a reservation and leave two free cards.",
+            ));
+        }
+        let picks = reserved
+            .into_iter()
+            .map(|(id, rank)| json!({"combatantId": id, "rank":rank}))
+            .collect::<Vec<_>>();
+        let mut draw =
+            || -> Result<i64> { Ok(ranks.remove(random::random(ranks.len() as u64)? as usize)) };
+        return Ok(Some(
+            json!({"groups":deal_groups, "picks":picks, "offer":{"combatantId":who,"ranks":[draw()?,draw()?]}}),
+        ));
+    }
+    let mut reserved = reserved.into_iter().collect::<HashMap<_, _>>();
     g.db.execute("DELETE FROM initiative_slots WHERE encounter_id=?", [id])?;
     let mut insert =
         g.db.prepare_cached("INSERT INTO initiative_slots(encounter_id,rank) VALUES(?,?)")?;
@@ -100,7 +141,7 @@ fn deal(g: &Game, id: i64, config: &Value, view: &Value, b: &Value, round: i64) 
             member.execute([slot, actor])?;
         }
     }
-    Ok(())
+    Ok(None)
 }
 fn wait(g: &Game, id: i64, config: &Value, view: &Value, b: &Value) -> Result<()> {
     let invalid = || {
@@ -156,24 +197,58 @@ pub(super) fn write(g: &Game, ctx: &ContextRoom, id: i64) -> Result<Output> {
         ));
     }
     let mut round = number(&view["cardRound"]["round"]);
+    let mut draft = view["cardRound"].get("draft").cloned();
     match text(&b["action"]) {
         "deal" => {
-            deal(g, id, cards, &view, &b, round)?;
-            round += 1
+            draft = deal(g, id, cards, &view, &b, round)?;
+            if draft.is_none() {
+                round += 1;
+            }
+        }
+        "keep" => {
+            let choosing = draft
+                .as_mut()
+                .filter(|d| list(&d["offer"]["ranks"]).contains(&b["rank"]))
+                .ok_or_else(|| bad("Choose one of the two offered cards."))?;
+            let pick = json!({"combatantId":choosing["offer"]["combatantId"],"rank":b["rank"]});
+            choosing["picks"]
+                .as_array_mut()
+                .context("Missing draft picks")?
+                .push(pick);
+            choosing
+                .as_object_mut()
+                .context("Missing draft")?
+                .shift_remove("offer");
         }
         "wait" => wait(g, id, cards, &view, &b)?,
         _ => {
-            if !list(&view["cardRound"]["slots"])
+            let slot = list(&view["cardRound"]["slots"])
                 .iter()
-                .any(|v| v["rank"] == b["rank"])
-            {
-                return Err(reject(409, "That turn card is no longer available."));
-            }
+                .find(|v| v["rank"] == b["rank"])
+                .ok_or_else(|| reject(409, "That turn card is no longer available."))?;
+            let members = list(&slot["combatantIds"]);
+            let actor = b
+                .get("combatantId")
+                .or(if let [one] = members { Some(one) } else { None })
+                .filter(|who| members.contains(who))
+                .ok_or_else(|| bad("Choose a member of this initiative card."))?;
             g.db.execute(
-                "UPDATE initiative_slots SET used=? WHERE encounter_id=? AND rank=?",
-                params![b["used"].as_str(), id, number(&b["rank"])],
+                "INSERT OR REPLACE INTO initiative_member_uses(slot_id,combatant_id,used)
+                 SELECT id,?,? FROM initiative_slots WHERE encounter_id=? AND rank=?",
+                params![number(actor), b["used"].as_str(), id, number(&b["rank"])],
             )?;
         }
+    }
+    if let Some(value) = &draft {
+        g.db.execute(
+            "INSERT OR REPLACE INTO encounter_card_drafts(encounter_id,draft_json) VALUES(?,?)",
+            params![id, value.to_string()],
+        )?;
+    } else {
+        g.db.execute(
+            "DELETE FROM encounter_card_drafts WHERE encounter_id=?",
+            [id],
+        )?;
     }
     g.db.execute(
         "INSERT INTO encounter_card_rounds(encounter_id,round,revision) VALUES(?,?,?)
@@ -181,5 +256,8 @@ pub(super) fn write(g: &Game, ctx: &ContextRoom, id: i64) -> Result<Output> {
         [id, round, revision + 1],
     )?;
     view["cardRound"] = json!({"round":round,"revision":revision+1,"slots":read::slots(g.db,id,list(&view["combatants"]))?});
+    if let Some(value) = draft {
+        view["cardRound"]["draft"] = value;
+    }
     Ok(Output::ok(json!({"encounter":view})))
 }

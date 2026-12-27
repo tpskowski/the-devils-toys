@@ -68,12 +68,14 @@ export const initiativeCards = (size: number) =>
     z
       .object({
         action: z.literal("deal"),
+        drawFor: z.number().int().positive().optional(),
         revision: z.number().int().nonnegative(),
         picks: z
           .array(
             z
               .object({
                 combatantId: z.number().int().positive(),
+                retain: z.literal(true).optional(),
                 rank: z.number().int().positive()
               })
               .strict()
@@ -81,6 +83,13 @@ export const initiativeCards = (size: number) =>
           .max(size)
           .optional(),
         groups: z.array(z.array(z.number().int().positive()).min(2)).max(size).optional()
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("keep"),
+        revision: z.number().int().nonnegative(),
+        rank: z.number().int().positive()
       })
       .strict(),
     z
@@ -94,6 +103,7 @@ export const initiativeCards = (size: number) =>
     z
       .object({
         action: z.literal("mark"),
+        combatantId: z.number().int().positive().optional(),
         revision: z.number().int().nonnegative(),
         rank: z.number().int().positive(),
         used: z.enum(["turn", "reaction"]).nullable()

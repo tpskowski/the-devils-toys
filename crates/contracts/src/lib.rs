@@ -85,6 +85,34 @@ symbols!(SavePosition{Normal="normal",Advantage="advantage",Disadvantage="disadv
 symbols!(InitiativeModel{None="none",Side="side",Individual="individual",Cards="cards"});
 symbols!(CharacterFieldKind{Text="text",Number="number",Checkbox="checkbox",Textarea="textarea",Entries="entries",Vices="vices"});
 
+pub const MAINTENANCE_MESSAGE_LIMIT: usize = 500;
+pub const DEFAULT_MAINTENANCE_MESSAGE: &str =
+    "The server is temporarily unavailable for maintenance.";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceState {
+    pub enabled: bool,
+    pub message: String,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceStatus {
+    #[serde(flatten)]
+    pub state: MaintenanceState,
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrivateRollClearPreview {
+    pub room_id: i64,
+    pub room_name: String,
+    pub private_count: i64,
+    pub invisible_count: i64,
+    pub last_id: i64,
+}
+
 pub const THEMES: &[&str] = &[
     "used",
     "grim",

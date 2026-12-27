@@ -1,4 +1,5 @@
 import { combatantAdd, combatantPatch, initiativeCards, encounterCreate, encounterEdit } from "./encounter-schema.js";
+import { maintenanceBlocked } from "./maintenance.js";
 import express from "express";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
@@ -355,23 +356,62 @@ function publicMedia(roomId: number, media: MediaRow | null) {
   };
 }
 
+interface CardDraft {
+  groups?: number[][];
+  picks: { combatantId: number; rank: number }[];
+  offer?: { combatantId: number; ranks: number[] };
+}
+
+function cardDraft(encounterId: number, included: Set<number>): CardDraft | undefined {
+  const row = one<{ draft_json: string }>(
+    "SELECT draft_json FROM encounter_card_drafts WHERE encounter_id=?",
+    encounterId
+  );
+  if (!row) return;
+  const draft: CardDraft = JSON.parse(row.draft_json);
+  draft.groups = draft.groups
+    ?.map((group) => group.filter((id) => included.has(id)))
+    .filter((group) => group.length > 1);
+  draft.picks = draft.picks.filter((pick) => included.has(pick.combatantId));
+  if (draft.offer && !included.has(draft.offer.combatantId)) delete draft.offer;
+  return draft;
+}
+
 function initiativeSlots(encounterId: number, visible: Set<number>) {
   const rows = all<{ rank: number; combatantId: number; used: string | null; waited: number }>(
-    `SELECT s.rank,m.combatant_id AS combatantId,s.used,s.waited FROM initiative_slots s
+    `SELECT s.rank,m.combatant_id AS combatantId,
+       CASE WHEN u.slot_id IS NULL THEN s.used ELSE u.used END AS used,s.waited FROM initiative_slots s
      JOIN initiative_slot_members m ON m.slot_id=s.id
+     LEFT JOIN initiative_member_uses u ON u.slot_id=s.id AND u.combatant_id=m.combatant_id
      JOIN encounter_combatants c ON c.id=m.combatant_id
      WHERE s.encounter_id=? AND c.included=1 ORDER BY s.rank,m.combatant_id`,
     encounterId
   );
   const slots = new Map<
     number,
-    { rank: number; combatantId: number; combatantIds: number[]; used: string | null; waited: boolean }
+    {
+      rank: number;
+      combatantId: number;
+      combatantIds: number[];
+      used: string | null;
+      waited: boolean;
+      memberUses: Record<number, string | null>;
+    }
   >();
   for (const row of rows) {
     if (!visible.has(row.combatantId)) continue;
     const slot = slots.get(row.rank);
-    if (slot) slot.combatantIds.push(row.combatantId);
-    else slots.set(row.rank, { ...row, combatantIds: [row.combatantId], waited: Boolean(row.waited) });
+    if (slot) {
+      slot.combatantIds.push(row.combatantId);
+      slot.memberUses[row.combatantId] = row.used;
+      if (!row.used) slot.used = null;
+    } else
+      slots.set(row.rank, {
+        ...row,
+        combatantIds: [row.combatantId],
+        waited: Boolean(row.waited),
+        memberUses: { [row.combatantId]: row.used }
+      });
   }
   return [...slots.values()];
 }
@@ -585,6 +625,7 @@ export function visibleEncounter(accountId: number, roomId: number, encounterId:
         ? {
             round: cardState?.round ?? 0,
             revision: cardState?.revision ?? 0,
+            draft: context.role === "gm" ? cardDraft(encounterId, included) : undefined,
             slots: initiativeSlots(encounterId, included)
           }
         : undefined,
@@ -685,11 +726,24 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/cards", requireAuth
       return res.status(409).json({ error: "The initiative cards changed. Refresh the encounter." });
     }
     let round = view.cardRound.round;
+    let draft = view.cardRound.draft;
     const actors = view.combatants.filter((actor) => actor.included);
-    if (input.data.action === "deal") {
+    if (input.data.action === "keep") {
+      if (!draft?.offer?.ranks.includes(input.data.rank)) {
+        db.exec("ROLLBACK");
+        return res.status(400).json({ error: "Choose one of the two offered cards." });
+      }
+      draft.picks.push({ combatantId: draft.offer.combatantId, rank: input.data.rank });
+      delete draft.offer;
+    } else if (input.data.action === "deal") {
+      if (draft && (draft.offer || input.data.picks)) {
+        db.exec("ROLLBACK");
+        return res.status(400).json({ error: "Finish the current draw without changing reservations." });
+      }
       const groups = new Map<number, number[]>();
       const byId = new Map(actors.map((actor) => [actor.id, actor]));
-      for (const group of input.data.groups ?? []) {
+      const dealGroups = input.data.groups ?? draft?.groups ?? [];
+      for (const group of dealGroups) {
         for (const id of group) {
           const actor = byId.get(id);
           const turns = actor?.statblock?.[config.cards.slotsFrom];
@@ -724,35 +778,57 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/cards", requireAuth
         return res.status(400).json({ error: "Include a combatant before dealing." });
       }
       const ranks = Array.from({ length: config.cards.size }, (_, i) => i + 1);
-      const picks = input.data.picks ?? [];
+      const picks = draft?.picks ?? input.data.picks ?? [];
       const reserved = new Map<number, number>();
       for (const pick of picks) {
         const owner = groups.get(pick.combatantId)?.[0] ?? pick.combatantId;
         if (
-          round !== 0 ||
-          !config.cards.firstRoundPicks ||
+          (!draft &&
+            ("retain" in pick
+              ? !config.cards.retainLabel ||
+                byId.get(owner)?.kind !== "character" ||
+                !visibleSlots.some((slot) => slot.rank === pick.rank && slot.combatantId === owner)
+              : round !== 0 || !config.cards.firstRoundPicks)) ||
           !slots.includes(owner) ||
           reserved.has(owner) ||
           !ranks.includes(pick.rank)
         ) {
           db.exec("ROLLBACK");
-          return res
-            .status(400)
-            .json({ error: "First-round picks must assign distinct available cards to distinct included combatants." });
+          return res.status(400).json({ error: "Choose distinct available cards or retain a character’s own card." });
         }
         reserved.set(owner, pick.rank);
         ranks.splice(ranks.indexOf(pick.rank), 1);
       }
-      db.prepare("DELETE FROM initiative_slots WHERE encounter_id=?").run(encounterId);
-      const insert = db.prepare("INSERT INTO initiative_slots(encounter_id,rank) VALUES(?,?)");
-      const member = db.prepare("INSERT INTO initiative_slot_members(slot_id,combatant_id) VALUES(?,?)");
-      for (const actor of slots) {
-        const rank = reserved.get(actor) ?? ranks.splice(randomInt(ranks.length), 1)[0];
-        reserved.delete(actor);
-        const slot = insert.run(encounterId, rank).lastInsertRowid;
-        for (const id of groups.get(actor) ?? [actor]) member.run(slot, id);
+      const drawFor = input.data.drawFor;
+      if (drawFor !== undefined) {
+        if (
+          !config.cards.drawTwoLabel ||
+          byId.get(drawFor)?.kind !== "character" ||
+          reserved.has(drawFor) ||
+          ranks.length < 2
+        ) {
+          db.exec("ROLLBACK");
+          return res.status(400).json({ error: "Choose a character without a reservation and leave two free cards." });
+        }
+        const draw = () => ranks.splice(randomInt(ranks.length), 1)[0];
+        draft = {
+          groups: dealGroups,
+          picks: Array.from(reserved, ([combatantId, rank]) => ({ combatantId, rank })),
+          offer: { combatantId: drawFor, ranks: [draw(), draw()] }
+        };
+      } else {
+        draft = undefined;
+        db.prepare("DELETE FROM initiative_slots WHERE encounter_id=?").run(encounterId);
+        const insert = db.prepare("INSERT INTO initiative_slots(encounter_id,rank) VALUES(?,?)");
+        const member = db.prepare("INSERT INTO initiative_slot_members(slot_id,combatant_id) VALUES(?,?)");
+        for (const actor of slots) {
+          const rank = reserved.get(actor) ?? ranks.splice(randomInt(ranks.length), 1)[0];
+          reserved.delete(actor);
+          const slot = insert.run(encounterId, rank).lastInsertRowid;
+          for (const id of groups.get(actor) ?? [actor]) member.run(slot, id);
+        }
+        round++;
       }
-      round++;
     } else if (input.data.action === "wait") {
       const ready = visibleSlots.filter((slot) => !slot.used);
       const source = ready[0];
@@ -784,14 +860,30 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/cards", requireAuth
         db.exec("ROLLBACK");
         return res.status(409).json({ error: "That turn card is no longer available." });
       }
-      db.prepare("UPDATE initiative_slots SET used=? WHERE encounter_id=? AND rank=?").run(used, encounterId, rank);
+      const members = visibleSlots.find((slot) => slot.rank === rank)!.combatantIds;
+      const id = input.data.combatantId ?? (members.length === 1 ? members[0] : undefined);
+      if (!id || !members.includes(id)) {
+        db.exec("ROLLBACK");
+        return res.status(400).json({ error: "Choose a member of this initiative card." });
+      }
+      db.prepare(
+        `INSERT OR REPLACE INTO initiative_member_uses(slot_id,combatant_id,used)
+        SELECT id,?,? FROM initiative_slots WHERE encounter_id=? AND rank=?`
+      ).run(id, used, encounterId, rank);
     }
+    if (draft)
+      db.prepare("INSERT OR REPLACE INTO encounter_card_drafts(encounter_id,draft_json) VALUES(?,?)").run(
+        encounterId,
+        JSON.stringify(draft)
+      );
+    else db.prepare("DELETE FROM encounter_card_drafts WHERE encounter_id=?").run(encounterId);
     db.prepare(
       `INSERT INTO encounter_card_rounds(encounter_id,round,revision) VALUES(?,?,?)
       ON CONFLICT(encounter_id) DO UPDATE SET round=excluded.round,revision=excluded.revision`
     ).run(encounterId, round, revision + 1);
     view.cardRound = {
       round,
+      draft,
       revision: revision + 1,
       slots: initiativeSlots(encounterId, new Set(actors.map((actor) => actor.id)))
     };
@@ -1474,6 +1566,7 @@ encounterRouter.post(
       const actors = roster();
       if (!actors) return res.status(409).json({ error: "Encounter changed. Roll again." });
       const results = await withRoomDice(roomId, account, () => actors.map((actor) => rollDice(actor.formula)));
+      if (maintenanceBlocked(req, res)) return;
       if (!encounterForGm(account, roomId, encounterId) || JSON.stringify(actors) !== JSON.stringify(roster()))
         return res.status(409).json({ error: "Initiative changed while the dice were rolling. Roll again." });
       // Apply every roll in one statement so a partial round cannot be observed.
@@ -1512,6 +1605,7 @@ encounterRouter.post(
         return { side, rolled: rollDice(expression) };
       });
     });
+    if (maintenanceBlocked(req, res)) return;
     if (partyModifier() !== rolledModifier)
       return res.status(409).json({ error: "Party initiative changed while the dice were rolling. Roll again." });
     const update = db.prepare("UPDATE encounter_sides SET initiative = ? WHERE encounter_id = ? AND side = ?");

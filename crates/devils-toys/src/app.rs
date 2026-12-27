@@ -90,6 +90,8 @@ pub enum Task {
     ),
     Connect(Uuid, String, Sender, oneshot::Sender<Result<bool>>),
     Check(Uuid),
+    PollMaintenance,
+    Admission(String, oneshot::Sender<Result<Option<String>>>),
     Message(Uuid, Value),
     Close(Uuid),
     Departure(Departure),
@@ -168,6 +170,7 @@ impl App {
                         }
                     });
                 };
+                schedule(1000, Task::PollMaintenance);
                 let mut backlog = Backlog::new(&config);
                 while let Some(task) = rx.blocking_recv() {
                     backlog.observe(&rx);
@@ -277,6 +280,13 @@ fn process(
             let _ = reply.send(hub.connect(&engine.db, id, session, tx));
         }
         Task::Check(id) => hub.check(&engine.db, id)?,
+        Task::PollMaintenance => {
+            schedule(1000, Task::PollMaintenance);
+            hub.maintenance(&engine.db)?;
+        }
+        Task::Admission(session, send) => {
+            let _ = send.send(crate::maintenance::blocked(&engine.db, &session));
+        }
         Task::Message(id, data) => hub.on_message(engine, registry, id, data)?,
         Task::Close(id) => {
             if let Some(item) = hub.close(engine, registry, id)? {
@@ -285,6 +295,13 @@ fn process(
         }
         Task::Departure(item) => hub.confirm(engine, registry, item)?,
         Task::AutoKeep(alarm) => {
+            if !alarm.current(&registry.rolls) {
+                return Ok(());
+            }
+            if crate::maintenance::read(&engine.db)?.enabled {
+                schedule(1000, Task::AutoKeep(alarm));
+                return Ok(());
+            }
             *engine.online.borrow_mut() = hub.online();
             crate::game::auto_keep(engine, registry, alarm)?;
         }

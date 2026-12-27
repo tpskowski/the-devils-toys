@@ -14,6 +14,9 @@
     "dev:client": "npm run dev --workspace @devils-toys/client",
     "dev:server": "npm run dev --workspace @devils-toys/server",
     "build": "npm run build --workspace @devils-toys/client && npm run build --workspace @devils-toys/tables-client && npm run build --workspace @devils-toys/server",
+    "rust:build": "node scripts/rust/release.mjs --build-only",
+    "rust:package": "node scripts/rust/release.mjs",
+    "rust:check": "node scripts/rust/check.mjs",
     "rust:contracts": "node scripts/rust/contracts.mjs",
     "rust:editor": "node scripts/rust/wasm.mjs --build",
     "rust:rules": "node scripts/rust/wasm.mjs --rules",
@@ -28,7 +31,7 @@
     "hooks:install": "git config --local core.hooksPath .githooks",
     "tables:check": "tsx scripts/tables-md-to-json.ts --repo fixtures/toybox --check",
     "tables:build": "tsx scripts/tables-md-to-json.ts --repo",
-    "smoke": "node scripts/smoke.mjs && node scripts/characters-smoke.mjs && node scripts/management-smoke.mjs && node scripts/capacity-smoke.mjs && node scripts/media-smoke.mjs && node scripts/audio-smoke.mjs && node scripts/npc-smoke.mjs && node scripts/dice-smoke.mjs && node scripts/tables-smoke.mjs && node scripts/tables-editor-smoke.mjs && node scripts/encounter-smoke.mjs && node scripts/group-smoke.mjs && node scripts/room-items-smoke.mjs && node scripts/playlist-smoke.mjs && node scripts/help-smoke.mjs && node scripts/cli-keys-smoke.mjs && node scripts/room-config-smoke.mjs && node scripts/calendar-smoke.mjs && node scripts/systems-smoke.mjs && node scripts/tags-smoke.mjs && node scripts/wiki-smoke.mjs",
+    "smoke": "node scripts/smoke.mjs && node scripts/characters-smoke.mjs && node scripts/management-smoke.mjs && node scripts/maintenance-smoke.mjs && node scripts/capacity-smoke.mjs && node scripts/media-smoke.mjs && node scripts/audio-smoke.mjs && node scripts/npc-smoke.mjs && node scripts/dice-smoke.mjs && node scripts/tables-smoke.mjs && node scripts/tables-editor-smoke.mjs && node scripts/encounter-smoke.mjs && node scripts/group-smoke.mjs && node scripts/room-items-smoke.mjs && node scripts/playlist-smoke.mjs && node scripts/help-smoke.mjs && node scripts/cli-keys-smoke.mjs && node scripts/room-config-smoke.mjs && node scripts/calendar-smoke.mjs && node scripts/systems-smoke.mjs && node scripts/tags-smoke.mjs && node scripts/wiki-smoke.mjs",
     "dev:tables-client": "npm run dev --workspace @devils-toys/tables-client",
     "dev:tables-server": "npm run dev:tables --workspace @devils-toys/server",
     "dev:tables": "concurrently -n tables-client,tables-server -c cyan,magenta \"npm:dev:tables-client\" \"npm:dev:tables-server\"",
@@ -43,7 +46,8 @@
     "systems:catalog": "npm run systems:catalog --workspace @devils-toys/server --",
     "fixture:build": "npm run tables:build -- fixtures/toybox && npm run systems:catalog -- fixtures/toybox",
     "systems:schema": "npm run systems:schema --workspace @devils-toys/server --",
-    "accounts": "npm run accounts --workspace @devils-toys/server --"
+    "accounts": "npm run accounts --workspace @devils-toys/server --",
+    "maintenance": "node server/accounts.mjs maintenance"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",

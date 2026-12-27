@@ -70,8 +70,39 @@ pub async fn request(app: &App, slots: &Arc<Semaphore>, data: Value) -> Result<O
     }
     anyhow::bail!("Repeated request to hash a password")
 }
+fn reset_token(body: &Value) -> Option<&str> {
+    body["token"].as_str().filter(|s| {
+        s.len() == 43
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    })
+}
+fn reset_account(r: &Request) -> Result<Option<(i64, String, bool)>> {
+    let Some(key) = reset_token(r.body()) else {
+        return Ok(None);
+    };
+    Ok(r.db
+        .query_row(
+            "SELECT r.account_id,a.username,a.is_admin FROM password_resets r
+      JOIN accounts a ON a.id=r.account_id AND a.password_hash=r.password_hash
+      WHERE r.token_hash=? AND julianday(r.expires_at)>julianday('now')",
+            [digest(key)],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?)
+}
 pub fn handle(r: &Request, hash: Option<&str>, events: &mut Vec<Value>) -> Result<Next> {
     let reset = r.resource().starts_with("/api/password-reset");
+    // A blocked recovery must leave the current browser signed in. Only
+    // the target of the live reset token can qualify for admin recovery.
+    if reset && hash.is_none() {
+        let state = crate::maintenance::read(r.db)?;
+        if state.enabled && !reset_account(r)?.is_some_and(|row| row.2) {
+            return Ok(Next::Done(Box::new(api::finish(Err(api::paused(
+                &state.message,
+            )))?)));
+        }
+    }
     if reset && hash.is_none() && !r.session().is_empty() {
         r.db.execute("DELETE FROM sessions WHERE id=?", [r.session()])?;
         events.push(json!({"target":"session","event":r.session()}));
@@ -84,7 +115,12 @@ pub fn handle(r: &Request, hash: Option<&str>, events: &mut Vec<Value>) -> Resul
         Some(Transaction::new_unchecked(r.db, Immediate)?)
     };
     let mut pending = None;
-    let result = dispatch(r, hash, &mut pending, events);
+    let result = (|| {
+        if !reset {
+            crate::maintenance::recheck(r)?;
+        }
+        dispatch(r, hash, &mut pending, events)
+    })();
     if let Some(secret) = pending {
         return Ok(Next::Hash(secret));
     }
@@ -300,26 +336,20 @@ fn dispatch(
                 .header("cache-control", "no-store"))
         }
         "/api/password-reset" | "/api/password-reset/open" => {
-            let key = body["token"]
-                .as_str()
-                .filter(|s| {
-                    s.len() == 43
-                        && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-                })
-                .ok_or_else(|| bad("Invalid"))?;
-            let (id, name): (i64, String) = db
-                .query_row(
-                    "SELECT r.account_id,a.username FROM password_resets r
-                JOIN accounts a ON a.id=r.account_id AND a.password_hash=r.password_hash
-                WHERE r.token_hash=? AND julianday(r.expires_at)>julianday('now')",
-                    [digest(key)],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?
-                .ok_or_else(|| bad(UNAVAILABLE))?;
+            if reset_token(body).is_none() {
+                return Err(bad("Invalid"));
+            }
+            let (id, name, admin) = reset_account(r)?.ok_or_else(|| bad(UNAVAILABLE))?;
+            let state = crate::maintenance::read(db)?;
+            if state.enabled && !admin {
+                return Err(api::paused(&state.message));
+            }
             if r.resource().ends_with("/open") {
-                return Ok(Output::ok(json!({"username":name})));
+                let mut info = json!({"username":name});
+                if admin {
+                    info["adminRecovery"] = json!(true);
+                }
+                return Ok(Output::ok(info));
             }
             let hash = hashed(password(body)?)?;
             db.execute("UPDATE invitations SET revoked_at=CURRENT_TIMESTAMP WHERE account_id=? AND redeemed_at IS NULL AND revoked_at IS NULL",[id])?;

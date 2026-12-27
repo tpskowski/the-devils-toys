@@ -107,6 +107,54 @@ fn invalid(e: anyhow::Error) -> anyhow::Error {
 fn conflict(message: &str) -> Output {
     Output::json(409, json!({"error":message,"status":409}))
 }
+/// Protect inactive local sheets, unfinished drafts and visiting combatants.
+/// Report the user-facing book even when only its child mechanic is used.
+fn books_in_use(g: &Game, world: &characters::World, modules: &[&Value]) -> Result<Vec<String>> {
+    let protected = modules
+        .iter()
+        .filter(|m| m["characterSheet"]["protect"] == true)
+        .filter_map(|m| m["id"].as_str())
+        .collect::<Vec<_>>();
+    if protected.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut used = HashSet::new();
+    for row in api::rows(g.db,
+        "SELECT c.id,c.system,c.sheet_json,c.rule_context_json,c.creation_json FROM characters c
+         JOIN rooms r ON r.id=? AND c.system=r.system
+         WHERE COALESCE(c.pool_room_id,c.origin_room_id)=r.id
+            OR EXISTS(SELECT 1 FROM legacy_character_rooms l WHERE l.character_id=c.id AND l.room_id=r.id)
+            OR EXISTS(SELECT 1 FROM memberships m WHERE m.active_character_id=c.id AND m.room_id=r.id)
+            OR EXISTS(SELECT 1 FROM encounter_combatants ec JOIN encounters e ON e.id=ec.encounter_id
+                      WHERE ec.character_id=c.id AND e.room_id=r.id)",[g.room()])? {
+        let id=row["id"].as_i64().context("Missing character ID")?;
+        let link=links::read(g.db,id)?.unwrap_or_default();
+        let deps=world.dependencies(&row,&link)?;
+        used.extend(api::strings(&deps["requiredModules"]));
+    }
+    let mut locked = protected
+        .into_iter()
+        .filter(|id| used.contains(*id))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    loop {
+        let before = locked.len();
+        for module in modules {
+            let id = module["id"].as_str().context("Missing module ID")?;
+            if !locked.iter().any(|k| k == id)
+                && api::strings(&module["requires"])
+                    .iter()
+                    .any(|s| locked.contains(s))
+            {
+                locked.push(id.to_owned());
+            }
+        }
+        if before == locked.len() {
+            return Ok(locked);
+        }
+    }
+}
+
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     let room = g.room();
     let role = g.access(room)?;
@@ -140,7 +188,17 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         )?);
         result["revision"] = json!(revision);
         if role == "gm" {
-            result["declaration"] = d.clone()
+            result["declaration"] = d.clone();
+            let context = characters::World {
+                def: def.clone(),
+                state: world,
+            };
+            let modules = context.state["modules"]
+                .as_array()
+                .context("Missing modules")?
+                .iter()
+                .collect::<Vec<_>>();
+            result["booksInUse"] = json!(books_in_use(g, &context, &modules)?);
         }
         return Ok(Output::ok(result));
     }
@@ -176,6 +234,37 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
             .filter(|v| !active.contains(v))
             .collect::<Vec<_>>();
         let removing = !lost.is_empty();
+        if removing {
+            let modules = before["modules"]
+                .as_array()
+                .context("Missing modules")?
+                .iter()
+                .filter(|m| lost.iter().any(|id| m["id"] == *id))
+                .collect::<Vec<_>>();
+            if modules
+                .iter()
+                .any(|m| m["characterSheet"]["protect"] == true)
+            {
+                let context = characters::World {
+                    def: def.clone(),
+                    state: before.clone(),
+                };
+                let locked = books_in_use(g, &context, &modules).map_err(invalid)?;
+                if !locked.is_empty() {
+                    let names = modules
+                        .iter()
+                        .filter(|m| {
+                            m["kind"] != "mechanic" && locked.iter().any(|id| m["id"] == *id)
+                        })
+                        .filter_map(|m| m["label"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Ok(conflict(&format!(
+                        "Character sheets or unfinished drafts still use {names}. Update the sheets and finish or revise their drafts first."
+                    )));
+                }
+            }
+        }
         if removing && !confirm {
             return Err(bad(
                 "Archive the room and confirm permanent removal of its module assets before saving.",

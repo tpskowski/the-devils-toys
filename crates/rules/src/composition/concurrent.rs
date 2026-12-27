@@ -46,12 +46,19 @@ pub fn concurrent(def: &Value, core: bool) -> Vec<(String, String)> {
     }
     let mut result = sheets::fields(def)
         .filter(|v| {
-            v["spendOptions"].is_array()
+            v["entryMarking"].is_object()
+                || v["spendOptions"].is_array()
                 || v["inEncounter"] == true && v["meter"]["check"].is_null()
                 || resources.contains(text(&v["key"]))
         })
         .map(|v| (text(&v["key"]).to_owned(), text(&v["label"]).to_owned()))
         .collect::<Vec<_>>();
+    for field in array(&def["protectedFields"]) {
+        let key = text(&field["key"]);
+        if !result.iter().any(|(k, _)| k == key) {
+            result.push((key.to_owned(), text(&field["label"]).to_owned()));
+        }
+    }
     if core {
         for item in array(&def["lists"]) {
             let key = text(&item["key"]);
@@ -114,6 +121,13 @@ pub fn merge_encounter(
             reconcile(sheet, saved, baseline, &key, || {
                 format!("{label} changed in another view. Reload before editing it.").into()
             })?;
+        } else if !same(&saved[&key], &sheet[&key])
+            && (array(&def["protectedFields"])
+                .iter()
+                .any(|v| v["key"] == key)
+                || sheets::fields(def).any(|v| v["key"] == key && v["entryMarking"].is_object()))
+        {
+            bail!("Reload the character before editing {label}.");
         }
     }
     Ok(())

@@ -44,7 +44,6 @@ export function cliAuthentication(req: AuthedRequest, res: express.Response, nex
   }
   req.account = { ...account, isAdmin: Boolean(account.isAdmin) };
   res.locals.cliKeyId = keyId;
-  db.prepare("UPDATE cli_keys SET last_used_at = ? WHERE id = ?").run(new Date().toISOString(), keyId);
   if (req.method !== "GET") {
     const operation = req.path.replace(/\/campaign\/[0-9a-f-]{36}/, "/campaign/:stage");
     res.on("finish", () =>
@@ -56,6 +55,14 @@ export function cliAuthentication(req: AuthedRequest, res: express.Response, nex
 
 export const cliKeysRouter = express.Router();
 const path = "/account/cli-keys";
+
+// Authentication runs before the maintenance gate so it can identify admins.
+// Only record use after the gate has admitted the request.
+cliKeysRouter.use((_req, res, next) => {
+  if (res.locals.cliKeyId !== undefined)
+    db.prepare("UPDATE cli_keys SET last_used_at = ? WHERE id = ?").run(new Date().toISOString(), res.locals.cliKeyId);
+  next();
+});
 
 // Browser only. The custom header requires a same-origin request or a CORS
 // preflight, which the game server does not allow from other origins.

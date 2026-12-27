@@ -196,6 +196,10 @@ pub fn authenticate(config: &Config, setup: bool, body: &Value) -> Result<Respon
             role: AccountRole::Admin,
         }
     };
+    let state = crate::maintenance::read(&tx)?;
+    if (!user.is_admin || setup) && state.enabled {
+        return Ok(crate::maintenance::unavailable(&state.message));
+    }
     let result = set_session(&tx, &user, setup)?;
     tx.commit()?;
     Ok(result)

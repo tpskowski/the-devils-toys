@@ -30,12 +30,20 @@ struct Peer {
     state: State,
     tx: Sender,
     revoked: bool,
+    maintenance_message: Option<String>,
 }
 impl Peer {
     fn send(&mut self, event: &Value) {
         if !self.revoked && self.tx.try_send(Frame::Text(event.to_string())).is_err() {
             self.revoke()
         }
+    }
+    fn notify_maintenance(&mut self, state: &devils_contracts::MaintenanceState) {
+        self.maintenance_message = state.enabled.then(|| state.message.clone());
+        self.send(&json!(ServerEvent::Maintenance {
+            state: state.clone(),
+            code: state.enabled.then(|| "MAINTENANCE".into())
+        }));
     }
     fn revoke(&mut self) {
         if !self.revoked {
@@ -112,10 +120,28 @@ impl Hub {
             state: State::Idle,
             tx,
             revoked: false,
+            maintenance_message: None,
         };
         client.send(&json!(ServerEvent::Ready));
+        let state = crate::maintenance::read(db)?;
+        if state.enabled {
+            client.notify_maintenance(&state);
+        }
         self.clients.insert(id, client);
         Ok(true)
+    }
+    pub fn maintenance(&mut self, db: &Connection) -> Result<()> {
+        if self.clients.is_empty() {
+            return Ok(());
+        }
+        let current = crate::maintenance::read(db)?;
+        let next = current.enabled.then_some(current.message.as_str());
+        for peer in self.clients.values_mut() {
+            if peer.maintenance_message.as_deref() != next && peer.valid(db)? {
+                peer.notify_maintenance(&current);
+            }
+        }
+        Ok(())
     }
     pub fn check(&mut self, db: &Connection, id: Uuid) -> Result<()> {
         if let Some(client) = self.clients.get_mut(&id) {
@@ -211,6 +237,13 @@ impl Hub {
         };
         if !client.valid(&engine.db)? {
             return Ok(());
+        }
+        if !client.user.is_admin {
+            let state = crate::maintenance::read(&engine.db)?;
+            if state.enabled {
+                client.notify_maintenance(&state);
+                return Ok(());
+            }
         }
         let Ok(command) = serde_json::from_value::<ClientCommand>(input) else {
             return Ok(());
@@ -395,6 +428,18 @@ impl Hub {
             };
             match audience {
                 "access" => client.send(&json!(ServerEvent::RoomUpdated)),
+                "private-clear" => {
+                    // The internal map is never sent on the wire. Use the
+                    // current socket session, including temporary GM access.
+                    let cursor = if seat == "gm" {
+                        &event["gm"]
+                    } else {
+                        &event["recipients"][client.user.id.to_string()]
+                    };
+                    if let Some(through_id) = cursor.as_i64().filter(|id| *id > 0) {
+                        client.send(&json!(ServerEvent::PrivateRollsCleared { through_id }));
+                    }
+                }
                 "role" => client.send(&event[&seat]),
                 "room" => client.send(event),
                 "gm" | "player" if audience == seat => client.send(event),

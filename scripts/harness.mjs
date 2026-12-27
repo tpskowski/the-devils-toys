@@ -148,13 +148,15 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
   const tablesPort = withTablesServer ? await freePort() : undefined;
   const tablesBase = withTablesServer ? `http://127.0.0.1:${tablesPort}` : undefined;
 
-  const server = start("server/dist/index.js", {
-    PORT: String(port),
-    ...(tablesPort ? { DEVILS_TABLES_PORT: String(tablesPort) } : {})
-  });
-  const tablesServer = withTablesServer
-    ? start("server/dist/tables-server.js", { DEVILS_TABLES_PORT: String(tablesPort) })
-    : undefined;
+  const startGame = () =>
+    start("server/dist/index.js", {
+      PORT: String(port),
+      ...(tablesPort ? { DEVILS_TABLES_PORT: String(tablesPort) } : {})
+    });
+  const startTables = () =>
+    withTablesServer ? start("server/dist/tables-server.js", { DEVILS_TABLES_PORT: String(tablesPort) }) : undefined;
+  let server = startGame();
+  let tablesServer = startTables();
 
   const sockets = [];
 
@@ -175,6 +177,13 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
 
   /** Stops the game server, to prove The Devil's Tables stands on its own. */
   const stopGameServer = () => server.stop();
+
+  async function restartServers() {
+    await Promise.all([server.stop(), tablesServer?.stop()]);
+    server = startGame();
+    tablesServer = startTables();
+    await ready();
+  }
 
   async function json(pathname, init = {}, expected = 200) {
     const response = await fetch(`${base}${pathname}`, init);
@@ -370,6 +379,7 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
       tablesJson,
       tablesBytes,
       stopGameServer,
+      restartServers,
       serverOutput: () => output
     });
     wire?.finish();

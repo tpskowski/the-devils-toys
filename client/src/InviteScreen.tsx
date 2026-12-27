@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { useInitialGet } from "@devils-toys/shared/maintenance";
 import type { Account, SystemId } from "@devils-toys/shared";
 import { api } from "./api";
 
@@ -17,15 +18,12 @@ const statusCopy: Record<Exclude<InvitationDetail["status"], "pending">, string>
 };
 
 export function InviteScreen({ token, onSuccess }: { token: string; onSuccess: (account: Account) => void }) {
-  const [invitation, setInvitation] = useState<InvitationDetail>();
-  const [error, setError] = useState("");
+  const path = `/api/invitations/${encodeURIComponent(token)}`;
+  const { data, error: readError } = useInitialGet<{ invitation: InvitationDetail }>(api, path);
+  const invitation = data?.invitation;
+  const [submitError, setError] = useState("");
+  const error = readError || submitError;
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    api<{ invitation: InvitationDetail }>(`/api/invitations/${encodeURIComponent(token)}`)
-      .then((result) => setInvitation(result.invitation))
-      .catch((cause: Error) => setError(cause.message));
-  }, [token]);
 
   async function redeem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,7 +31,7 @@ export function InviteScreen({ token, onSuccess }: { token: string; onSuccess: (
     setError("");
     const form = new FormData(event.currentTarget);
     try {
-      const result = await api<{ account: Account }>(`/api/invitations/${encodeURIComponent(token)}/redeem`, {
+      const result = await api<{ account: Account }>(`${path}/redeem`, {
         method: "POST",
         body: JSON.stringify({ password: form.get("password") })
       });
@@ -64,6 +62,10 @@ export function InviteScreen({ token, onSuccess }: { token: string; onSuccess: (
             </p>
             {invitation.status === "pending" ? (
               <form onSubmit={redeem}>
+                <label>
+                  Username
+                  <input name="username" type="text" autoComplete="username" value={invitation.username} readOnly />
+                </label>
                 <label>
                   Choose a password
                   <input

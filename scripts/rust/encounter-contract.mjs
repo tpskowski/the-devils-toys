@@ -138,7 +138,15 @@ await compare(
     const s = JSON.parse(strFromU8(f["system.json"]));
     s.initiative.model = "cards";
     s.npcStatblock.fields.push({ key: "turns", label: "Turns", kind: "number" });
-    s.initiative.cards = { size: 6, slotsFrom: "turns", firstRoundPicks: true, npcGroups: true, waiting: true };
+    s.initiative.cards = {
+      size: 6,
+      slotsFrom: "turns",
+      firstRoundPicks: true,
+      npcGroups: true,
+      waiting: true,
+      retainLabel: "Keep",
+      drawTwoLabel: "Draw two"
+    };
     s.initiative.entrySave = {
       label: "Open",
       appliesTo: "party",
@@ -190,8 +198,56 @@ await compare(
     save("mark", await cards({ action: "mark", revision: 2, rank: 1, used: "reaction" }));
     save("unavailable rank", await cards({ action: "mark", revision: 3, rank: 5, used: "turn" }, 409));
     save("second round picks", await cards({ ...deal, revision: 3 }, 400));
+    const shared = { action: "mark", revision: 3, rank: 3, used: "turn" };
+    save("shared needs a member", await cards(shared, 400));
+    save("wrong member", await cards({ ...shared, combatantId: a.combatantId }, 400));
+    const firstMark = await cards({ ...shared, combatantId: enemies[0] });
+    const sharedSlot = firstMark.encounter.cardRound.slots[2];
+    assert.equal(sharedSlot.used, null);
+    assert.equal(sharedSlot.memberUses[enemies[0]], "turn");
+    assert.equal(sharedSlot.memberUses[enemies[1]], null);
+    save("one turn used", firstMark);
+    save("all used", await cards({ ...shared, revision: 4, combatantId: enemies[1], used: "reaction" }));
+    save("undo one", await cards({ ...shared, revision: 5, combatantId: enemies[0], used: null }));
+    const heroId = one.combatantId;
+    const keep = { action: "deal", revision: 6, groups: [enemies] };
+    const retain = (combatantId, rank) => ({ combatantId, rank, retain: true });
+    save("retain another card", await cards({ ...keep, picks: [retain(heroId, 1)] }, 400));
+    save("hireling retain", await cards({ ...keep, picks: [retain(a.combatantId, 1)] }, 400));
+    save("hireling draw", await cards({ ...keep, drawFor: a.combatantId }, 400));
+    save("double reserve", await cards({ ...keep, picks: [retain(heroId, 2)], drawFor: heroId }, 400));
+    const second = (await cards({ ...keep, picks: [retain(heroId, 2)] })).encounter.cardRound;
+    assert.equal(second.round, 2);
+    assert.equal(second.slots.find((v) => v.rank === 2).combatantId, heroId);
+    assert.equal(second.slots.length, 3);
+    await post(route + "/activate", {}, 200);
+    const draw = { ...keep, revision: 7, drawFor: heroId };
+    const pending = (await cards(draw)).encounter.cardRound;
+    assert.equal(pending.round, 2);
+    assert.deepEqual(pending.slots, second.slots);
+    assert.deepEqual(pending.draft.groups, [enemies]);
+    assert.equal(pending.draft.offer.combatantId, heroId);
+    const ranks = pending.draft.offer.ranks;
+    assert.equal(new Set(ranks).size, 2);
+    assert(ranks.every((n) => n >= 1 && n <= 6));
+    assert.deepEqual((await get(route)).encounter.cardRound, pending);
+    assert(!("draft" in (await get(route, player)).encounter.cardRound));
+    save("stale draw", await cards(draw, 409));
+    save("pending draw", await cards({ ...draw, revision: 8 }, 400));
+    save("outside offer", await cards({ action: "keep", revision: 8, rank: 7 }, 400));
+    const chosen = (await cards({ action: "keep", revision: 8, rank: ranks[1] })).encounter.cardRound;
+    assert.deepEqual(chosen.draft, { groups: [enemies], picks: [{ combatantId: heroId, rank: ranks[1] }] });
+    assert.deepEqual((await get(route)).encounter.cardRound, chosen);
+    save("replace pending picks", await cards({ action: "deal", revision: 9, picks: [] }, 400));
+    save("redraw kept", await cards({ ...draw, revision: 9 }, 400));
+    const third = (await cards({ action: "deal", revision: 9 })).encounter.cardRound;
+    assert.equal(third.round, 3);
+    assert.equal(third.slots.find((v) => v.rank === ranks[1]).combatantId, heroId);
+    assert.equal(third.slots.length, 3);
+    assert(!("draft" in third));
+    await remove(route + "/activate");
     const big = await add({ kind: "npc", newNpc: { name: "Beast", statblock: { turns: 2 } } });
-    const random = (await cards({ action: "deal", revision: 3 })).encounter.cardRound;
+    const random = (await cards({ action: "deal", revision: 10 })).encounter.cardRound;
     assert.equal(random.slots.length, 6);
     assert.equal(random.slots.filter((v) => v.combatantId === big.combatantId).length, 2);
     assert.equal(new Set(random.slots.map((v) => v.rank)).size, 6);

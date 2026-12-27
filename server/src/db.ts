@@ -1,6 +1,7 @@
 import {
   baseSchema,
   roomsColumns,
+  privateRollColumns,
   charactersColumns,
   encounterCombatantColumns,
   wikiFolderColumns
@@ -125,6 +126,7 @@ function initializeDatabase() {
       "archived",
       "calendar_enabled",
       "calendar_json",
+      "private_rolls_cleared_through",
       "map_notation_enabled",
       "music_enabled",
       "show_other_room_characters",
@@ -211,6 +213,31 @@ function initializeDatabase() {
       db.exec("PRAGMA foreign_keys = ON");
     }
   }
+
+  for (const table of ["rooms", "memberships"]) {
+    if (!hasColumn(table, "private_rolls_cleared_through"))
+      db.exec(`ALTER TABLE ${table} ADD COLUMN private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!/\bAUTOINCREMENT\b/i.test(storedSchema("private_rolls"))) {
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE private_rolls_new (${privateRollColumns});
+        INSERT INTO private_rolls_new (id, room_id, account_id, expression, result, created_at)
+          SELECT id, room_id, account_id, expression, result, created_at FROM private_rolls;
+        DROP TABLE private_rolls;
+        ALTER TABLE private_rolls_new RENAME TO private_rolls;
+      `);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    } finally {
+      db.exec("PRAGMA foreign_keys = ON");
+    }
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS private_rolls_room ON private_rolls (room_id, id)");
 
   if (!hasColumn("messages", "dcc_skill_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_skill_json TEXT");
   if (!hasColumn("messages", "dcc_attack_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_attack_json TEXT");

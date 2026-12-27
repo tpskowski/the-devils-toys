@@ -9,6 +9,7 @@ import {
   equipmentArmor,
   performCreationStep,
   readCreationDraft,
+  replaceCreationEntries,
   refuseScoreAssignment,
   resolveCreationDefinition,
   revertCreationWrite,
@@ -28,6 +29,34 @@ import { systemOrThrow } from "./systems.js";
 installToybox();
 
 const creation = systemOrThrow("toybox").characterCreation!;
+
+it("upgrades an older draft whose granted entry was edited before it had a grant ID", () => {
+  const item = { title: "Shield", text: "Rank 1\nGuard", catalogueId: "guild/shield" };
+  const record = { selectedEntries: [item.title], applied: { stow: [{ key: "talents", items: [item] }] } };
+  const next = structuredClone(record);
+  const sheet = replaceCreationEntries(
+    { talents: [{ ...item, text: "Rank 1 · Ready\nGuard\nMy note" }] },
+    {
+      id: "starting",
+      label: "Starting talents",
+      kind: "grant",
+      entryInto: { field: "talents" },
+      entryChoices: {
+        requires: { field: "class", value: "Guard" },
+        ratingStep: "skills",
+        common: ["Shield"],
+        byRating: {},
+        maximum: 1,
+        entryText: "Rank 1",
+        marking: { label: "Ready", field: "level", ladder: [{ atLeast: 1, value: 1 }] }
+      }
+    },
+    record,
+    next
+  );
+  expect(sheet.talents).toEqual([{ ...item, text: "Rank 1\nGuard\nMy note", creationGrant: expect.any(String) }]);
+  expect(next.applied.stow[0].items).toEqual(sheet.talents);
+});
 
 /** Every step by id, the nested one included, so a test names what it is running. */
 const steps = new Map<string, CreationStep>(

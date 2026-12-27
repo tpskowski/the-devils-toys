@@ -2,20 +2,24 @@ import { admittedRoomCharacters, discardUnusedPortraits, removeModuleAssets } fr
 import express from "express";
 import { z } from "zod";
 import {
+  characterEntryChoices,
   groupPageForConfiguration,
   newCharacterRuleContext,
   resolveCharacterContext,
   resolveSystemConfiguration,
   roomSupplementModules,
   type GameSystem,
+  type SystemCompositionModule,
   type SystemConfiguration
 } from "@devils-toys/shared";
 import { requireAuth, type AuthedRequest } from "./auth.js";
 import { roomAccessRole } from "./room-config-permissions.js";
-import { db, one } from "./db.js";
+import { all, db, one } from "./db.js";
+import { characterDependencies } from "./character-context.js";
 import { systemOrThrow } from "./systems.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { broadcastRoom, refreshRoomPresence } from "./realtime.js";
+import { supplementCreation } from "./creation-supplements.js";
 
 function storedRoomConfiguration(roomId: number) {
   const row = one<{ configuration_json: string; revision: number }>(
@@ -73,10 +77,46 @@ export function systemForRoom(roomId: number): GameSystem {
   ).sheetDefinition;
   return {
     ...definition,
+    characterCreation: supplementCreation(
+      definition.characterCreation,
+      resolved.modules,
+      characterEntryChoices(definition, resolved.configuration)
+    ),
     characterSheet: sheet,
     dice: resolved.base.dice ?? definition.dice,
     groupPage: groupPageForConfiguration(definition, resolved)
   };
+}
+
+/** Include inactive local sheets and unfinished drafts as well as visiting combatants. */
+function booksInUse(roomId: number, modules: readonly SystemCompositionModule[]) {
+  const protectedIds = modules.filter((module) => module.characterSheet?.protect).map((module) => module.id);
+  if (!protectedIds.length) return [];
+  const sheets = all<{
+    id: number;
+    system: string;
+    sheet_json: string;
+    rule_context_json: string | null;
+    creation_json: string | null;
+  }>(
+    `SELECT c.id, c.system, c.sheet_json, c.rule_context_json, c.creation_json FROM characters c
+     JOIN rooms r ON r.id = ? AND c.system = r.system
+     WHERE COALESCE(c.pool_room_id, c.origin_room_id) = r.id
+     OR EXISTS (SELECT 1 FROM legacy_character_rooms l WHERE l.character_id=c.id AND l.room_id=r.id)
+     OR EXISTS (SELECT 1 FROM memberships m WHERE m.active_character_id=c.id AND m.room_id=r.id)
+     OR EXISTS (SELECT 1 FROM encounter_combatants ec JOIN encounters e ON e.id=ec.encounter_id
+                WHERE ec.character_id=c.id AND e.room_id=r.id)`,
+    roomId
+  );
+  const used = new Set(sheets.flatMap((row) => characterDependencies(row, roomId).requiredModules));
+  // Report the book the GM can see, even when only a child mechanic is in use.
+  // During removal, modules contains only dependencies the room would lose.
+  const locked = new Set(protectedIds.filter((id) => used.has(id)));
+  for (let size = -1; size !== locked.size;) {
+    size = locked.size;
+    for (const module of modules) if (module.requires.some((id) => locked.has(id))) locked.add(module.id);
+  }
+  return [...locked];
 }
 
 export function setRoomSystemConfiguration(
@@ -101,6 +141,20 @@ export function setRoomSystemConfiguration(
     );
     groupPageForConfiguration(current.definition, resolved);
     const removing = current.resolved.moduleIds.some((id) => !resolved.moduleIds.includes(id));
+    if (removing) {
+      const removed = current.resolved.modules.filter((module) => !resolved.moduleIds.includes(module.id));
+      const locked = booksInUse(roomId, removed);
+      if (locked.length) {
+        db.exec("ROLLBACK");
+        const names = removed
+          .filter((module) => locked.includes(module.id) && module.kind !== "mechanic")
+          .map((module) => module.label);
+        return {
+          error: `Character sheets or unfinished drafts still use ${names.join(", ")}. Update the sheets and finish or revise their drafts first.`,
+          status: 409
+        };
+      }
+    }
     if (removing && !confirmRemoval)
       throw new Error("Archive the room and confirm permanent removal of its module assets before saving.");
     if (removing && !current.archived) {
@@ -159,7 +213,7 @@ systemCompositionRouter.get("/rooms/:roomId/system-configuration", requireAuth, 
     moduleIds: resolved.moduleIds,
     mechanics: resolved.mechanics,
     characterMechanics: resolved.characterMechanics,
-    ...(role === "gm" ? { declaration: definition.composition } : {})
+    ...(role === "gm" ? { declaration: definition.composition, booksInUse: booksInUse(roomId, resolved.modules) } : {})
   });
 });
 systemCompositionRouter.patch("/rooms/:roomId/system-configuration", requireAuth, (req: AuthedRequest, res) => {

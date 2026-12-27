@@ -19,6 +19,8 @@ let checks = 0,
   errors = 0,
   failures = 0;
 const reference = {
+  recovery: rules.recoveryOption,
+  fullRecovery: rules.fullRecoveryChanges,
   validate: rules.validateSystemComposition,
   resolve: rules.resolveSystemConfiguration,
   supplements: rules.roomSupplementModules,
@@ -227,6 +229,78 @@ async function compare(s) {
 }
 try {
   await compare(system);
+  const choice = { usedField: "rested", clearOne: true, rolls: [{ current: "hp" }, { current: "wp" }] };
+  const rest = {
+    pools: [
+      { current: "hp", maximum: "maxHp" },
+      { current: "wp", maximum: "maxWp" }
+    ],
+    limits: [
+      { field: "hurt", allow: ["hp"] },
+      { field: "spent", allow: ["wp"] }
+    ],
+    clear: ["tired"],
+    partial: { options: [choice] }
+  };
+  for (const values of [
+    {},
+    { maxHp: 3, maxWp: "  " },
+    { maxHp: "7", maxWp: 10 },
+    { hurt: true, maxHp: 3 },
+    { spent: true, maxWp: 1.5 },
+    { hurt: true, spent: true },
+    { hurt: 1, maxHp: "0x1e", maxWp: "3" }
+  ]) {
+    const sheet = { rested: true, tired: true, ...values };
+    await check("recovery", rest, choice, sheet);
+    await check("fullRecovery", rest, sheet);
+  }
+  const protectedSystem = structuredClone(system);
+  protectedSystem.characterSheet.sections[0].advancement = { markSuffix: "Check", ratings: ["secret", "absent"] };
+  protectedSystem.characterSheet.sections[0].fields.push({
+    key: "spells",
+    kind: "entries",
+    entryMarking: { categories: ["Ordinary"] }
+  });
+  const hidden = {
+    id: "extra",
+    kind: "mechanic",
+    label: "Extra",
+    contentModules: [],
+    requires: [],
+    characterSheet: {
+      protect: true,
+      scope: "character",
+      addToSheet: "Training",
+      sections: [
+        {
+          id: "more",
+          fields: [
+            { key: "secret", kind: "number", label: "Secret" },
+            { key: "secretCheck", kind: "checkbox", label: "Used" }
+          ]
+        }
+      ]
+    }
+  };
+  protectedSystem.composition.modules.push(hidden, {
+    id: "book",
+    kind: "book",
+    label: "Book",
+    contentModules: [],
+    requires: ["extra"],
+    characterSheet: { spendOptions: { power: [{ cost: 2, label: "Run" }] }, entryCategories: { spells: ["More"] } }
+  });
+  await check("validate", protectedSystem.composition);
+  await check("resolve", protectedSystem.composition, config("base", "extra"));
+  for (const cfg of [config("base"), config("base", "book")]) {
+    const context = await check("new", protectedSystem, cfg);
+    for (const secret of [0, 1, "", [], ["on"], true, false, null])
+      await check("context", protectedSystem, cfg, { secret }, context);
+    await check("context", protectedSystem, cfg, {}, { ...context, modules: ["extra"] });
+  }
+  hidden.characterSheet.scope = "room";
+  await check("validate", protectedSystem.composition);
   for (const values of [
     { career: "Ancient", partner: "novice", fatigue: true },
     { career: "Historian" },

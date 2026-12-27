@@ -199,7 +199,16 @@ pub fn entries(rule: &Value, chosen: &[&str], marked: &[&str]) -> Value {
                 } else {
                     label.to_owned()
                 };
-                json!({"title":title,"text":value})
+                let mut entry = list(&rule["catalogue"])
+                    .iter()
+                    .find(|v| v["title"] == **title)
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let extra = text(&entry["text"]).strip_prefix(label).unwrap_or_default();
+                let combined = format!("{value}{extra}");
+                entry["title"] = json!(title);
+                entry["text"] = json!(combined);
+                entry
             })
             .collect(),
     )
@@ -229,13 +238,12 @@ pub fn prune(d: &Value, draft: &mut Value, target: &mut Value) -> Result<()> {
             continue;
         }
         let write = json!({"stow":[{"key":step["entryInto"]["field"],"items":entries(rule,&selected,&marked)}]});
-        if entry["skipped"] != true {
-            apply(target, &write, &entry["applied"])?
-        }
-        let (selected, marked) = (json!(selected), json!(marked));
-        draft["steps"][id]["selectedEntries"] = selected;
-        draft["steps"][id]["markedEntries"] = marked;
-        draft["steps"][id]["applied"] = write;
+        let mut next = entry.clone();
+        next["selectedEntries"] = json!(selected);
+        next["markedEntries"] = json!(marked);
+        next["applied"] = write;
+        grants::replace(target, step, entry, &mut next, Some(limit(rule, target)))?;
+        draft["steps"][id] = next;
     }
     Ok(())
 }

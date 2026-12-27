@@ -24,6 +24,9 @@ pub fn is_rejection(e: &anyhow::Error) -> bool {
 pub fn reject(status: u16, message: impl Into<String>) -> anyhow::Error {
     Rejected(status, json!({"error":message.into()})).into()
 }
+pub fn paused(message: &str) -> anyhow::Error {
+    Rejected(503, crate::maintenance::failure(message)).into()
+}
 pub fn bad(message: impl Into<String>) -> anyhow::Error {
     reject(400, message)
 }
@@ -33,6 +36,9 @@ pub fn missing(message: impl Into<String>) -> anyhow::Error {
 pub fn finish(result: Result<Output>) -> Result<Output> {
     match result {
         Err(e) => match e.downcast::<Rejected>() {
+            Ok(Rejected(503, body)) if body["code"] == "MAINTENANCE" => {
+                Ok(Output::json(503, body).header("cache-control", "no-store"))
+            }
             Ok(Rejected(status, body)) => Ok(Output::json(status, body)),
             Err(e) => Err(e),
         },

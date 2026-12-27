@@ -58,6 +58,8 @@ pub fn supports(data: &Value) -> bool {
     matches!(
         path,
         "/api/me"
+            | "/api/management/maintenance"
+            | "/api/rooms/:roomId/private-rolls/clear-preview"
             | crate::cli_keys::PATH
             | "/api/account/cli-keys/:id"
             | crate::cli_keys::CURRENT
@@ -106,6 +108,9 @@ pub fn handle(engine: &Engine, registry: &mut Registry, data: &Value) -> Result<
         data,
     };
     api::finish((|| {
+        if r.method() != "GET" {
+            crate::maintenance::recheck(&r)?;
+        }
         let preview = preview::authorize(&r)?;
         let user = match &preview {
             Some(p) => p.player.clone(),
@@ -148,6 +153,7 @@ impl<'a> Deref for Game<'a> {
 impl Game<'_> {
     fn dispatch(&mut self) -> Result<Output> {
         match self.resource() {
+            "/api/management/maintenance" => crate::maintenance::change(&self.r),
             crate::cli_keys::PATH | "/api/account/cli-keys/:id" | crate::cli_keys::CURRENT => {
                 crate::cli_keys::handle(&self.r, &self.user)
             }
@@ -180,9 +186,9 @@ impl Game<'_> {
             | "/api/rooms/:roomId/group/:kind/:rowId/image" => portraits::handle(self),
             "/api/rooms/:roomId/rules" => library::handle(self),
             "/api/rooms/:roomId/system-configuration" => composition::handle(self),
-            "/api/rooms/:roomId/messages" | "/api/rooms/:roomId/private-rolls" => {
-                chat::handle(self)
-            }
+            "/api/rooms/:roomId/messages"
+            | "/api/rooms/:roomId/private-rolls"
+            | "/api/rooms/:roomId/private-rolls/clear-preview" => chat::handle(self),
             "/api/me/dice" | "/api/rooms/:roomId/dice" => dice::handle(self),
             _ if characters::supports(self.data) => characters::handle(self),
             _ if rolls::supports(self.data) => rolls::handle(self),

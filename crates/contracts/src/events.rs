@@ -47,6 +47,16 @@ pub enum EventFrame<M, A> {
         message: M,
     },
     MessagesCleared,
+    PrivateRollsCleared {
+        through_id: i64,
+    },
+    Maintenance {
+        #[serde(flatten)]
+        state: MaintenanceState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        code: Option<String>,
+    },
     CharactersUpdated,
     MediaUpdated,
     WikiUpdated,

@@ -235,5 +235,11 @@ pub(super) fn replay(g: &Game, id: Option<&str>, body: &Value) -> Result<Option<
             "That resource request was already used for another roll.",
         ));
     }
-    Ok(Some(Output::ok(serde_json::from_str(&response)?)))
+    let receipt: Value = serde_json::from_str(&response)?;
+    if receipt["cleared"] == true {
+        return Err(conflict(
+            "The resources were already spent and the roll history has been cleared.",
+        ));
+    }
+    Ok(Some(Output::ok(receipt)))
 }

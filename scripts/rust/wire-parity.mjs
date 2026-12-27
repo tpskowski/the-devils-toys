@@ -30,6 +30,9 @@ export function observeWire(binary) {
   function http(url, body) {
     if (!body || typeof body !== "object") return;
     const path = url.split("?")[0];
+    if (path === "/api/maintenance" && "enabled" in body) add("MaintenanceStatus", body);
+    if (path === "/api/management/maintenance" && "enabled" in body) add("MaintenanceState", body);
+    if (path.endsWith("/private-rolls/clear-preview") && "lastId" in body) add("PrivateRollClearPreview", body);
     if (path === "/api/help") add("HelpPayload", body);
     if (["/api/me", "/api/login", "/api/setup"].includes(path) || path.endsWith("/redeem"))
       add("Account", body.account);

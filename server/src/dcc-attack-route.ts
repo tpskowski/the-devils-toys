@@ -1,3 +1,4 @@
+import { maintenanceBlocked } from "./maintenance.js";
 import { die, damageValue, attackRequest, checkRequest } from "./input/dcc.js";
 export { attackRequest, checkRequest } from "./input/dcc.js";
 import { Router } from "express";
@@ -92,6 +93,7 @@ dccAttackRouter.post("/rooms/:roomId/characters/:characterId/check", requireAuth
       ? one<{ id: number }>("SELECT id FROM encounters WHERE room_id=? AND active=1", room)
       : undefined;
   const roll = await withRoomDice(room, account, () => rollDice(check.die));
+  if (maintenanceBlocked(req, res)) return;
   const body = [access.row.name, check.label, check.formula + " → " + check.result(roll.total)].join(" · ");
   let skill: ThiefRoll | undefined;
   let detail = check.formula + " · " + roll.detail;
@@ -165,6 +167,7 @@ dccAttackRouter.post("/rooms/:roomId/thief-checks/:messageId/luck", requireAuth,
     return res.status(400).json({ error: "Check the character’s current Luck." });
   const formula = points + skill.luckDie;
   const roll = await withRoomDice(room, account, () => rollDice(formula));
+  if (maintenanceBlocked(req, res)) return;
   const luck = current - points;
   const revised = { ...skill, spent: points, sourceId, total: skill.total + roll.total };
   let message: ReturnType<typeof saveMessage> | undefined;
@@ -340,6 +343,7 @@ dccAttackRouter.post(
       rolls.push(
         await withRoomDice(room, account, () => rollDccAttackDice(hand.sides, previous || rolls.length ? "" : deed))
       );
+    if (maintenanceBlocked(req, res)) return;
     const deedTotal = previous?.total ?? rolls[0].total - rolls[0].rolls[0];
     const records = hands.map(({ weapon, sides, damage }, i) => {
       const equipped = i === 0 ? gear : secondary;
@@ -530,6 +534,7 @@ dccAttackRouter.post("/rooms/:roomId/dcc-attacks/:messageId/:action", requireAut
     pendingDamage && !criticalMiss && !/^\d+$/.test(pendingDamage.expression)
       ? await withRoomDice(room, account, () => rollDice(pendingDamage.expression))
       : undefined;
+  if (maintenanceBlocked(req, res)) return;
   // The saved modifier includes the original attack's deed, even after a later attack.
   function damageDetail(base: string, modifier: number) {
     if (!attack.deed) return base + " · modifier " + signed(modifier);

@@ -27,6 +27,8 @@ fn main() {
             serde_json::to_string(values).unwrap()
         );
     }
+    println!("export const MAINTENANCE_MESSAGE_LIMIT = {MAINTENANCE_MESSAGE_LIMIT};");
+    println!("export const DEFAULT_MAINTENANCE_MESSAGE = {DEFAULT_MAINTENANCE_MESSAGE:?};");
     println!("export const SUPPORTED_DIE_SIDES = {SIDES:?} as const;");
     println!(
         "export function newRoomCalendar(): RoomCalendar {{ return {}; }}",
@@ -39,6 +41,9 @@ fn main() {
         RoomRole,
         AccountRole,
         Account,
+        MaintenanceState,
+        MaintenanceStatus,
+        PrivateRollClearPreview,
         RoomSummary,
         PresenceMember,
         RoomConfigAccess,
@@ -128,6 +133,9 @@ fn verify_traffic() {
         }
         let output = round_trip!(
             Account,
+            MaintenanceState,
+            MaintenanceStatus,
+            PrivateRollClearPreview,
             PresenceMember,
             RoomSummary,
             RoomConfigRoom,

@@ -176,12 +176,12 @@ fn active(g: &mut Game) -> Result<Output> {
         _ => return Err(bad("Choose a valid character.")),
     };
     if let Some(id) = id {
-        let row=g.db.query_row(&format!("WITH links AS ({LINKS}) SELECT c.system,c.sheet_json,c.rule_context_json
+        let row=g.db.query_row(&format!("WITH links AS ({LINKS}) SELECT c.system,c.sheet_json,c.rule_context_json,c.creation_json
              FROM characters c JOIN rooms r ON r.id=? WHERE c.id=? AND c.owner_account_id=? AND c.system=r.system AND
              (COALESCE(c.pool_room_id,c.origin_room_id)=r.id OR
                (c.pool_room_id IS NULL AND c.origin_room_id IS NULL AND EXISTS(SELECT 1 FROM links WHERE character_id=c.id AND room_id=r.id)) OR
                (r.show_other_room_characters=1 AND EXISTS(SELECT 1 FROM links l JOIN rooms active ON active.id=l.room_id WHERE l.character_id=c.id AND active.archived=0)))"),
-             [room,id,g.user.id],|r|Ok(json!({"id":id,"system":r.get::<_,String>(0)?,"sheet_json":r.get::<_,String>(1)?,"rule_context_json":r.get::<_,Option<String>>(2)?})))
+             [room,id,g.user.id],|r|Ok(json!({"id":id,"system":r.get::<_,String>(0)?,"sheet_json":r.get::<_,String>(1)?,"rule_context_json":r.get::<_,Option<String>>(2)?,"creation_json":r.get::<_,Option<String>>(3)?})))
              .optional()?.ok_or_else(||reject(403,"You can only activate one of your own compatible characters."))?;
         let world = characters::World::new(g)?;
         if let Some(reason) = world.admission(&row, &links::read(g.db, id)?.unwrap_or_default()) {

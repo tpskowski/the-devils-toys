@@ -271,6 +271,7 @@ fn recover(v: &Value, def: &Value, sheet: &Value, rule: &Value) -> Result<Value>
     let choice = list(&partial["options"])
         .iter()
         .find(|c| c["usedField"] == v["option"])
+        .and_then(|option| devils_rules::composition::sheets::recovery_option(rule, option, sheet))
         .ok_or_else(|| bad("Unknown recovery option."))?;
     let field = text(&choice["usedField"]);
     let report_key = text(&partial["reportField"]);

@@ -8,6 +8,9 @@ export default defineConfig({
   // An earlier opt-in build may have generated the module locally. Avoid
   // copying its binary into a subsequent ordinary Vite build.
   build: {
+    // Private build metadata for the optional native distribution.
+    manifest: true,
+    license: { fileName: ".vite/licenses.json" },
     rollupOptions: {
       external: process.env.VITE_TABLES_WASM === "1" ? [] : [/\/target\/editor\/web\/devils_tables\.js$/]
     }

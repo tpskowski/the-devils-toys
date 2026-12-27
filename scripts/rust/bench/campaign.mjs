@@ -18,8 +18,16 @@ import sharp from "sharp";
 
 const sizes = quick ? [16] : [128, 512];
 const onlyRust = process.argv.includes("--rust-only");
-if (process.argv.includes("--large")) {
-  assert(onlyRust, "Use --rust-only for 2 GiB. The Node export holds several full copies.");
+const large = process.argv.includes("--large");
+const compareLarge = process.argv.includes("--compare-large");
+if (compareLarge) {
+  assert(large && !quick && !onlyRust, "Use --large --compare-large together");
+  // The reference server holds multiple whole archives in memory. Avoid
+  // running this in the default suite or on memory-constrained machines.
+  assert(process.availableMemory() >= 11 * 1024 * MiB, "Need at least 11 GiB of available memory");
+}
+if (large) {
+  assert(!quick && (onlyRust || compareLarge), "Use --large with --rust-only or --compare-large");
   sizes.splice(0, sizes.length, 2016);
 }
 const live = !process.argv.includes("--idle");
@@ -182,7 +190,7 @@ await withSeed(
       assert(space.bavail * space.bsize > (size * 5 + 1024) * MiB, "Not enough space for this comparison");
       const media = await fixture(seed, size);
       const sample = { requestedMiB: size, files: media.files, bytes: media.bytes, runs: [] };
-      for (const mode of onlyRust ? ["rust"] : quick ? ["node", "rust"] : ["node", "rust", "rust", "node"]) {
+      for (const mode of onlyRust ? ["rust"] : quick || large ? ["node", "rust"] : ["node", "rust", "rust", "node"]) {
         console.error(size, "MiB", mode, live ? "active" : "idle");
         const result = await withHost(seed, mode, (ctx) => load(ctx, target, media), {
           env: { DEVILS_TOYS_UPLOAD_LIMIT_MB: "6144" }

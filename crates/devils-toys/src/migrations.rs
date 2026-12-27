@@ -18,6 +18,7 @@ use serde::Deserialize;
 use std::{collections::HashSet, time::Duration};
 
 const BASE: &str = include_str!(concat!(env!("OUT_DIR"), "/baseSchema.sql"));
+const PRIVATE_ROLLS: &str = include_str!(concat!(env!("OUT_DIR"), "/privateRollColumns.sql"));
 const ROOMS: &str = include_str!(concat!(env!("OUT_DIR"), "/roomsColumns.sql"));
 const CHARACTERS: &str = include_str!(concat!(env!("OUT_DIR"), "/charactersColumns.sql"));
 const WIKI_FOLDERS: &str = include_str!(concat!(env!("OUT_DIR"), "/wikiFolderColumns.sql"));
@@ -263,6 +264,21 @@ fn migrate(db: &Connection) -> Result<()> {
     ensure!(!seed.tags.is_empty(), "Missing table tag seed");
     db.execute_batch(BASE)?;
     registry(db, &seed)?;
+    // A push or a client-side clear cursor may outlive the last roll.
+    // The surrounding migration transaction also protects this rebuild.
+    for table in ["rooms", "memberships"] {
+        add(
+            db,
+            table,
+            &["private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0"],
+        )?;
+    }
+    if !Regex::new(r"(?i)\bAUTOINCREMENT\b")?.is_match(&schema(db, "private_rolls")?) {
+        rebuild(db, "private_rolls", PRIVATE_ROLLS, str::to_owned)?;
+    }
+    db.execute_batch(
+        "CREATE INDEX IF NOT EXISTS private_rolls_room ON private_rolls (room_id, id)",
+    )?;
     history::messages(db)?;
     add(
         db,

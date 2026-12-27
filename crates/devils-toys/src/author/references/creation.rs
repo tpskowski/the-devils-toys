@@ -194,6 +194,15 @@ pub(super) fn check(d: &Value, rules: &Files, books: &Books) -> Result<()> {
     let Some(creation) = d.get("characterCreation") else {
         return Ok(());
     };
+    let mut catalogues = serde_json::json!({});
+    for catalogue in list(&d["entryCatalogues"]) {
+        catalogues[text(&catalogue["fieldKey"])] = catalogue["options"].clone();
+    }
+    devils_rules::creation::supplements::resolve(
+        creation,
+        &d["composition"]["modules"],
+        &catalogues,
+    )?;
     let steps = ledger::declared(creation)
         .map(Step::new)
         .collect::<Result<Vec<_>>>()?;

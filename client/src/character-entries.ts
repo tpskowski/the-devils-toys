@@ -16,14 +16,15 @@ export function readEntries(value: unknown, stringSpellNames = false): Character
     if (typeof item === "string")
       return item.trim() ? [stringSpellNames ? { title: item, text: "" } : { title: "", text: item }] : [];
     if (!item || typeof item !== "object") return [];
-    const { title, text, catalogueId, spellSource, lostForDay } = item as Record<string, unknown>;
+    const { title, text, catalogueId, creationGrant, spellSource, lostForDay } = item as Record<string, unknown>;
     return [
       {
         title: asText(title),
         text: asText(text),
         ...(lostForDay === true ? { lostForDay: true } : {}),
         ...(typeof spellSource === "string" ? { spellSource } : {}),
-        ...(typeof catalogueId === "string" ? { catalogueId } : {})
+        ...(typeof catalogueId === "string" ? { catalogueId } : {}),
+        ...(typeof creationGrant === "string" ? { creationGrant } : {})
       }
     ];
   });

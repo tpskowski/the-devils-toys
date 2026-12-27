@@ -2,6 +2,7 @@
 //! written, display uses the effective sheet (including linked fields).
 use super::*;
 use devils_rules::composition::{character, sheets};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 pub(in crate::game) struct World {
@@ -20,6 +21,22 @@ impl World {
         let def = registry.registered(&id)?.definition.clone();
         let state = composition::current(db, &def, room)?;
         Ok(Self { def, state })
+    }
+    pub fn creation(&self) -> Result<std::borrow::Cow<'_, Value>> {
+        let base = &self.def["characterCreation"];
+        if self.state.is_null() || !base.is_object() {
+            return Ok(std::borrow::Cow::Borrowed(base));
+        }
+        let catalogue = if list(&self.def["entryCatalogues"]).iter().any(|c| {
+            list(&c["options"])
+                .iter()
+                .any(|o| o["startingChoice"].is_object())
+        }) {
+            character::entries(&self.def, &self.state)
+        } else {
+            Value::Null
+        };
+        devils_rules::creation::supplements::resolve(base, &self.state["modules"], &catalogue)
     }
     pub fn fresh(&self) -> Result<Value> {
         character::new_context(&self.def, &self.state, None)
@@ -42,7 +59,16 @@ impl World {
             .filter(|v| list(&v["requires"]).iter().all(|k| enabled.contains(k)))
             .map(|v| api::select(v, &["mechanic", "variant"]))
             .collect::<Vec<_>>();
-        Ok(json!({"profiles":profiles,"variants":variants}))
+        let sheet_options = list(&self.state["modules"])
+            .iter()
+            .filter_map(|module| {
+                let group = module["characterSheet"]["addToSheet"]
+                    .as_str()
+                    .filter(|v| !v.is_empty())?;
+                Some(json!({"id":module["id"],"label":module["label"],"group":group}))
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({"profiles":profiles,"variants":variants,"sheetOptions":sheet_options}))
     }
     pub fn rules(
         &self,
@@ -83,12 +109,67 @@ impl World {
         }
         Ok(result)
     }
-    pub fn admission(&self, row: &Value, link: &Value) -> Option<String> {
-        let sheet = match serde_json::from_str(row["sheet_json"].as_str().unwrap_or("{}")) {
-            Ok(sheet) => sheet,
-            Err(e) => return Some(e.to_string()),
+    /// Admissions and book removal must include choices that a skipped step
+    /// can put back. Keep these out of the effective sheet and its defaults.
+    pub fn dependencies(&self, row: &Value, link: &Value) -> Result<Value> {
+        let mut sheet: Value = serde_json::from_str(row["sheet_json"].as_str().unwrap_or("{}"))?;
+        let protected = || {
+            list(&self.def["composition"]["modules"])
+                .iter()
+                .map(|m| &m["characterSheet"])
+                .filter(|s| s["protect"] == true)
         };
-        let rules = match self.rules(row, &sheet, link, None) {
+        if row["creation_json"].is_string()
+            && protected().next().is_some()
+            && let Some(draft) = devils_rules::creation::ledger::read(
+                &self.def["characterCreation"],
+                self.def["id"].as_str().unwrap_or_default(),
+                &row["creation_json"],
+            )
+        {
+            let fields = protected()
+                .flat_map(sheets::fields)
+                .filter_map(|f| f["key"].as_str())
+                .collect::<HashSet<_>>();
+            let catalogues = list(&self.def["entryCatalogues"])
+                .iter()
+                .filter_map(|c| c["fieldKey"].as_str())
+                .collect::<HashSet<_>>();
+            let empty = |v: &Value| v.is_null() || v == false || v == "" || v.as_f64() == Some(0.);
+            for record in draft["steps"]
+                .as_object()
+                .into_iter()
+                .flat_map(|o| o.values())
+            {
+                for key in list(&record["selectedRatings"])
+                    .iter()
+                    .filter_map(Value::as_str)
+                {
+                    if fields.contains(key) && empty(&sheet[key]) {
+                        sheet[key] = json!(true);
+                    }
+                }
+                for (key, value) in record["applied"]["set"].as_object().into_iter().flatten() {
+                    if fields.contains(key.as_str()) && empty(&sheet[key]) {
+                        sheet[key] = value.clone();
+                    }
+                }
+                for part in list(&record["applied"]["stow"]) {
+                    let Some(key) = part["key"].as_str() else {
+                        continue;
+                    };
+                    if fields.contains(key) || catalogues.contains(key) {
+                        let mut values = list(&sheet[key]).to_vec();
+                        values.extend_from_slice(list(&part["items"]));
+                        sheet[key] = Value::Array(values);
+                    }
+                }
+            }
+        }
+        self.rules(row, &sheet, link, None)
+    }
+    pub fn admission(&self, row: &Value, link: &Value) -> Option<String> {
+        let rules = match self.dependencies(row, link) {
             Ok(r) => r,
             Err(e) => return Some(e.to_string()),
         };

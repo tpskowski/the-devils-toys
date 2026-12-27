@@ -510,6 +510,86 @@ afterEach(() => {
 });
 
 describe("database migrations", () => {
+  it("keeps existing private roll IDs and never reuses a cleared check on restart", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    legacy.exec(`
+      CREATE TABLE private_rolls (
+        id INTEGER PRIMARY KEY, room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+        account_id INTEGER NOT NULL REFERENCES accounts(id), expression TEXT NOT NULL,
+        result TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX private_rolls_room ON private_rolls (room_id, id);
+      INSERT INTO private_rolls VALUES (42, 1, 1, 'd6', '{"total":4}', '2026-01-01');
+    `);
+    legacy.close();
+    const migrated = await openDatabase(directory);
+    expect(migrated.all("SELECT * FROM private_rolls")).toEqual([
+      { id: 42, room_id: 1, account_id: 1, expression: "d6", result: '{"total":4}', created_at: "2026-01-01" }
+    ]);
+    expect(migrated.all("PRAGMA foreign_keys")).toEqual([{ foreign_keys: 1 }]);
+    const version = migrated.all("PRAGMA schema_version");
+    migrated.db.exec("DELETE FROM private_rolls");
+    const restarted = await openDatabase(directory);
+    expect(restarted.all("PRAGMA schema_version")).toEqual(version);
+    const next = restarted.db
+      .prepare("INSERT INTO private_rolls (room_id, account_id, expression, result) VALUES (1, 1, 'd6', '{}')")
+      .run();
+    expect(next.lastInsertRowid).toBeGreaterThan(42);
+  });
+
+  it("adds independent GM and recipient clear boundaries to existing rooms and preserves them on restart", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory);
+    const migrated = await openDatabase(directory);
+    for (const table of ["rooms", "memberships"]) {
+      expect(migrated.all(`SELECT private_rolls_cleared_through FROM ${table}`)).toEqual([
+        { private_rolls_cleared_through: 0 }
+      ]);
+    }
+    migrated.db.exec(`
+      UPDATE rooms SET private_rolls_cleared_through = 42;
+      UPDATE memberships SET private_rolls_cleared_through = 17;
+    `);
+    const restarted = await openDatabase(directory);
+    expect(restarted.all("SELECT private_rolls_cleared_through FROM rooms")).toEqual([
+      { private_rolls_cleared_through: 42 }
+    ]);
+    expect(restarted.all("SELECT private_rolls_cleared_through FROM memberships")).toEqual([
+      { private_rolls_cleared_through: 17 }
+    ]);
+  });
+
+  it("indexes existing room history once and keeps both histories on restart", async () => {
+    const directory = dataDir();
+    const old = await openDatabase(directory);
+    old.db.exec(`
+      DROP INDEX IF EXISTS messages_room;
+      DROP INDEX IF EXISTS private_rolls_room;
+      INSERT INTO accounts (id, username, password_hash) VALUES (1, 'GM', '');
+      INSERT INTO systems (id, name, origin) VALUES ('test', 'Test', 'installed');
+      INSERT INTO rooms (id, name, system, theme, created_by) VALUES (1, 'Room', 'test', 'used', 1);
+      INSERT INTO messages (room_id, account_id, kind, body) VALUES (1, 1, 'chat', 'Hello');
+      INSERT INTO private_rolls (room_id, account_id, expression, result) VALUES (1, 1, 'd6', '{"total":4}');
+    `);
+    old.db.close();
+    opened.splice(opened.indexOf(old), 1);
+
+    const migrated = await openDatabase(directory);
+    for (const index of ["messages_room", "private_rolls_room"]) {
+      expect(migrated.all(`SELECT name FROM pragma_index_info(?) ORDER BY seqno`, index)).toEqual([
+        { name: "room_id" },
+        { name: "id" }
+      ]);
+    }
+    const version = migrated.all("PRAGMA schema_version");
+    const restarted = await openDatabase(directory);
+    expect(restarted.all("PRAGMA schema_version")).toEqual(version);
+    expect(restarted.all("SELECT body FROM messages")).toEqual([{ body: "Hello" }]);
+    expect(restarted.all("SELECT result FROM private_rolls")).toEqual([{ result: '{"total":4}' }]);
+  });
+
   it.each([false, true])(
     "preserves dealt cards across the slot migration (Waiting column: %s)",
     async (withWaiting) => {

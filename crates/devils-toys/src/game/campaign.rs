@@ -94,6 +94,7 @@ pub(crate) fn finish(
             db: &engine.db,
             data,
         };
+        crate::maintenance::recheck(&r)?;
         let user = r.account()?;
         let mut g = Game {
             r,

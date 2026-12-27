@@ -101,12 +101,18 @@ export interface EncounterRecord {
   combatants: EncounterCombatant[];
   initiative: InitiativeRules;
   cardRound?: {
+    draft?: {
+      groups?: number[][];
+      picks: { combatantId: number; rank: number }[];
+      offer?: { combatantId: number; ranks: number[] };
+    };
     round: number;
     revision: number;
     slots: {
       rank: number;
       combatantId: number;
       combatantIds: number[];
+      memberUses: Record<number, "turn" | "reaction" | null>;
       used: "turn" | "reaction" | null;
       waited: boolean;
     }[];
@@ -153,10 +159,12 @@ export function EncounterPage({
   const [npcFields, setNpcFields] = useState<Record<string, string>>({});
   const [candidateRevision, setCandidateRevision] = useState(0);
   const [surpriseRanks, setSurpriseRanks] = useState<Record<number, number>>({});
+  const [retained, setRetained] = useState<number[]>([]);
   const [groupEdits, setGroupEdits] = useState<Record<number, string>>({});
   useEffect(() => {
     setEditingNpc(undefined);
     setSurpriseRanks({});
+    setRetained([]);
     setGroupEdits({});
     setEditor(undefined);
     setError("");
@@ -231,6 +239,11 @@ export function EncounterPage({
         !Number(actor.statblock?.[encounter.initiative.cards?.slotsFrom ?? ""])
     ) ?? [];
   function groupName(id: number) {
+    const pending = encounter?.cardRound?.draft?.groups;
+    if (pending) {
+      const group = pending.find((members) => members.includes(id));
+      return groupEdits[id] ?? (group ? `Group ${group[0]}` : "");
+    }
     const slot = encounter?.cardRound?.slots.find(
       (slot) => slot.combatantIds.length > 1 && slot.combatantIds.includes(id)
     );
@@ -241,17 +254,22 @@ export function EncounterPage({
   }
   function updateCards(
     action:
-      | { action: "deal" }
-      | { action: "mark"; rank: number; used: "turn" | "reaction" | null }
+      | { action: "deal"; drawFor?: number }
+      | { action: "keep"; rank: number }
+      | { action: "mark"; rank: number; combatantId: number; used: "turn" | "reaction" | null }
       | { action: "wait"; rank: number; target: number }
   ) {
     if (!encounter?.cardRound) return;
     const picks =
-      action.action === "deal" && encounter.cardRound.round === 0
-        ? encounter.combatants
-            .filter((actor) => actor.included && surpriseRanks[actor.id])
-            .map((actor) => ({ combatantId: actor.id, rank: surpriseRanks[actor.id] }))
-        : undefined;
+      action.action !== "deal" || encounter.cardRound.draft
+        ? undefined
+        : encounter.cardRound.round === 0
+          ? encounter.combatants
+              .filter((actor) => actor.included && surpriseRanks[actor.id])
+              .map((actor) => ({ combatantId: actor.id, rank: surpriseRanks[actor.id] }))
+          : encounter.cardRound.slots
+              .filter((slot) => retained.includes(slot.combatantId))
+              .map(({ combatantId, rank }) => ({ combatantId, rank, retain: true }));
     const byGroup = new Map<string, number[]>();
     if (action.action === "deal" && encounter.initiative.cards?.npcGroups) {
       for (const actor of ordinaryNpcs) {
@@ -263,13 +281,20 @@ export function EncounterPage({
         byGroup.set(key, members);
       }
     }
-    const groups = byGroup.size ? [...byGroup.values()].filter((members) => members.length > 1) : undefined;
+    const groups =
+      action.action === "deal" && encounter.initiative.cards?.npcGroups
+        ? [...byGroup.values()].filter((members) => members.length > 1)
+        : undefined;
     return act(async () => {
       await api(`/api/rooms/${roomId}/encounters/${encounter.id}/cards`, {
         method: "POST",
         body: JSON.stringify({ ...action, picks, groups, revision: encounter.cardRound!.revision })
       });
-      if (action.action === "deal") setGroupEdits({});
+      if (action.action === "deal" && !action.drawFor) {
+        setGroupEdits({});
+        setRetained([]);
+        setSurpriseRanks({});
+      }
     });
   }
 
@@ -554,37 +579,41 @@ export function EncounterPage({
       {encounter.cardRound && (
         <section aria-label="Initiative cards">
           <h3>{encounter.cardRound.round ? `Initiative · Round ${encounter.cardRound.round}` : "Initiative cards"}</h3>
-          {isGm && !readOnly && encounter.cardRound.round === 0 && encounter.initiative.cards?.firstRoundPicks && (
-            <details>
-              <summary>Surprise picks</summary>
-              {encounter.combatants
-                .filter((actor) => actor.included)
-                .map((actor) => (
-                  <label key={actor.id}>
-                    {actor.name}
-                    <select
-                      disabled={busy}
-                      value={surpriseRanks[actor.id] ?? 0}
-                      onChange={(event) =>
-                        setSurpriseRanks({ ...surpriseRanks, [actor.id]: Number(event.target.value) })
-                      }
-                    >
-                      <option value={0}>Draw randomly</option>
-                      {Array.from({ length: encounter.initiative.cards!.size }, (_, i) => i + 1).map((rank) => (
-                        <option
-                          key={rank}
-                          disabled={encounter.combatants.some(
-                            (other) => other.included && other.id !== actor.id && surpriseRanks[other.id] === rank
-                          )}
-                        >
-                          {rank}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-            </details>
-          )}
+          {isGm &&
+            !readOnly &&
+            !encounter.cardRound.draft &&
+            encounter.cardRound.round === 0 &&
+            encounter.initiative.cards?.firstRoundPicks && (
+              <details>
+                <summary>Surprise picks</summary>
+                {encounter.combatants
+                  .filter((actor) => actor.included)
+                  .map((actor) => (
+                    <label key={actor.id}>
+                      {actor.name}
+                      <select
+                        disabled={busy}
+                        value={surpriseRanks[actor.id] ?? 0}
+                        onChange={(event) =>
+                          setSurpriseRanks({ ...surpriseRanks, [actor.id]: Number(event.target.value) })
+                        }
+                      >
+                        <option value={0}>Draw randomly</option>
+                        {Array.from({ length: encounter.initiative.cards!.size }, (_, i) => i + 1).map((rank) => (
+                          <option
+                            key={rank}
+                            disabled={encounter.combatants.some(
+                              (other) => other.included && other.id !== actor.id && surpriseRanks[other.id] === rank
+                            )}
+                          >
+                            {rank}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+              </details>
+            )}
           {isGm && !readOnly && encounter.initiative.cards?.npcGroups && ordinaryNpcs.length > 1 && (
             <details>
               <summary>NPC groups for next deal</summary>
@@ -601,7 +630,71 @@ export function EncounterPage({
               ))}
             </details>
           )}
-          {isGm && !readOnly && (
+          {isGm &&
+            !readOnly &&
+            encounter.initiative.cards?.retainLabel &&
+            encounter.cardRound.round > 0 &&
+            !encounter.cardRound.draft && (
+              <details>
+                <summary>{encounter.initiative.cards.retainLabel} · Retain cards</summary>
+                {encounter.cardRound.slots
+                  .filter((slot) =>
+                    encounter.combatants.some((a) => a.id === slot.combatantId && a.kind === "character")
+                  )
+                  .map(({ combatantId, rank }) => (
+                    <label className="toggle-row" key={combatantId}>
+                      <input
+                        type="checkbox"
+                        disabled={busy}
+                        checked={retained.includes(combatantId)}
+                        onChange={(event) =>
+                          setRetained(
+                            event.target.checked
+                              ? [...retained, combatantId]
+                              : retained.filter((id) => id !== combatantId)
+                          )
+                        }
+                      />
+                      {slotNames([combatantId])} · {rank}
+                    </label>
+                  ))}
+              </details>
+            )}
+          {isGm &&
+            !readOnly &&
+            encounter.initiative.cards?.drawTwoLabel &&
+            (encounter.cardRound.draft?.offer ? (
+              <div>
+                {slotNames([encounter.cardRound.draft.offer.combatantId])}
+                {encounter.cardRound.draft.offer.ranks.map((rank) => (
+                  <button key={rank} disabled={busy} onClick={() => void updateCards({ action: "keep", rank })}>
+                    Keep {rank}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <details>
+                <summary>{encounter.initiative.cards.drawTwoLabel} · Draw two</summary>
+                {encounter.combatants
+                  .filter((a) => a.kind === "character" && a.included)
+                  .map((actor) => {
+                    const pick = encounter.cardRound!.draft?.picks.find((p) => p.combatantId === actor.id);
+                    return (
+                      <button
+                        key={actor.id}
+                        disabled={
+                          busy || Boolean(pick) || retained.includes(actor.id) || Boolean(surpriseRanks[actor.id])
+                        }
+                        onClick={() => void updateCards({ action: "deal", drawFor: actor.id })}
+                      >
+                        {actor.name}
+                        {pick ? " · " + pick.rank : ""}
+                      </button>
+                    );
+                  })}
+              </details>
+            ))}
+          {isGm && !readOnly && !encounter.cardRound.draft?.offer && (
             <button className="secondary-button" disabled={busy} onClick={() => void updateCards({ action: "deal" })}>
               {encounter.cardRound.round ? "Deal next round" : "Deal first round"}
             </button>
@@ -645,28 +738,29 @@ export function EncounterPage({
                         ))}
                     </select>
                   )}
-                {isGm &&
-                  !readOnly &&
-                  (slot.used ? (
-                    <button
-                      disabled={busy}
-                      onClick={() => void updateCards({ action: "mark", rank: slot.rank, used: null })}
-                    >
-                      Restore card
-                    </button>
-                  ) : (
-                    <>
-                      {(["turn", "reaction"] as const).map((used) => (
-                        <button
-                          key={used}
-                          disabled={busy}
-                          onClick={() => void updateCards({ action: "mark", rank: slot.rank, used })}
-                        >
-                          Use {used}
-                        </button>
-                      ))}
-                    </>
-                  ))}
+                {slot.combatantIds.map((combatantId) => {
+                  const current = slot.memberUses[combatantId];
+                  return (
+                    <div key={combatantId}>
+                      {slot.combatantIds.length > 1 && (
+                        <span>
+                          {slotNames([combatantId])} · {current ?? "Ready"}
+                        </span>
+                      )}
+                      {isGm &&
+                        !readOnly &&
+                        (current ? [null] : (["turn", "reaction"] as const)).map((used) => (
+                          <button
+                            key={used ?? "restore"}
+                            disabled={busy}
+                            onClick={() => void updateCards({ action: "mark", rank: slot.rank, combatantId, used })}
+                          >
+                            {used ? "Use " + used : "Restore card"}
+                          </button>
+                        ))}
+                    </div>
+                  );
+                })}
               </li>
             ))}
           </ol>

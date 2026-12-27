@@ -65,7 +65,10 @@ async function run(native) {
         save("bad-cha", await post(url + "/messages", { body: "  " }, roller, 400));
         save("bad-command", await post(url + "/messages", { body: " /R 200d6 " }, roller, 400));
         save("chat", await post(url + "/messages", { body: "  on the table ✓  " }, roller));
-        await waitFor(events[1], "message");
+        // Every seat must have received the preceding chat before resetting its log.
+        await Promise.all(
+          events.map((log) => waitFor(log, (e) => e.type === "message" && e.message.body === "on the table ✓"))
+        );
         reset();
         const dice = await post(url + "/messages", { body: "/r 3d6kh1+2", prepared: [{ faces: [9, 9, 9] }] });
         const a = dice.diceAnimations[0];
@@ -160,6 +163,14 @@ async function run(native) {
           await call("DELETE", messages, undefined, 204);
           const attempt = (who) =>
             fetch(base + messages, { method: "POST", headers: who.headers, body: JSON.stringify({ body: "/r 20d6" }) });
+          const interrupted = attempt(viewer);
+          await sleep(65);
+          await call("PUT", "/api/management/maintenance", { enabled: true, message: "Paused at the table" });
+          const stopped = await interrupted;
+          assert.equal(stopped.status, 503);
+          assert.deepEqual(await stopped.json(), { code: "MAINTENANCE", error: "Paused at the table" });
+          assert.equal(db.prepare("SELECT COUNT(*) AS n FROM messages WHERE room_id=?").get(room).n, 0);
+          await call("PUT", "/api/management/maintenance", { enabled: false });
           const revoke = attempt(roller);
           await sleep(65);
           db.prepare("DELETE FROM memberships WHERE room_id=? AND account_id=?").run(room, roller.account.id);
@@ -204,5 +215,5 @@ assert.deepEqual(await run(true), baseline);
 console.log(
   "Matched " +
     Object.keys(baseline).length +
-    " chat, history and audience cases and rejected three stale physical requests."
+    " chat, history and audience cases and rejected four interrupted physical requests."
 );

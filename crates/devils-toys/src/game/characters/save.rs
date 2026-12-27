@@ -95,7 +95,7 @@ fn gear(g: &Game, world: &World, changes: &Value, saved: &Value, sheet: &mut Val
     if issue_revision {
         sheet["dccGearRevision"] = json!(uuid::Uuid::new_v4().to_string())
     }
-    size(sheet)
+    Ok(())
 }
 pub(in crate::game) fn update(
     g: &mut Game,
@@ -169,6 +169,16 @@ pub(in crate::game) fn update(
             "This avatar’s linked play mode fixes some of its rules.",
         ));
     }
+    if let Some(sheet) = &mut sheet {
+        if let Some(values) = changes.get("expectedEncounterValues") {
+            let core = original["system"] == "outgunned"
+                && (current["context"].is_null() || current["context"]["profile"] == "core");
+            concurrent::merge_encounter(sheet, &saved, values, &current["sheetDefinition"], core)
+                .map_err(conflict)?;
+        }
+        size(sheet)?;
+    }
+    // Resolve dependencies after merging any fields changed by a second editor.
     let rules = world
         .rules(
             &original,
@@ -184,12 +194,6 @@ pub(in crate::game) fn update(
         ));
     }
     if let Some(sheet) = &mut sheet {
-        if let Some(values) = changes.get("expectedEncounterValues") {
-            let core = original["system"] == "outgunned"
-                && (current["context"].is_null() || current["context"]["profile"] == "core");
-            concurrent::merge_encounter(sheet, &saved, values, &current["sheetDefinition"], core)
-                .map_err(conflict)?;
-        }
         if let Some(values) = changes.get("expectedMeterCounts") {
             concurrent::merge_checks(sheet, &saved, values, &rules["sheetDefinition"]).map_err(
                 |e| {

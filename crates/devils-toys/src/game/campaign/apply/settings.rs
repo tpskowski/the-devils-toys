@@ -26,10 +26,20 @@ impl Writer {
                 taken.push(GROUP.into());
             }
         }
-        if let Some(calendar) = &c.calendar {
+        if let Some(value) = &c.calendar {
+            // Restoring a snapshot advances the destination's optimistic
+            // revision, regardless of what version the source had reached.
+            let current = g.db.query_row(
+                "SELECT calendar_json FROM rooms WHERE id=?",
+                [g.room()],
+                |row| row.get::<_, Option<String>>(0),
+            )?;
+            let mut calendar = value.clone();
+            calendar["revision"] =
+                json!(devils_rules::calendar::Calendar::read(current.as_deref()).revision + 1);
             g.db.execute(
                 "UPDATE rooms SET calendar_json=?,calendar_enabled=1 WHERE id=?",
-                params![wire::compact(calendar), g.room()],
+                params![wire::compact(&calendar), g.room()],
             )?;
             taken.push("calendar taken from the campaign".into());
         }

@@ -3,10 +3,17 @@
 //! including the ordered copies of repeated equipment and joined text.
 pub mod book;
 pub mod change;
+pub mod grants;
 pub mod ledger;
 pub mod ratings;
 pub mod run;
 pub mod scores;
+pub mod supplements;
+fn header(s: &str) -> &str {
+    s.split_once('\n')
+        .map(|(head, _)| head.strip_suffix('\r').unwrap_or(head))
+        .unwrap_or(s)
+}
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -56,6 +63,7 @@ fn numeric(n: f64) -> Value {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     let (a, b, c, d) = (&args[0], &args[1], &args[2], &args[3]);
     Ok(match op {
+        "creation.supplement" => supplements::resolve(a, b, c)?.into_owned(),
         "creation.perform" => {
             let tables: Vec<crate::tables::Table> = serde_json::from_value(c["tables"].clone())?;
             let book = book::Book::new(&tables, text(&c["markdown"]).to_owned());
@@ -91,6 +99,18 @@ pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
                 &tables.iter().collect::<Vec<_>>(),
                 c,
             ))
+        }
+        "creation.replace" => {
+            let mut sheet = a.clone();
+            let mut next = d.clone();
+            grants::replace(
+                &mut sheet,
+                b,
+                c,
+                &mut next,
+                args[4].as_u64().map(|v| v as usize),
+            )?;
+            json!({"sheet":sheet,"next":next})
         }
         "creation.apply" => {
             let mut v = a.clone();
