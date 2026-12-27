@@ -110,6 +110,101 @@ describe("rules reference search", () => {
     expect(findRuleAnchorId(markdown, "Choose a Trope")).toBe("guide");
   });
 
+  it("excludes multiline comments from search, excerpts and the outline without shifting duplicate anchors", () => {
+    const markdown = [
+      "## Travel",
+      "<!-- draft only",
+      "## Travel",
+      "private note -->",
+      "On foot.",
+      "",
+      "## Travel",
+      "By boat. <!-- draft only -->"
+    ].join("\r\n");
+    expect(filterRules(markdown, "draft only")).toBe("");
+    expect(findRuleExcerpt(markdown, "private note")).toBe("");
+    expect(filterRuleReference(markdown, "").headings.map(({ id }) => id)).toEqual(["travel", "travel-2"]);
+    const result = filterRuleReference(markdown, "boat");
+    const html = renderToStaticMarkup(createElement(RulesMarkdown, { ...result, idPrefix: "reader" }));
+    expect(html).toContain('<h2 id="reader-travel-2">Travel</h2>');
+    expect(html).toContain("By boat.");
+    expect(html).not.toContain("draft only");
+  });
+
+  it("hides adjacent multiline comments in both the reader and search alongside literal code", () => {
+    const markdown = [
+      "## Travel",
+      "<!-- first --> <!-- second",
+      "hidden note --> **On foot.**",
+      "",
+      "Keep<!-- x --> <!-- y -->spacing.",
+      "",
+      "Use `<!-- literal -->`.",
+      "",
+      "```html",
+      "<!-- fenced -->",
+      "```"
+    ].join("\n");
+    const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "reader" }));
+    expect(html).not.toContain("hidden note");
+    expect(html).not.toContain("second");
+    expect(html).toContain("<strong>On foot.</strong>");
+    expect(html).toContain("Keep spacing.");
+    expect(html).toContain("&lt;!-- literal --&gt;");
+    expect(html).toContain("&lt;!-- fenced --&gt;");
+    expect(filterRules(markdown, "hidden note")).toBe("");
+    expect(findRuleExcerpt(markdown, "hidden note")).toBe("");
+  });
+
+  it("hides multiline comments separated by prose even when the page contains code", () => {
+    const markdown = [
+      "## Travel",
+      "",
+      "<!-- first -->On foot. <!-- draft",
+      "hidden note --> **By boat.**",
+      "",
+      "Roll `d6`. Keep `<!-- example -->`.",
+      "",
+      "<!-- a --> `<!-- literal -->` or \\<!-- escaped --> <!-- next",
+      "hidden note --> Done."
+    ].join("\r\n");
+    const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "reader" }));
+    expect(html).not.toContain("hidden note");
+    expect(html).toContain("On foot.");
+    expect(html).toContain("<strong>By boat.</strong>");
+    expect(html).toContain("<code>&lt;!-- example --&gt;</code>");
+    expect(html).toContain("<code>&lt;!-- literal --&gt;</code>");
+    expect(html).toContain("&lt;!-- escaped --&gt;");
+    expect(html).toContain("Done.");
+    expect(filterRules(markdown, "hidden note")).toBe("");
+    expect(findRuleExcerpt(markdown, "hidden note")).toBe("");
+  });
+
+  it("keeps literal examples next to comments even when a hidden draft contains a fence", () => {
+    const markdown = [
+      "<!-- editor -->",
+      "    <!-- indented literal -->",
+      "",
+      "<!-- first -->On foot. <!-- draft",
+      "",
+      "## Hidden heading",
+      "```",
+      "-->",
+      "",
+      "<!-- hidden note -->",
+      "",
+      "```html",
+      "<!-- fenced literal -->",
+      "```"
+    ].join("\n");
+    const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "reader" }));
+    expect(html).toContain("<code>&lt;!-- indented literal --&gt;\n</code>");
+    expect(html).toContain("&lt;!-- fenced literal --&gt;");
+    expect(html).toContain("On foot.");
+    expect(filterRules(markdown, "hidden")).toBe("");
+    expect(filterRuleReference(markdown, "").headings).toEqual([]);
+  });
+
   it("returns one best-matching section for an anchored rules preview", () => {
     expect(findRuleExcerpt(rules, "Armor")).toBe("### Armor\nArmor reduces incoming damage.");
     expect(findRuleExcerpt(rules, "damage")).toBe("### Armor\nArmor reduces incoming damage.");

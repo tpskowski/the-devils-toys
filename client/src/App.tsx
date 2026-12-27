@@ -1,7 +1,14 @@
 import { canonicalRoomHref } from "./theme-location";
 import { ThemeStyles, ThemeOptions, ThemeCredits } from "./ThemeDesign";
 import { ThemeCatalog } from "./theme-catalog";
-import { THEME_IDS, watchInstalledThemes, handleThemeEvent, type InstalledTheme } from "@devils-toys/shared";
+import { useInitialGet, useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
+import {
+  THEME_IDS,
+  watchInstalledThemes,
+  handleThemeEvent,
+  refreshMaintenance,
+  type InstalledTheme
+} from "@devils-toys/shared";
 import { DccAttackActions } from "./DccWeaponAttack";
 import { useDialogEscape } from "./useDialogEscape";
 import { ChristmasLights } from "./ChristmasLights";
@@ -22,13 +29,16 @@ import {
   ArrowUpRight,
   BookOpen,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronLeft,
   CircleUserRound,
+  Copy,
   CornerDownRight,
   Dices,
   DoorOpen,
   Eye,
+  EyeOff,
   FileText,
   LogOut,
   Map,
@@ -76,7 +86,7 @@ import type {
   SystemOptionalRule,
   ThemeId
 } from "@devils-toys/shared";
-import { api, ApiError } from "./api";
+import { api, ApiError, isMaintenanceError, isRoomAccessError } from "./api";
 import { CliKeysPage } from "./CliKeysPage";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
 import { roomPath, roomSlugFromPath } from "./room-path";
@@ -117,6 +127,7 @@ import { effectiveTheme, readPersonalThemeForRole, writePersonalTheme } from "./
 import { NpcModal } from "./NpcModal";
 import { SpawnedNpcModal } from "./SpawnedNpcModal";
 import { TablesModal } from "./TablesModal";
+import { PrivateRollCleanup } from "./PrivateRollCleanup";
 import { DiceModal as SystemDiceModal } from "./DiceModal";
 import type { SaveRollSetup } from "./save-roll";
 import type { CoreSupportingRollSource } from "@devils-toys/shared";
@@ -430,6 +441,7 @@ function Workspace({
 }) {
   const [rooms, setRooms] = useState<RoomSummary[]>();
   const [roomsError, setRoomsError] = useState("");
+  const readKey = useMaintenanceReadKey();
   const preview = previewSelection();
   const slug = roomSlugFromPath(window.location.pathname);
   const legacyId = window.location.pathname === "/" ? new URLSearchParams(window.location.search).get("room") : null;
@@ -466,12 +478,13 @@ function Workspace({
       setRooms(next);
       setRoomsError("");
     } catch (cause) {
-      if (generation === roomListGeneration.current) setRoomsError((cause as Error).message);
+      if (generation === roomListGeneration.current && !isMaintenanceError(cause))
+        setRoomsError((cause as Error).message);
     }
   }
   useEffect(() => {
-    loadRooms();
-  }, []);
+    if (readKey !== null) void loadRooms();
+  }, [readKey]);
 
   // Only the accounts that see the link need to know whether the editor is up.
   const loadTablesApp = useCallback(async () => {
@@ -858,6 +871,8 @@ function Lobby({
   );
 }
 
+type ChatUpdate = (current: ChatMessage[]) => ChatMessage[];
+
 function TableRoom({
   room,
   systemDefinition,
@@ -884,6 +899,7 @@ function TableRoom({
   onPersonalTheme: (theme: ThemeId | undefined) => void;
 }) {
   const [detail, setDetail] = useState<RoomDetail>();
+  const latestCalendar = useRef<RoomCalendar | undefined>(undefined);
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const [changingAccess, setChangingAccess] = useState(false);
   const [accessError, setAccessError] = useState("");
@@ -903,6 +919,10 @@ function TableRoom({
     }
   }
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const clearedPrivateThrough = useRef(0);
+  const historyRequest = useRef(0);
+  const pendingHistory = useRef(new globalThis.Map<number, ChatUpdate[]>());
+  const [roomReadError, setRoomReadError] = useState("");
   const liveMeterChecks = useRef(new Set<number>());
   const playedMeterChecks = useRef(new Set<number>());
   useEffect(() => {
@@ -1007,6 +1027,9 @@ function TableRoom({
 
   const [connection, setConnection] = useState<"loading" | "success" | "warning">("loading");
   const socketRef = useRef<WebSocket | null>(null);
+  const readKey = useMaintenanceReadKey();
+  const paused = readKey === null;
+  const lastReadKey = useRef(readKey);
   const preview = previewSelection();
   const previewing = Boolean(preview);
   const matchingEnabled = Boolean(systemDefinition.dice.matchingPool);
@@ -1061,11 +1084,27 @@ function TableRoom({
   // commands do not seek the room back to the last command's position.
   const audioPosition = useRef(0);
 
+  // A roll response or history read can arrive after the clear notification.
+  function retainedMessage(message: ChatMessage) {
+    return !message.private || message.id > clearedPrivateThrough.current;
+  }
+  function clearPrivateMessages(throughId: number) {
+    clearedPrivateThrough.current = Math.max(clearedPrivateThrough.current, throughId);
+    setMessages((current) => current.filter(retainedMessage));
+  }
+
+  // An HTTP snapshot may predate any live change received while it was in
+  // flight. Apply the same pure updates in order to both views of the chat.
+  function updateChat(update: ChatUpdate) {
+    for (const changes of pendingHistory.current.values()) changes.push(update);
+    setMessages(update);
+  }
+
   /** A roll arrives both in its response and over the socket; take it once. */
   function noteMessage(message: ChatMessage) {
-    if (message.roomId !== room.id) return;
+    if (message.roomId !== room.id || !retainedMessage(message)) return;
     if (message.meterCheck) liveMeterChecks.current.add(message.id);
-    setMessages((current) => {
+    updateChat((current) => {
       if (current.some((entry) => entry.id === message.id && Boolean(entry.private) === Boolean(message.private)))
         return [...current];
       const burn = message.dccSkill;
@@ -1164,8 +1203,12 @@ function TableRoom({
   }
 
   async function loadMedia() {
-    const next = await api<RoomMediaState>(`/api/rooms/${room.id}/media`);
-    setMedia(next);
+    try {
+      const next = await api<RoomMediaState>(`/api/rooms/${room.id}/media`);
+      setMedia(next);
+    } catch (cause) {
+      if (!isMaintenanceError(cause)) throw cause;
+    }
   }
 
   async function loadAudio(generation = audioLoadGeneration.current) {
@@ -1253,6 +1296,7 @@ function TableRoom({
   }, [room.id, accountId, canPromptForHero, rosterRevision, dccChat]);
 
   useEffect(() => {
+    if (paused) return;
     let current = true;
     api<{ definition?: { hirelings?: { sheet?: CharacterSheetDefinition } } }>(`/api/rooms/${room.id}/group`)
       .then(({ definition }) => {
@@ -1264,7 +1308,7 @@ function TableRoom({
     return () => {
       current = false;
     };
-  }, [room.id]);
+  }, [room.id, readKey]);
 
   async function updatePlayback(state: Omit<AudioPlaybackState, "updatedAt">) {
     const result = await api<{ playback: AudioPlaybackState }>(`/api/rooms/${room.id}/audio/playback`, {
@@ -1275,23 +1319,76 @@ function TableRoom({
   }
 
   async function load() {
-    const [nextDetail, nextMessages] = await Promise.all([
-      api<RoomDetail>(`/api/rooms/${room.id}`),
-      api<{ messages: ChatMessage[] }>(`/api/rooms/${room.id}/messages`)
-    ]);
-    if (nextDetail.room.role !== room.role) return onAccessChange();
-    setDetail(nextDetail);
-    if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
-    setMessages(nextMessages.messages);
+    const request = ++historyRequest.current;
+    const changes: ChatUpdate[] = [];
+    const pending = pendingHistory.current;
+    pending.set(request, changes);
+    try {
+      const [nextDetail, nextMessages] = await Promise.all([
+        api<RoomDetail>(`/api/rooms/${room.id}`),
+        api<{ messages: ChatMessage[]; clearedPrivateThrough: number }>(`/api/rooms/${room.id}/messages`)
+      ]);
+      // Only a successful newer read supersedes this one. In particular,
+      // the first join refresh can fail while the initial read is still good.
+      if (!pending.has(request)) return;
+      for (const id of pending.keys()) if (id < request) pending.delete(id);
+      if (nextDetail.room.role !== room.role) return onAccessChange();
+      if (request === historyRequest.current) setRoomReadError("");
+      const calendar = rememberCalendar(nextDetail.room.calendar);
+      setDetail({ ...nextDetail, room: { ...nextDetail.room, calendar } });
+      if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
+      // Rejoining may be the only way we learn of a clear. Keep the limit for
+      // roll requests that were committed before the disconnect but reply later.
+      clearedPrivateThrough.current = Math.max(clearedPrivateThrough.current, nextMessages.clearedPrivateThrough ?? 0);
+      const history = changes.reduce((current, update) => update(current), nextMessages.messages);
+      setMessages(history.filter(retainedMessage));
+    } catch (cause) {
+      if (request !== historyRequest.current || isMaintenanceError(cause)) return;
+      if (isRoomAccessError(cause)) {
+        pending.clear();
+        if (previewSelection()) return setPreviewFailure(cause.message);
+        return onAccessChange();
+      }
+      setRoomReadError(cause instanceof Error ? cause.message : "Room unavailable.");
+    } finally {
+      pending.delete(request);
+    }
   }
 
-  function applyCalendar(calendar: RoomCalendar) {
+  // Calendar events can arrive while either half of the first load or a
+  // reconnect is still pending, even before the first detail is rendered.
+  function rememberCalendar(next: RoomCalendar) {
+    const latest = latestCalendar.current;
+    if (latest && latest.revision > next.revision) return latest;
+    latestCalendar.current = next;
+    return next;
+  }
+
+  function applyCalendar(next: RoomCalendar) {
+    const calendar = rememberCalendar(next);
     setDetail((current) => (current ? { ...current, room: { ...current.room, calendar } } : current));
   }
   useEffect(() => {
-    load();
-    loadMedia();
-    loadEncounters();
+    // A blocked GET can arrive after the pause has ended. The read key
+    // advances in that case even though this tab never saw a null key.
+    const resuming = lastReadKey.current !== readKey;
+    lastReadKey.current = readKey;
+    if (paused) return;
+    void load();
+    void loadMedia();
+    void loadEncounters();
+    // Rejoining an existing seat is a no-op. Catch up on missed changes
+    // without resetting the open panels or resubmitting any edits.
+    if (resuming) {
+      setCharactersRevision((current) => current + 1);
+      setGroupRevision((current) => current + 1);
+      setNpcRevision((current) => current + 1);
+      setWikiRevision((current) => current + 1);
+      setMapNotationSyncRevision((current) => current + 1);
+      refreshPendingRolls();
+    }
+  }, [room.id, readKey]);
+  useEffect(() => {
     setHeroPromptDismissed(false);
     setStartingHero(undefined);
     closeDice();
@@ -1300,13 +1397,13 @@ function TableRoom({
   }, [room.id]);
   useEffect(() => {
     const generation = ++audioLoadGeneration.current;
-    if (!detail || detail.room.id !== room.id) return;
+    if (paused || !detail || detail.room.id !== room.id) return;
     if (detail.room.musicEnabled) void loadAudio(generation);
     else {
       setAudio(emptyRoomAudio());
       setAudioOpen(false);
     }
-  }, [room.id, detail?.room.musicEnabled]);
+  }, [room.id, detail?.room.musicEnabled, readKey]);
   useEffect(() => {
     let stopped = false;
     if (previewSelection()) {
@@ -1314,7 +1411,7 @@ function TableRoom({
       // scoped read boundary, including rechecking GM and player membership.
       let busy = false;
       const refreshPreview = async () => {
-        if (busy || stopped) return;
+        if (busy || stopped || lastReadKey.current === null) return;
         busy = true;
         try {
           await load();
@@ -1326,7 +1423,9 @@ function TableRoom({
             setMapNotationSyncRevision((value) => value + 1);
           }
         } catch (error) {
-          if (!stopped) setPreviewFailure(error instanceof Error ? error.message : "Preview unavailable.");
+          // An instance pause is temporary. Keep the preview alive for the next read.
+          if (!stopped && !(error instanceof ApiError && error.status === 503))
+            setPreviewFailure(error instanceof Error ? error.message : "Preview unavailable.");
         } finally {
           busy = false;
         }
@@ -1339,6 +1438,7 @@ function TableRoom({
     }
     let retry: number;
     const connect = () => {
+      let awaitingPresence = true;
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(`${protocol}//${location.host}/ws`);
       socketRef.current = socket;
@@ -1346,17 +1446,26 @@ function TableRoom({
         if (stopped) return;
         setConnection("success");
         socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+        if (lastReadKey.current === null) return;
         refreshPendingRolls();
         setMapNotationSyncRevision((current) => current + 1);
       };
       socket.onmessage = (event) => {
         if (stopped) return;
         const data = JSON.parse(event.data);
+        if (data.type === "maintenance") {
+          refreshMaintenance();
+          // A socket that reconnected during downtime may have missed its join.
+          if (!data.enabled) socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+          return;
+        }
         if (handleThemeEvent(data.type)) return;
         // Drop all previously loaded room state, including private rolls and hidden media,
         // when a handoff changes the seat or a reconnect finds it gone.
         if (data.type === "room-access-removed" || (data.type === "presence" && data.role && data.role !== room.role))
           return onAccessChange();
+        if (lastReadKey.current === null && (data.type?.endsWith("-updated") || data.type === "matching-rolls-changed"))
+          return;
         if (data.type === "dice-roll") receiveDice(data.animation);
         if (data.type === "matching-rolls-changed" && data.roomId === room.id) {
           if (typeof data.closedToken === "string")
@@ -1366,12 +1475,21 @@ function TableRoom({
           refreshPendingRolls();
         }
         if (data.type === "message" || data.type === "presence-notice") noteMessage(data.message);
+        if (data.type === "private-rolls-cleared") clearPrivateMessages(data.throughId);
         if (data.type === "messages-cleared") {
           liveMeterChecks.current.clear();
           playedMeterChecks.current.clear();
-          setMessages((current) => current.filter((message) => message.private));
+          updateChat((current) => current.filter((message) => message.private));
         }
-        if (data.type === "presence") setPresence(data.members);
+        if (data.type === "presence") {
+          setPresence(data.members);
+          // The first history read can precede registration in the room.
+          // Reconcile once per socket, including its very first join.
+          if (awaitingPresence) {
+            awaitingPresence = false;
+            if (lastReadKey.current !== null) void load();
+          }
+        }
         if (data.type === "characters-updated") {
           setCharactersRevision((current) => current + 1);
           load();
@@ -1476,7 +1594,18 @@ function TableRoom({
         </a>
       </div>
     );
-  if (!detail || detail.room.id !== room.id) return <div className="table-loading">Opening {room.name}…</div>;
+  const readError = roomReadError && (
+    <section className={detail ? "room-refresh-error" : "table-loading"} role="alert">
+      <span>
+        Couldn’t refresh {room.name}. {roomReadError}
+      </span>
+      <button type="button" className="secondary-button" onClick={() => void load()}>
+        Retry
+      </button>
+    </section>
+  );
+  if (!detail || detail.room.id !== room.id)
+    return readError || <div className="table-loading">Opening {room.name}…</div>;
   const showHeroPrompt =
     canPromptForHero &&
     detail.room.role === "player" &&
@@ -1511,6 +1640,7 @@ function TableRoom({
     detail.room.dice3dTheme && detail.room.dice3dTheme !== "room" ? detail.room.dice3dTheme : detail.room.theme;
   const table = (
     <section className={`table-shell${hasAudioDock ? " has-audio-dock" : ""}`}>
+      {readError}
       <DiceOverlay
         roomId={room.id}
         enabled={Boolean(detail.room.dice3dEnabled && dicePreferences?.enabled && !preview)}
@@ -1779,6 +1909,7 @@ function TableRoom({
           {combatPicker.menu}
           <Chat
             onRolled={noteMessage}
+            onPrivateRollsCleared={clearPrivateMessages}
             roomId={room.id}
             messages={messages}
             casters={dccChat && chatRoster?.room === room.id ? chatRoster.casters : undefined}
@@ -2185,6 +2316,7 @@ function RollTraits({ traits, written }: { traits: readonly ItemTrait[]; written
 
 function Chat({
   onRolled,
+  onPrivateRollsCleared,
   casters,
   accountId,
   roomId,
@@ -2205,6 +2337,7 @@ function Chat({
   roomId: number;
   messages: ChatMessage[];
   onRolled: (message: ChatMessage) => void;
+  onPrivateRollsCleared: (throughId: number) => void;
   casters?: ChatCaster[];
   accountId: number;
   liveMeterChecks: Set<number>;
@@ -2222,6 +2355,8 @@ function Chat({
   onRouletteResolved: (message: ChatMessage, checkId: string) => void;
 }) {
   const [error, setError] = useState("");
+  const [reviewingRolls, setReviewingRolls] = useState(false);
+  const reviewButton = useRef<HTMLButtonElement>(null);
   const rolledEffects = useMemo(() => {
     const byMessage = new globalThis.Map<number, Set<string>>();
     for (const { mercurialSource } of messages) {
@@ -2271,11 +2406,28 @@ function Chat({
   }
   return (
     <div className="chat">
+      {reviewingRolls && !readOnly && director && (
+        <PrivateRollCleanup
+          roomId={roomId}
+          onCleared={onPrivateRollsCleared}
+          onClose={() => {
+            setReviewingRolls(false);
+            reviewButton.current?.focus();
+          }}
+        />
+      )}
       <div className="message-list">
-        {!readOnly && director && messages.some((message) => !message.private) && (
-          <button className="chat-clear" type="button" onClick={clearChat}>
-            <Trash2 size={13} /> Clear chat permanently
-          </button>
+        {!readOnly && director && (
+          <div className="chat-clear-actions">
+            {messages.some((message) => !message.private) && (
+              <button className="chat-clear" type="button" onClick={clearChat}>
+                <Trash2 size={13} /> Clear chat permanently
+              </button>
+            )}
+            <button ref={reviewButton} className="chat-clear" type="button" onClick={() => setReviewingRolls(true)}>
+              <EyeOff size={13} /> Clear private rolls…
+            </button>
+          </div>
         )}
         {messages.length === 0 && (
           <div className="empty-copy">
@@ -2411,29 +2563,11 @@ function Chat({
 }
 
 const Rules = memo(function Rules({ roomId, system, isGm }: { roomId: number; system: SystemId; isGm: boolean }) {
-  const [markdown, setMarkdown] = useState("");
+  const { data, error: loadError } = useInitialGet<string>(api, `/api/rooms/${roomId}/rules`);
+  const loading = data === undefined && !loadError;
+  const markdown = data ?? "";
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
   const rulesReading = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError("");
-    api<string>(`/api/rooms/${roomId}/rules`)
-      .then((value) => {
-        if (active) setMarkdown(value);
-      })
-      .catch((cause) => {
-        if (active) setLoadError((cause as Error).message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [roomId]);
 
   const { markdown: filtered, headings } = useMemo(() => filterRuleReference(markdown, query), [markdown, query]);
   const toc = headings.filter((heading) => heading.level <= 2);
@@ -2655,6 +2789,49 @@ function CreateRoom({
   );
 }
 
+function InvitationLink({ link }: { link: string }) {
+  const [status, setStatus] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+
+  useEffect(() => {
+    if (status !== "copied") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 1500);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function copy() {
+    if (status === "copying") return;
+    setStatus("copying");
+    try {
+      await navigator.clipboard.writeText(link);
+      setStatus("copied");
+    } catch {
+      setStatus("failed");
+    }
+  }
+
+  return (
+    <div className="invite-link">
+      <span>Share this link once</span>
+      <input value={link} readOnly aria-label="Invitation link" onClick={(event) => event.currentTarget.select()} />
+      <button type="button" aria-disabled={status === "copying"} onClick={copy}>
+        {status === "copied" ? (
+          <>
+            <Check className="invite-copy-check" size={15} aria-hidden="true" /> Copied
+          </>
+        ) : (
+          <>
+            <Copy size={15} aria-hidden="true" /> Copy link
+          </>
+        )}
+      </button>
+      <p role="status" className={status === "failed" ? "invite-copy-error" : "sr-only"}>
+        {status === "copied" && "Invitation link copied."}
+        {status === "failed" && "Couldn't copy the link. Select the link above and copy it manually."}
+      </p>
+    </div>
+  );
+}
+
 export function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void }) {
   const [invitations, setInvitations] = useState<ManagedInvitation[]>([]);
   const [createdLink, setCreatedLink] = useState("");
@@ -2711,15 +2888,7 @@ export function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () 
           <input name="username" required minLength={2} maxLength={32} autoFocus />
         </label>
         {error && <p className="form-error">{error}</p>}
-        {createdLink && (
-          <div className="invite-link">
-            <span>Share this link once</span>
-            <input value={createdLink} readOnly aria-label="Invitation link" />
-            <button type="button" onClick={() => navigator.clipboard?.writeText(createdLink)}>
-              Copy link
-            </button>
-          </div>
-        )}
+        {createdLink && <InvitationLink key={createdLink} link={createdLink} />}
         <button className="primary-button">
           <UserPlus /> Create invitation
         </button>

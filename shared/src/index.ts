@@ -4,6 +4,23 @@ import type { CharacterCreationDefinition } from "./system-creation.js";
 import type { RoomRuleSettings, SystemOptionalRule } from "./system-rules.js";
 import { groupAssetDefinitions } from "./group-assets.js";
 
+export interface MaintenanceState {
+  enabled: boolean;
+  message: string;
+}
+
+export const MAINTENANCE_MESSAGE_LIMIT = 500;
+export const DEFAULT_MAINTENANCE_MESSAGE = "The server is temporarily unavailable for maintenance.";
+
+export function refreshMaintenance() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("maintenance-change"));
+}
+
+/** A rejected GET may reach the client after maintenance has already ended. */
+export function reportBlockedRead() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("maintenance-read-blocked"));
+}
+
 export * from "./character-items.js";
 export * from "./character-warnings.js";
 export * from "./item-traits.js";
@@ -402,6 +419,14 @@ export interface MeterCheckResult {
   outcome: string;
   spinSound?: string;
   resultSound: string;
+}
+
+export interface PrivateRollClearPreview {
+  roomId: number;
+  roomName: string;
+  privateCount: number;
+  invisibleCount: number;
+  lastId: number;
 }
 
 export interface ChatMessage {

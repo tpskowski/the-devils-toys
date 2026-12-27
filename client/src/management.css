@@ -823,6 +823,31 @@
 }
 .management-tabs {
   overflow-x: auto;
+  gap: clamp(14px, 1.9vw, 28px);
+}
+.maintenance-settings {
+  max-width: 620px;
+  padding: 28px 0;
+  line-height: 1.55;
+}
+.maintenance-settings textarea {
+  width: 100%;
+  padding: 12px;
+  margin: 8px 0 16px;
+  resize: vertical;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.maintenance-settings .danger-button {
+  padding: 8px 16px;
+}
+.maintenance-settings .maintenance-notice {
+  border-left: 3px solid var(--accent);
+  padding-left: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .management-tabs button {
   flex-shrink: 0;

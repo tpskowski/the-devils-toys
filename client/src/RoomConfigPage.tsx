@@ -1,6 +1,7 @@
 import { ThemeStyles } from "./ThemeDesign";
 import { canonicalRoomHref } from "./theme-location";
-import { handleThemeEvent } from "@devils-toys/shared";
+import { handleThemeEvent, refreshMaintenance } from "@devils-toys/shared";
+import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -23,7 +24,7 @@ import type {
   RoomConfigToggle
 } from "@devils-toys/shared";
 import { switchableRules } from "@devils-toys/shared";
-import { api } from "./api";
+import { api, isMaintenanceError, isRoomAccessError } from "./api";
 import {
   activeConfigRoomId,
   roomConfigPath,
@@ -63,6 +64,8 @@ const toggleLabels: Record<RoomConfigToggle, string> = {
 };
 
 export function RoomConfigPage() {
+  const readKey = useMaintenanceReadKey();
+  const paused = readKey === null;
   const [roomId, setRoomId] = useState(() => roomIdFromConfigSearch(window.location.search));
   const [rooms, setRooms] = useState<RoomConfigRoom[]>();
   const [confirmedRoom, setConfirmedRoom] = useState<number>();
@@ -71,59 +74,85 @@ export function RoomConfigPage() {
   const [config, setConfig] = useState<RoomConfigPayload>();
   const [section, setSection] = useState<RoomConfigSectionId>();
   const [error, setError] = useState("");
+  const [roomsError, setRoomsError] = useState("");
+  const [configError, setConfigError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [busy, setBusy] = useState(false);
   // Bumped whenever the room reports a change, so each section refetches its own
   // data rather than the shell knowing what any of them holds.
   const [revision, setRevision] = useState(0);
   const selectedRoomRef = useRef(roomId);
+  const roomsGeneration = useRef(0);
   const configGeneration = useRef(0);
 
   const loadRooms = useCallback(async () => {
+    const generation = ++roomsGeneration.current;
     try {
       const result = await api<{ rooms: RoomConfigRoom[] }>("/api/room-config/rooms");
+      if (generation !== roomsGeneration.current) return;
       setRooms(result.rooms);
+      setRoomsError("");
     } catch (cause) {
-      const message = (cause as Error).message;
-      if (message === "Sign in required.") setSignedOut(true);
-      else setError(message);
-      setRooms([]);
+      if (generation !== roomsGeneration.current || isMaintenanceError(cause)) return;
+      setRoomsError((cause as Error).message);
+      if (isRoomAccessError(cause)) {
+        if (cause.status === 401) setSignedOut(true);
+        setRooms([]);
+      }
     }
   }, []);
 
-  const loadConfig = useCallback(async (id: number) => {
-    // A completed write can request a reload after the user has switched rooms.
-    if (selectedRoomRef.current !== id) return;
-    const generation = ++configGeneration.current;
-    const isCurrent = () => selectedRoomRef.current === id && configGeneration.current === generation;
-    try {
-      const response = await api<RoomConfigPayload>(`/api/room-config/${id}`);
-      if (!isCurrent()) return;
-      setConfig(response);
-      setError("");
-    } catch (cause) {
-      if (!isCurrent()) return;
-      const message = (cause as Error).message;
-      if (message === "Sign in required.") setSignedOut(true);
-      else setError(message);
-      setConfig(undefined);
-    }
+  const removeRoom = useCallback((id: number) => {
+    // A response started before revocation cannot restore the old seat.
+    roomsGeneration.current += 1;
+    configGeneration.current += 1;
+    setRooms((current) => current?.filter((room) => room.id !== id));
+    setConfig(undefined);
+    setConfigError("");
   }, []);
+
+  const loadConfig = useCallback(
+    async (id: number) => {
+      // A completed write can request a reload after the user has switched rooms.
+      if (selectedRoomRef.current !== id) return;
+      const generation = ++configGeneration.current;
+      const isCurrent = () => selectedRoomRef.current === id && configGeneration.current === generation;
+      try {
+        const response = await api<RoomConfigPayload>(`/api/room-config/${id}`);
+        if (!isCurrent()) return;
+        setConfig(response);
+        setConfigError("");
+      } catch (cause) {
+        if (!isCurrent() || isMaintenanceError(cause)) return;
+        if (isRoomAccessError(cause)) {
+          if (cause.status === 401) setSignedOut(true);
+          removeRoom(id);
+          setError(cause.message);
+        } else {
+          setConfigError((cause as Error).message);
+        }
+      }
+    },
+    [removeRoom]
+  );
 
   useEffect(() => {
-    loadRooms();
-  }, [loadRooms]);
+    if (!paused) void loadRooms();
+  }, [loadRooms, readKey]);
 
   useEffect(() => {
     if (activeRoomId === undefined) {
       setConfig(undefined);
+      setConfigError("");
       return;
     }
-    loadConfig(activeRoomId);
+    if (paused) return;
+    void loadConfig(activeRoomId);
+    setRevision((current) => current + 1);
     return () => {
       configGeneration.current += 1;
     };
-  }, [activeRoomId, loadConfig]);
+  }, [activeRoomId, loadConfig, readKey]);
 
   // The address is the panel's memory of which room it is on, so a reload and a
   // shared link both land in the same place.
@@ -131,6 +160,7 @@ export function RoomConfigPage() {
     selectedRoomRef.current = id;
     configGeneration.current += 1;
     setConfig(undefined);
+    setConfigError("");
     setError("");
     setConfirmedRoom(undefined);
     setRoomId(id);
@@ -161,7 +191,13 @@ export function RoomConfigPage() {
     document.title = config ? `${config.room.name} · Room Config` : "Room Config";
   }, [config]);
 
-  useRoomWatch(activeRoomId, () => {
+  useRoomWatch(activeRoomId, (event) => {
+    // A revoked seat must lose its private material even during a pause.
+    if (event === "room-access-removed") {
+      if (activeRoomId !== undefined) removeRoom(activeRoomId);
+      return;
+    }
+    if (paused) return;
     setRevision((current) => current + 1);
     if (activeRoomId !== undefined) loadConfig(activeRoomId);
   });
@@ -239,6 +275,24 @@ export function RoomConfigPage() {
       </main>
     );
 
+  // List and detail refreshes run concurrently on resume. A success on
+  // one endpoint must not hide the other endpoint's failure.
+  const readError = (roomsError || configError) && (
+    <div className="room-config-error" role="alert">
+      <span>{roomsError || configError}</span>{" "}
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => {
+          if (roomsError) void loadRooms();
+          if (configError && activeRoomId !== undefined) void loadConfig(activeRoomId);
+        }}
+      >
+        Retry
+      </button>
+    </div>
+  );
+
   if (roomId === undefined || !config)
     return (
       <main className="room-config theme-used" data-theme-protected="">
@@ -252,15 +306,19 @@ export function RoomConfigPage() {
             </p>
           </header>
           {error && <p className="room-config-error">{error}</p>}
+          {readError}
           {rooms === undefined ? (
-            <p className="room-config-muted">Loading rooms…</p>
+            !roomsError && <p className="room-config-muted">Loading rooms…</p>
           ) : rooms.length === 0 ? (
             <p className="room-config-muted">You do not run any rooms yet.</p>
           ) : (
             <ul className="room-config-room-list">
               {rooms.map((room) => (
                 <li key={room.id}>
-                  <button type="button" onClick={() => openRoom(room.id)}>
+                  <button
+                    type="button"
+                    onClick={() => (room.id === activeRoomId ? void loadConfig(room.id) : openRoom(room.id))}
+                  >
                     <span className="room-config-room-name">
                       {room.name}
                       {room.archived && <em>Archived</em>}
@@ -349,6 +407,7 @@ export function RoomConfigPage() {
           </span>
         </header>
         {error && <p className="room-config-error">{error}</p>}
+        {readError}
         {current && !current.enabled && current.enabledBy ? (
           <div className="room-config-panel room-config-off">
             <p>
@@ -441,7 +500,7 @@ function SectionPlaceholder({ section }: { section: RoomConfigSection }) {
  * posts a join notice — which matters most for the admin, who is not a member,
  * and for the GM, who may leave the table with this still open.
  */
-function useRoomWatch(roomId: number | undefined, onChange: () => void) {
+function useRoomWatch(roomId: number | undefined, onChange: (event: string) => void) {
   const changed = useRef(onChange);
   changed.current = onChange;
 
@@ -459,16 +518,22 @@ function useRoomWatch(roomId: number | undefined, onChange: () => void) {
         socket.send(JSON.stringify({ type: "watch", roomId }));
       };
       socket.onmessage = (event) => {
-        let data: { type?: string };
+        if (stopped) return;
+        let data: { type?: string; enabled?: boolean };
         try {
           data = JSON.parse(event.data) as { type?: string };
         } catch {
           // A frame this page cannot read is not a change it has to act on.
           return;
         }
+        if (data.type === "maintenance") {
+          refreshMaintenance();
+          if (!data.enabled) socket.send(JSON.stringify({ type: "watch", roomId }));
+          return;
+        }
         if (handleThemeEvent(data.type)) return;
-        if (typeof data.type === "string" && data.type.endsWith("-updated")) changed.current();
-        if (data.type === "room-access-removed") changed.current();
+        if (typeof data.type === "string" && (data.type.endsWith("-updated") || data.type === "room-access-removed"))
+          changed.current(data.type);
       };
       socket.onclose = () => {
         // The panel is left open for hours at a time, so a server that has gone

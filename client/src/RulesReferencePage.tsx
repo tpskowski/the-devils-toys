@@ -1,6 +1,7 @@
 import { ThemeStyles } from "./ThemeDesign";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen } from "lucide-react";
+import { useMaintenanceReadKey } from "@devils-toys/shared/maintenance";
 import type { RoomSummary, SystemId } from "@devils-toys/shared";
 import { api } from "./api";
 import { previewSelection, playerPreviewUrl } from "./player-preview";
@@ -9,6 +10,7 @@ import { RulesMarkdown } from "./RulesMarkdown";
 import { filterRuleReference, roomForRules, standaloneRuleIdPrefix } from "./rules";
 
 export function RulesReferencePage({ system }: { system: SystemId }) {
+  const readKey = useMaintenanceReadKey();
   const [room, setRoom] = useState<RoomSummary>();
   const [markdown, setMarkdown] = useState("");
   const [query, setQuery] = useState("");
@@ -33,6 +35,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
   }, [systemName]);
 
   useEffect(() => {
+    if (readKey === null) return;
     let active = true;
     setLoading(true);
     setLoadError("");
@@ -43,6 +46,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
       : api<{ rooms: RoomSummary[] }>("/api/rooms");
     roomsRequest
       .then(({ rooms }) => {
+        if (!active) return;
         const selectedRoom = roomForRules(rooms, system, roomParameter);
         if (!selectedRoom)
           throw new Error(
@@ -50,11 +54,11 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
               ? `You do not have access to a ${system} room.`
               : "The requested room is unavailable for this rules reference."
           );
-        if (active) setRoom(selectedRoom);
+        setRoom(selectedRoom);
         return api<string>(`/api/rooms/${selectedRoom.id}/rules`);
       })
       .then((value) => {
-        if (active) setMarkdown(value);
+        if (active && value !== undefined) setMarkdown(value);
       })
       .catch((cause) => {
         if (active) setLoadError((cause as Error).message);
@@ -66,7 +70,7 @@ export function RulesReferencePage({ system }: { system: SystemId }) {
     return () => {
       active = false;
     };
-  }, [previewRoomId, roomParameter, system]);
+  }, [previewRoomId, roomParameter, system, readKey]);
 
   const { markdown: filtered, headings } = useMemo(() => filterRuleReference(markdown, query), [markdown, query]);
   const toc = headings.filter((heading) => heading.level <= 2);

@@ -9,6 +9,7 @@ import {
 } from "@devils-toys/shared";
 import { characterRules, newRoomCharacterRules } from "./character-context.js";
 import { characterSheetDefaults, refuseImportedSheet } from "./sheet-choices.js";
+import { readCalendar } from "./calendar.js";
 import { config } from "./config.js";
 import { db, all, one } from "./db.js";
 import { isMp3File } from "./audio.js";
@@ -1723,8 +1724,12 @@ function applyRoomSettings(campaign: Campaign, roomId: number) {
   // switch that shows it, and taking a campaign's dates without being asked would
   // move a running game's clock.
   if (campaign.calendar) {
+    // Revisions belong to the destination room. An imported snapshot must
+    // supersede both the live calendar and outstanding edits to that calendar.
+    const current = one<{ calendar_json: string | null }>("SELECT calendar_json FROM rooms WHERE id = ?", roomId)!;
+    const revision = readCalendar(current.calendar_json).revision + 1;
     db.prepare("UPDATE rooms SET calendar_json = ?, calendar_enabled = 1 WHERE id = ?").run(
-      JSON.stringify(campaign.calendar),
+      JSON.stringify({ ...campaign.calendar, revision }),
       roomId
     );
     taken.push("calendar taken from the campaign");

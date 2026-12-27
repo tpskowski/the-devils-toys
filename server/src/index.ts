@@ -76,7 +76,13 @@ import {
   protectionAssessment
 } from "./core-protection.js";
 import { applyCoreProtection, savePoolExpression } from "@devils-toys/shared";
-import { publicMessage, privateRollHistory, recordPrivateRoll } from "./chat-messages.js";
+import {
+  gmRollLogQuery,
+  privateRollHistory,
+  publicHistoryQuery,
+  publicMessage,
+  recordPrivateRoll
+} from "./chat-messages.js";
 import {
   freeRollForRoom,
   roomHasSupplements,
@@ -144,6 +150,9 @@ import {
 } from "./realtime.js";
 import { npcRouter } from "./npcs.js";
 import { DEFAULT_TABLE_ROLL_NOTICE, tableRouter } from "./tables.js";
+import { privateRollCleanupRouter, privateRollClearBoundary } from "./private-roll-cleanup.js";
+import { maintenanceGate, maintenanceBlocked } from "./maintenance.js";
+import { scheduleMatchingKeep } from "./matching-roll-timer.js";
 import { tagRouter } from "./table-tags.js";
 import { roomTagRouter } from "./room-tags.js";
 import { tableSetRouter } from "./table-sets.js";
@@ -226,6 +235,7 @@ app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(authMiddleware);
 app.use("/api", cliAuthentication);
+app.use("/api", maintenanceGate);
 app.use(playerPreviewMiddleware);
 app.use("/api", cliKeysRouter);
 app.use("/api", invitationRouter);
@@ -419,6 +429,7 @@ app.patch(
     );
     if (!body) return;
     const passwordHash = await bcrypt.hash(body.password, 12);
+    if (maintenanceBlocked(req, res)) return;
     db.exec("BEGIN");
     try {
       db.prepare("UPDATE accounts SET password_hash = ? WHERE id = ?").run(passwordHash, accountId);
@@ -890,15 +901,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   const roomId = Number(req.params.roomId);
   const role = roomRole(req.account!.id, roomId);
   if (!role) return res.status(404).json({ error: "Room not found." });
-  const publicMessages = all<any>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
-     FROM messages m JOIN accounts a ON a.id = m.account_id
-     LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
-     LEFT JOIN characters c ON c.id = rm.active_character_id
-     WHERE m.room_id = ? ORDER BY m.id DESC LIMIT 200`,
-    roomId
-  )
+  const publicMessages = all<Parameters<typeof publicMessage>[0]>(publicHistoryQuery, roomId)
     .reverse()
     .map(publicMessage)
     .filter((message) => role !== "gm" || message.body !== DEFAULT_TABLE_ROLL_NOTICE);
@@ -906,7 +909,7 @@ app.get("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) =>
   const messages = [...publicMessages, ...privateMessages]
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
     .slice(-200);
-  res.json({ messages });
+  res.json({ messages, clearedPrivateThrough: privateRollClearBoundary(roomId, req.account!.id, role) });
 });
 app.delete("/api/rooms/:roomId/messages", requireAuth, (req: AuthedRequest, res) => {
   const roomId = Number(req.params.roomId);
@@ -930,6 +933,7 @@ app.post("/api/rooms/:roomId/messages", requireAuth, async (req: AuthedRequest, 
   if (expression) {
     try {
       const rolled = await withRoomDice(roomId, req.account!.id, () => rollDice(expression));
+      if (maintenanceBlocked(req, res)) return;
       diceResult = rolled;
       kind = "roll";
       messageBody = `${rolled.expression} → ${rolled.total}`;
@@ -1199,6 +1203,8 @@ const matchingRolls = new Map<
   }
 >();
 type PendingRoll = NonNullable<ReturnType<typeof matchingRolls.get>>;
+
+app.use("/api", privateRollCleanupRouter(matchingRolls));
 
 function publishMatchingRoll(roll: PendingRoll, closedToken?: string) {
   const event = { type: "matching-rolls-changed", roomId: roll.roomId, closedToken };
@@ -1517,6 +1523,7 @@ app.post(
         );
         return { rolls, result };
       });
+      if (maintenanceBlocked(req, res)) return;
       const repeated = replay();
       if (repeated) return res.json(repeated);
       const latest = findAccessibleCharacter(account, room, id);
@@ -1750,6 +1757,7 @@ app.post(
       fumble && fumbleSides
         ? await withRoomDice(room, account, () => rollDice("1d" + (fumbleSides === 2 ? 4 : fumbleSides)))
         : undefined;
+    if (maintenanceBlocked(req, res)) return;
     if (fumbleDie && casting) {
       const face = fumbleSides === 2 ? Math.ceil(fumbleDie.total / 2) : fumbleDie.total;
       const score = face + stats.luck;
@@ -2869,10 +2877,14 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
           spendId
         )
       : undefined;
-  const replaySpend = (prior: NonNullable<ReturnType<typeof priorSpend>>) =>
-    prior.request_json === spendRequest
-      ? res.json(JSON.parse(prior.response_json))
-      : res.status(409).json({ error: "That resource request was already used for another roll." });
+  const replaySpend = (prior: NonNullable<ReturnType<typeof priorSpend>>) => {
+    if (prior.request_json !== spendRequest)
+      return res.status(409).json({ error: "That resource request was already used for another roll." });
+    const receipt = JSON.parse(prior.response_json);
+    if (receipt.cleared)
+      return res.status(409).json({ error: "The resources were already spent and the roll history has been cleared." });
+    return res.json(receipt);
+  };
   const prior = priorSpend();
   if (prior) return replaySpend(prior);
   if (body.matchingPool && pending)
@@ -3377,6 +3389,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   } catch (error) {
     return res.status(400).json({ error: (error as Error).message });
   }
+  if (maintenanceBlocked(req, res)) return;
   // Physics can yield. Only the request that still owns the current roll may advance it.
   if (accountId !== callerId && roomRole(callerId, roomId) !== "gm")
     return res.status(403).json({ error: "Only the roller or Director can continue this roll." });
@@ -3431,7 +3444,11 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
       diceContinuation: moves.length ? keepDiceOnTray(animation, matchingProgress) : undefined
     };
     matchingRolls.set(matchingKey, entry);
-    setTimeout(() => autoKeepMatchingRoll(matchingKey, nextToken), Math.max(0, expiresAt - Date.now())).unref();
+    scheduleMatchingKeep(
+      expiresAt,
+      () => matchingRolls.get(matchingKey)?.token === nextToken,
+      () => autoKeepMatchingRoll(matchingKey, nextToken)
+    );
     publishMatchingRoll(entry, previous?.token);
   };
   const rollLabel = coverEffect?.automatic
@@ -3769,17 +3786,14 @@ app.get("/api/rooms/:roomId/private-rolls", requireAuth, (req: AuthedRequest, re
   const roomId = Number(req.params.roomId);
   if (roomRole(req.account!.id, roomId) !== "gm")
     return res.status(403).json({ error: "Only the room GM can view private rolls." });
-  const rolls = all<{ id: number; expression: string; result: string; created_at: string }>(
-    `SELECT id, expression, result, created_at FROM private_rolls
-     WHERE room_id = ?
-     ORDER BY id DESC LIMIT 100`,
-    roomId
-  ).map((row) => ({
-    id: row.id,
-    expression: row.expression,
-    result: JSON.parse(row.result),
-    createdAt: row.created_at
-  }));
+  const rolls = all<{ id: number; expression: string; result: string; created_at: string }>(gmRollLogQuery, roomId).map(
+    (row) => ({
+      id: row.id,
+      expression: row.expression,
+      result: JSON.parse(row.result),
+      createdAt: row.created_at
+    })
+  );
   res.json({ rolls });
 });
 

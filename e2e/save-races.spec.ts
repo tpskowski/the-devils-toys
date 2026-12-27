@@ -1,5 +1,5 @@
 import { expect, test, type APIResponse, type Page, type Route } from "@playwright/test";
-import type { GroupObligation } from "@devils-toys/shared";
+import type { GroupObligation } from "../client/src/group-rows";
 import { prepareTable } from "./setup";
 
 async function createRoom(page: Page, suffix: string) {
@@ -99,6 +99,167 @@ async function holdResponse(
     }
   };
 }
+
+// Let the initial HTTP read and the first presence-triggered read finish in
+// either order, independently of how fast the browser connects.
+async function delayJoin(page: Page) {
+  let join!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    join = resolve;
+  });
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage(async (message) => {
+      if (JSON.parse(message.toString()).type === "join") await ready;
+      server.send(message);
+    });
+  });
+  return join;
+}
+
+test("a delayed history snapshot respects a live clear and subsequent chat", async ({ page }) => {
+  const room = await createRoom(page, "live chat");
+  const path = `/api/rooms/${room.id}/messages`;
+  const join = await delayJoin(page);
+  await page.request.post(path, { data: { body: "Old message" } });
+  await openRoom(page, room.name);
+  const messages = page.locator(".message-list");
+  await expect(messages).toContainText("Old message");
+  const held = await holdResponse(page, path);
+  join();
+  await held.pending;
+  expect((await page.request.delete(path)).status()).toBe(204);
+  await page.request.post(path, { data: { body: "New message" } });
+  await expect(messages).toContainText("New message");
+  await held.release();
+  await expect(messages).not.toContainText("Old message");
+  await expect(messages.getByText("New message", { exact: true })).toHaveCount(1);
+});
+
+test("a delayed join snapshot keeps a newer calendar revision", async ({ page }) => {
+  const room = await createRoom(page, "calendar");
+  const path = `/api/rooms/${room.id}`;
+  expect((await page.request.patch(path, { data: { calendarEnabled: true } })).ok()).toBe(true);
+  const join = await delayJoin(page);
+  await openRoom(page, room.name);
+  await page.getByTitle("Calendar", { exact: true }).click();
+  const time = page.locator(".calendar-now strong");
+  await expect(time).toBeVisible();
+  const held = await holdResponse(page, path + "/messages");
+  const snapshot = page.waitForResponse((response) => response.url().endsWith(path) && response.ok());
+  join();
+  await Promise.all([held.pending, snapshot]);
+  const advanced = await page.request.post(path + "/calendar/set-time", {
+    data: { year: 2010, month: 0, day: 12, segment: 0 }
+  });
+  expect(advanced.ok()).toBe(true);
+  await expect(time).toContainText("2010");
+  await held.release();
+  await expect(time).toContainText("2010");
+});
+
+test("a delayed invisible roll cannot reappear after missing a clear and rejoining", async ({ page }) => {
+  const room = await createRoom(page, "missed clear");
+  const path = `/api/rooms/${room.id}`;
+  let connections = 0;
+  await page.routeWebSocket("**/ws", (socket) => {
+    connections++;
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (JSON.parse(message.toString()).type === "private-rolls-cleared") {
+        void socket.close();
+        void server.close();
+      } else socket.send(message);
+    });
+  });
+  const joined = page.waitForResponse((r) => r.url().endsWith(path + "/messages") && connections > 0);
+  await openRoom(page, room.name);
+  await joined;
+  const held = await holdResponse(page, path + "/rolls", "POST");
+  await page.getByRole("button", { name: "Roll dice", exact: true }).click();
+  await page.getByRole("button", { name: "Invisible", exact: true }).click();
+  await page.getByRole("button", { name: "Roll 1d20", exact: true }).click();
+  await held.pending;
+  const rolls = path + "/private-rolls";
+  const preview = await (await page.request.get(rolls + "/clear-preview")).json();
+  expect(preview.invisibleCount).toBe(1);
+  const rejoined = page.waitForResponse((r) => r.url().endsWith(path + "/messages") && connections > 1);
+  expect((await page.request.delete(rolls, { data: { ...preview, confirm: true } })).status()).toBe(204);
+  expect((await (await rejoined).json()).messages).toEqual([]);
+  await held.release();
+  await expect(page.locator(".message-private")).toHaveCount(0);
+  await page.getByRole("button", { name: "Roll dice", exact: true }).click();
+  await page.getByRole("button", { name: "Invisible", exact: true }).click();
+  await page.getByRole("button", { name: "Roll 1d20", exact: true }).click();
+  await expect(page.locator(".message-private")).toHaveCount(1);
+});
+
+test("a failed join refresh still lets the initial room load succeed and be retried", async ({ page }) => {
+  const room = await createRoom(page, "join refresh");
+  const path = `/api/rooms/${room.id}/messages`;
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const join = await delayJoin(page);
+  const held = await holdResponse(page, path);
+  await openRoom(page, room.name);
+  await held.pending;
+  await page.route(`**${path}`, (route) => route.fulfill({ status: 503, json: { error: "History unavailable" } }), {
+    times: 1
+  });
+  const failed = page.waitForResponse((response) => response.url().endsWith(path) && response.status() === 503);
+  join();
+  await failed;
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("History unavailable");
+  await held.release();
+  const draft = page.getByLabel("Chat message");
+  await expect(draft).toBeVisible();
+  await draft.fill("Draft before retry");
+  await expect(alert).toContainText("History unavailable");
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(draft).toHaveValue("Draft before retry");
+  expect(errors).toEqual([]);
+});
+
+test("selecting the same room retries a failed first Room Config read", async ({ page }) => {
+  const room = await createRoom(page, "Config entry");
+  await page.route(
+    `**/api/room-config/${room.id}`,
+    (route) => route.fulfill({ status: 502, json: { error: "Read failed" } }),
+    { times: 1 }
+  );
+  await page.goto(`/config?room=${room.id}#npcs`);
+  await expect(page.getByRole("alert")).toContainText("Read failed");
+  await page.getByRole("button", { name: room.name }).click();
+  await expect(page.getByRole("button", { name: "New", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("Room Config keeps a draft during failed refreshes and drops it on loss of access", async ({ page }) => {
+  const room = await createRoom(page, "Config draft");
+  await page.goto(`/config?room=${room.id}#npcs`);
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  const notes = page.getByRole("textbox", { name: "Notes", exact: true });
+  await notes.fill("An unsaved note");
+  const refresh = async (status: number) => {
+    await page.route(
+      `**/api/room-config/${room.id}`,
+      (route) => route.fulfill({ status, json: { error: "Read failed" } }),
+      { times: 1 }
+    );
+    await page.request.patch(`/api/rooms/${room.id}`, { data: { wikiEnabled: status === 403 } });
+  };
+  await refresh(502);
+  await expect(page.getByRole("alert")).toContainText("Read failed");
+  await expect(notes).toHaveValue("An unsaved note");
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(notes).toHaveValue("An unsaved note");
+  await refresh(403);
+  await expect(notes).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Room Config" })).toBeVisible();
+});
 
 for (const mode of ["plain", "rich"] as const) {
   test(`Wiki keeps ${mode} edits made during Save and saves them against the returned revision`, async ({ page }) => {

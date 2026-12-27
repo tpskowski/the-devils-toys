@@ -59,6 +59,23 @@ await runSmoke(
     );
     const gm = await login("CliGM", "test-password-cli");
     const gmKey = await issue(gm);
+    const maintenance = (enabled) =>
+      request("/api/management/maintenance", {
+        method: "PUT",
+        headers: admin.headers,
+        body: JSON.stringify({ enabled })
+      });
+    await maintenance(true);
+    await request("/api/admin/systems", { headers: key.headers });
+    const blocked = await request(
+      "/api/rooms",
+      { method: "POST", headers: gmKey.headers, body: JSON.stringify({ name: "Blocked", system: "toybox" }) },
+      503
+    );
+    assert.equal(blocked.code, "MAINTENANCE");
+    await maintenance(false);
+    assert.equal((await request(keys, { headers: browser(gm) })).keys[0].lastUsedAt, null);
+    assert.deepEqual((await request("/api/rooms", { headers: gm.headers })).rooms, []);
     const stale = { ...browser(admin), "X-TDT-Account": String(gm.account.id) };
     const before = await request(keys, { headers: browser(admin) });
     assert.equal(before.account.id, admin.account.id);

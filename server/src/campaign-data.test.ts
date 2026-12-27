@@ -378,6 +378,19 @@ describe("the campaign's calendar", () => {
     expect(result.room).toContain("calendar taken from the campaign");
   });
 
+  it("advances the destination room's revision when restoring an older calendar", () => {
+    db.prepare("UPDATE rooms SET calendar_json = ? WHERE id = ?").run(
+      JSON.stringify({ ...calendar, year: 900, revision: 7 }),
+      roomId
+    );
+    const saved = () =>
+      JSON.parse(one<{ calendar_json: string }>("SELECT calendar_json FROM rooms WHERE id = ?", roomId)!.calendar_json);
+    apply({ "calendar.json": { ...calendar, revision: 1 } }, { takeRoomSettings: true });
+    expect(saved()).toMatchObject({ year: 812, revision: 8 });
+    apply({ "calendar.json": { ...calendar, revision: 200 } }, { takeRoomSettings: true });
+    expect(saved()).toMatchObject({ year: 812, revision: 9 });
+  });
+
   it("refuses a calendar that is not one, by name", () => {
     expect(() => apply({ "calendar.json": { year: "eight hundred" } })).toThrow();
   });

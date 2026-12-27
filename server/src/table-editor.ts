@@ -1,5 +1,6 @@
 import express from "express";
 import multer from "multer";
+import { checkUploadedFile } from "./maintenance.js";
 import { z } from "zod";
 import {
   appendTable,
@@ -33,7 +34,10 @@ export const tableEditorRouter = express.Router();
 
 // Bundles are held in memory rather than written to the uploads folder; an
 // import is read once and either committed or thrown away.
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+const receiveTableSetUpload = [
+  multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } }).single("file"),
+  checkUploadedFile
+] as const;
 
 function attachment(res: express.Response, type: string, filename: string) {
   res.type(type).setHeader("Content-Disposition", `attachment; filename="${filename}"`);
@@ -62,7 +66,7 @@ tableEditorRouter.get("/table-sets/:setId/tables/:tableId/csv", requireAuth, (re
 tableEditorRouter.post(
   "/table-sets/:setId/import-csv",
   requireAuth,
-  upload.single("file"),
+  ...receiveTableSetUpload,
   (req: AuthedRequest, res) => {
     if (!requireTableEdit(req, res)) return;
     const row = one<TableSetRow>(
@@ -154,7 +158,7 @@ tableEditorRouter.get("/table-repo-export", requireAuth, (req: AuthedRequest, re
   res.send(Buffer.from(buildRepoBundle(sets)));
 });
 
-tableEditorRouter.post("/table-import", requireAuth, upload.single("file"), (req: AuthedRequest, res) => {
+tableEditorRouter.post("/table-import", requireAuth, ...receiveTableSetUpload, (req: AuthedRequest, res) => {
   if (!requireTableEdit(req, res)) return;
   if (!req.file) return res.status(400).json({ error: "Choose a bundle to import." });
 

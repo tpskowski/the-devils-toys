@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
+import { checkUploadedFile } from "./maintenance.js";
 import { z } from "zod";
 import type { AuthedRequest } from "./auth.js";
 import { requireAuth } from "./auth.js";
@@ -273,6 +274,7 @@ campaignRouter.post(
   "/rooms/from-campaign",
   requireAuth,
   upload.single("campaign"),
+  checkUploadedFile,
   (req: AuthedRequest, res: express.Response) => {
     if (!req.account || req.account.role === "player") {
       removeUpload(req.file);
@@ -377,6 +379,7 @@ campaignRouter.post(
   "/rooms/:roomId/campaign/stage",
   requireAuth,
   upload.single("campaign"),
+  checkUploadedFile,
   (req: AuthedRequest, res: express.Response) => {
     const roomId = requireRoomConfig(req, res);
     if (!roomId) return removeUpload(req.file);

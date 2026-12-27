@@ -2,6 +2,7 @@ import { watchInstalledThemes, type InstalledTheme } from "@devils-toys/shared";
 import { ThemeCatalog } from "./theme-catalog";
 import { StrictMode, Suspense, lazy, useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { MaintenanceBoundary } from "@devils-toys/shared/maintenance";
 import { PasswordResetScreen } from "./PasswordResetScreen";
 import { App } from "./App";
 import { RulesReferencePage } from "./RulesReferencePage";
@@ -72,6 +73,8 @@ function Entry() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {rulesSystem || isRoomConfigPath(window.location.pathname) ? <StandaloneThemes /> : <Entry />}
+    <MaintenanceBoundary app="The Devil’s Toys" recovery={window.location.pathname === "/reset-password"}>
+      {rulesSystem || isRoomConfigPath(window.location.pathname) ? <StandaloneThemes /> : <Entry />}
+    </MaintenanceBoundary>
   </StrictMode>
 );

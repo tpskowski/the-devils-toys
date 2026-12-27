@@ -56,6 +56,7 @@ const roomsColumns = `
     archived INTEGER NOT NULL DEFAULT 0,
     calendar_enabled INTEGER NOT NULL DEFAULT 0,
     calendar_json TEXT,
+    private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0,
     map_notation_enabled INTEGER NOT NULL DEFAULT 0,
     music_enabled INTEGER NOT NULL DEFAULT 0,
     show_other_room_characters INTEGER NOT NULL DEFAULT 0,
@@ -174,6 +175,16 @@ const charactersColumns = `
     created_by INTEGER REFERENCES accounts(id) ON DELETE SET NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`;
 
+// A push can refer to a private check by ID long after a GM clears the log.
+// Never let that reference target a new roll, even when the table was emptied.
+const privateRollColumns = `
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    expression TEXT NOT NULL,
+    result TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP`;
+
 try {
   withMigrationLock(config.dataDir, initializeDatabase);
 } catch (cause) {
@@ -187,6 +198,10 @@ function initializeDatabase() {
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;");
 
   db.exec(`
+  CREATE TABLE IF NOT EXISTS maintenance (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    message TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
     username TEXT NOT NULL COLLATE NOCASE UNIQUE,
@@ -251,6 +266,7 @@ function initializeDatabase() {
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK(role IN ('gm','player')),
     active_character_id INTEGER,
+    private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(room_id, account_id)
   );
   CREATE TABLE IF NOT EXISTS room_admin_sessions (
@@ -312,6 +328,7 @@ function initializeDatabase() {
     matching_result_json TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE INDEX IF NOT EXISTS messages_room ON messages (room_id, id);
   CREATE TABLE IF NOT EXISTS meter_checks (
     message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
     request_id TEXT NOT NULL UNIQUE,
@@ -327,14 +344,7 @@ function initializeDatabase() {
     shown_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY(room_id, egg_id)
   );
-  CREATE TABLE IF NOT EXISTS private_rolls (
-    id INTEGER PRIMARY KEY,
-    room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
-    account_id INTEGER NOT NULL REFERENCES accounts(id),
-    expression TEXT NOT NULL,
-    result TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  );
+  CREATE TABLE IF NOT EXISTS private_rolls (${privateRollColumns});
   CREATE TABLE IF NOT EXISTS core_roll_spends (
     room_id INTEGER NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
     account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -819,6 +829,7 @@ function initializeDatabase() {
       "archived",
       "calendar_enabled",
       "calendar_json",
+      "private_rolls_cleared_through",
       "map_notation_enabled",
       "music_enabled",
       "show_other_room_characters",
@@ -905,6 +916,31 @@ function initializeDatabase() {
       db.exec("PRAGMA foreign_keys = ON");
     }
   }
+
+  for (const table of ["rooms", "memberships"]) {
+    if (!hasColumn(table, "private_rolls_cleared_through"))
+      db.exec(`ALTER TABLE ${table} ADD COLUMN private_rolls_cleared_through INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!/\bAUTOINCREMENT\b/i.test(storedSchema("private_rolls"))) {
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(`
+        CREATE TABLE private_rolls_new (${privateRollColumns});
+        INSERT INTO private_rolls_new (id, room_id, account_id, expression, result, created_at)
+          SELECT id, room_id, account_id, expression, result, created_at FROM private_rolls;
+        DROP TABLE private_rolls;
+        ALTER TABLE private_rolls_new RENAME TO private_rolls;
+      `);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    } finally {
+      db.exec("PRAGMA foreign_keys = ON");
+    }
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS private_rolls_room ON private_rolls (room_id, id)");
 
   if (!hasColumn("messages", "dcc_skill_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_skill_json TEXT");
   if (!hasColumn("messages", "dcc_attack_json")) db.exec("ALTER TABLE messages ADD COLUMN dcc_attack_json TEXT");

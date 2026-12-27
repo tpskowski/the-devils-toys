@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
+import { checkUploadedFile } from "./maintenance.js";
 import sharp from "sharp";
 import { z } from "zod";
 import type { MediaAsset } from "@devils-toys/shared";
@@ -282,6 +283,7 @@ mediaRouter.post(
   "/rooms/:roomId/media",
   requireAuth,
   upload.single("file"),
+  checkUploadedFile,
   (req: AuthedRequest, res: express.Response) => {
     const roomId = requireGm(req, res);
     if (!roomId) {

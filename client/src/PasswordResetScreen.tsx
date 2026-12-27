@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api } from "./api";
+import { useContext, useEffect, useState, type FormEvent } from "react";
+import { MaintenanceContext, MaintenancePage } from "@devils-toys/shared/maintenance";
+import { api, ApiError } from "./api";
 
 // The fragment is never sent in page requests or Referer headers.
 const readResetToken = () => new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
@@ -19,18 +20,30 @@ export function PasswordResetScreen() {
 }
 
 function PasswordResetForm({ resetToken }: { resetToken: string }) {
+  const maintenance = useContext(MaintenanceContext);
+  const [adminRecovery, setAdminRecovery] = useState<boolean>();
   const [username, setUsername] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    api<{ username: string }>("/api/password-reset/open", {
+    api<{ username: string; adminRecovery?: boolean }>("/api/password-reset/open", {
       method: "POST",
       body: JSON.stringify({ token: resetToken })
     })
-      .then((result) => setUsername(result.username))
-      .catch((cause: Error) => setError(cause.message));
+      .then((result) => {
+        setUsername(result.username);
+        setAdminRecovery(!!result.adminRecovery);
+      })
+      .catch((cause: Error) => {
+        setAdminRecovery(false);
+        setError(
+          cause instanceof ApiError && cause.status === 503
+            ? "This reset was paused. Reopen the link to continue."
+            : cause.message
+        );
+      });
   }, [resetToken]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -60,6 +73,9 @@ function PasswordResetForm({ resetToken }: { resetToken: string }) {
 
   return (
     <main className="auth-screen invite-screen">
+      {maintenance.enabled && adminRecovery === false && !done && (
+        <MaintenancePage app="The Devil’s Toys" message={maintenance.message} />
+      )}
       <section className="auth-panel">
         <p className="eyebrow">Password reset</p>
         <h1 className="invite-title">{done ? "Password saved" : "Set your password"}</h1>

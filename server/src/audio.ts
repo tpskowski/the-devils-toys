@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
+import { checkUploadedFile } from "./maintenance.js";
 import { z } from "zod";
 import type { AudioPlaybackState, MediaAsset, RoomAudioState } from "@devils-toys/shared";
 import type { AuthedRequest } from "./auth.js";
@@ -211,6 +212,7 @@ audioRouter.post(
   "/rooms/:roomId/audio",
   requireAuth,
   upload.single("file"),
+  checkUploadedFile,
   (req: AuthedRequest, res: express.Response) => {
     const roomId = requireGm(req, res);
     if (!roomId) {

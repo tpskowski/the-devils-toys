@@ -88,9 +88,12 @@ The person icon at the top right opens invitations.
 
 ![Creating an invitation](../images/gm-invite.png)
 
-Type a username and **Create invitation**. You get a single-use link; the player
-opens it and chooses their own password. You never handle their password, and
-they never need an account beforehand.
+Type a username and choose **Create invitation**. Choose **Copy link** and wait
+for **Copied** before pasting the link into a private message. If your browser
+blocks copying, click the link field to select the full address and copy it manually.
+
+The player opens the single-use link and chooses their own password. You never
+handle their password, and they never need an account beforehand.
 
 Things worth knowing:
 
