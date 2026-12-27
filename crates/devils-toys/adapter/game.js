@@ -216,3 +216,6 @@ globalThis.dccInput = ({ kind, body }) => {
   const parsed = (kind === "check" ? checkRequest : attackRequest).safeParse(body);
   return JSON.stringify(parsed.success ? parsed.data : null);
 };
+
+import { levelRequest } from "../../../server/src/dcc-level-route.js";
+globalThis.levelInput = (body) => JSON.stringify(levelRequest.safeParse(body).data ?? null);

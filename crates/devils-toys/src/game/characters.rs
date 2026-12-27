@@ -48,7 +48,7 @@ pub(super) fn supports(data: &Value) -> bool {
             | "/api/rooms/:roomId/characters/:characterId/entry-marks"
     ) || path == "/api/rooms/:roomId/characters/:characterId/advancement"
         && data["body"].get("section").is_some()
-        || path == "/api/rooms/:roomId/manual-build-preview" && data["body"]["level"] == 0
+        || path == "/api/rooms/:roomId/manual-build-preview"
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if g.resource().contains("/creation") {

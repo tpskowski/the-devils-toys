@@ -9,6 +9,7 @@ import {
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { manifestSchema, listingSchema, themeApi } from "../../server/src/theme-manifest.js";
 import {
+  spellSettings,
   DICE_SHAPES,
   DEFAULT_DICE_PREFERENCES,
   DICE_THEMES,
@@ -25,6 +26,7 @@ import {
 // Only immutable schema inputs are exported. Keep the DB-opening module out
 // of the build, even if a developer sets DEVILS_TOYS_DATA_DIR.
 export const resources = {
+  LEGACY_SPELLS: spellSettings(),
   SYSTEM_SCHEMA: renderSystemJsonSchema(),
   THEME_SCHEMA:
     JSON.stringify(

@@ -32,10 +32,7 @@ pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> 
             "Only the room GM can create an unassigned character.",
         ));
     }
-    let initial = if data["dccManual"].is_object()
-        && data["dccBuildLevel"].as_i64().is_some_and(|n| n > 0)
-        || data["coreHero"].is_object()
-    {
+    let initial = if data["coreHero"].is_object() {
         let mut response = g.invoke(
             "startingSheet",
             &json!({"room":g.room(),"context":{"system":world.def["id"],"role":role},"data":data}),

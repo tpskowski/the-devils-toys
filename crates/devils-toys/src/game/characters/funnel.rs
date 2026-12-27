@@ -47,14 +47,14 @@ pub(super) fn start(g: &mut Game, world: &World, role: &str, data: &Value) -> Re
     let d = &world.def["dccAdvancement"];
     let c = &d["creation"];
     let level = data["dccBuildLevel"].as_i64();
-    let manual = data.get("dccManual");
+    let requested = data.get("dccManual");
     let blank =
         data["sheet"].as_object().is_some_and(|v| v.is_empty()) && data["coreHero"].is_null();
-    if let Some(answers) = manual {
+    if let Some(answers) = requested {
         if !blank || data["dccFunnel"] == true || level.is_none() {
             return Err(bad("Choose a starting level for manual creation."));
         }
-        let mut built = manual_zero(g, world, role, answers)?;
+        let mut built = manual(g, world, role, level.unwrap_or_default(), answers)?;
         if list(&built["fields"])
             .iter()
             .any(|f| answers[f["key"].as_str().unwrap_or_default()] != f["value"])
@@ -88,36 +88,85 @@ pub(super) fn start(g: &mut Game, world: &World, role: &str, data: &Value) -> Re
     }
     Ok(sheet)
 }
-fn manual_zero(g: &mut Game, world: &World, role: &str, answers: &Value) -> Result<Value> {
+fn manual(g: &mut Game, world: &World, role: &str, target: i64, answers: &Value) -> Result<Value> {
+    use devils_rules::{composition::sheets, dcc::level::manual::Builder};
     let d = &world.def["dccAdvancement"];
     if !d.is_object() {
         return Err(bad("This room has no DCC creation rules."));
     }
-    let options = d["creation"]["alignmentDescriptions"]
-        .as_object()
-        .context("Missing alignments")?
-        .keys()
-        .map(String::as_str)
-        .collect::<Vec<_>>();
-    let mut draws = rules::Draws {
-        die: &mut die,
-        answers: Some(answers),
-        fields: vec![],
+    let template = composition::sheet(&world.def, &world.state)?;
+    let classes = sheets::fields(&template)
+        .find(|f| f["key"] == "class")
+        .and_then(|f| f["options"].as_array())
+        .map(|v| {
+            v.iter()
+                .filter_map(|k| k["value"].as_str().map(str::to_owned))
+                .collect()
+        });
+    let weapons = if target > 0 {
+        dcc::level::weapons(g, world)?
+    } else {
+        vec![]
     };
-    let alignment = draws.pick("Alignment", options).map_err(invalid)?;
-    let mut sheet =
-        rules::roll(d, &tables(g, world, role)?, Some(&alignment), &mut draws).map_err(invalid)?;
-    sheet["dccBuildLevel"] = json!(0);
-    Ok(json!({"fields":draws.fields,"sheet":sheet}))
+    let markdown = if target == 2 {
+        library::markdown(g, &world.def, &world.state["contentModuleIds"], false, true)?
+    } else {
+        String::new()
+    };
+    let builder = Builder {
+        rules: d,
+        tables: tables(g, world, role)?,
+        classes,
+        weapons,
+        markdown: &markdown,
+        legacy: &dcc::level::LEGACY,
+    };
+    builder.build(target, answers).map_err(invalid)
 }
 pub(super) fn preview(g: &mut Game, world: &World, role: &str) -> Result<Output> {
-    let parsed = g.invoke("readManual", g.body())?;
+    let mut parsed = g.invoke("readManual", g.body())?;
     if parsed.is_null() {
         return Err(bad("Invalid manual choices."));
     }
-    let build = manual_zero(g, world, role, &parsed["answers"])?;
+    let target = parsed["level"].as_i64().context("Missing level.")?;
+    let mut answers = parsed["answers"].take();
+    let mut build = manual(g, world, role, target, &answers)?;
+    let mut rolled = json!({});
+    let mut events = vec![];
+    if let Some(level) = parsed["rollMercurialAt"].as_i64() {
+        use sha2::{Digest, Sha256};
+        let guard = Sha256::digest(serde_json::to_vec(&(&build, &world.state))?);
+        let mut roller = dice::Roller::new(g, &json!(guard[..]))?;
+        loop {
+            let pending = list(&build["fields"])
+                .iter()
+                .filter_map(|f| {
+                    let label = f["label"].as_str()?;
+                    let key = f["key"].as_str()?;
+                    if f["level"] != level
+                        || (!label.starts_with("Mercurial magic: ")
+                            && !label.starts_with("Mercurial extra: "))
+                        || answers.get(key).is_some()
+                    {
+                        return None;
+                    }
+                    Some((key.to_owned(), f["max"].as_i64()?))
+                })
+                .collect::<Vec<_>>();
+            if pending.is_empty() {
+                break;
+            }
+            for (key, value) in dcc::level::batch(g, &mut roller, &pending, &mut events)? {
+                rolled[&key] = json!(value);
+                answers[&key] = json!(value)
+            }
+            build = manual(g, world, role, target, &answers)?;
+        }
+        roller.finish(g)?;
+        dice::animate(g, "roller", &events);
+    }
     Ok(Output::ok(
-        json!({"fields":build["fields"],"mercurial":[],"rolled":{},"diceAnimations":[]}),
+        json!({"fields":build["fields"],"mercurial":build["mercurial"],"rolled":rolled,"diceAnimations":events}),
     ))
 }
 pub(super) fn insta(g: &mut Game, world: &World, role: &str) -> Result<Output> {

@@ -37,7 +37,7 @@ const choices = z
     seed: z.string().regex(/^[a-f0-9]{32}$/)
   })
   .strict();
-const request = z
+export const levelRequest = z
   .object({
     choices,
     rollMercurial: z.boolean().optional(),
@@ -126,7 +126,7 @@ dccLevelRouter.post("/rooms/:roomId/characters/:characterId/level-up", requireAu
   const accessible = findAccessibleCharacter(account, room, character);
   const rules = accessible && systemOrThrow(accessible.row.system).dccAdvancement;
   if (!accessible || !rules) return res.status(404).json({ error: "Character advancement is unavailable." });
-  const input = request.safeParse(req.body);
+  const input = levelRequest.safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Invalid level-up choices." });
   const { choices, confirm } = input.data;
   if (!Object.hasOwn(rules.classes, choices.class)) return res.status(400).json({ error: "Unknown class." });

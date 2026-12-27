@@ -9,11 +9,14 @@ use sha2::{Digest, Sha256};
 mod attacks;
 mod checks;
 mod follow;
+pub(super) mod level;
 
 pub(super) fn supports(path: &str) -> bool {
     matches!(
         path,
         "/api/rooms/:roomId/characters/:characterId/check"
+            | "/api/rooms/:roomId/characters/:characterId/level-up"
+            | "/api/rooms/:roomId/characters/:characterId/level-up/hp-roll"
             | "/api/rooms/:roomId/characters/:characterId/weapon-attack"
             | "/api/rooms/:roomId/thief-checks/:messageId/luck"
             | "/api/rooms/:roomId/dcc-attacks/:messageId/:action"
@@ -21,6 +24,8 @@ pub(super) fn supports(path: &str) -> bool {
 }
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     match g.resource() {
+        "/api/rooms/:roomId/characters/:characterId/level-up"
+        | "/api/rooms/:roomId/characters/:characterId/level-up/hp-roll" => level::handle(g),
         "/api/rooms/:roomId/thief-checks/:messageId/luck" => checks::luck(g),
         "/api/rooms/:roomId/dcc-attacks/:messageId/:action" => follow::resolve(g),
         path => {
@@ -56,13 +61,16 @@ struct Pc {
 }
 impl Pc {
     fn owned(g: &mut Game, id: i64) -> Result<Self> {
-        let unavailable = || missing("Character unavailable.");
+        Self::load(g, id, true, "Character unavailable.")
+    }
+    fn load(g: &mut Game, id: i64, owner: bool, msg: &'static str) -> Result<Self> {
+        let unavailable = || missing(msg);
         let role = g.role(g.room())?.ok_or_else(unavailable)?;
         if !characters::visible(g, g.room(), id, &role, true)? {
             return Err(unavailable());
         }
         let row = characters::row(g, id)?;
-        if row["owner_account_id"] != g.user.id {
+        if owner && row["owner_account_id"] != g.user.id {
             return Err(unavailable());
         }
         let world = World::new(g)?;

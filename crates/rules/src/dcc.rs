@@ -5,6 +5,8 @@ pub mod attack;
 pub mod check;
 pub mod funnel;
 pub mod inventory;
+pub mod level;
+pub mod spells;
 pub mod treasure;
 use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
@@ -97,6 +99,28 @@ pub fn weapon_type(line: &str) -> String {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     let (a, b, c, d) = (&args[0], &args[1], &args[2], &args[3]);
     match op {
+        "dcc.advance" => level::evaluate(a, b, c, d),
+        "dcc.manual" => {
+            let ts: Vec<crate::tables::Table> = serde_json::from_value(b.clone())?;
+            let builder = level::manual::Builder {
+                rules: a,
+                tables: ts.iter().collect(),
+                classes: if d["classes"].is_array() {
+                    Some(serde_json::from_value(d["classes"].clone())?)
+                } else {
+                    None
+                },
+                weapons: serde_json::from_value(d["weapons"].clone())?,
+                markdown: text(&d["markdown"]),
+                legacy: &d["legacy"],
+            };
+            builder.build(integer(&d["level"]).unwrap_or_default(), c)
+        }
+        "dcc.spellEntries" => Ok(json!(spells::entries(
+            text(a),
+            text(b),
+            c.as_u64().map(|n| n as usize)
+        ))),
         "dcc.combat" => attack::evaluate(a, b, c, d),
         "dcc.twoHanded" => Ok(json!(check::two_handed(a, b, c))),
         "dcc.check" => Ok(if let Some(mut v) = check::prepare(a, b, c) {
