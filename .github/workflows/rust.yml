@@ -17,6 +17,7 @@ on:
       - "docker-compose*.yml"
       - "schema/**"
       - "fixtures/**"
+      - "docs/rust-port-inventory.md"
       - "utils/run-rust.*"
 
 permissions:
@@ -81,6 +82,7 @@ jobs:
         run: |
           npm run rust:rules
           npm run rust:check -- --source
+          node scripts/rust/inventory.mjs
           node --import tsx scripts/rust/physics-verify.mjs target/release/devils-toys
       - name: Run the clients against the release host
         if: runner.os == 'Linux'
