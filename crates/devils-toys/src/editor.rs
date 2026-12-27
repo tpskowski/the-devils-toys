@@ -1,6 +1,7 @@
 //! Native HTTP surface shared between The Devil's Tables and the game.
 //! Keep the standalone editor free of room state and game controllers.
 mod bundles;
+pub(crate) use bundles::custom_json;
 mod sets;
 pub(crate) use sets::Set;
 mod tags;

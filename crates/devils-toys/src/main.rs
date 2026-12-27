@@ -18,6 +18,7 @@ mod live;
 mod migrations;
 mod multipart;
 mod physics;
+mod receipts;
 mod registry;
 mod store;
 mod systems;

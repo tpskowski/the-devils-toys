@@ -240,7 +240,7 @@ fn read(g: &mut Game, configuration: bool) -> Result<Output> {
     extras["optionalRules"] = rules;
     Ok(Output::ok(extras))
 }
-fn check_theme(db: &Connection, theme: &Value, dice: bool) -> Result<()> {
+pub(super) fn check_theme(db: &Connection, theme: &Value, dice: bool) -> Result<()> {
     let table = if dice { "dice_themes" } else { "themes" };
     if let Some(name) = theme.as_str()
         && db.query_row(
@@ -317,7 +317,19 @@ pub(super) fn insert(
     config: &Value,
 ) -> Result<(i64, String)> {
     let tx = Transaction::new_unchecked(db, Immediate)?;
-    let slug = crate::migrations::available_slug(&tx, name)?;
+    let inserted = insert_in_transaction(&tx, name, system, theme, gm, config)?;
+    tx.commit()?;
+    Ok(inserted)
+}
+pub(super) fn insert_in_transaction(
+    tx: &Connection,
+    name: &str,
+    system: &str,
+    theme: &str,
+    gm: i64,
+    config: &Value,
+) -> Result<(i64, String)> {
+    let slug = crate::migrations::available_slug(tx, name)?;
     tx.execute(
         "INSERT INTO rooms(name,slug,system,theme,created_by,dice_3d_enabled) VALUES(?,?,?,?,?,1)",
         params![name, slug, system, theme, gm],
@@ -334,7 +346,6 @@ pub(super) fn insert(
             params![id, config.to_string()],
         )?;
     }
-    tx.commit()?;
     Ok((id, slug))
 }
 

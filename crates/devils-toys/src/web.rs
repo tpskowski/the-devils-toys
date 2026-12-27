@@ -40,6 +40,7 @@ struct Server {
     app: App,
     passwords: Arc<Semaphore>,
     exports: Arc<Semaphore>,
+    imports: Arc<Semaphore>,
     streams: Arc<Semaphore>,
     systems: Arc<crate::systems::Service>,
     themes: Arc<crate::theme::Service>,
@@ -54,6 +55,7 @@ pub async fn run(config: Config) -> Result<()> {
         routes: Arc::new(routes),
         passwords: Arc::new(Semaphore::new(2)),
         exports: Arc::new(Semaphore::new(2)),
+        imports: Arc::new(Semaphore::new(1)),
         streams: Arc::new(Semaphore::new(8)),
         systems: Arc::default(),
         themes: Arc::default(),
@@ -381,10 +383,23 @@ impl Server {
         };
         let mut output = if preview.is_none()
             && self.config.mode == Mode::Game
+            && crate::game::campaign::worker(&route.path)
+        {
+            crate::game::campaign::request(
+                &self.app,
+                &self.config,
+                self.imports.clone(),
+                data,
+                file,
+            )
+            .await?
+        } else if preview.is_none()
+            && self.config.mode == Mode::Game
             && matches!(
                 route.path.as_str(),
                 "/api/management/themes/preview" | "/api/management/themes/image"
-            ) {
+            )
+        {
             match self.account(&session).await? {
                 None => return Ok(error(401, "Sign in required.")),
                 Some(user) if !user.is_admin => {

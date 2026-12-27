@@ -27,42 +27,7 @@ pub struct Change {
     stage: PathBuf,
     active: PathBuf,
 }
-fn sync(dir: &Path) -> Result<()> {
-    #[cfg(unix)]
-    fs::File::open(dir)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
-}
-fn receipt_table(db: &Connection) -> Result<bool> {
-    Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='rust_system_receipts')",[],|r|r.get(0))?)
-}
-fn committed(db: &Connection, key: Uuid) -> Result<bool> {
-    if !receipt_table(db)? {
-        return Ok(false);
-    }
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM rust_system_receipts WHERE nonce=?)",
-        [key.to_string()],
-        |r| r.get(0),
-    )?)
-}
-fn clear(db: &Connection, key: Uuid) -> Result<()> {
-    if receipt_table(db)? {
-        db.execute(
-            "DELETE FROM rust_system_receipts WHERE nonce=?",
-            [key.to_string()],
-        )?;
-        if !db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM rust_system_receipts)",
-            [],
-            |r| r.get::<_, bool>(0),
-        )? {
-            db.execute_batch("DROP TABLE rust_system_receipts")?;
-        }
-    }
-    Ok(())
-}
+use crate::receipts::{SYSTEM, sync};
 impl Change {
     fn paths(root: &Paths, nonce: Uuid, intent: Intent) -> Result<Self> {
         ensure!(
@@ -118,13 +83,7 @@ impl Change {
         journal.sync_all()?;
         drop(journal);
         sync(scratch.path())?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS rust_system_receipts(nonce TEXT PRIMARY KEY)",
-        )?;
-        db.execute(
-            "INSERT INTO rust_system_receipts(nonce) VALUES(?)",
-            [item.nonce.to_string()],
-        )?;
+        SYSTEM.record(db, item.nonce)?;
         // A process stopped during preparation has not touched the live tree.
         fs::rename(scratch.path(), &item.stage)?;
         drop(scratch);
@@ -180,12 +139,12 @@ impl Change {
         let locked =
             rusqlite::Transaction::new_unchecked(db, rusqlite::TransactionBehavior::Immediate)?;
         if self.stage.try_exists()? {
-            if !committed(&locked, self.nonce)? {
+            if !SYSTEM.committed(&locked, self.nonce)? {
                 self.undo()?;
             }
             self.cleanup()?;
         }
-        clear(&locked, self.nonce)?;
+        SYSTEM.clear(&locked, self.nonce)?;
         locked.commit()?;
         Ok(())
     }
@@ -218,15 +177,12 @@ pub fn recover(root: &Paths, db: &Connection) -> Result<()> {
         let path = root.data(&format!("systems/{name}/intent.json"))?;
         let intent: Intent = serde_json::from_slice(&fs::read(path)?)?;
         let item = Change::paths(root, nonce, intent)?;
-        if !committed(db, nonce)? {
+        if !SYSTEM.committed(db, nonce)? {
             item.undo()?;
         }
         item.cleanup()?;
     }
-    if receipt_table(db)? {
-        db.execute_batch("DROP TABLE rust_system_receipts")?;
-    }
-    Ok(())
+    SYSTEM.finish_recovery(db)
 }
 #[cfg(test)]
 mod tests {
@@ -259,7 +215,7 @@ mod tests {
                     }
                     for _ in 0..2 {
                         let db = crate::migrations::open(&root)?;
-                        assert!(!receipt_table(&db)?);
+                        assert!(!SYSTEM.exists(&db)?);
                         let expected = if commit {
                             install.then_some("new")
                         } else {

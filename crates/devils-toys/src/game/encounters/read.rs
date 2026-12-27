@@ -197,11 +197,7 @@ impl<'a> View<'a> {
         let stock = items::overlay(g, def, &ctx.world.state)?;
         let heat = if ctx.gm() && ctx.core {
             let (state, _, _) = group::stored(g.db, g.room())?;
-            let status = g.invoke(
-                "coreGroupRead",
-                &json!({"room":g.room(),"heat":true,"state":state}),
-            )?;
-            number(&status["coreHeat"]["featBonus"])
+            number(&devils_rules::core::heat::status(&state, true)["featBonus"])
         } else {
             0
         };

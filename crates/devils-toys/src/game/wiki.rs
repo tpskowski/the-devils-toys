@@ -2,6 +2,7 @@
 //! links. Handle page edits, mention rows and optimistic revisions together.
 mod folders;
 mod mentions;
+pub(super) use mentions::{campaign_links, positive_number};
 mod pages;
 
 use super::*;

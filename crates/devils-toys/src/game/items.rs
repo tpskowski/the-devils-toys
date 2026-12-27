@@ -86,7 +86,7 @@ fn list(v: &Value) -> &[Value] {
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
-fn catalog(lists: &Value) -> impl Iterator<Item = (&str, &Value)> {
+pub(super) fn catalog(lists: &Value) -> impl Iterator<Item = (&str, &Value)> {
     lists
         .as_object()
         .into_iter()
@@ -100,7 +100,7 @@ fn slug(s: &str) -> String {
         .collect::<Vec<_>>()
         .join("-")
 }
-fn room_item_id(room: i64, name: &str, spec: &str) -> String {
+pub(super) fn room_item_id(room: i64, name: &str, spec: &str) -> String {
     let base = slug(name);
     let mut id = format!(
         "room:{room}:{}",
@@ -170,14 +170,14 @@ fn panel(g: &Game, def: &Value, state: &Value) -> Result<Value> {
     Ok(json!({"lists":lists,"retired":old,"counts":{"added":added.len(),"retired":retired.len()}}))
 }
 // Cache the per-list classification rules for bulk copies.
-struct Classifier<'a> {
+pub(super) struct Classifier<'a> {
     room: i64,
     def: &'a Value,
     sheet: Value,
     lists: HashMap<String, Option<Reading>>,
 }
 impl<'a> Classifier<'a> {
-    fn new(room: i64, def: &'a Value, state: &Value) -> Result<Self> {
+    pub(super) fn new(room: i64, def: &'a Value, state: &Value) -> Result<Self> {
         Ok(Self {
             room,
             def,
@@ -185,7 +185,13 @@ impl<'a> Classifier<'a> {
             lists: HashMap::new(),
         })
     }
-    fn read(&mut self, g: &mut Game, key: &str, input: &Value, required: &Value) -> Result<Value> {
+    pub(super) fn read(
+        &mut self,
+        g: &mut Game,
+        key: &str,
+        input: &Value,
+        required: &Value,
+    ) -> Result<Value> {
         let name = text(&input["name"]);
         let spec = text(&input["spec"]);
         let category = text(&input["category"]);
@@ -233,7 +239,7 @@ impl<'a> Classifier<'a> {
         });
         Ok(item)
     }
-    fn write(&self, g: &Game, key: &str, item: &Value) -> Result<()> {
+    pub(super) fn write(&self, g: &Game, key: &str, item: &Value) -> Result<()> {
         g.db.execute(
             "INSERT INTO room_items(room_id,item_id,list_key,item_json,created_by)
         VALUES(?,?,?,?,?) ON CONFLICT(room_id,item_id) DO UPDATE SET list_key=excluded.list_key,

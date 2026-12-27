@@ -3,7 +3,7 @@
 //! can only read a single room. The real session is never changed to a player.
 mod audio;
 mod calendar;
-mod campaign;
+pub(crate) mod campaign;
 mod characters;
 mod chat;
 mod dice;

@@ -120,3 +120,16 @@ export function withCampaignWikiDirectiveTarget(
     throw new Error("A campaign wiki directive could not be re-serialized.");
   return `${directive.source.slice(0, close + 2)}${attribute}=${quoted(target)}}`;
 }
+
+/** The index title wins; otherwise use the first Markdown heading, then the filename. */
+export function campaignHeading(markdown: string) {
+  const tree = unified().use(remarkParse).parse(markdown) as { children: { type?: string; children?: unknown[] }[] };
+  const text = (node: unknown): string => {
+    if (!node || typeof node !== "object") return "";
+    const value = node as { value?: unknown; children?: unknown[] };
+    return typeof value.value === "string" ? value.value : (value.children ?? []).map(text).join("");
+  };
+  const heading = tree.children.find((node) => node.type === "heading");
+  const title = heading ? text(heading).replace(/\s+/g, " ").trim().slice(0, 160) : "";
+  return title;
+}

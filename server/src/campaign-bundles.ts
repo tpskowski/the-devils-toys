@@ -3,8 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { DICE_THEME_IDS, DIRECTOR_GROUP_PREFIX, SYSTEM_ID_PATTERN, THEME_IDS } from "@devils-toys/shared";
 import { retiredDiceThemes, retiredThemes } from "./retired-themes.js";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { campaignHeading } from "./campaign-wiki-mentions.js";
 import { calendarInput, calendarSchema } from "./calendar.js";
 import { systemConfigurationSchema } from "./system-schema.js";
 import { groupStateSchema } from "./group-rows.js";
@@ -546,19 +545,6 @@ export function displayNameFromFile(file: string) {
   );
 }
 
-/** The index title wins; otherwise use the first Markdown heading, then the filename. */
-function wikiTitleFromMarkdown(markdown: string, file: string) {
-  const tree = unified().use(remarkParse).parse(markdown) as { children: { type?: string; children?: unknown[] }[] };
-  const text = (node: unknown): string => {
-    if (!node || typeof node !== "object") return "";
-    const value = node as { value?: unknown; children?: unknown[] };
-    return typeof value.value === "string" ? value.value : (value.children ?? []).map(text).join("");
-  };
-  const heading = tree.children.find((node) => node.type === "heading");
-  const title = heading ? text(heading).replace(/\s+/g, " ").trim().slice(0, 160) : "";
-  return title || displayNameFromFile(file);
-}
-
 const CATEGORY: Record<MediaFolder, CampaignMedia["category"]> = {
   maps: "map",
   scenes: "scene",
@@ -902,7 +888,7 @@ export function readCampaign(directory: string, options: ReadOptions = {}): Camp
       const markdown = fs.readFileSync(markdownPath, "utf8");
       return {
         path: `wiki/${file}`,
-        title: entry?.title ?? wikiTitleFromMarkdown(markdown, file),
+        title: entry?.title ?? (campaignHeading(markdown) || displayNameFromFile(file)),
         markdown,
         sortOrder: entry?.sortOrder ?? 0,
         visible: entry?.visible ?? false,

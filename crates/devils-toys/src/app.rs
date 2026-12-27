@@ -54,6 +54,11 @@ pub enum Task {
         Option<tempfile::TempPath>,
         oneshot::Sender<Result<Output>>,
     ),
+    Campaign(
+        Value,
+        Box<Result<crate::game::campaign::Job>>,
+        oneshot::Sender<Result<Output>>,
+    ),
     PreviewTheme(
         Value,
         Result<crate::theme::Prepared>,
@@ -210,6 +215,13 @@ fn process(
             }
             engine.host.borrow_mut().online = hub.online();
             scheduler.start(engine, &data, file, send);
+        }
+        Task::Campaign(data, work, send) => {
+            if !send.is_closed() {
+                let _ = send.send(crate::game::campaign::finish(
+                    engine, registry, &data, *work,
+                ));
+            }
         }
         Task::PreviewTheme(data, prepared, send) => {
             if !send.is_closed() {

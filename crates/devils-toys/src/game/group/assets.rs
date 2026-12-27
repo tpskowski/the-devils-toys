@@ -47,7 +47,7 @@ fn parse_parts(md: &str) -> Value {
         Some(json!({"category":row.category,"name":name,"spec":spec,"detail":detail,"cost":row.cost,"bulky":devils_rules::gear::bulky(&spec),"label":label}))
     }).collect())
 }
-pub(super) fn profile<'a>(asset: &'a Value, sheet: &Value) -> Result<&'a Value> {
+pub(in crate::game) fn profile<'a>(asset: &'a Value, sheet: &Value) -> Result<&'a Value> {
     let invalid = || bad("Choose an enabled rules profile for this asset.");
     let profiles = list(&asset["profiles"]);
     if profiles.is_empty() {

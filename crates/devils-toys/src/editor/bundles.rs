@@ -377,100 +377,157 @@ impl Editor<'_> {
 
 /// Legacy v2 bundles can carry normalized JSON. They have no Markdown ranges
 /// to retain. Never accept system classification or file provenance here.
-fn custom_json(bytes: &[u8], name: &str, known: &HashSet<String>) -> Result<String> {
+fn js_string(v: &Value) -> String {
+    match v {
+        Value::Object(_) => "[object Object]".into(),
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(label).collect::<Vec<_>>().join(","),
+        _ => devils_archives::wire::compact(v),
+    }
+}
+fn label(v: &Value) -> String {
+    if v.is_null() {
+        String::new()
+    } else {
+        js_string(v)
+    }
+}
+fn string_list(v: &Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().map(js_string).collect()
+}
+fn number(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::Bool(b) => Some(if *b { 1. } else { 0. }),
+        Value::Null => Some(0.),
+        Value::Number(n) => n.as_f64(),
+        other => {
+            let s = js_string(other);
+            if s.trim().is_empty() {
+                Some(0.)
+            } else {
+                s.trim().parse().ok()
+            }
+        }
+    }
+}
+fn custom_rows(raw: &Value, name: &str, columns: usize) -> Result<Vec<tables::Row>> {
+    use anyhow::ensure;
+    let inputs = raw["rows"]
+        .as_array()
+        .with_context(|| format!("Table \"{name}\" has no rows."))?;
+    let mut rows = Vec::new();
+    for (i, input) in inputs.iter().enumerate() {
+        ensure!(
+            input.is_object() || input.is_array(),
+            "Table row {} is invalid.",
+            i + 1
+        );
+        let label = label(&input["label"]).trim().to_owned();
+        let (min, max) = tables::row_range(&label, true)
+            .filter(|&(min, max)| {
+                number(input.get("min")) == Some(min as f64)
+                    && number(input.get("max")) == Some(max as f64)
+            })
+            .with_context(|| format!("Table \"{name}\" has an invalid range for \"{label}\"."))?;
+        ensure!(
+            input["cells"].is_array(),
+            "Table \"{name}\" has invalid cells."
+        );
+        let mut cells = string_list(&input["cells"]);
+        cells.resize(columns, String::new());
+        let next_table_id = input["nextTableId"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        ensure!(
+            next_table_id.as_deref().is_none_or(api::slug),
+            "Table \"{name}\" has an invalid next table id."
+        );
+        rows.push(tables::Row {
+            label,
+            min,
+            max,
+            cells,
+            next_table_id,
+        });
+    }
+    for pair in rows.windows(2) {
+        ensure!(
+            pair[0].max < pair[1].min,
+            "Table \"{name}\" has overlapping or unordered ranges at \"{}\".",
+            pair[1].label
+        );
+    }
+    Ok(rows)
+}
+pub(crate) fn custom_json(bytes: &[u8], name: &str, known: &HashSet<String>) -> Result<String> {
     use anyhow::ensure;
     static DIE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(&format!(r"^[0-9]*d(?:{})$", tables::sides_pattern())).unwrap()
     });
     let document: Value = serde_json::from_slice(bytes)?;
     ensure!(
-        document["formatVersion"] == 1,
-        "Invalid custom table format"
+        document["formatVersion"].as_f64() == Some(1.) && document["tables"].is_array(),
+        "Invalid custom table JSON."
     );
     let mut ids = HashSet::new();
     let mut tables = Vec::new();
-    for raw in document["tables"].as_array().context("Missing tables")? {
+    for (i, raw) in document["tables"].as_array().unwrap().iter().enumerate() {
         ensure!(
-            raw["classification"].is_null() && raw["origin"].is_null(),
-            "Not a custom table"
+            raw.is_object() || raw.is_array(),
+            "Table {} is invalid.",
+            i + 1
         );
-        let name = raw["name"].as_str().unwrap_or_default().trim().to_owned();
-        let dice = raw["dice"]
-            .as_str()
-            .unwrap_or_default()
+        let absent = |v: &Value| v.is_null() || v == false || v == "" || v.as_f64() == Some(0.);
+        ensure!(
+            absent(&raw["classification"]) && absent(&raw["origin"]),
+            "Custom tables cannot contain repository provenance."
+        );
+        let title = label(&raw["name"]);
+        let name = title.trim().to_owned();
+        let dice = label(&raw["dice"])
             .split_whitespace()
             .collect::<String>()
             .to_lowercase();
-        let columns = api::strings(&raw["columns"]);
+        let columns = string_list(&raw["columns"]);
         ensure!(
             !name.is_empty()
                 && DIE.is_match(&dice)
                 && !columns.is_empty()
                 && columns.iter().all(|s| !s.trim().is_empty()),
-            "Invalid table"
+            "Table {} has an invalid name, die, or columns.",
+            i + 1
         );
-        let id = raw["id"].as_str().unwrap_or_default().trim();
+        let id = label(&raw["id"]);
+        let id = id.trim();
         let id = if id.is_empty() {
             unique(&name, &mut ids, "table")
         } else {
-            ensure!(
-                api::slug(id) && ids.insert(id.to_owned()),
-                "Duplicate or invalid table id"
-            );
+            ensure!(api::slug(id), "Table \"{name}\" has an invalid id.");
+            ensure!(ids.insert(id.to_owned()), "Duplicate table id \"{id}\".");
             id.to_owned()
         };
-        let mut tags = api::strings(&raw["tags"]);
+        let mut tags = string_list(&raw["tags"]);
         let mut seen = HashSet::new();
         tags.retain(|s| seen.insert(s.clone()));
-        ensure!(tags.iter().all(|tag| known.contains(tag)), "Unknown tag");
-        let mut rows = Vec::new();
-        let mut previous = None;
-        for input in raw["rows"].as_array().context("Missing rows")? {
-            let label = match &input["label"] {
-                Value::Number(n) => n.to_string(),
-                s => s.as_str().unwrap_or_default().trim().to_owned(),
-            };
-            let (min, max) = tables::row_range(&label, true).context("Invalid range")?;
-            ensure!(
-                input["min"] == min
-                    && input["max"] == max
-                    && previous.is_none_or(|last| last < min),
-                "Overlapping or invalid ranges"
-            );
-            previous = Some(max);
-            let mut cells = input["cells"]
-                .as_array()
-                .context("Missing cells")?
-                .iter()
-                .map(|s| s.as_str().map_or_else(|| s.to_string(), str::to_owned))
-                .collect::<Vec<_>>();
-            cells.resize(columns.len(), String::new());
-            let next_table_id = input["nextTableId"]
-                .as_str()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned);
-            ensure!(
-                next_table_id.as_deref().is_none_or(api::slug),
-                "Invalid next id"
-            );
-            rows.push(tables::Row {
-                label,
-                min,
-                max,
-                cells,
-                next_table_id,
-            });
+        for tag in &tags {
+            ensure!(known.contains(tag), "Unknown table tag \"{tag}\".")
         }
+        let rows = custom_rows(raw, &title, columns.len())?;
         tables.push(Table {
             id,
-            category: raw["category"].as_str().unwrap_or(&name).to_owned(),
+            category: if raw["category"].is_null() {
+                name.clone()
+            } else {
+                js_string(&raw["category"])
+            },
             name,
             dice,
             columns,
             tags,
             rows,
-            section: raw["section"].as_str().unwrap_or_default().to_owned(),
+            section: label(&raw["section"]),
             classification: None,
             requires: None,
             source: None,

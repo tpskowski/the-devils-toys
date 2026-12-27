@@ -32,7 +32,7 @@ pub(super) fn replace(db: &Connection, id: i64, links: Vec<Link>) -> Result<()> 
     }
     Ok(())
 }
-fn positive_number(target: &str) -> Option<i64> {
+pub(in crate::game) fn positive_number(target: &str) -> Option<i64> {
     let text = target.trim();
     let value = match text.as_bytes() {
         [b'0', radix @ (b'x' | b'X' | b'o' | b'O' | b'b' | b'B'), ..] => {
@@ -271,4 +271,64 @@ impl Wiki<'_, '_> {
         result.truncate(80);
         Ok(Output::ok(json!({"mentionables":result})))
     }
+}
+
+/// Portable references have already been rewritten. PC references stay out
+/// of the index, and a hand-edited numeric ID may only index this room.
+pub(in crate::game) fn campaign_links(g: &Game, id: i64, markdown: &str) -> Result<()> {
+    let mut links = Vec::new();
+    if markdown.contains(':') {
+        let spans: Vec<Span> = serde_json::from_value(g.invoke("wikiSpans", &json!(markdown))?)?;
+        for span in spans {
+            let mut link = Link {
+                kind: span.kind.clone(),
+                ..Default::default()
+            };
+            match span.kind.as_str() {
+                "npc" | "follower" | "asset" => {
+                    let Some(target) = positive_number(&span.target) else {
+                        continue;
+                    };
+                    let (table, slot) = match span.kind.as_str() {
+                        "npc" => ("custom_npcs", &mut link.npc),
+                        "follower" => ("group_hirelings", &mut link.follower),
+                        _ => ("media", &mut link.asset),
+                    };
+                    if !g.db.query_row(
+                        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=? AND room_id=?)"),
+                        [target, g.room()],
+                        |r| r.get::<_, bool>(0),
+                    )? {
+                        continue;
+                    }
+                    *slot = Some(target)
+                }
+                "page" => {
+                    link.page =
+                        g.db.query_row(
+                            "SELECT id FROM wiki_pages WHERE room_id=? AND slug=?",
+                            params![g.room(), span.target],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    if link.page.is_none() {
+                        continue;
+                    }
+                }
+                "item" => {
+                    link.local =
+                        g.db.query_row(
+                            "SELECT id FROM room_items WHERE room_id=? AND item_id=?",
+                            params![g.room(), span.target],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    link.item = Some(span.target)
+                }
+                _ => continue,
+            }
+            links.push(link)
+        }
+    }
+    replace(g.db, id, links)
 }

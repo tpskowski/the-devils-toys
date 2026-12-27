@@ -42,7 +42,7 @@ impl Book {
             let kind = d.span.kind.as_str();
             let target = d.span.target.as_str();
             let label = &d.span.label;
-            let id = target.trim().parse::<i64>().unwrap_or_default();
+            let id = crate::game::wiki::positive_number(target).unwrap_or_default();
             let dest = match kind {
                 "pc" => {
                     self.warnings.push(format!(

@@ -1,0 +1,58 @@
+// Start another process on an isolated, existing harness directory. Avoid
+// inheriting the developer's real data path, catalogue or remote tokens.
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import path from "node:path";
+import { tmpdir } from "node:os";
+export async function host(
+  { dataDir, port, base },
+  executable,
+  { env = {}, tables = false, cwd = process.cwd() } = {}
+) {
+  const rel = path.relative(tmpdir(), path.resolve(dataDir));
+  assert.match(rel, /^devils-[^/\\]+$/, "Require a private, throwaway rehearsal directory.");
+  const entry = tables ? "tables-server" : "index";
+  const args = executable ? [tables ? "tables" : "serve"] : [path.resolve(cwd, "server", "dist", entry + ".js")];
+  const child = spawn(executable || process.execPath, args, {
+    cwd: executable ? dataDir : cwd,
+    env: {
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("DEVILS_"))),
+      ...env,
+      HOST: "127.0.0.1",
+      [tables ? "DEVILS_TABLES_PORT" : "PORT"]: String(port),
+      DEVILS_TOYS_SYSTEM_CATALOG_URL: "",
+      DEVILS_TOYS_DATA_DIR: dataDir,
+      ...(executable ? { PATH: path.join(dataDir, "empty-path") } : {})
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (v) => (output = (output + v).slice(-6000)));
+  const closed = once(child, "close");
+  const stop = async (signal = "SIGTERM") => {
+    if (child.exitCode === null && child.signalCode === null) child.kill(signal);
+    const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
+    try {
+      return await closed;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  try {
+    await once(child, "spawn");
+    for (let i = 0; i < 240 && child.exitCode === null && child.signalCode === null; i++) {
+      try {
+        const res = await fetch(base + "/api/status", { signal: AbortSignal.timeout(1500) });
+        await res.arrayBuffer();
+        if (res.ok) return { child, stop, output: () => output };
+      } catch {}
+      await delay(30);
+    }
+    throw new Error("Rehearsal server did not start.");
+  } catch (e) {
+    await stop();
+    throw e;
+  }
+}

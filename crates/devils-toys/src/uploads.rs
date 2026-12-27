@@ -36,13 +36,7 @@ pub fn path(paths: &Paths, name: &str) -> Result<PathBuf> {
 fn journal(paths: &Paths, name: &str) -> Result<PathBuf> {
     paths.data(&format!("{JOURNAL}/{name}"))
 }
-fn sync(dir: &Path) -> Result<()> {
-    #[cfg(unix)]
-    fs::File::open(dir)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
-}
+use crate::receipts::sync;
 fn cleanup(paths: &Paths, db: &Connection, name: &str) -> Result<()> {
     let target = path(paths, name)?;
     let link = journal(paths, name)?;
@@ -83,10 +77,13 @@ pub fn limit_mb(r: &Request, key: &str, default: f64) -> f64 {
         .filter(|n| n.is_finite() && *n >= 0.)
         .unwrap_or(default)
 }
-pub fn check(r: &Request, extra: i64) -> Result<()> {
+pub fn remaining(r: &Request) -> Result<i64> {
     let used: i64 = r.db.query_row(STORED, [], |row| row.get(0))?;
     let limit = (limit_mb(r, "DEVILS_TOYS_UPLOAD_LIMIT_MB", 1024.) * 1048576.) as i64;
-    if used.saturating_add(extra) > limit {
+    Ok(limit.saturating_sub(used))
+}
+pub fn check(r: &Request, extra: i64) -> Result<()> {
+    if extra > remaining(r)? {
         return Err(reject(
             413,
             "The server upload-storage allowance has been reached.",

@@ -16,7 +16,7 @@ struct Book {
     items: HashMap<String, String>,
     warnings: Vec<String>,
 }
-fn base(name: &str, default: &str) -> String {
+pub(super) fn base(name: &str, default: &str) -> String {
     let value = name
         .to_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
