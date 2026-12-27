@@ -53,10 +53,7 @@ fn document(g: &Game, ctx: &Page) -> Result<Output> {
         core::plan::sync(g, &mut proposed)?;
     }
     if ctx.core {
-        proposed = g.invoke(
-            "coreGroupWrite",
-            &json!({"current":current,"proposed":proposed}),
-        )?;
+        core::chase::preserve(g, &current, &mut proposed)?;
     }
     if proposed.to_string().encode_utf16().count() > 250_000 {
         return Err(bad("Group data is too large."));

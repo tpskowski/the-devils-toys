@@ -122,6 +122,38 @@ async function run(root) {
 }
 try {
   for (const root of inputs) await run(root);
+  for (let before = 0; before <= 12; before++)
+    for (let points = 0; points <= 6; points++)
+      for (const loss of [0, 1, 2, 3, 6, 12, 13])
+        await check("grit", [before, points, loss], () => api.coreGritLoss(before, points, loss));
+  for (let speed = 0; speed <= 6; speed++)
+    for (const filled of [0, 1, 6, 9, 12, 18])
+      for (const diff of [-3, -1, 0, 1, 2, 3])
+        for (const erase of [true, false]) {
+          await check("speed", [speed, filled, diff, erase], () => api.chaseSpeedChange(speed, filled, diff, erase));
+        }
+  for (const [key, value] of Object.entries(api.CORE_CHASE_SPECIALS)) await check("special", [key], () => value);
+  for (const kind of api.CORE_DIFFICULTIES)
+    for (let a = 1; a <= 7; a++)
+      for (let b = 1; b <= 7; b++)
+        for (const aid of [0, 1, 2]) {
+          const result = { successes: [a, b].filter((count) => count > 1).map((count) => ({ count })) };
+          await check("difficulty", [result, kind, aid], () => {
+            const assessment = api.assessCoreDifficulty(result, kind);
+            const protectedResult = api.applyCoreProtection(assessment, aid);
+            return {
+              assessment,
+              protected: protectedResult,
+              danger: api.assessCoreDanger(protectedResult),
+              label: api.coreDifficultyLabel(kind),
+              cost: api.coreDifficultyCost(kind),
+              sets: api.coreDifficultySets(kind),
+              requirement: api.coreRequirementCost(kind),
+              value: api.coreSuccessValue(result),
+              action: api.chaseActionChange(result)
+            };
+          });
+        }
   for (const feat of [
     "cash-flow",
     "always-prepared",
@@ -164,4 +196,4 @@ try {
 } finally {
   end();
 }
-await summary("Core creation, advancement, gear and resources");
+await summary("Core creation, advancement, gear, damage, chase and resources");

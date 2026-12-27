@@ -4,6 +4,8 @@ use crate::composition::sheets::fields;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 pub mod advancement;
+pub mod chase;
+pub mod difficulty;
 pub mod equipment;
 pub mod heat;
 pub mod hero;
@@ -58,6 +60,15 @@ pub fn party_member(rules: &Value, sheet: &Value) -> bool {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     ensure!(args.is_array(), "Expected arguments");
     Ok(match op {
+        "core.grit" => difficulty::grit(n(&args[0]), n(&args[1]), n(&args[2])),
+        "core.difficulty" => {
+            let kind = text(&args[1]);
+            let assessment = difficulty::assess(&args[0], kind);
+            let protected = difficulty::protect(&assessment, n(&args[2]));
+            json!({"assessment":assessment,"protected":protected,"danger":difficulty::danger(&protected),"label":difficulty::label(kind),"cost":difficulty::cost(kind),"sets":difficulty::sets(kind),"requirement":difficulty::requirement(kind),"value":difficulty::value(&args[0]),"action":chase::action(&args[0])})
+        }
+        "core.speed" => chase::speed(n(&args[0]), n(&args[1]), n(&args[2]), args[3] == true),
+        "core.special" => chase::special(text(&args[0])),
         "core.scores" => hero::scores(&args[0], &args[1]),
         "core.start" => hero::start(&args[0], &args[1], &args[2], &args[3])?,
         "core.feat" => json!(hero::has(&args[0], text(&args[1]))),

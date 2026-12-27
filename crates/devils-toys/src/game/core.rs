@@ -5,6 +5,7 @@ use characters::World;
 use devils_rules::composition::sheets::fields;
 use devils_rules::core as rules;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
+pub(super) mod chase;
 mod feats;
 mod heat;
 mod progression;
@@ -31,6 +32,7 @@ pub(super) fn supports(path: &str) -> bool {
             | "/api/rooms/:roomId/group/core-heat"
             | "/api/rooms/:roomId/group/core-feats"
             | "/api/rooms/:roomId/group/core-time-out"
+            | "/api/rooms/:roomId/group/core-chase"
             | "/api/rooms/:roomId/group/core-supporting"
             | "/api/rooms/:roomId/group/core-recovery"
             | "/api/rooms/:roomId/group/core-plan-b"
@@ -46,6 +48,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         "core-heat" => heat::apply(g),
         "core-feats" => feats::handle(g),
         "core-time-out" => timeout::handle(g),
+        "core-chase" => chase::handle(g),
         "advancement" => progression::advance(g),
         "grant" => progression::grant(g),
         "core-supporting" => supporting::handle(g),

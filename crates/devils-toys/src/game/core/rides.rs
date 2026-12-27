@@ -49,6 +49,8 @@ pub(super) struct Ride {
     pub row: Value,
     pub sheet: Value,
     pub lost: i64,
+    pub armor: i64,
+    pub speed: i64,
 }
 impl Ride {
     pub fn id(&self) -> i64 {
@@ -97,11 +99,19 @@ pub(super) fn all(g: &Game) -> Result<Vec<Ride>> {
             {
                 return None;
             }
-            let (lost, _) = armor(&sheet, "")?;
-            if !sheet["speed"].is_null() {
-                sheet["speed"].as_i64().filter(|s| (0..=3).contains(s))?;
-            }
-            Some(Ride { row, sheet, lost })
+            let (lost, armor) = armor(&sheet, "")?;
+            let speed = if sheet["speed"].is_null() {
+                0
+            } else {
+                sheet["speed"].as_i64().filter(|s| (0..=3).contains(s))?
+            };
+            Some(Ride {
+                row,
+                sheet,
+                lost,
+                armor,
+                speed,
+            })
         })
         .collect())
 }

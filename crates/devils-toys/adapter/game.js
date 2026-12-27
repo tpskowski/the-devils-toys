@@ -158,6 +158,7 @@ import { coreFeatInput, stateSchema as coreFeatState } from "../../../server/src
 import { timeOutInput } from "../../../server/src/core-time-out.js";
 const coreSchemas = {
   timeout: timeOutInput,
+  chase: coreChaseInput,
   chases: z.array(chaseScene.nullable().catch(null)),
   feats: coreFeatInput,
   featState: coreFeatState,
@@ -172,7 +173,7 @@ globalThis.coreValidate = ({ kind, value }) => {
   const parsed = coreSchemas[kind].safeParse(value);
   return JSON.stringify(parsed.success ? { data: parsed.data } : { error: parsed.error.issues[0]?.message });
 };
-import { preserveChaseState, sceneSchema as chaseScene } from "../../../server/src/core-chase.js";
+import { coreChaseInput, sceneSchema as chaseScene } from "../../../server/src/core-chase.js";
 globalThis.groupWrite = ({ kind, body, create }) => {
   const schema = {
     group: groupWriteInput,
@@ -193,10 +194,6 @@ globalThis.groupWrite = ({ kind, body, create }) => {
   return JSON.stringify({
     error: create || kind === "obligations" || kind === "order" ? error : (result.error.issues[0]?.message ?? error)
   });
-};
-globalThis.coreGroupWrite = ({ current, proposed }) => {
-  preserveChaseState(current, proposed);
-  return JSON.stringify(proposed);
 };
 
 import { weaponsInHand, itemRange, classifyItem as classifyWeapon, splitItemLabel } from "@devils-toys/shared";
