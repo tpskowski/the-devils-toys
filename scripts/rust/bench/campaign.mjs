@@ -1,7 +1,18 @@
 // Linux live-campaign stress. Generate valid image fixtures with near-
 // incompressible contents. Keep the file count fixed and generate distinct
 // images so a mix-up between equally sized uploads fails the restore check.
-import { withSeed, withHost, measure, quick, report, MiB, round } from "./common.mjs";
+import {
+  withSeed,
+  withHost,
+  measure,
+  measureNodeExport,
+  binary,
+  reference,
+  quick,
+  report,
+  MiB,
+  round
+} from "./common.mjs";
 import { activeTable } from "./live.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createWriteStream, createReadStream } from "node:fs";
@@ -20,6 +31,11 @@ const sizes = quick ? [16] : [128, 512];
 const onlyRust = process.argv.includes("--rust-only");
 const large = process.argv.includes("--large");
 const compareLarge = process.argv.includes("--compare-large");
+const writer = process.argv.includes("--node-writer");
+if (writer) {
+  assert(!onlyRust && !large, "Use --node-writer separately for the standard archive sizes");
+  assert.equal(reference, process.cwd(), "Use the integrated Node build as both hosts for --node-writer");
+}
 if (compareLarge) {
   assert(large && !quick && !onlyRust, "Use --large --compare-large together");
   // The reference server holds multiple whole archives in memory. Avoid
@@ -159,7 +175,7 @@ async function load(ctx, target, fixture) {
   try {
     if (live) await delay(1000);
     const stopClient = measure(process.pid);
-    const stopExport = measure(ctx.pid);
+    const stopExport = writer ? measureNodeExport(ctx.pid) : measure(ctx.pid);
     const t = performance.now();
     const response = await fetch(ctx.base + ctx.room + "/campaign/export", {
       headers: ctx.gm.headers,
@@ -169,6 +185,8 @@ async function load(ctx, target, fixture) {
     assert.equal(response.status, 200, "export failed");
     await pipeline(response.body, createWriteStream(output, { flags: "wx" }));
     run.export = { ...stopExport(), headersMs, bytes: (await stat(output)).size };
+    if (writer)
+      assert.equal(run.export.writers, ctx.mode === "writer" ? 1 : 0, "Unexpected native export worker count");
     const root = target + "/campaign/";
     const stopStage = measure(ctx.pid);
     const { token } = await stage(ctx, root + "stage", output);
@@ -205,11 +223,18 @@ await withSeed(
       assert(space.bavail * space.bsize > (size * 6 + 1024) * MiB, "Not enough space for this comparison");
       const media = await fixture(seed, size);
       const sample = { requestedMiB: size, files: media.files, bytes: media.bytes, runs: [] };
-      for (const mode of onlyRust ? ["rust"] : quick || large ? ["node", "rust"] : ["node", "rust", "rust", "node"]) {
+      const candidate = writer ? "writer" : "rust";
+      const order = onlyRust ? ["rust"] : quick || large ? ["node", candidate] : ["node", candidate, candidate, "node"];
+      for (const mode of order) {
         console.error(size, "MiB", mode, live ? "active" : "idle");
-        const result = await withHost(seed, mode, (ctx) => load(ctx, target, media), {
-          env: { DEVILS_TOYS_UPLOAD_LIMIT_MB: "6144" }
-        });
+        const env = { DEVILS_TOYS_UPLOAD_LIMIT_MB: "6144" };
+        if (mode === "writer") env.DEVILS_TOYS_ARCHIVE_BIN = binary;
+        const result = await withHost(
+          seed,
+          mode === "writer" ? "node" : mode,
+          (ctx) => load({ ...ctx, mode }, target, media),
+          { env }
+        );
         sample.runs.push(result);
         console.error(JSON.stringify(result));
       }

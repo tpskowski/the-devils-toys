@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { Quaternion, Vec3 } from "cannon-es";
@@ -179,7 +179,18 @@ function summary(values) {
 // Fingerprint the emitted replay values, excluding timing, for comparison
 // with isolated builds where a live peer process is unavailable.
 const poses = createHash("sha256");
-const observe = (args, result) => poses.update(JSON.stringify([args.seed, result.value ?? result.error]) + "\n");
+// Optional evidence for slow, independent cross-platform checks. Record
+// only synthetic inputs and one digest per complete HTTP-visible result.
+const output = process.argv
+  .slice(3)
+  .find((arg) => arg.startsWith("--corpus="))
+  ?.slice("--corpus=".length);
+const corpus = output ? [] : undefined;
+const observe = (args, result) => {
+  const line = JSON.stringify([args.seed, result.value ?? result.error]) + "\n";
+  poses.update(line);
+  if (corpus) corpus.push({ args, digest: createHash("sha256").update(line).digest("hex") });
+};
 const report = {
   binarySha256: createHash("sha256").update(readFileSync(binary)).digest("hex"),
   node: process.version,
@@ -330,6 +341,11 @@ try {
       )
     : null;
   report.posesSha256 = poses.digest("hex");
+  if (corpus) {
+    const bytes = JSON.stringify(corpus) + "\n";
+    report.corpusSha256 = createHash("sha256").update(bytes).digest("hex");
+    writeFileSync(output, bytes, { flag: "wx" });
+  }
   if (peers.length) report.peers = peers.map((p) => p.result);
   console.log(JSON.stringify(report, null, 2));
   // Always gate face decoding and geometry, even when the small sample is

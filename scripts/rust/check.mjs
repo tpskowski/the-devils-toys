@@ -2,7 +2,7 @@
 // All servers start on loopback with fresh data trees. No external systems
 // are needed for the public run. Read optional sources only as data.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,9 +23,13 @@ const { values: opts } = parseArgs({
     importer: string,
     tdt: string,
     source: { type: "boolean" },
-    expiry: { type: "boolean" }
+    expiry: { type: "boolean" },
+    jobs: string
   }
 });
+const concurrency = Number(opts.jobs ?? "1");
+assert([1, 2].includes(concurrency), "Use --jobs 1 (default) or --jobs 2");
+
 assert.equal(process.platform, "linux", "Use Linux for the interruption and file tests");
 
 const bin = path.resolve(opts.binary ?? "target/release/devils-toys");
@@ -65,20 +69,45 @@ Object.assign(env, {
 });
 const native = { DEVILS_TEST_GAME_BIN: bin, DEVILS_TEST_TABLES_BIN: bin };
 let total = 0;
-function run(
+// Each command creates its own installation and coverage files. The
+// manifest must be ready first and reporting waits for every process.
+const tasks = [];
+function run(...args) {
+  tasks.push(() => execute(...args));
+}
+async function drain() {
+  const lane = async () => {
+    while (tasks.length) {
+      try {
+        await tasks.shift()();
+      } catch (error) {
+        // Stop scheduling. Let any other in-flight command finish cleanup
+        // before removing the shared temporary directory.
+        tasks.length = 0;
+        throw error;
+      }
+    }
+  };
+  const results = await Promise.allSettled(Array.from({ length: concurrency }, lane));
+  for (const r of results) if (r.status === "rejected") throw r.reason;
+}
+async function execute(
   name,
   args = [bin],
   { tsx = false, extra = {}, local = false, script = "scripts/rust/" + name + ".mjs" } = {}
 ) {
   const start = performance.now();
   console.log("Running", name);
-  const r = spawnSync(process.execPath, [...(tsx ? ["--import", "tsx"] : []), script, ...args], {
-    env: { ...env, ...extra },
-    maxBuffer: 16 * 1024 * 1024,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"]
+  const r = await new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [...(tsx ? ["--import", "tsx"] : []), script, ...args],
+      { env: { ...env, ...extra }, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" },
+      (error, stdout, stderr) => resolve({ error, stdout, stderr })
+    );
+    child.stdin?.end();
   });
-  if (r.status !== 0) {
+  if (r.error) {
     // An assertion may include a book excerpt, path, or JSON diff. Keep all
     // output for these runs private, even on a failed comparison.
     if (!local) console.error(r.stdout, r.stderr);
@@ -86,7 +115,7 @@ function run(
       "Failed " +
         name +
         " (" +
-        (r.error?.code ?? r.signal ?? r.status) +
+        (r.error.code ?? r.error.signal ?? "unknown error") +
         ")" +
         (local ? ". Local system output suppressed." : "")
     );
@@ -101,7 +130,7 @@ function run(
 }
 const tsx = { tsx: true };
 try {
-  run("coverage", ["init", hits, bin]);
+  await execute("coverage", ["init", hits, bin]);
   run("route-contract", [bin, reference], tsx);
   if (opts.reference) run("type-parity", [reference], tsx);
   const smokes = JSON.parse(readFileSync("package.json", "utf8")).scripts.smoke.split(" && ");
@@ -205,8 +234,9 @@ try {
     ...(opts.expiry ? ["expiry"] : [])
   ])
     run(scenario + "-contract", [bin, core], { tsx: true, local });
+  await drain();
   mkdirSync(path.dirname(out), { recursive: true });
-  run("coverage", ["report", hits, out]);
+  await execute("coverage", ["report", hits, out]);
   const result = JSON.parse(readFileSync(out, "utf8"));
   for (const [role, rows] of Object.entries(result)) {
     const successes = (mode) =>

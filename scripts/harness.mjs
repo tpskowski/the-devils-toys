@@ -161,9 +161,15 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
   const sockets = [];
 
   async function readyAt(url, label) {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
+    // An accepted connection can outlive the host during a restart. Bound
+    // each probe as well as the entire wait, including the response body.
+    const deadline = performance.now() + 5000;
+    while (performance.now() < deadline) {
       try {
-        if ((await fetch(`${url}/api/status`)).ok) return;
+        const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
+        const response = await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(Math.min(1000, remaining)) });
+        await response.arrayBuffer();
+        if (response.ok) return;
       } catch {}
       await sleep(100);
     }

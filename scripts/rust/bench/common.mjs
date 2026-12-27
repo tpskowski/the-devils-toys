@@ -4,7 +4,7 @@
 import { runSmoke } from "../../harness.mjs";
 import { host } from "../restart.mjs";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, cp, stat, writeFile } from "node:fs/promises";
 import { tmpdir, cpus, release, arch } from "node:os";
@@ -80,6 +80,7 @@ function usage(pid) {
   return {
     rssMiB: round(kb("VmRSS") / 1024),
     hwmMiB: round(kb("VmHWM") / 1024),
+    waitedCpuMs: ((Number(fields[13]) + Number(fields[14])) * 1000) / tickRate,
     cpuMs: ((Number(fields[11]) + Number(fields[12])) * 1000) / tickRate
   };
 }
@@ -112,6 +113,53 @@ export function measure(pid) {
       extraMiB: round(peak - first.rssMiB),
       processHighWaterMiB: last.hwmMiB,
       memorySamples: count
+    };
+  };
+}
+// The optional Node host starts a single pack-job child on the event-loop
+// thread. Count simultaneous RSS instead of adding two independent peaks.
+// Linux cutime/cstime include the child only after the host reaps it.
+export function measureNodeExport(pid) {
+  const before = usage(pid).waitedCpuMs;
+  const stop = measure(pid);
+  const writers = new Set();
+  // Some kernels omit /proc/<pid>/task/<pid>/children. Only sample new
+  // direct children running the selected executable.
+  const existing = new Set(readdirSync("/proc"));
+  const executable = realpathSync(binary);
+  let simultaneous = 0,
+    workerPeakMiB = 0;
+  const poll = setInterval(() => {
+    for (const id of readdirSync("/proc")) {
+      if (existing.has(id) || !/^\d+$/.test(id)) continue;
+      try {
+        const ppid = read("/proc/" + id + "/status").match(/^PPid:\s+(\d+)$/m)?.[1];
+        if (Number(ppid) !== pid || readlinkSync("/proc/" + id + "/exe") !== executable) continue;
+        const { rssMiB } = usage(id);
+        writers.add(id);
+        workerPeakMiB = Math.max(workerPeakMiB, rssMiB);
+        simultaneous = Math.max(simultaneous, rssMiB + usage(pid).rssMiB);
+      } catch {
+        // A worker can exit or become a zombie between samples. The caller
+        // requires a running writer to have been observed on every export.
+      }
+    }
+  }, 3);
+  poll.unref();
+  return () => {
+    clearInterval(poll);
+    const parent = stop();
+    const peakMiB = round(Math.max(parent.peakMiB, simultaneous));
+    const workerCpuMs = usage(pid).waitedCpuMs - before;
+    return {
+      ...parent,
+      writers: writers.size,
+      parentPeakMiB: parent.peakMiB,
+      workerPeakMiB,
+      peakMiB,
+      extraMiB: round(peakMiB - parent.startMiB),
+      workerCpuMs,
+      cpuMs: parent.cpuMs + workerCpuMs
     };
   };
 }
