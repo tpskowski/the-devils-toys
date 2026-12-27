@@ -28,9 +28,11 @@ import {
   ArrowUpRight,
   BookOpen,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronLeft,
   CircleUserRound,
+  Copy,
   CornerDownRight,
   Dices,
   DoorOpen,
@@ -2707,6 +2709,49 @@ function CreateRoom({
   );
 }
 
+function InvitationLink({ link }: { link: string }) {
+  const [status, setStatus] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+
+  useEffect(() => {
+    if (status !== "copied") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 1500);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function copy() {
+    if (status === "copying") return;
+    setStatus("copying");
+    try {
+      await navigator.clipboard.writeText(link);
+      setStatus("copied");
+    } catch {
+      setStatus("failed");
+    }
+  }
+
+  return (
+    <div className="invite-link">
+      <span>Share this link once</span>
+      <input value={link} readOnly aria-label="Invitation link" onClick={(event) => event.currentTarget.select()} />
+      <button type="button" aria-disabled={status === "copying"} onClick={copy}>
+        {status === "copied" ? (
+          <>
+            <Check className="invite-copy-check" size={15} aria-hidden="true" /> Copied
+          </>
+        ) : (
+          <>
+            <Copy size={15} aria-hidden="true" /> Copy link
+          </>
+        )}
+      </button>
+      <p role="status" className={status === "failed" ? "invite-copy-error" : "sr-only"}>
+        {status === "copied" && "Invitation link copied."}
+        {status === "failed" && "Couldn't copy the link. Select the link above and copy it manually."}
+      </p>
+    </div>
+  );
+}
+
 export function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () => void }) {
   const [invitations, setInvitations] = useState<ManagedInvitation[]>([]);
   const [createdLink, setCreatedLink] = useState("");
@@ -2763,15 +2808,7 @@ export function CreatePlayer({ roomId, onClose }: { roomId: number; onClose: () 
           <input name="username" required minLength={2} maxLength={32} autoFocus />
         </label>
         {error && <p className="form-error">{error}</p>}
-        {createdLink && (
-          <div className="invite-link">
-            <span>Share this link once</span>
-            <input value={createdLink} readOnly aria-label="Invitation link" />
-            <button type="button" onClick={() => navigator.clipboard?.writeText(createdLink)}>
-              Copy link
-            </button>
-          </div>
-        )}
+        {createdLink && <InvitationLink key={createdLink} link={createdLink} />}
         <button className="primary-button">
           <UserPlus /> Create invitation
         </button>

@@ -315,6 +315,32 @@ button:disabled {
   color: var(--text);
   font-size: 12px;
 }
+.invite-link button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 8.75em;
+}
+.invite-copy-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .invite-copy-check {
+    animation: invite-copy-check 300ms var(--ease);
+  }
+  @keyframes invite-copy-check {
+    from {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+    65% {
+      transform: scale(1.2);
+    }
+  }
+}
 .invite-list {
   margin-top: 4px;
   border-top: 1px solid var(--line);
@@ -2560,7 +2586,8 @@ input.combat-tracker-position {
 .rules-search a:hover {
   color: var(--accent);
 }
-.rules-search .sr-only {
+.rules-search .sr-only,
+.invite-link .sr-only {
   position: absolute;
   clip-path: inset(50%);
   width: 1px;
