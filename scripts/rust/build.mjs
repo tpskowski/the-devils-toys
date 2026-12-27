@@ -9,7 +9,7 @@ const outdir = path.resolve(process.argv[2]);
 const adapter = path.join(root, "crates/devils-toys/adapter");
 const outputs = {
   game: "server/src/index.ts",
-  tables: "server/src/tables-server.ts",
+  validators: "crates/devils-toys/adapter/validators.js",
   physics: "crates/devils-toys/adapter/physics.js"
 };
 const shims = new Map(
@@ -60,6 +60,12 @@ const result = await build({
       name: "native",
       setup(builder) {
         builder.onResolve({ filter: /.*/ }, ({ path: request, importer }) => {
+          if (
+            importer.startsWith(path.join(root, "shared", "src") + path.sep) &&
+            ["./table-csv.js", "./table-markdown.js", "./roll-tables.js"].includes(request)
+          ) {
+            return { path: path.join(adapter, path.basename(request)) };
+          }
           const shim = shims.get(request);
           if (shim) return { path: path.join(adapter, shim + ".js") };
           if (request === "decode-named-character-reference") {
@@ -89,7 +95,10 @@ await build({
   format: "esm",
   bundle: true
 });
-const { data } = await import(pathToFileURL(schemaModule));
+const { data, resources } = await import(pathToFileURL(schemaModule));
+for (const [key, value] of Object.entries(resources)) {
+  fs.writeFileSync(path.join(outdir, key), typeof value === "string" ? value : JSON.stringify(value));
+}
 for (const name of [
   "baseSchema",
   "roomsColumns",

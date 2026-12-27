@@ -9,31 +9,35 @@ use crate::{
     live::{Departure, Hub, Sender},
 };
 use anyhow::{Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Upload {
     pub field: String,
     pub limit: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_fields: Option<usize>,
 }
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Serialize, Debug)]
 pub struct Route {
     pub method: String,
     pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub upload: Option<Upload>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct Output {
     pub status: u16,
     pub headers: BTreeMap<String, String>,
     pub body: Option<String>,
     pub bytes: Option<String>,
+    #[serde(skip)]
+    pub raw: Option<Vec<u8>>,
     pub file: Option<String>,
     pub export: Option<Export>,
     #[serde(skip)]
@@ -68,6 +72,10 @@ impl App {
             .name("application".into())
             .stack_size(16 * 1024 * 1024)
             .spawn(move || {
+                if config.mode == crate::config::Mode::Tables {
+                    return crate::editor::run(config, rx, ready);
+                }
+                let mut registry = crate::registry::Registry::default();
                 let engine = match Engine::open(config.clone()) {
                     Ok(engine) => engine,
                     Err(error) => {
@@ -92,7 +100,7 @@ impl App {
                     });
                 };
                 while let Some(task) = rx.blocking_recv() {
-                    let result = process(task, &engine, &mut hub, &schedule);
+                    let result = process(task, &engine, &mut registry, &mut hub, &schedule);
                     if let Err(err) = result {
                         config.log(
                             "error",
@@ -143,12 +151,23 @@ impl App {
 fn process(
     task: Task,
     engine: &Engine,
+    registry: &mut crate::registry::Registry,
     hub: &mut Hub,
     schedule: &impl Fn(u64, Task),
 ) -> Result<()> {
     match task {
         Task::Request(data, _file, send) => {
             if send.is_closed() {
+                return Ok(());
+            }
+            if crate::editor::shared(&data) {
+                let host = engine.host.borrow();
+                let _ = send.send(crate::editor::handle(
+                    &host.config,
+                    host.store.main()?,
+                    registry,
+                    &data,
+                ));
                 return Ok(());
             }
             engine.host.borrow_mut().online = hub.online();

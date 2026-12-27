@@ -1,10 +1,7 @@
 //! Host services used by the transitional, build-time-compiled game handlers.
 //! All scripts come from this repository. No dynamic imports, filesystem
 //! loader, eval of request data, or shell invocation is exposed.
-use crate::{
-    config::{Config, Mode},
-    store::Store,
-};
+use crate::{config::Config, store::Store};
 use anyhow::{Context as _, Result, bail, ensure};
 use base64::{
     Engine as _,
@@ -98,7 +95,7 @@ fn url_info(args: &Value) -> Result<Value> {
         url::Url::parse(text)?
     };
     Ok(
-        json!({"href":url.as_str(),"protocol":format!("{}:",url.scheme()),"hostname":url.host_str().unwrap_or(""),"username":url.username(),"password":url.password().unwrap_or(""),"pathname":url.path()}),
+        json!({"href":url.as_str(),"protocol":format!("{}:",url.scheme()),"hostname":url.host_str().unwrap_or(""),"username":url.username(),"password":url.password().unwrap_or(""),"port":url.port().map(|v|v.to_string()).unwrap_or_default(),"pathname":url.path()}),
     )
 }
 fn gunzip(bytes: &[u8], max: u64) -> Result<Vec<u8>> {
@@ -234,6 +231,7 @@ impl Host {
                     .collect();
                 json!(encoded)
             }
+            _ if op.starts_with("tables.") => devils_rules::evaluate(op, args)?,
             _ if op.starts_with("sql.") => self.store.call(op, args)?,
             _ => return config.paths.io(op, args, bytes),
         };
@@ -247,7 +245,7 @@ pub struct Engine {
 }
 const BOOT: &str = include_str!("../adapter/bootstrap.js");
 const GAME: &str = include_str!(concat!(env!("OUT_DIR"), "/game.js"));
-const TABLES: &str = include_str!(concat!(env!("OUT_DIR"), "/tables.js"));
+const VALIDATORS: &str = include_str!(concat!(env!("OUT_DIR"), "/validators.js"));
 const PHYSICS: &str = include_str!(concat!(env!("OUT_DIR"), "/physics.js"));
 
 fn context() -> Result<Context> {
@@ -255,6 +253,32 @@ fn context() -> Result<Context> {
     rt.set_memory_limit(512 * 1024 * 1024);
     rt.set_max_stack_size(4 * 1024 * 1024);
     Ok(Context::full(&rt)?)
+}
+pub fn validators() -> Result<Context> {
+    let ctx = context()?;
+    ctx.with(|js| -> Result<()> {
+        // Some schemas reference the supported dice list at module scope.
+        js.globals().set(
+            "native",
+            js.eval::<Function, _>(format!(
+                "(op)=>{{if(op==='tables.sides')return {};throw Error('Unavailable')}}",
+                json!(devils_rules::tables::SIDES)
+            ))?,
+        )?;
+        js.globals().set(
+            "resolveUrl",
+            Function::new(js.clone(), |input: String| -> rquickjs::Result<String> {
+                url_info(&json!([input]))
+                    .map(|url| url.to_string())
+                    .map_err(|_| rquickjs::Error::Unknown)
+            })?,
+        )?;
+        js.eval::<(), _>(VALIDATORS)
+            .catch(&js)
+            .map_err(|e| anyhow::anyhow!("Validator startup failed: {e}"))?;
+        Ok(())
+    })?;
+    Ok(ctx)
 }
 fn physics() -> Result<Context> {
     let ctx = context()?;
@@ -331,10 +355,7 @@ pub fn invoke(ctx: &Context, name: &str, arg: &Value, async_fn: bool) -> Result<
 }
 impl Engine {
     pub fn open(config: Config) -> Result<Self> {
-        let script = match config.mode {
-            Mode::Game => GAME,
-            Mode::Tables => TABLES,
-        };
+        let script = GAME;
         let host = Rc::new(RefCell::new(Host {
             store: Store::open(&config.paths)?,
             config,

@@ -57,6 +57,10 @@ class Response {
     return this;
   }
   set(name, value) {
+    if (typeof name === "object") {
+      for (const [key, item] of Object.entries(name)) this.setHeader(key, item);
+      return this;
+    }
     return this.setHeader(name, value);
   }
   type(mime) {

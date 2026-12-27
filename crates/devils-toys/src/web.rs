@@ -265,7 +265,7 @@ impl Server {
             .and_then(|h| h.to_str().ok())
             .unwrap_or("")
             .to_ascii_lowercase();
-        let mut data = json!({"route":index,"method":request.method().as_str(),"path":path,"url":url,"params":params,"query":fields,"session":session});
+        let mut data = json!({"route":index,"resource":route.path,"preview":preview.is_some(),"method":method,"path":path,"url":url,"params":params,"query":fields,"session":session});
         let mut file = None;
         let _stream;
         if content.starts_with("multipart/form-data")
@@ -389,7 +389,9 @@ impl Server {
             };
             return serve_file(source, output, &headers, None).await;
         }
-        let body = if let Some(encoded) = output.bytes.take() {
+        let body = if let Some(bytes) = output.raw.take() {
+            Body::from(bytes)
+        } else if let Some(encoded) = output.bytes.take() {
             Body::from(STANDARD.decode(encoded)?)
         } else {
             Body::from(output.body.take().unwrap_or_default())

@@ -18,6 +18,58 @@ pub fn room_slug(name: &str) -> String {
         .join("-");
     if slug.is_empty() { "room".into() } else { slug }
 }
+// Narrow, data-only boundary shared by the native compatibility adapter,
+// differential tests and the optional browser module.
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
+    let string = |i: usize| args[i].as_str().context("Expected text");
+    let table =
+        |i: usize| -> Result<tables::Table> { Ok(serde_json::from_value(args[i].clone())?) };
+    let level = |i: usize| -> Result<usize> {
+        let n = args[i].as_u64().unwrap_or(3);
+        ensure!(n <= 6, "Invalid heading level");
+        Ok(n as usize)
+    };
+    let tables = || -> Result<Vec<tables::Table>> { Ok(serde_json::from_value(args[0].clone())?) };
+    Ok(match op {
+        "tables.parse" => {
+            let exclude: Vec<String> = if args[1].is_null() {
+                Vec::new()
+            } else {
+                serde_json::from_value(args[1].clone())?
+            };
+            json!(tables::parse(string(0)?, &exclude))
+        }
+        "tables.sides" => json!(tables::SIDES),
+        "tables.cells" => json!(tables::cells(string(0)?)),
+        "tables.range" => json!(
+            tables::row_range(string(0)?, true).map(|(min, max)| json!({"min":min,"max":max}))
+        ),
+        "tables.min" => json!(tables::dice_min(string(0)?)),
+        "tables.max" => json!(tables::dice_max(string(0)?)),
+        "tables.links" => json!(tables::link_problems(&tables()?)),
+        "tables.rows" => json!(table(0)?.lines()),
+        "tables.serialize" => json!(table(0)?.serialize(level(1)?)),
+        "tables.set" => json!(tables::serialize_set(&tables()?, args[1].as_str())),
+        "tables.splice" => json!(table(1)?.splice(string(0)?)?),
+        "tables.append" => json!(table(1)?.append(string(0)?, level(2)?)),
+        "tables.retarget" => json!(tables::retarget(string(0)?, string(1)?, string(2)?)),
+        "tables.parseCsv" => json!(tables::csv::records(string(0)?)),
+        "tables.fromCsv" => json!(tables::csv::from_csv(string(0)?)),
+        "tables.toCsv" => json!(tables::csv::to_csv(&table(0)?)),
+        _ => bail!("Unknown rule"),
+    })
+}
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn rule(operation: &str, arguments: &str) -> std::result::Result<String, String> {
+    let args: Value = serde_json::from_str(arguments).map_err(|e| e.to_string())?;
+    evaluate(operation, &args)
+        .map(|v| v.to_string())
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

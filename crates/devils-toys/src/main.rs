@@ -1,8 +1,10 @@
 mod accounts;
+mod api;
 mod app;
 mod auth;
 mod bridge;
 mod config;
+mod editor;
 mod exports;
 mod files;
 mod id3;
@@ -10,6 +12,7 @@ mod images;
 mod live;
 mod migrations;
 mod multipart;
+mod registry;
 mod store;
 mod web;
 use anyhow::Result;
@@ -24,6 +27,9 @@ struct Options {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Evaluate a stream of deterministic rule fixtures.
+    #[command(hide = true)]
+    Rules,
     /// Local account provisioning and recovery.
     Accounts(accounts::Accounts),
     /// Apply any missing schema upgrades to the specified data directory.
@@ -62,6 +68,19 @@ fn serve(mode: Mode, opts: Serve) -> Result<()> {
 }
 fn main() -> Result<()> {
     match Options::parse().command {
+        Command::Rules => {
+            use std::io::{BufRead, Write};
+            let mut out = std::io::stdout().lock();
+            for line in std::io::stdin().lock().lines() {
+                let (op, args): (String, serde_json::Value) = serde_json::from_str(&line?)?;
+                let reply = match devils_rules::evaluate(&op, &args) {
+                    Ok(value) => serde_json::json!({"value":value}),
+                    Err(error) => serde_json::json!({"error":error.to_string()}),
+                };
+                serde_json::to_writer(&mut out, &reply)?;
+                writeln!(out)?;
+            }
+        }
         Command::Accounts(args) => accounts::run(args)?,
         Command::Migrate { data_dir } => {
             let cfg = Config::load(Mode::Game, Some(data_dir), None, None)?;
@@ -72,17 +91,16 @@ fn main() -> Result<()> {
         Command::PackJob { directory } => {
             devils_archives::pack_job(&directory)?;
         }
-        Command::Routes { tables } => {
+        Command::Routes { tables: true } => {
+            println!("{}", serde_json::to_string(&editor::routes())?)
+        }
+        Command::Routes { tables: false } => {
             std::thread::Builder::new()
                 .stack_size(16 * 1024 * 1024)
                 .spawn(move || -> Result<()> {
                     let temp = tempfile::tempdir()?;
-                    let config = Config::load(
-                        if tables { Mode::Tables } else { Mode::Game },
-                        Some(temp.path().to_owned()),
-                        None,
-                        None,
-                    )?;
+                    let config =
+                        Config::load(Mode::Game, Some(temp.path().to_owned()), None, None)?;
                     let engine = bridge::Engine::open(config)?;
                     println!("{}", engine.manifest()?);
                     Ok(())

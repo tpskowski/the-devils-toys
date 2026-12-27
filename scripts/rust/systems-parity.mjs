@@ -40,7 +40,19 @@ async function exercise(root, mode) {
   };
   await runSmoke(
     mode + " comparison",
-    async ({ json, request, bytes, setup, redeem, installSystem, tablesJson, connect, waitFor, serverOutput }) => {
+    async ({
+      json,
+      request,
+      bytes,
+      setup,
+      redeem,
+      installSystem,
+      tablesJson,
+      tablesBytes,
+      connect,
+      waitFor,
+      serverOutput
+    }) => {
       try {
         const gm = await setup("ExampleHost", "example-password-123");
         const get = async (url, user = gm) => request(url, { headers: user.headers });
@@ -110,7 +122,38 @@ async function exercise(root, mode) {
             await get(prefix + "/tables/" + encodeURIComponent(own.id) + "/" + encodeURIComponent(own.tables[0].id))
           );
         }
-        record("editor", (await tablesJson("/api/table-sets", { headers: gm.headers })).body);
+        stage = "editor access";
+        const editorPath = "/api/table-sets/" + encodeURIComponent("system:" + id);
+        for (const [role, actor] of [
+          ["editor-admin", gm],
+          ["editor-player", player]
+        ]) {
+          const opts = { headers: actor.headers };
+          record(role + " catalogue", (await tablesJson("/api/table-sets", opts)).body);
+          record(role + " tags", (await tablesJson("/api/table-tags", opts)).body);
+          const detail = (await tablesJson(editorPath, opts)).body;
+          record(role + " detail", detail);
+          record(role + " shared detail", await get(editorPath, actor));
+          if (actor === player) {
+            assert.ok(detail.set.tables.every((t) => t.classification === "player"));
+            await tablesJson(editorPath + "/duplicate", { ...opts, method: "POST", body: "{}" }, 403);
+          }
+          const table = detail.set.tables[0];
+          if (table)
+            record(
+              role + " csv",
+              (await tablesBytes(editorPath + "/tables/" + encodeURIComponent(table.id) + "/csv", opts)).bytes
+            );
+          if (actor === gm) {
+            const hidden = detail.set.tables.find((t) => t.classification !== "player");
+            if (hidden)
+              await tablesJson(
+                editorPath + "/tables/" + encodeURIComponent(hidden.id) + "/csv",
+                { headers: player.headers },
+                404
+              );
+          }
+        }
         stage = "campaign";
         const campaign = unzipSync((await bytes(prefix + "/campaign/export", { headers: gm.headers })).bytes);
         for (const name of Object.keys(campaign).sort()) {

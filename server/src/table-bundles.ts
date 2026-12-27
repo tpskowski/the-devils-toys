@@ -7,7 +7,7 @@ import {
   type TableTagDefinition
 } from "@devils-toys/shared";
 import { parseCustomSet, type CustomSetDocument } from "./table-json.js";
-import { REPOSITORY_TABLE_IMPORT_SCRIPT } from "./repository-table-import-script.js";
+import { REPOSITORY_TABLE_IMPORT_SCRIPT, REPOSITORY_TABLE_README } from "./repository-table-import-script.js";
 
 /**
  * The two archives The Devil's Tables produces.
@@ -182,19 +182,7 @@ export function buildRepoBundle(sets: readonly RepositoryBundleSet[]): Uint8Arra
 
   files["manifest.json"] = strToU8(`${JSON.stringify(manifest, null, 2)}\n`);
   files["import-tables.mjs"] = strToU8(REPOSITORY_TABLE_IMPORT_SCRIPT);
-  files["README.md"] = strToU8(`# Importing these tables
-
-From a checkout of The Devil's Toys, run:
-
-\`\`\`powershell
-node path/to/this-bundle/import-tables.mjs
-\`\`\`
-
-The script finds the repository, reports which sets and tables would be added,
-updated, or removed, and asks for Y/N confirmation before writing. You can also
-pass the repository path explicitly. After importing, review \`git diff\`, run
-the tests, and commit the JSON files with the rest of your change.
-`);
+  files["README.md"] = strToU8(REPOSITORY_TABLE_README);
   return zipSync(files, { level: 6 });
 }
 

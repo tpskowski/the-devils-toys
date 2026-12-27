@@ -1,0 +1,159 @@
+//! Helpers for native endpoint handlers. Only public errors go on the wire.
+//! Return Err from a multi-step mutation so SQLite rolls the whole change back.
+use crate::{
+    app::Output,
+    auth::{self, Account},
+    config::Config,
+};
+use anyhow::Result;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::{fmt, path::PathBuf};
+
+#[derive(Debug)]
+struct Rejected(u16, Value);
+impl fmt::Display for Rejected {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "HTTP {}", self.0)
+    }
+}
+impl std::error::Error for Rejected {}
+pub fn reject(status: u16, message: impl Into<String>) -> anyhow::Error {
+    Rejected(status, json!({"error":message.into()})).into()
+}
+pub fn bad(message: impl Into<String>) -> anyhow::Error {
+    reject(400, message)
+}
+pub fn missing(message: impl Into<String>) -> anyhow::Error {
+    reject(404, message)
+}
+pub fn finish(result: Result<Output>) -> Result<Output> {
+    match result {
+        Err(e) => match e.downcast::<Rejected>() {
+            Ok(Rejected(status, body)) => Ok(Output::json(status, body)),
+            Err(e) => Err(e),
+        },
+        ok => ok,
+    }
+}
+impl Output {
+    pub fn empty(status: u16) -> Self {
+        Self {
+            status,
+            ..Default::default()
+        }
+    }
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.status = status;
+        self
+    }
+    pub fn header(mut self, name: &str, value: impl Into<String>) -> Self {
+        self.headers.insert(name.to_owned(), value.into());
+        self
+    }
+    pub fn json(status: u16, value: Value) -> Self {
+        Self {
+            body: Some(value.to_string()),
+            ..Self::empty(status)
+        }
+        .header("content-type", "application/json; charset=utf-8")
+    }
+    pub fn ok(value: Value) -> Self {
+        Self::json(200, value)
+    }
+    pub fn bytes(mime: &str, bytes: Vec<u8>) -> Self {
+        Self {
+            raw: Some(bytes),
+            ..Self::empty(200)
+        }
+        .header("content-type", mime)
+    }
+    pub fn attachment(self, filename: &str) -> Self {
+        let safe: String = filename
+            .chars()
+            .map(|c| {
+                if (' '..='~').contains(&c) && !matches!(c, '"' | '\\' | '/') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        self.header(
+            "content-disposition",
+            format!("attachment; filename=\"{safe}\""),
+        )
+    }
+}
+
+pub struct Request<'a> {
+    pub config: &'a Config,
+    pub db: &'a Connection,
+    pub data: &'a Value,
+}
+impl Request<'_> {
+    pub fn method(&self) -> &str {
+        self.data["method"].as_str().unwrap_or_default()
+    }
+    pub fn resource(&self) -> &str {
+        self.data["resource"].as_str().unwrap_or_default()
+    }
+    pub fn session(&self) -> &str {
+        self.data["session"].as_str().unwrap_or_default()
+    }
+    pub fn param(&self, key: &str) -> &str {
+        self.data["params"][key].as_str().unwrap_or_default()
+    }
+    pub fn body(&self) -> &Value {
+        &self.data["body"]
+    }
+    pub fn account(&self) -> Result<Account> {
+        auth::lookup(self.db, self.session())?.ok_or_else(|| reject(401, "Sign in required."))
+    }
+    pub fn upload(&self, message: &str) -> Result<PathBuf> {
+        if let Some(kind) = self.data["uploadError"].as_str() {
+            return Err(if kind == "LIMIT_FILE_SIZE" {
+                reject(413, "File too large.")
+            } else {
+                bad("Invalid upload.")
+            });
+        }
+        self.config.paths.resolve(
+            self.data["upload"]["path"]
+                .as_str()
+                .ok_or_else(|| bad(message))?,
+        )
+    }
+}
+pub fn slug(s: &str) -> bool {
+    s.split('-').all(|part| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    })
+}
+pub fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+pub fn select(value: &Value, keys: &[&str]) -> Value {
+    let mut out = json!({});
+    for &key in keys {
+        if let Some(field) = value.get(key) {
+            out[key] = field.clone();
+        }
+    }
+    out
+}
+pub fn iso_now() -> Result<String> {
+    Ok(
+        time::OffsetDateTime::now_utc().format(time::macros::format_description!(
+            "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
+        ))?,
+    )
+}

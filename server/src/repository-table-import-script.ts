@@ -209,3 +209,17 @@ main().catch((error) => {
   process.exitCode = 1;
 });
 `;
+
+export const REPOSITORY_TABLE_README = `# Importing these tables
+
+From a checkout of The Devil's Toys, run:
+
+\`\`\`powershell
+node path/to/this-bundle/import-tables.mjs
+\`\`\`
+
+The script finds the repository, reports which sets and tables would be added,
+updated, or removed, and asks for Y/N confirmation before writing. You can also
+pass the repository path explicitly. After importing, review \`git diff\`, run
+the tests, and commit the JSON files with the rest of your change.
+`;
