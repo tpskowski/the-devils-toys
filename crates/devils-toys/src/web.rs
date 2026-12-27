@@ -359,6 +359,11 @@ impl Server {
         };
         let mut output = if preview.is_none()
             && self.config.mode == Mode::Game
+            && crate::identity::supports(&route.path)
+        {
+            crate::identity::request(&self.app, &self.passwords, data).await?
+        } else if preview.is_none()
+            && self.config.mode == Mode::Game
             && (route.path.starts_with("/api/admin/systems") || route.path == "/api/systems/schema")
         {
             self.systems

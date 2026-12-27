@@ -27,7 +27,7 @@ pub struct Account {
     pub is_admin: bool,
     pub role: String,
 }
-fn account(row: &Row<'_>) -> rusqlite::Result<Account> {
+pub(crate) fn account(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
         id: row.get(0)?,
         username: row.get(1)?,
@@ -88,7 +88,8 @@ pub fn error(status: u16, message: &str) -> Response {
     )
         .into_response()
 }
-fn set_session(db: &Connection, account: &Account, created: bool) -> Result<Response> {
+pub const CLEAR: &str = "devils_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT";
+pub fn issue_cookie(db: &Connection, account_id: i64) -> Result<String> {
     let token = URL_SAFE_NO_PAD.encode(random_bytes(32)?);
     let expires = OffsetDateTime::now_utc() + Duration::days(30);
     let iso = expires.format(format_description!(
@@ -96,12 +97,16 @@ fn set_session(db: &Connection, account: &Account, created: bool) -> Result<Resp
     ))?;
     db.execute(
         "INSERT INTO sessions(id,account_id,expires_at) VALUES(?,?,?)",
-        params![token, account.id, iso],
+        params![token, account_id, iso],
     )?;
     let cookie = format!(
         "{COOKIE}={token}; Path=/; Expires={}; HttpOnly; SameSite=Strict",
         httpdate::fmt_http_date(SystemTime::from(expires))
     );
+    Ok(cookie)
+}
+fn set_session(db: &Connection, account: &Account, created: bool) -> Result<Response> {
+    let cookie = issue_cookie(db, account.id)?;
     let mut res = Json(json!({"account":account})).into_response();
     if created {
         *res.status_mut() = axum::http::StatusCode::CREATED
@@ -201,10 +206,7 @@ pub fn logout(db: &Connection, id: &str) -> Result<Response> {
     db.execute("DELETE FROM sessions WHERE id=?", [id])?;
     Ok((
         axum::http::StatusCode::NO_CONTENT,
-        [(
-            header::SET_COOKIE,
-            "devils_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
-        )],
+        [(header::SET_COOKIE, CLEAR)],
     )
         .into_response())
 }

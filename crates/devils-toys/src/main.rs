@@ -10,6 +10,7 @@ mod editor;
 mod exports;
 mod files;
 mod id3;
+mod identity;
 mod images;
 mod jobs;
 mod live;

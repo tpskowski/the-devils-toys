@@ -50,6 +50,11 @@ pub enum Task {
         Option<tempfile::TempPath>,
         oneshot::Sender<Result<Output>>,
     ),
+    Identity(
+        Value,
+        Option<String>,
+        oneshot::Sender<Result<crate::identity::Next>>,
+    ),
     Systems(
         Value,
         Box<Result<crate::systems::Prepared>>,
@@ -187,6 +192,23 @@ fn process(
             }
             engine.host.borrow_mut().online = hub.online();
             scheduler.start(engine, &data, file, send);
+        }
+        Task::Identity(data, hash, send) => {
+            if !send.is_closed() {
+                let host = engine.host.borrow();
+                let db = host.store.main()?;
+                let r = crate::api::Request {
+                    data: &data,
+                    db,
+                    config: &host.config,
+                };
+                let mut events = Vec::new();
+                let result = crate::identity::handle(&r, hash.as_deref(), &mut events);
+                let _ = send.send(result);
+                for event in events {
+                    hub.publish(db, &event)?;
+                }
+            }
         }
         Task::Systems(data, task, send) => {
             if !send.is_closed() {
