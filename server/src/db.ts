@@ -221,6 +221,24 @@ function initializeDatabase() {
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS cli_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    secret_hash TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS cli_keys_by_account ON cli_keys(account_id);
+  -- Includes password changes made by the other server or local recovery tool.
+  CREATE TRIGGER IF NOT EXISTS revoke_cli_keys_on_password_change
+    AFTER UPDATE OF password_hash ON accounts WHEN OLD.password_hash <> NEW.password_hash
+    BEGIN
+      UPDATE cli_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE account_id = NEW.id AND revoked_at IS NULL;
+    END;
   CREATE TABLE IF NOT EXISTS systems (${systemsColumns}
   );
   CREATE TABLE IF NOT EXISTS theme_bundles (id TEXT PRIMARY KEY, definition TEXT NOT NULL);

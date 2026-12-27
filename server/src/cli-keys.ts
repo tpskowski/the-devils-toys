@@ -1,0 +1,131 @@
+import crypto from "node:crypto";
+import express from "express";
+import { z } from "zod";
+import { requireAuth, roomRole, type AuthAccount, type AuthedRequest } from "./auth.js";
+import { db, all, one } from "./db.js";
+import { logger } from "./logger.js";
+
+// Limit bearer access to this client's HTTP operations. Each actual handler
+// still applies the same membership, role and feature checks as for a cookie.
+const operations: Record<string, RegExp> = {
+  GET: /^\/(?:me|status|help|rooms(?:\/\d+(?:\/media|\/campaign\/(?:export|[0-9a-f-]{36}))?)?|room-config\/(?:rooms|\d+)|admin\/systems(?:\/updates)?)$/,
+  POST: /^\/(?:rooms(?:\/from-campaign|\/\d+\/(?:media|campaign\/(?:stage|[0-9a-f-]{36}\/apply)))?|admin\/systems\/[a-z][a-z0-9-]{1,31}\/(?:retire|restore))$/,
+  PATCH: /^\/rooms\/\d+(?:\/(?:map|scene|media\/\d+\/visibility))?$/,
+  DELETE: /^\/(?:cli-keys\/current|rooms\/\d+\/campaign\/[0-9a-f-]{36})$/
+};
+
+const digest = (secret: string) => crypto.createHash("sha256").update(secret).digest("hex");
+
+export function cliAuthentication(req: AuthedRequest, res: express.Response, next: express.NextFunction) {
+  const header = req.get("authorization");
+  if (!header || !/^Bearer\b/i.test(header)) return next();
+  res.setHeader("Cache-Control", "no-store");
+  const token = /^Bearer (tdt_[A-Za-z0-9_-]{43})$/i.exec(header)?.[1];
+  if (req.cookies?.devils_session !== undefined || !token) {
+    return res.status(401).json({ error: "Use a valid CLI key without a browser session." });
+  }
+  const row = one<AuthAccount & { keyId: number }>(
+    `
+    SELECT a.id, a.username, a.account_role AS role, a.is_admin AS isAdmin, k.id AS keyId
+    FROM cli_keys k JOIN accounts a ON a.id = k.account_id
+    WHERE k.secret_hash = ? AND k.revoked_at IS NULL AND julianday(k.expires_at) > julianday('now')
+  `,
+    digest(token)
+  );
+  if (!row) return res.status(401).json({ error: "CLI key is invalid, expired or revoked." });
+  if (!operations[req.method]?.test(req.path))
+    return res.status(403).json({ error: "CLI keys cannot access this operation." });
+  const { keyId, ...account } = row;
+  // Mirror Room Config's privacy screen. Keys never inherit a browser's
+  // temporary admin session, even if their owner is playing in that room.
+  const target = /^\/(?:room-config|rooms)\/(\d+)(?:\/|$)/.exec(req.path);
+  if (account.isAdmin && target && !roomRole(account.id, Number(target[1])) && req.get("X-TDT-View-Private") !== "1") {
+    return res.status(403).json({ error: "Reviewing another GM's private room requires --view-private." });
+  }
+  req.account = { ...account, isAdmin: Boolean(account.isAdmin) };
+  res.locals.cliKeyId = keyId;
+  if (req.method !== "GET") {
+    const operation = req.path.replace(/\/campaign\/[0-9a-f-]{36}/, "/campaign/:stage");
+    res.on("finish", () =>
+      logger.info("CLI operation", { keyId, by: account.id, method: req.method, operation, status: res.statusCode })
+    );
+  }
+  next();
+}
+
+export const cliKeysRouter = express.Router();
+const path = "/account/cli-keys";
+
+// Authentication runs before the maintenance gate so it can identify admins.
+// Only record use after the gate has admitted the request.
+cliKeysRouter.use((_req, res, next) => {
+  if (res.locals.cliKeyId !== undefined)
+    db.prepare("UPDATE cli_keys SET last_used_at = ? WHERE id = ?").run(new Date().toISOString(), res.locals.cliKeyId);
+  next();
+});
+
+// Browser only. The custom header requires a same-origin request or a CORS
+// preflight, which the game server does not allow from other origins.
+cliKeysRouter.use(path, requireAuth, (req: AuthedRequest, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (
+    !req.cookies?.devils_session ||
+    res.locals.cliKeyId ||
+    req.get("X-TDT-Keys") !== "1" ||
+    req.get("Sec-Fetch-Site") === "cross-site"
+  ) {
+    return res.status(403).json({ error: "Manage CLI keys from your account page." });
+  }
+  // A second tab can change the shared session between page load and submit.
+  // Only the session determines ownership. The header pins the account shown.
+  if (req.get("X-TDT-Account") !== String(req.account!.id))
+    return res.status(409).json({ error: "Your signed-in account changed. Reload the CLI keys page." });
+  next();
+});
+
+cliKeysRouter.get(path, (req: AuthedRequest, res) => {
+  const keys = all(
+    `SELECT id, label, created_at AS createdAt, expires_at AS expiresAt, last_used_at AS lastUsedAt
+    FROM cli_keys WHERE account_id = ? AND revoked_at IS NULL ORDER BY id DESC`,
+    req.account!.id
+  );
+  res.json({ keys, account: req.account });
+});
+
+cliKeysRouter.post(path, (req: AuthedRequest, res) => {
+  const parsed = z
+    .object({ label: z.string().trim().min(1).max(80), days: z.number().int().min(1).max(365) })
+    .strict()
+    .safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Name the key and choose an expiry of 1 to 365 days." });
+  const { label, days } = parsed.data;
+  const key = "tdt_" + crypto.randomBytes(32).toString("base64url");
+  const now = Date.now();
+  const expiresAt = new Date(now + days * 86400000).toISOString();
+  const { lastInsertRowid } = db
+    .prepare("INSERT INTO cli_keys(account_id, secret_hash, label, created_at, expires_at) VALUES (?,?,?,?,?)")
+    .run(req.account!.id, digest(key), label, new Date(now).toISOString(), expiresAt);
+  const id = Number(lastInsertRowid);
+  logger.info("CLI key created", { by: req.account!.id, keyId: id });
+  res.status(201).json({ id, key, expiresAt });
+});
+
+function revoke(accountId: number, id: number, res: express.Response) {
+  const result = db
+    .prepare("UPDATE cli_keys SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL")
+    .run(new Date().toISOString(), id, accountId);
+  if (!result.changes) return res.status(404).json({ error: "CLI key not found." });
+  logger.info("CLI key revoked", { by: accountId, keyId: id });
+  res.status(204).end();
+}
+
+cliKeysRouter.delete(path + "/:id", (req: AuthedRequest, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id)) return res.status(404).json({ error: "CLI key not found." });
+  return revoke(req.account!.id, id, res);
+});
+
+cliKeysRouter.delete("/cli-keys/current", requireAuth, (req: AuthedRequest, res) => {
+  if (!res.locals.cliKeyId) return res.status(403).json({ error: "A CLI key is required." });
+  return revoke(req.account!.id, res.locals.cliKeyId, res);
+});

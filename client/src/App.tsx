@@ -48,6 +48,7 @@ import {
   ChevronRight,
   Plus,
   LifeBuoy,
+  KeyRound,
   ScrollText,
   Settings2,
   ShieldCheck,
@@ -86,6 +87,7 @@ import type {
   ThemeId
 } from "@devils-toys/shared";
 import { api, ApiError, isMaintenanceError, isRoomAccessError } from "./api";
+import { CliKeysPage } from "./CliKeysPage";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
 import { roomPath, roomSlugFromPath } from "./room-path";
 import { OpeningQuote } from "./OpeningQuote";
@@ -322,6 +324,7 @@ export function App() {
       />
     );
   if (!account) return <AuthScreen mode="login" onSuccess={setAccount} />;
+  if (window.location.pathname === "/account/cli-keys") return <CliKeysPage account={account} />;
   return (
     <ThemeCatalog.Provider value={status.installedThemes ?? []}>
       <Workspace
@@ -682,6 +685,11 @@ function Workspace({
           <button onClick={() => setDocument("changelog")} title="Changelog">
             <FileText size={16} /> <span>Changelog</span>
           </button>
+          {!previewSelection() && (
+            <a href="/account/cli-keys" target="_blank" rel="noreferrer" title="Manage CLI keys">
+              <KeyRound size={16} /> <span>CLI keys</span>
+            </a>
+          )}
           <button onClick={onLogout} title="Sign out">
             <LogOut size={16} /> <span>Sign out</span>
           </button>

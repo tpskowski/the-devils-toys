@@ -129,11 +129,12 @@ sessionRouter.get("/maintenance", (req: AuthedRequest, res) => {
   res.set("Cache-Control", "no-store").json({ ...readMaintenance(), isAdmin: !!req.account?.isAdmin });
 });
 
-sessionRouter.get("/status", (_req, res) => {
+sessionRouter.get("/status", (req, res) => {
   const count = one<{ count: number }>("SELECT COUNT(*) AS count FROM accounts")?.count ?? 0;
   const palettes = installedThemes();
   res.json({
     initialized: count > 0,
+    ...(req.app.locals.cli ? { cli: req.app.locals.cli } : {}),
     // Only what a new room may be made on. A retired system keeps its rooms
     // working, but nothing offers to start another on it.
     systems: offeredSystems().map(systemStatus),

@@ -46,7 +46,11 @@ export function maintenanceBlocked(req: AuthedRequest, res: Response) {
 // their own handlers. No application routes, including uploads, run first.
 export function maintenanceGate(req: AuthedRequest, res: Response, next: NextFunction) {
   const path = req.path.toLowerCase().replace(/\/$/, "");
-  if (["GET", "HEAD"].includes(req.method) && ["/maintenance", "/status", "/me", "/themes"].includes(path))
+  if (
+    res.locals.cliKeyId === undefined &&
+    ["GET", "HEAD"].includes(req.method) &&
+    ["/maintenance", "/status", "/me", "/themes"].includes(path)
+  )
     return next();
   if (req.method === "POST" && ["/login", "/password-reset/open", "/password-reset"].includes(path)) return next();
   if (!maintenanceBlocked(req, res)) next();
