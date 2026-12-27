@@ -2,7 +2,10 @@
 // The observed evidence files contain counters and test names, never URLs,
 // bodies or the names of the systems installed for the run.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 
 const read = (file) => readFileSync(file, "utf8");
@@ -19,9 +22,25 @@ for (const dir of ["server/src", "shared/src"]) {
     .sort();
   assert.deepEqual(source("[" + dir + "]"), files, dir + " phase list is out of date");
 }
-const tables = [...read("server/src/schema-sql.ts").matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/gi)]
-  .map((match) => match[1])
-  .sort();
+// Some persistent tables are created by data-dependent migrations. Check
+// the final schema built by a clean host, excluding SQLite's own objects.
+function applicationTables() {
+  const root = mkdtempSync(path.join(tmpdir(), "devils-inventory-"));
+  const bin = path.resolve(process.argv[3] ?? "target/release/devils-toys");
+  let db;
+  try {
+    execFileSync(bin, ["migrate", "--data-dir", root], { stdio: "pipe" });
+    db = new DatabaseSync(path.join(root, "devils-toys.sqlite"), { readOnly: true });
+    return db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
+      .all()
+      .map((row) => row.name);
+  } finally {
+    db?.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+const tables = applicationTables();
 assert.deepEqual(source("SQLite"), tables, "Table phase list is out of date");
 
 const coverage = JSON.parse(read(process.argv[2] ?? "target/http-coverage.json"));

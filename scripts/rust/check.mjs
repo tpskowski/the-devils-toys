@@ -15,6 +15,7 @@ const { values: opts } = parseArgs({
   options: {
     binary: string,
     reference: string,
+    legacy: { ...string, multiple: true },
     coverage: string,
     system: { ...string, multiple: true },
     core: string,
@@ -152,6 +153,7 @@ try {
   ])
     run(name);
   run("campaign-restart", [bin, reference]);
+  for (const seed of opts.legacy ?? [reference]) run("migration-contract", [bin, reference, path.resolve(seed)]);
   if (opts.source) run("source-contract");
   run("archive-parity", [bin, ...(opts.importer ? [path.resolve(opts.importer)] : [])], tsx);
   for (const name of ["repository-contract", "css-parity", "input-parity", "dice-parity"]) run(name, [bin], tsx);

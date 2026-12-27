@@ -91,9 +91,14 @@ fn rebuild(
     definition: &str,
     source: impl Fn(&str) -> String,
 ) -> Result<()> {
-    db.execute_batch(&format!(
-        "CREATE TABLE {table}_rebuilt ({definition}\n    )"
-    ))?;
+    // The reference private-roll migration closes the column list inline.
+    // Preserve its exact sqlite_master SQL when upgrading old directories.
+    let end = if table == "private_rolls" {
+        ""
+    } else {
+        "\n    "
+    };
+    db.execute_batch(&format!("CREATE TABLE {table}_rebuilt ({definition}{end})"))?;
     let old = columns(db, table)?;
     // Intersect against the trusted destination, never interpolate old SQL.
     let names = columns(db, &format!("{table}_rebuilt"))?

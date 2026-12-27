@@ -52,7 +52,7 @@ export async function verifySession(base, editor, state) {
   return link;
 }
 
-export async function trial(base, editor) {
+export async function trial(base, editor, fixture = FIXTURE_SYSTEM) {
   const username = "SampleAdmin",
     password = randomBytes(20).toString("hex");
   const cookie = await login(base, username, password, true);
@@ -71,7 +71,7 @@ export async function trial(base, editor) {
     return res.json();
   };
   const bundle = new FormData();
-  bundle.append("bundle", new Blob([(await bundleSystemRepo(FIXTURE_SYSTEM)).zip]), "test.devilsystem.zip");
+  bundle.append("bundle", new Blob([(await bundleSystemRepo(fixture)).zip]), "test.devilsystem.zip");
   await send("admin/systems", bundle);
   const { room } = await send("rooms", { name: "Trial Café", system: "toybox" });
   const url = "rooms/" + room.id;

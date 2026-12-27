@@ -11,7 +11,7 @@ Use this inventory alongside the [implementation report](rust-port-report.md) an
 
 ## Modules and data
 
-The branch has 185 server and 50 shared TypeScript source files, including test helpers and declarations, excluding `*.test.ts`. Names omit the `.ts` suffix. P3 owns the integrity of all 70 application tables declared by the [shared schema](../server/src/schema-sql.ts). Individual phases own the data they change. The separate migration lock is outside this count.
+The branch has 185 server and 50 shared TypeScript source files, including test helpers and declarations, excluding `*.test.ts`. Names omit the `.ts` suffix. P3 owns the integrity of all 72 application tables, including 70 in the [shared schema](../server/src/schema-sql.ts) and two created by [startup migrations](../server/src/db.ts). Individual phases own the data they change. The separate migration lock is outside this count.
 
 ### P0 — Baseline and contracts
 
@@ -69,7 +69,7 @@ The [test harness](../scripts/harness.mjs) and browser tests run on Node. [Rust 
 
 **[shared/src](../shared/src)** · `dice-3d`, `dice-physics`
 
-**SQLite** · `dice_themes`, `messages`, `private_rolls`, `room_easter_eggs`
+**SQLite** · `dice_preferences`, `dice_themes`, `messages`, `private_rolls`, `room_easter_eggs`
 
 ### P7 — Characters, group, encounters, DCC and Core rules
 
@@ -79,7 +79,7 @@ The [test harness](../scripts/harness.mjs) and browser tests run on Node. [Rust 
 
 **[shared/src](../shared/src)** · `attack-maneuver`, `character-context`, `character-items`, `character-warnings`, `core-advancement`, `core-chase`, `core-combat`, `core-dice-pool`, `core-difficulty`, `core-grit`, `core-heat`, `core-hero-creation`, `core-hero-feats`, `core-plan-b`, `core-spotlight`, `core-supporting`, `core-time-out`, `dcc-abilities`, `dcc-advancement`, `dcc-attack`, `dcc-check`, `dcc-cleric-roll`, `dcc-inventory`, `dcc-legacy-spells`, `dcc-mercurial-actions`, `dcc-spell-entries`, `group-assets`, `group-composition`, `group-privacy`, `sheet-field-values`
 
-**SQLite** · `character_links`, `character_resource_spends`, `characters`, `core_accurate_aims`, `core_advancement_grants`, `core_combat_cover`, `core_covering_fire`, `core_encounter_action_commits`, `core_plan_b_heroes`, `core_punch_reloads`, `core_roll_spends`, `core_roulette_outcomes`, `core_spotlight_actions`, `core_time_outs`, `custom_npcs`, `dcc_hp_rolls`, `dcc_mercurial_dice`, `dcc_round_deeds`, `dcc_wizard_studies`, `encounter_action_uses`, `encounter_attack_history`, `encounter_card_drafts`, `encounter_card_rounds`, `encounter_combatants`, `encounter_sides`, `encounter_zones`, `encounters`, `group_assets`, `group_hirelings`, `group_obligations`, `initiative_member_uses`, `initiative_slot_members`, `initiative_slots`, `meter_checks`, `room_items`, `room_retired_items`
+**SQLite** · `character_links`, `character_resource_spends`, `characters`, `core_accurate_aims`, `core_advancement_grants`, `core_combat_cover`, `core_covering_fire`, `core_encounter_action_commits`, `core_plan_b_heroes`, `core_punch_reloads`, `core_roll_spends`, `core_roulette_outcomes`, `core_spotlight_actions`, `core_time_outs`, `custom_npcs`, `dcc_hp_rolls`, `dcc_mercurial_dice`, `dcc_round_deeds`, `dcc_wizard_studies`, `encounter_action_uses`, `encounter_attack_history`, `encounter_card_drafts`, `encounter_card_rounds`, `encounter_combatants`, `encounter_sides`, `encounter_zones`, `encounters`, `group_assets`, `group_hirelings`, `group_obligations`, `initiative_member_uses`, `initiative_slot_members`, `initiative_slots`, `legacy_character_rooms`, `meter_checks`, `room_items`, `room_retired_items`
 
 ### P8 — Campaigns and importer compatibility
 
@@ -106,7 +106,7 @@ The [packager](../scripts/rust/release.mjs) validates embedded assets, writes no
 | Live connections | [Socket lifetimes](../scripts/rust/live-contract.mjs) covers joining, multiple tabs, reconnection grace, pings and logout. [Notification audiences](../scripts/rust/notification-contract.mjs) checks changes to access, themes, calendar, private Wiki content, tags, media, playlists, items and messages across two rooms and a watcher.                                                                                                |
 | Game events      | [Chat](../scripts/rust/chat-contract.mjs), [rolls](../scripts/rust/roll-contract.mjs), [encounters](../scripts/rust/encounter-contract.mjs), [matching rolls](../scripts/rust/matching-contract.mjs), [media](../scripts/rust/media-contract.mjs) and [campaigns](../scripts/rust/campaign-contract.mjs) check additional data and ordering. [Wire observations](../scripts/rust/wire-parity.mjs) round-trip selected frames through Rust. |
 | HTTP middleware  | [HTTP cases](../scripts/rust/http-contract.mjs) exercise HEAD, OPTIONS, ranges, caching, malformed bodies, static files and deep links. [Rooms](../scripts/rust/room-contract.mjs) and [media](../scripts/rust/media-contract.mjs) exercise scoped previews and nested links.                                                                                                                                                              |
-| Data safety      | [Upgrade](../scripts/rust/upgrade-contract.mjs), [rollback](../scripts/rust/system-rollback.mjs), [campaign restart](../scripts/rust/campaign-restart.mjs), [interruption](../scripts/rust/campaign-interrupt.mjs), [export backpressure](../scripts/rust/export-pressure.mjs) and [shutdown](../scripts/rust/shutdown.mjs) use temporary storage.                                                                                         |
+| Data safety      | [Directory migrations](../scripts/rust/migration-contract.mjs), [system upgrades](../scripts/rust/upgrade-contract.mjs), [rollback](../scripts/rust/system-rollback.mjs), [campaign restart](../scripts/rust/campaign-restart.mjs), [interruption](../scripts/rust/campaign-interrupt.mjs), [export backpressure](../scripts/rust/export-pressure.mjs) and [shutdown](../scripts/rust/shutdown.mjs) use temporary storage.                 |
 | Commands         | [Accounts](../scripts/rust/account-contract.mjs), [maintenance](../scripts/maintenance-smoke.mjs), [author tools](../scripts/rust/author-parity.mjs), [theme tools](../scripts/rust/theme-contract.mjs), [repository import](../scripts/rust/repository-contract.mjs) and [campaign kit](../scripts/rust/importer-contract.mjs). The last check requires a separate kit checkout.                                                          |
 | Packaging        | [Standalone trial](../scripts/rust/package-contract.mjs) and [container trial](../scripts/rust/docker-contract.mjs) cover installation, the editor, recovery and restart. [Editor browser checks](../scripts/rust/editor-browser.mjs) exercise WASM and fallback behavior.                                                                                                                                                                 |
 
