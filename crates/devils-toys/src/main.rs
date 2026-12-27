@@ -65,7 +65,13 @@ enum Command {
     /// Host the game and the Room Config interface.
     Serve(Serve),
     /// Host the independent Tables editor.
-    Tables(Serve),
+    #[command(args_conflicts_with_subcommands = true)]
+    Tables {
+        #[command(flatten)]
+        server: Serve,
+        #[command(subcommand)]
+        command: Option<TableCommand>,
+    },
     /// Build a private snapshot exported by the Node service.
     #[command(hide = true)]
     PackJob { directory: PathBuf },
@@ -73,6 +79,19 @@ enum Command {
     Routes {
         #[arg(long)]
         tables: bool,
+    },
+}
+#[derive(Subcommand)]
+enum TableCommand {
+    /// Preview and confirm a repository export before writing raw/tables.
+    Import {
+        /// The repository export ZIP or an extracted directory.
+        bundle: PathBuf,
+        #[arg(long, default_value = ".")]
+        repo: PathBuf,
+        /// Confirm the displayed changes without reading stdin.
+        #[arg(long)]
+        yes: bool,
     },
 }
 #[derive(clap::Args)]
@@ -145,7 +164,14 @@ fn main() -> Result<()> {
             migrations::open(&cfg.paths)?;
         }
         Command::Serve(opts) => serve(Mode::Game, opts)?,
-        Command::Tables(opts) => serve(Mode::Tables, opts)?,
+        Command::Tables {
+            command: None,
+            server,
+        } => serve(Mode::Tables, server)?,
+        Command::Tables {
+            command: Some(TableCommand::Import { bundle, repo, yes }),
+            ..
+        } => author::repository::import(&bundle, &repo, yes)?,
         Command::PackJob { directory } => {
             devils_archives::pack_job(&directory)?;
         }

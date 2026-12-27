@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { zipSync, strToU8 } from "fflate";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { unzipSync } from "fflate";
 
 const binary = process.argv[2];
 if (binary) {
@@ -97,6 +100,30 @@ await runSmoke(
       assert.equal(stored()[0].markdown, source.replace("temporary", "fantasy"));
       assert.equal(stored()[0].tags_json, '["fantasy"]');
 
+      // Exercise the native importer with real ZIPs from either backend.
+      const importer = binary || process.env.DEVILS_TEST_IMPORT_BIN;
+      if (importer) {
+        const firstId = db.prepare("SELECT id FROM table_sets WHERE name='First'").get().id;
+        const { bytes } = await tablesBytes(`/api/table-sets/custom:${firstId}/repo-bundle`, { headers });
+        const zip = unzipSync(new Uint8Array(bytes));
+        const repo = path.join(dataDir, "empty-checkout");
+        const output = path.join(repo, "raw", "tables");
+        await mkdir(output, { recursive: true });
+        await writeFile(path.join(repo, "package.json"), "{}");
+        await writeFile(path.join(repo, "download.zip"), bytes);
+        const run = () =>
+          execFileSync(path.resolve(importer), ["tables", "import", "download.zip", "--yes"], {
+            env: { ...process.env, PATH: "" },
+            cwd: repo,
+            encoding: "utf8"
+          });
+        assert.match(run(), /Imported 1 table set/);
+        assert.match(run(), /Nothing to do/);
+        assert.deepEqual(JSON.parse(await readFile(path.join(output, "repository-sets.json"))).sets, [
+          { id: "first", name: "First", file: "first.json" }
+        ]);
+        assert.deepEqual(await readFile(path.join(output, "first.json")), Buffer.from(zip["sets/first.json"]));
+      }
       const image = Buffer.from([31, 12, 3, 9]);
       const hash = createHash("sha256").update(image).digest("hex");
       const id = "installed-sample";

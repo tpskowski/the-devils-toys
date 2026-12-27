@@ -6,6 +6,7 @@ pub(crate) mod content;
 pub(crate) mod metadata;
 pub(crate) mod references;
 mod rename;
+pub mod repository;
 use crate::{api, files::Paths, store::DB};
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
