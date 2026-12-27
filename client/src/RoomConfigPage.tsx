@@ -1,6 +1,7 @@
 import { ThemeStyles } from "./ThemeDesign";
 import { canonicalRoomHref } from "./theme-location";
 import { handleThemeEvent, refreshMaintenance } from "@devils-toys/shared";
+import { useMaintenancePaused } from "@devils-toys/shared/maintenance";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CalendarDays,
@@ -23,7 +24,7 @@ import type {
   RoomConfigToggle
 } from "@devils-toys/shared";
 import { switchableRules } from "@devils-toys/shared";
-import { api } from "./api";
+import { api, isMaintenanceError } from "./api";
 import {
   activeConfigRoomId,
   roomConfigPath,
@@ -63,6 +64,7 @@ const toggleLabels: Record<RoomConfigToggle, string> = {
 };
 
 export function RoomConfigPage() {
+  const paused = useMaintenancePaused();
   const [roomId, setRoomId] = useState(() => roomIdFromConfigSearch(window.location.search));
   const [rooms, setRooms] = useState<RoomConfigRoom[]>();
   const [confirmedRoom, setConfirmedRoom] = useState<number>();
@@ -84,6 +86,7 @@ export function RoomConfigPage() {
       const result = await api<{ rooms: RoomConfigRoom[] }>("/api/room-config/rooms");
       setRooms(result.rooms);
     } catch (cause) {
+      if (isMaintenanceError(cause)) return;
       const message = (cause as Error).message;
       if (message === "Sign in required.") setSignedOut(true);
       else setError(message);
@@ -102,7 +105,9 @@ export function RoomConfigPage() {
       setConfig(response);
       setError("");
     } catch (cause) {
-      if (!isCurrent()) return;
+      // A refresh can race the first pause notification. Clearing config
+      // here would unmount the editor and discard its local draft.
+      if (!isCurrent() || isMaintenanceError(cause)) return;
       const message = (cause as Error).message;
       if (message === "Sign in required.") setSignedOut(true);
       else setError(message);
@@ -111,19 +116,21 @@ export function RoomConfigPage() {
   }, []);
 
   useEffect(() => {
-    loadRooms();
-  }, [loadRooms]);
+    if (!paused) void loadRooms();
+  }, [loadRooms, paused]);
 
   useEffect(() => {
     if (activeRoomId === undefined) {
       setConfig(undefined);
       return;
     }
-    loadConfig(activeRoomId);
+    if (paused) return;
+    void loadConfig(activeRoomId);
+    setRevision((current) => current + 1);
     return () => {
       configGeneration.current += 1;
     };
-  }, [activeRoomId, loadConfig]);
+  }, [activeRoomId, loadConfig, paused]);
 
   // The address is the panel's memory of which room it is on, so a reload and a
   // shared link both land in the same place.
@@ -161,7 +168,13 @@ export function RoomConfigPage() {
     document.title = config ? `${config.room.name} · Room Config` : "Room Config";
   }, [config]);
 
-  useRoomWatch(activeRoomId, () => {
+  useRoomWatch(activeRoomId, (event) => {
+    // A revoked seat must lose its private material even during a pause.
+    if (event === "room-access-removed") {
+      setRooms((current) => current?.filter((room) => room.id !== activeRoomId));
+      return;
+    }
+    if (paused) return;
     setRevision((current) => current + 1);
     if (activeRoomId !== undefined) loadConfig(activeRoomId);
   });
@@ -441,7 +454,7 @@ function SectionPlaceholder({ section }: { section: RoomConfigSection }) {
  * posts a join notice — which matters most for the admin, who is not a member,
  * and for the GM, who may leave the table with this still open.
  */
-function useRoomWatch(roomId: number | undefined, onChange: () => void) {
+function useRoomWatch(roomId: number | undefined, onChange: (event: string) => void) {
   const changed = useRef(onChange);
   changed.current = onChange;
 
@@ -459,6 +472,7 @@ function useRoomWatch(roomId: number | undefined, onChange: () => void) {
         socket.send(JSON.stringify({ type: "watch", roomId }));
       };
       socket.onmessage = (event) => {
+        if (stopped) return;
         let data: { type?: string; enabled?: boolean };
         try {
           data = JSON.parse(event.data) as { type?: string };
@@ -472,8 +486,8 @@ function useRoomWatch(roomId: number | undefined, onChange: () => void) {
           return;
         }
         if (handleThemeEvent(data.type)) return;
-        if (typeof data.type === "string" && data.type.endsWith("-updated")) changed.current();
-        if (data.type === "room-access-removed") changed.current();
+        if (typeof data.type === "string" && (data.type.endsWith("-updated") || data.type === "room-access-removed"))
+          changed.current(data.type);
       };
       socket.onclose = () => {
         // The panel is left open for hours at a time, so a server that has gone

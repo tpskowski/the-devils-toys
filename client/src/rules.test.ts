@@ -131,6 +131,31 @@ describe("rules reference search", () => {
     expect(html).not.toContain("draft only");
   });
 
+  it("hides adjacent multiline comments in both the reader and search alongside literal code", () => {
+    const markdown = [
+      "## Travel",
+      "<!-- first --> <!-- second",
+      "hidden note --> **On foot.**",
+      "",
+      "Keep<!-- x --> <!-- y -->spacing.",
+      "",
+      "Use `<!-- literal -->`.",
+      "",
+      "```html",
+      "<!-- fenced -->",
+      "```"
+    ].join("\n");
+    const html = renderToStaticMarkup(createElement(RulesMarkdown, { markdown, idPrefix: "reader" }));
+    expect(html).not.toContain("hidden note");
+    expect(html).not.toContain("second");
+    expect(html).toContain("<strong>On foot.</strong>");
+    expect(html).toContain("Keep spacing.");
+    expect(html).toContain("&lt;!-- literal --&gt;");
+    expect(html).toContain("&lt;!-- fenced --&gt;");
+    expect(filterRules(markdown, "hidden note")).toBe("");
+    expect(findRuleExcerpt(markdown, "hidden note")).toBe("");
+  });
+
   it("returns one best-matching section for an anchored rules preview", () => {
     expect(findRuleExcerpt(rules, "Armor")).toBe("### Armor\nArmor reduces incoming damage.");
     expect(findRuleExcerpt(rules, "damage")).toBe("### Armor\nArmor reduces incoming damage.");

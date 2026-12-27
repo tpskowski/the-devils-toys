@@ -1,47 +1,57 @@
 import { expect, test } from "@playwright/test";
 import { runSmoke } from "../scripts/harness.mjs";
 
+interface MaintenanceHarness {
+  base: string;
+  tablesBase: string;
+  setup(username: string, password: string): Promise<unknown>;
+}
+
 // Maintenance is instance-wide. Use a dedicated pair of servers so a failure
 // cannot leave the other browser specs locked out of their shared database.
 test("both applications cover open editors and restore drafts after maintenance", async ({ browser, page }) => {
   test.setTimeout(120_000);
   await runSmoke(
     "Maintenance browser test",
-    async ({ base, tablesBase, setup, json }) => {
+    async ({ base, tablesBase, setup }: MaintenanceHarness) => {
       const password = "maintenance-test-password";
-      const admin = await setup("BrowserAdmin", password);
+      const admin = { username: "BrowserAdmin", password };
+      await setup(admin.username, password);
+      expect((await page.request.post(base + "/api/login", { data: admin })).ok()).toBe(true);
       const credentials = { username: "BrowserGM", password };
-      const create = async (username: string, role: string) =>
-        (
-          await json(
-            "/api/accounts",
-            { method: "POST", headers: admin.headers, body: JSON.stringify({ username, password, role }) },
-            201
-          )
-        ).body.account;
+      const create = async (username: string, role: string) => {
+        const response = await page.request.post(base + "/api/accounts", { data: { username, password, role } });
+        expect(response.status()).toBe(201);
+        return (await response.json()).account;
+      };
       const resetUrl = async (id: number) => {
-        const reset = await json(`/api/management/players/${id}/password-reset`, {
-          method: "POST",
-          headers: admin.headers
-        });
-        return base + "/reset-password#token=" + reset.body.token;
+        const reset = await page.request.post(base + `/api/management/players/${id}/password-reset`);
+        expect(reset.ok()).toBe(true);
+        return base + "/reset-password#token=" + (await reset.json()).token;
       };
       const gmReset = await resetUrl((await create(credentials.username, "gm")).id);
       const adminReset = await resetUrl((await create("BackupAdmin", "admin")).id);
       const gm = await browser.newContext();
       const visitor = await browser.newContext({ viewport: { width: 375, height: 760 } });
       try {
-        expect(
-          (await page.request.post(base + "/api/login", { data: { username: admin.account.username, password } })).ok()
-        ).toBe(true);
         expect((await gm.request.post(base + "/api/login", { data: credentials })).ok()).toBe(true);
         const created = await gm.request.post(base + "/api/rooms", { data: { name: "Draft Room", system: "toybox" } });
         expect(created.status()).toBe(201);
+        const { room } = await created.json();
         const toy = await gm.newPage();
+        const errors: string[] = [];
+        toy.on("pageerror", (error) => errors.push(error.message));
         await toy.goto(base);
         await toy.getByRole("link", { name: "Open Draft Room, Game master" }).click();
         const chat = toy.getByLabel("Chat message");
         await chat.fill("An unfinished message");
+        const wiki = toy.getByRole("button", { name: "Wiki", exact: true });
+        await expect(wiki).toBeVisible();
+        const config = await gm.newPage();
+        await config.goto(base + "/config?room=" + room.id + "#npcs");
+        await config.getByRole("button", { name: "New", exact: true }).click();
+        const notes = config.getByRole("textbox", { name: "Notes", exact: true });
+        await notes.fill("Unpublished NPC notes");
         const editor = await gm.newPage();
         await editor.goto(tablesBase);
         await editor.getByRole("button", { name: "New set" }).click();
@@ -55,11 +65,15 @@ test("both applications cover open editors and restore drafts after maintenance"
         await page.getByRole("button", { name: "Start maintenance" }).click();
         await expect(page.getByText("Maintenance active")).toBeVisible();
         const notice = (tab: typeof page) => tab.getByRole("dialog", { name: "Maintenance in progress" });
-        for (const tab of [toy, editor]) {
+        for (const tab of [toy, config, editor]) {
           await expect(notice(tab)).toContainText(reason, { timeout: 12000 });
           await tab.keyboard.press("Escape");
           await expect(notice(tab)).toBeVisible();
         }
+
+        // An admin can still edit the room while the GM's reads are blocked.
+        const changed = await page.request.patch(base + "/api/rooms/" + room.id, { data: { wikiEnabled: false } });
+        expect(changed.status()).toBe(204);
 
         const guest = await visitor.newPage();
         await guest.goto(base);
@@ -72,15 +86,24 @@ test("both applications cover open editors and restore drafts after maintenance"
         await guest.goto(tablesBase);
         await expect(notice(guest)).toContainText("The Devil’s Tables");
         await guest.getByText("Administrator sign-in").click();
-        await guest.getByLabel("Username").fill(admin.account.username);
+        await guest.getByLabel("Username").fill(admin.username);
         await guest.getByLabel("Password").fill(password);
         await guest.getByRole("button", { name: "Sign in" }).click();
         await expect(guest.getByText("Maintenance active")).toBeVisible();
         await expect(guest.getByRole("button", { name: "New set" })).toBeVisible();
 
+        const roomList = toy.waitForResponse((response) => response.url() === base + "/api/rooms" && response.ok());
         await page.getByRole("button", { name: "End maintenance" }).click();
         await expect(page.getByText("Maintenance active")).toHaveCount(0);
-        for (const tab of [toy, editor]) await expect(notice(tab)).toHaveCount(0, { timeout: 12000 });
+        for (const tab of [toy, config, editor]) await expect(notice(tab)).toHaveCount(0, { timeout: 12000 });
+        await roomList;
+        await expect(config.getByRole("button", { name: /Wiki.*Switched off/ })).toBeVisible();
+        await expect(notes).toHaveValue("Unpublished NPC notes");
+        const npcs = await gm.request.get(base + "/api/rooms/" + room.id + "/npcs");
+        expect((await npcs.json()).custom[0].notes).toBe("");
+        await expect(wiki).toHaveCount(0);
+        await expect(toy.getByText(/Couldn’t refresh your tables/)).toHaveCount(0);
+        expect(errors).toEqual([]);
         await expect(chat).toHaveValue("An unfinished message");
         await expect(name).toHaveValue("An unfinished name");
         await toy.getByRole("button", { name: "Send message" }).click();

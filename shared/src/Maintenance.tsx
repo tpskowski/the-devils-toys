@@ -1,4 +1,4 @@
-import { createContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { type MaintenanceState, refreshMaintenance } from "./index.js";
 import "../styles/maintenance.css";
 
@@ -6,7 +6,13 @@ interface Availability extends MaintenanceState {
   isAdmin: boolean;
 }
 
-export const MaintenanceContext = createContext<MaintenanceState>({ enabled: false, message: "" });
+export const MaintenanceContext = createContext<Availability>({ enabled: false, message: "", isAdmin: false });
+
+/** Use the same status for live reads and the overlay, including changes detected by polling. */
+export function useMaintenancePaused() {
+  const { enabled, isAdmin } = useContext(MaintenanceContext);
+  return enabled && !isAdmin;
+}
 
 /** Covers standalone pages too. Keep an open editor mounted so a pause
  * neither discards its draft nor resubmits its last request on recovery. */

@@ -20,18 +20,29 @@ function stripRuleComments(source: string): string {
   // document would also rewrite fences, table cells and heading positions.
   let visible = "";
   let cursor = 0;
+  const adjacentComment = /[ \t]*<!--[\s\S]*?-->/y;
   function visit(node: Nodes | PhrasingContent) {
     if (node.type === "html" && node.value.includes("<!--")) {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
-      if (start === undefined || end === undefined) return;
-      const html = source.slice(start, end);
-      // A block comment owns the rest of its closing line in CommonMark.
-      // Read any trailing examples as Markdown once the comment is gone.
-      const block = /^(?:[ \t]*<!--[\s\S]*?-->)+/.exec(html);
+      if (start === undefined || end === undefined || start < cursor) return;
       visible += source.slice(cursor, start);
-      visible += block ? stripRuleComments(html.slice(block[0].length)) : html.replace(comment, "");
-      cursor = end;
+      // CommonMark ends a block at the first closing line, even if the
+      // next comment starts there and continues beyond this HTML node.
+      let after = start;
+      while (after < end) {
+        adjacentComment.lastIndex = after;
+        if (!adjacentComment.test(source)) break;
+        after = adjacentComment.lastIndex;
+      }
+      if (after > start) {
+        // Trailing examples on the same line still need Markdown parsing.
+        if (after < end) visible += stripRuleComments(source.slice(after, end));
+        cursor = Math.max(after, end);
+      } else {
+        visible += source.slice(start, end).replace(comment, "");
+        cursor = end;
+      }
     } else if ("children" in node) {
       for (const child of node.children) visit(child);
     }

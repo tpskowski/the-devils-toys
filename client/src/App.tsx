@@ -1,6 +1,7 @@
 import { canonicalRoomHref } from "./theme-location";
 import { ThemeStyles, ThemeOptions, ThemeCredits } from "./ThemeDesign";
 import { ThemeCatalog } from "./theme-catalog";
+import { useMaintenancePaused } from "@devils-toys/shared/maintenance";
 import {
   THEME_IDS,
   watchInstalledThemes,
@@ -84,7 +85,7 @@ import type {
   SystemOptionalRule,
   ThemeId
 } from "@devils-toys/shared";
-import { api, ApiError } from "./api";
+import { api, ApiError, isMaintenanceError } from "./api";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
 import { roomPath, roomSlugFromPath } from "./room-path";
 import { OpeningQuote } from "./OpeningQuote";
@@ -437,6 +438,7 @@ function Workspace({
 }) {
   const [rooms, setRooms] = useState<RoomSummary[]>();
   const [roomsError, setRoomsError] = useState("");
+  const paused = useMaintenancePaused();
   const preview = previewSelection();
   const slug = roomSlugFromPath(window.location.pathname);
   const legacyId = window.location.pathname === "/" ? new URLSearchParams(window.location.search).get("room") : null;
@@ -473,12 +475,13 @@ function Workspace({
       setRooms(next);
       setRoomsError("");
     } catch (cause) {
-      if (generation === roomListGeneration.current) setRoomsError((cause as Error).message);
+      if (generation === roomListGeneration.current && !isMaintenanceError(cause))
+        setRoomsError((cause as Error).message);
     }
   }
   useEffect(() => {
-    loadRooms();
-  }, []);
+    if (!paused) void loadRooms();
+  }, [paused]);
 
   // Only the accounts that see the link need to know whether the editor is up.
   const loadTablesApp = useCallback(async () => {
@@ -1011,6 +1014,8 @@ function TableRoom({
 
   const [connection, setConnection] = useState<"loading" | "success" | "warning">("loading");
   const socketRef = useRef<WebSocket | null>(null);
+  const paused = useMaintenancePaused();
+  const pausedRef = useRef(paused);
   const preview = previewSelection();
   const previewing = Boolean(preview);
   const matchingEnabled = Boolean(systemDefinition.dice.matchingPool);
@@ -1177,8 +1182,12 @@ function TableRoom({
   }
 
   async function loadMedia() {
-    const next = await api<RoomMediaState>(`/api/rooms/${room.id}/media`);
-    setMedia(next);
+    try {
+      const next = await api<RoomMediaState>(`/api/rooms/${room.id}/media`);
+      setMedia(next);
+    } catch (cause) {
+      if (!isMaintenanceError(cause)) throw cause;
+    }
   }
 
   async function loadAudio(generation = audioLoadGeneration.current) {
@@ -1289,23 +1298,44 @@ function TableRoom({
 
   async function load() {
     const request = ++historyRequest.current;
-    const [nextDetail, nextMessages] = await Promise.all([
-      api<RoomDetail>(`/api/rooms/${room.id}`),
-      api<{ messages: ChatMessage[] }>(`/api/rooms/${room.id}/messages`)
-    ]);
-    if (nextDetail.room.role !== room.role) return onAccessChange();
-    setDetail(nextDetail);
-    if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
-    if (request === historyRequest.current) setMessages(nextMessages.messages.filter(retainedMessage));
+    try {
+      const [nextDetail, nextMessages] = await Promise.all([
+        api<RoomDetail>(`/api/rooms/${room.id}`),
+        api<{ messages: ChatMessage[] }>(`/api/rooms/${room.id}/messages`)
+      ]);
+      if (request !== historyRequest.current) return;
+      if (nextDetail.room.role !== room.role) return onAccessChange();
+      setDetail(nextDetail);
+      if (previewSelection() && nextDetail.presence) setPresence(nextDetail.presence);
+      setMessages(nextMessages.messages.filter(retainedMessage));
+    } catch (cause) {
+      // The first blocked read can arrive before the socket's pause notice.
+      if (!isMaintenanceError(cause)) throw cause;
+    }
   }
 
   function applyCalendar(calendar: RoomCalendar) {
     setDetail((current) => (current ? { ...current, room: { ...current.room, calendar } } : current));
   }
   useEffect(() => {
-    load();
-    loadMedia();
-    loadEncounters();
+    const resuming = pausedRef.current && !paused;
+    pausedRef.current = paused;
+    if (paused) return;
+    void load();
+    void loadMedia();
+    void loadEncounters();
+    // Rejoining an existing seat is a no-op. Catch up on missed changes
+    // without resetting the open panels or resubmitting any edits.
+    if (resuming) {
+      setCharactersRevision((current) => current + 1);
+      setGroupRevision((current) => current + 1);
+      setNpcRevision((current) => current + 1);
+      setWikiRevision((current) => current + 1);
+      setMapNotationSyncRevision((current) => current + 1);
+      refreshPendingRolls();
+    }
+  }, [room.id, paused]);
+  useEffect(() => {
     setHeroPromptDismissed(false);
     setStartingHero(undefined);
     closeDice();
@@ -1314,13 +1344,13 @@ function TableRoom({
   }, [room.id]);
   useEffect(() => {
     const generation = ++audioLoadGeneration.current;
-    if (!detail || detail.room.id !== room.id) return;
+    if (paused || !detail || detail.room.id !== room.id) return;
     if (detail.room.musicEnabled) void loadAudio(generation);
     else {
       setAudio(emptyRoomAudio());
       setAudioOpen(false);
     }
-  }, [room.id, detail?.room.musicEnabled]);
+  }, [room.id, detail?.room.musicEnabled, paused]);
   useEffect(() => {
     let stopped = false;
     if (previewSelection()) {
@@ -1328,7 +1358,7 @@ function TableRoom({
       // scoped read boundary, including rechecking GM and player membership.
       let busy = false;
       const refreshPreview = async () => {
-        if (busy || stopped) return;
+        if (busy || stopped || pausedRef.current) return;
         busy = true;
         try {
           await load();
@@ -1354,8 +1384,8 @@ function TableRoom({
       };
     }
     let retry: number;
-    let reconnecting = false;
     const connect = () => {
+      let awaitingPresence = true;
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const socket = new WebSocket(`${protocol}//${location.host}/ws`);
       socketRef.current = socket;
@@ -1363,6 +1393,7 @@ function TableRoom({
         if (stopped) return;
         setConnection("success");
         socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+        if (pausedRef.current) return;
         refreshPendingRolls();
         setMapNotationSyncRevision((current) => current + 1);
       };
@@ -1380,6 +1411,7 @@ function TableRoom({
         // when a handoff changes the seat or a reconnect finds it gone.
         if (data.type === "room-access-removed" || (data.type === "presence" && data.role && data.role !== room.role))
           return onAccessChange();
+        if (pausedRef.current && (data.type?.endsWith("-updated") || data.type === "matching-rolls-changed")) return;
         if (data.type === "dice-roll") receiveDice(data.animation);
         if (data.type === "matching-rolls-changed" && data.roomId === room.id) {
           if (typeof data.closedToken === "string")
@@ -1397,10 +1429,11 @@ function TableRoom({
         }
         if (data.type === "presence") {
           setPresence(data.members);
-          // Reconcile any clears missed while disconnected once the server confirms our seat.
-          if (reconnecting) {
-            reconnecting = false;
-            void load();
+          // The first history read can precede registration in the room.
+          // Reconcile once per socket, including its very first join.
+          if (awaitingPresence) {
+            awaitingPresence = false;
+            if (!pausedRef.current) void load();
           }
         }
         if (data.type === "characters-updated") {
@@ -1468,7 +1501,6 @@ function TableRoom({
       socket.onclose = () => {
         if (!stopped) {
           setConnection("warning");
-          reconnecting = true;
           retry = window.setTimeout(connect, 1500);
         }
       };

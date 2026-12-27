@@ -1,6 +1,35 @@
 import { expect, test } from "@playwright/test";
 import { prepareTable } from "./setup";
 
+test("a first join reconciles rolls cleared after the initial history read", async ({ page }) => {
+  test.setTimeout(60_000);
+  const system = await prepareTable(page.request);
+  const created = await page.request.post("/api/rooms", { data: { name: "Delayed Join", system } });
+  const room = `/api/rooms/${(await created.json()).room.id}`;
+  const roll = await page.request.post(`${room}/rolls`, { data: { expression: "1d6", invisible: true } });
+  expect(roll.status()).toBe(201);
+
+  let join: (() => void) | undefined;
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (JSON.parse(message.toString()).type === "join") join = () => server.send(message);
+      else server.send(message);
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Open Delayed Join, Game master" }).click();
+  await expect(page.locator(".message-private")).toHaveCount(1);
+  await expect.poll(() => Boolean(join)).toBe(true);
+  const preview = await page.request.get(`${room}/private-rolls/clear-preview`);
+  const cleared = await page.request.delete(`${room}/private-rolls`, {
+    data: { ...(await preview.json()), confirm: true }
+  });
+  expect(cleared.status()).toBe(204);
+  join!();
+  await expect(page.locator(".message-private")).toHaveCount(0);
+});
+
 test("GM reviews private and invisible rolls separately from public chat, including after reconnect", async ({
   page,
   browser,

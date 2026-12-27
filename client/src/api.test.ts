@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api } from "./api";
+import { ApiError, api, isMaintenanceError } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("API errors", () => {
+  it("distinguishes a maintenance pause from other service failures", () => {
+    expect(isMaintenanceError(new ApiError("Paused", 503, { code: "MAINTENANCE" }))).toBe(true);
+    expect(isMaintenanceError(new ApiError("Try again", 503, { error: "Try again" }))).toBe(false);
+    expect(isMaintenanceError(new Error("MAINTENANCE"))).toBe(false);
+  });
+
   it("keeps a structured refusal available to the caller", async () => {
     const payload = {
       code: "breaking_system_change",

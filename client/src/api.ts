@@ -20,6 +20,14 @@ export class ApiError extends Error {
   }
 }
 
+export function isMaintenanceError(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    (error.payload as { code?: string } | null)?.code === "MAINTENANCE"
+  );
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const hasJsonBody = init?.body && !(init.body instanceof FormData);
   const response = await fetch(previewApiPath(path), {
