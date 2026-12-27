@@ -13,7 +13,7 @@ use axum::{
     Json, Router,
     body::{Body, Bytes, HttpBody, to_bytes},
     extract::{
-        DefaultBodyLimit, Request, State, WebSocketUpgrade,
+        Request, State, WebSocketUpgrade,
         ws::{CloseFrame, Message, WebSocket},
     },
     http::{HeaderMap, Method, StatusCode, header},
@@ -67,10 +67,7 @@ pub async fn run(config: Config, app: App, routes: Vec<Route>) -> Result<()> {
     if config.mode == Mode::Game {
         router = router.route("/ws", get(upgrade));
     }
-    let router = router
-        .fallback(handle)
-        .layer(DefaultBodyLimit::disable())
-        .with_state(server);
+    let router = router.fallback(handle).with_state(server);
     let listener = tokio::net::TcpListener::bind((config.host.as_str(), config.port)).await?;
     let label = if config.mode == Mode::Game {
         "The Devil's Toys is ready"
@@ -275,17 +272,7 @@ async fn refuse_upload(request: Request, status: u16, message: &'static str) -> 
     error(status, message)
 }
 async fn drain(request: Request) {
-    let mut stream = request.into_body().into_data_stream();
-    let _ = tokio::time::timeout(Duration::from_secs(1), async {
-        let mut remaining = 1024 * 1024;
-        while let Some(Ok(bytes)) = stream.next().await {
-            if bytes.len() >= remaining {
-                break;
-            }
-            remaining -= bytes.len();
-        }
-    })
-    .await;
+    crate::multipart::drain(request.into_body().into_data_stream()).await;
 }
 impl Server {
     async fn account(&self, token: &str) -> Result<Option<auth::Account>> {

@@ -43,6 +43,48 @@ async function interrupt(url, cookie, png, files) {
   await pending(0);
 }
 
+// Keep the end of the body in flight past the first failed disk write.
+// Dropping the reader immediately can reset the TCP connection and hide
+// the server's 507 from the client. Use a real chunked HTTP upload.
+async function slowRefusal(url, cookie, png) {
+  const split = 768 * 1024;
+  assert(png.length > split);
+  const { status, finished, text } = await new Promise((resolve, reject) => {
+    const client = httpRequest(
+      url,
+      {
+        method: "POST",
+        headers: { cookie, "content-type": "multipart/form-data; boundary=Slow" },
+        signal: AbortSignal.timeout(10000)
+      },
+      (response) => {
+        const finished = client.writableFinished;
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("error", reject);
+        response.on("data", (s) => {
+          text += s;
+        });
+        response.on("end", () => resolve({ status: response.statusCode, finished, text }));
+      }
+    );
+    client.on("error", reject);
+    client.write(
+      '--Slow\r\nContent-Disposition: form-data; name="campaign"; filename="fixture.zip"\r\nContent-Type: application/zip\r\n\r\n'
+    );
+    client.write(png.subarray(0, split), () => {
+      const timer = setTimeout(() => {
+        client.write(png.subarray(split));
+        client.end("\r\n--Slow--\r\n");
+      }, 300);
+      client.on("close", () => clearTimeout(timer));
+    });
+  });
+  assert.equal(status, 507);
+  assert.match(JSON.parse(text).error, /space/i);
+  assert(finished, "The host dropped the upload before the client finished sending it");
+}
+
 export async function diskContract() {
   const root = "/limited";
   const cap = 16 * 1024 * 1024;
@@ -116,6 +158,7 @@ export async function diskContract() {
           assert.match(body.error, /space/i);
           // Disk errors must not override the route's authorization check.
           await post(403, member.cookie);
+          await slowRefusal(base + prefix + "/campaign/stage", cookie, png);
           for (const [route, key] of [
             [prefix + "/campaign/stage", "campaign"],
             ["/api/admin/systems", "bundle"],

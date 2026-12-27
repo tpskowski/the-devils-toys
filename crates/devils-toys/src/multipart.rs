@@ -1,8 +1,11 @@
 //! Receive only the fields explicitly declared for this endpoint. Staging
 //! files are owned by the request, including disconnect and rejection paths.
 use crate::{app::Upload, config::Config};
-use axum::extract::{FromRequest, Multipart, Request};
+use axum::{body::BodyDataStream, extract::Request, http::header};
+use futures_util::StreamExt;
+use multer::Multipart;
 use serde_json::{Value, json};
+use std::time::Duration;
 use tempfile::TempPath;
 use tokio::io::AsyncWriteExt;
 
@@ -34,9 +37,46 @@ pub async fn receive(
     spec: &Upload,
     data: &mut Value,
 ) -> Result<Option<TempPath>, Refusal> {
-    let mut form = Multipart::from_request(request, &())
-        .await
-        .map_err(|_| "INVALID_MULTIPART")?;
+    // Use the same parser as Axum but lend it the stream. The extractor
+    // otherwise drops the unread HTTP body on an early staging failure,
+    // which can surface as EPIPE on the client instead of the 4xx or 507.
+    let boundary = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| multer::parse_boundary(v).ok());
+    let mut stream = request.into_body().into_data_stream();
+    let result = match boundary {
+        Some(boundary) => spool(Multipart::new(&mut stream, boundary), config, spec, data).await,
+        None => Err("INVALID_MULTIPART"),
+    };
+    if result.is_err() {
+        drain(stream).await;
+    }
+    result
+}
+
+// Discard a short tail without parsing or storing any more fields. Keep
+// both a byte and a time limit, including for stalled chunked requests.
+pub async fn drain(mut stream: BodyDataStream) {
+    let _ = tokio::time::timeout(Duration::from_secs(1), async {
+        let mut remaining = 1024 * 1024;
+        while let Some(Ok(bytes)) = stream.next().await {
+            if bytes.len() >= remaining {
+                break;
+            }
+            remaining -= bytes.len();
+        }
+    })
+    .await;
+}
+
+async fn spool(
+    mut form: Multipart<'_>,
+    config: &Config,
+    spec: &Upload,
+    data: &mut Value,
+) -> Result<Option<TempPath>, Refusal> {
     let mut body = json!({});
     let mut guard = None;
     let mut fields = 0usize;
@@ -56,10 +96,7 @@ pub async fn receive(
             let filename = filename.rsplit(['\\', '/']).next().unwrap_or("").to_owned();
             let mime = field
                 .content_type()
-                .unwrap_or("application/octet-stream")
-                .split(';')
-                .next()
-                .unwrap_or("")
+                .map_or("application/octet-stream", |mime| mime.essence_str())
                 .to_ascii_lowercase();
             let root = config.paths.data("incoming").map_err(|_| "UPLOAD_FAILED")?;
             let (file, temp) = tempfile::Builder::new()
@@ -117,4 +154,40 @@ pub async fn receive(
     }
     data["body"] = body;
     Ok(guard)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::{Body, Bytes};
+    use futures_util::stream;
+    use std::{
+        convert::Infallible,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
+
+    #[tokio::test]
+    async fn rejected_upload_drains_a_short_tail_but_stops_at_the_byte_budget() {
+        for (available, expected) in [(3, 3), (24, 16)] {
+            let reads = Arc::new(AtomicUsize::new(0));
+            let counter = reads.clone();
+            let body = Body::from_stream(stream::iter((0..available).map(move |_| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                Ok::<_, Infallible>(Bytes::from_static(&[1; 64 * 1024]))
+            })));
+            drain(body.into_data_stream()).await;
+            assert_eq!(reads.load(Ordering::Relaxed), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn rejected_upload_does_not_wait_forever_for_a_stalled_sender() {
+        let body = Body::from_stream(stream::pending::<Result<Bytes, Infallible>>());
+        tokio::time::timeout(Duration::from_secs(3), drain(body.into_data_stream()))
+            .await
+            .expect("stalled upload held a stream permit");
+    }
 }
