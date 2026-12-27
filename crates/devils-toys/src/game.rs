@@ -26,7 +26,9 @@ pub fn supports(data: &Value) -> bool {
     let method = data["method"].as_str().unwrap_or_default();
     matches!(
         path,
-        "/api/help"
+        "/api/management/themes"
+            | "/api/management/themes/:id"
+            | "/api/help"
             | "/api/help/images/:name"
             | "/api/project/:document"
             | "/api/theme-assets/:hash"
@@ -85,6 +87,11 @@ impl<'a> Deref for Game<'a> {
 impl Game<'_> {
     fn dispatch(&mut self) -> Result<Output> {
         match self.resource() {
+            "/api/management/themes" | "/api/management/themes/:id" => {
+                let result = crate::theme::change(&self.r, self.registry)?;
+                self.send("everyone", 0, json!({"type":"themes-updated"}));
+                Ok(result)
+            }
             "/api/me" => Ok(Output::ok(json!({"account":self.user}))),
             "/api/status" | "/api/theme-assets/:hash" => {
                 crate::editor::handle(self.r.config, self.r.db, self.registry, self.r.data)

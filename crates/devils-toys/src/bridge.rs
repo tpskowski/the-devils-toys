@@ -273,6 +273,7 @@ pub fn validators() -> Result<Context> {
                 json!(devils_rules::tables::SIDES)
             ))?,
         )?;
+        js.globals().set("utf8Length",Function::new(js.clone(),|value:String|value.len() as u32)?)?;
         js.globals().set(
             "resolveUrl",
             Function::new(js.clone(), |input: String| -> rquickjs::Result<String> {

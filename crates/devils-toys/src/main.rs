@@ -20,6 +20,7 @@ mod multipart;
 mod registry;
 mod store;
 mod systems;
+mod theme;
 mod web;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -39,6 +40,9 @@ enum Command {
     /// Validate, build and export declarative game systems.
     #[command(subcommand)]
     Systems(author::Systems),
+    /// Check, package and preview visual themes.
+    #[command(subcommand, alias = "theme")]
+    Themes(theme::Commands),
     /// Local account provisioning and recovery.
     Accounts(accounts::Accounts),
     /// Apply any missing schema upgrades to the specified data directory.
@@ -83,6 +87,11 @@ fn main() -> Result<()> {
             .spawn(move || cmd.run())?
             .join()
             .map_err(|_| anyhow::anyhow!("System command aborted"))??,
+        Command::Themes(cmd) => std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || cmd.run())?
+            .join()
+            .map_err(|_| anyhow::anyhow!("Theme command aborted"))??,
         Command::Rules => {
             use std::io::{BufRead, Write};
             let mut out = std::io::stdout().lock();

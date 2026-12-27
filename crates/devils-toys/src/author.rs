@@ -63,7 +63,7 @@ pub enum Systems {
 
 /// Replace files atomically next to the destination. Never follow a repository
 /// symlink. Keep current permissions on existing files.
-fn write(path: &Path, bytes: &[u8], check: bool) -> Result<()> {
+pub(crate) fn write(path: &Path, bytes: &[u8], check: bool) -> Result<()> {
     ensure!(
         !path.is_symlink(),
         "Refusing to replace a symlink: {}",

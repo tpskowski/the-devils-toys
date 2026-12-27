@@ -264,6 +264,12 @@ fn directory_count(r: &mut (impl Read + Seek), limits: Limits) -> Result<usize> 
         let mut h = [0; 46];
         r.read_exact(&mut h)?;
         ensure!(&h[..4] == b"PK\x01\x02", "Malformed ZIP directory");
+        // Check the high type bits even if a writer labels itself DOS.
+        // A reader on a different platform may interpret them as Unix mode.
+        ensure!(
+            matches!(h[41] >> 4, 0 | 4 | 8) && h[8] & 1 == 0,
+            "Archive links, special files and encryption are forbidden"
+        );
         let extra: u64 = [28, 30, 32]
             .into_iter()
             .map(|i| u16::from_le_bytes([h[i], h[i + 1]]) as u64)
@@ -298,8 +304,12 @@ impl<R: Read + Seek> CheckedZip<R> {
             let name = checked_name(std::str::from_utf8(file.name_raw())?)?;
             ensure!(names.insert(name.clone()), "Repeated archive entry: {name}");
             ensure!(
-                !file.is_symlink() && !file.encrypted(),
-                "Links and encrypted files are not supported"
+                !file.is_symlink()
+                    && !file.encrypted()
+                    && file
+                        .unix_mode()
+                        .is_none_or(|mode| matches!(mode & 0o170000, 0 | 0o040000 | 0o100000)),
+                "Links, special files and encrypted files are not supported"
             );
             if file.is_dir() {
                 ensure!(file.size() == 0, "Unexpected directory contents");
@@ -332,6 +342,12 @@ impl<R: Read + Seek> CheckedZip<R> {
         })
     }
 
+    /// Unnormalized names, including directories, for stricter per-format checks.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.reader
+            .file_names_raw()
+            .map(|s| std::str::from_utf8(s).expect("entry names validated by CheckedZip::open"))
+    }
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.files.iter().map(|(_, entry)| entry)
     }

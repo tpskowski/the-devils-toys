@@ -21,7 +21,7 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
             let mut ids: Vec<String> =
                 serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/THEME_IDS")))?;
             for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
-                let mut item = registry.validate("checkPalette", &serde_json::from_str(&row?)?)?;
+                let mut item = crate::theme::installed(&serde_json::from_str(&row?)?)?;
                 if let Some(design) = item
                     .as_object_mut()
                     .and_then(|o| o.remove("design"))
@@ -56,26 +56,32 @@ pub(super) fn handle(r: &Request<'_>, registry: &mut Registry) -> Result<Output>
             })))
         }
         "/api/theme-assets/:hash" => {
-            r.account()?;
+            let user = r.account()?;
             let hash = r.param("hash");
             if !valid_hash(hash) {
                 return Ok(absent());
             }
-            let Some((mime, body)) =
+            let stored =
                 r.db.query_row(
                     "SELECT mime,bytes FROM theme_assets WHERE hash=? LIMIT 1",
                     [hash],
                     |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)),
                 )
-                .optional()?
-            else {
+                .optional()?;
+            let (mime, body, cache) = if let Some((mime, body)) = stored {
+                (mime, body, IMMUTABLE)
+            } else if user.is_admin
+                && let Some(item) = registry.previews.asset(user.id, hash)
+            {
+                (item.mime.clone(), item.data.clone(), "no-store")
+            } else {
                 return Ok(absent());
             };
             Ok(Output::bytes(&mime, body)
                 .header("x-content-type-options", "nosniff")
                 .header("content-security-policy", "default-src 'none'")
                 .header("cross-origin-resource-policy", "same-origin")
-                .header("cache-control", IMMUTABLE))
+                .header("cache-control", cache))
         }
         _ => design(r, registry),
     }

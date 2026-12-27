@@ -50,6 +50,11 @@ pub enum Task {
         Option<tempfile::TempPath>,
         oneshot::Sender<Result<Output>>,
     ),
+    PreviewTheme(
+        Value,
+        Result<crate::theme::Prepared>,
+        oneshot::Sender<Result<Output>>,
+    ),
     Identity(
         Value,
         Option<String>,
@@ -197,6 +202,19 @@ fn process(
             }
             engine.host.borrow_mut().online = hub.online();
             scheduler.start(engine, &data, file, send);
+        }
+        Task::PreviewTheme(data, prepared, send) => {
+            if !send.is_closed() {
+                let host = engine.host.borrow();
+                let r = crate::api::Request {
+                    config: &host.config,
+                    db: host.store.main()?,
+                    data: &data,
+                };
+                let _ = send.send(crate::api::finish(crate::theme::stage(
+                    &r, registry, prepared,
+                )));
+            }
         }
         Task::Identity(data, hash, send) => {
             if !send.is_closed() {

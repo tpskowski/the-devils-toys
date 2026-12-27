@@ -42,6 +42,7 @@ struct Server {
     exports: Arc<Semaphore>,
     streams: Arc<Semaphore>,
     systems: Arc<crate::systems::Service>,
+    themes: Arc<crate::theme::Service>,
     tables: Arc<Mutex<Option<(Instant, bool)>>>,
 }
 pub async fn run(config: Config) -> Result<()> {
@@ -54,6 +55,7 @@ pub async fn run(config: Config) -> Result<()> {
         exports: Arc::new(Semaphore::new(2)),
         streams: Arc::new(Semaphore::new(8)),
         systems: Arc::default(),
+        themes: Arc::default(),
         tables: Arc::default(),
     };
     let mut router = Router::new();
@@ -183,6 +185,22 @@ fn static_file(config: &Config, path: &str) -> Response {
         .into_response()
 }
 
+// Reply to ordinary rejected uploads cleanly even if the client is still
+// writing the last chunk. Never parse or spool unauthorised data.
+async fn refuse_upload(request: Request, status: u16, message: &'static str) -> Response {
+    let mut stream = request.into_body().into_data_stream();
+    let _ = tokio::time::timeout(Duration::from_secs(1), async {
+        let mut remaining = 1024 * 1024;
+        while let Some(Ok(bytes)) = stream.next().await {
+            if bytes.len() >= remaining {
+                break;
+            }
+            remaining -= bytes.len();
+        }
+    })
+    .await;
+    error(status, message)
+}
 impl Server {
     async fn account(&self, token: &str) -> Result<Option<auth::Account>> {
         if token.is_empty() {
@@ -274,19 +292,21 @@ impl Server {
             && let Some(spec) = route.upload.as_ref()
         {
             if preview.is_some() {
-                return Ok(error(
+                return Ok(refuse_upload(
+                    request,
                     403,
                     "Player preview is read-only. Changes must be made from the GM tab.",
-                ));
+                )
+                .await);
             }
             let Some(account) = self.account(&session).await? else {
-                return Ok(error(401, "Sign in required."));
+                return Ok(refuse_upload(request, 401, "Sign in required.").await);
             };
             if (route.path == "/api/admin/systems"
                 || route.path == "/api/management/themes/preview")
                 && !account.is_admin
             {
-                return Ok(error(403, "Admin access required."));
+                return Ok(refuse_upload(request, 403, "Admin access required.").await);
             }
             _stream = self.streams.clone().acquire_owned().await?;
             match crate::multipart::receive(request, &self.config, spec, &mut data).await {
@@ -358,6 +378,20 @@ impl Server {
             None
         };
         let mut output = if preview.is_none()
+            && self.config.mode == Mode::Game
+            && matches!(
+                route.path.as_str(),
+                "/api/management/themes/preview" | "/api/management/themes/image"
+            ) {
+            match self.account(&session).await? {
+                None => return Ok(error(401, "Sign in required.")),
+                Some(user) if !user.is_admin => {
+                    return Ok(error(403, "Only admins can manage themes."));
+                }
+                _ => {}
+            }
+            self.themes.request(&self.app, data, file).await?
+        } else if preview.is_none()
             && self.config.mode == Mode::Game
             && crate::identity::supports(&route.path)
         {
