@@ -383,22 +383,18 @@ function AuthScreen({ mode, onSuccess }: { mode: "setup" | "login"; onSuccess: (
   }
 
   return (
-    <main className="auth-screen">
+    <main className="auth-screen sign-in-screen">
       <section className="auth-quote" aria-label="Opening quote">
         <div className="lobby-copy">
           <OpeningQuote />
         </div>
       </section>
       <section className="auth-panel">
-        <p className="eyebrow">Local virtual tabletop</p>
         <h1>
           The Devil’s
           <br />
           Toys
         </h1>
-        {/* Named no system since they left this repository: what a server runs
-            is whatever its admin installed, and this page cannot know. */}
-        <p className="auth-intro">One persistent table, and whichever game system it was built for.</p>
         <form onSubmit={submit}>
           <label>
             Username
