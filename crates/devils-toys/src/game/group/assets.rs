@@ -39,14 +39,12 @@ pub(super) fn parts(g: &Game, ctx: &mut Page) -> Result<()> {
     Ok(())
 }
 fn parse_parts(md: &str) -> Value {
-    static BULKY: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i-u:\bbulky\b)").unwrap());
     let lines = md.lines().collect::<Vec<_>>();
     Value::Array(book::prices(book::section(&lines,"STARSHIP PARTS")).into_iter().filter_map(|row|{
         let (name,spec,detail)=book::split_cell(row.cell);
         if name.is_empty(){return None}
         let label=if spec.is_empty(){name.clone()}else{format!("{name} ({spec})")};
-        Some(json!({"category":row.category,"name":name,"spec":spec,"detail":detail,"cost":row.cost,"bulky":BULKY.is_match(&spec),"label":label}))
+        Some(json!({"category":row.category,"name":name,"spec":spec,"detail":detail,"cost":row.cost,"bulky":devils_rules::gear::bulky(&spec),"label":label}))
     }).collect())
 }
 pub(super) fn profile<'a>(asset: &'a Value, sheet: &Value) -> Result<&'a Value> {

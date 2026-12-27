@@ -75,6 +75,12 @@ const reference = {
     const sheet = rollFunnelCharacter(d, ts, alignment ?? undefined, () => values[i++], manual);
     return { sheet, fields: manual ? [...manual.fields.values()] : [] };
   },
+  twoHanded: rules.onlyTwoHandedWeapons,
+  check: (sheet, d, options, face) => {
+    const c = rules.prepareDccCheck(sheet, d.modifiers, options, d.creation?.thiefChecks, rules.checkProfile(d, sheet));
+    if (!c) return null;
+    return { ...c, bonus: c.total(0), result: c.result(face) };
+  },
   validInventory: rules.validInventory,
   readGear: rules.readGear,
   gearPatch: rules.gearPatch,
@@ -205,6 +211,7 @@ async function exercise(d, stock) {
   ];
   for (const rows of variants) {
     await check("validInventory", rows);
+    await check("twoHanded", { ...base, dccInventory: rows }, d, stock);
     for (const old of [
       base,
       { ...base, armorClass: 26, speed: "41 ft", dccArmorPenalty: -4, fumbleDie: "1d8" },
@@ -322,6 +329,39 @@ try {
     await check("treasure", s, background.creation);
   await funnel(background, sampleTables);
   await exercise(initial, equipment);
+  const d = {
+    ...initial,
+    classes: { Rogue: { rows: [{ luckDie: "d3" }] }, Brawler: { promotion: { initiativePerLevel: true } } },
+    creation: {
+      ...initial.creation,
+      thiefChecks: Object.fromEntries(
+        rules.thiefSkills.map((key, i) => [
+          key,
+          { armor: i % 2 === 0, naturalOne: "Alarm", failure: "Broken", ...(i % 3 === 1 ? { fixedDc: 14 } : {}) }
+        ])
+      )
+    }
+  };
+  for (const cls of ["Rogue", "Brawler", "Warrior"]) {
+    const sheet = {
+      class: cls,
+      level: 2,
+      actionDice: "1d20+1d16",
+      dccArmorPenalty: -2,
+      ...Object.fromEntries(rules.dccChecks.map((k) => [k, 10]))
+    };
+    for (const key of rules.dccChecks) {
+      for (const [i, training] of rules.trainingOptions.entries()) {
+        await check(
+          "check",
+          { ...sheet, initiative: i ? "+3" : "" },
+          d,
+          { key, training, actionSides: [16, 14, 20][i], twoHanded: i === 0, dc: 13, adjustment: i - 1 },
+          [1, 3, 12][i]
+        );
+      }
+    }
+  }
   for (const root of ["fixtures/toybox", "fixtures/plainbox", ...inputs]) {
     const s = JSON.parse(await readFile(path.join(root, "system.json"), "utf8"));
     for (const core of [true, false]) await check("concurrent", s.characterSheet, core);

@@ -413,6 +413,7 @@ impl Server {
                         | "/api/rooms/:roomId/tables/roll"
                         | "/api/rooms/:roomId/rolls"
                         | "/api/rooms/:roomId/characters/:characterId/creation/roll"
+                        | "/api/rooms/:roomId/encounters/:encounterId/roll-initiative"
                 )
             {
                 crate::game::submit(&self.app, data).await?

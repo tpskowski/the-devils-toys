@@ -186,8 +186,6 @@ impl<'a> Classifier<'a> {
         })
     }
     fn read(&mut self, g: &mut Game, key: &str, input: &Value, required: &Value) -> Result<Value> {
-        static BULKY: std::sync::LazyLock<regex::Regex> =
-            std::sync::LazyLock::new(|| regex::Regex::new(r"(?i-u:\bbulky\b)").unwrap());
         let name = text(&input["name"]);
         let spec = text(&input["spec"]);
         let category = text(&input["category"]);
@@ -222,7 +220,7 @@ impl<'a> Classifier<'a> {
                 item[k] = v.clone()
             }
         }
-        item["bulky"] = json!(BULKY.is_match(spec));
+        item["bulky"] = json!(devils_rules::gear::bulky(spec));
         for k in ["weapon", "damage", "traits", "range"] {
             if let Some(v) = reading.get(k) {
                 item[k] = v.clone()

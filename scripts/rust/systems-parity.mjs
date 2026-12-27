@@ -78,6 +78,7 @@ async function exercise(root, mode) {
             "",
             "/characters",
             "/messages",
+            "/encounters",
             ...(who === "gm" ? ["/items", "/npcs", "/npcs/spawned"] : ["/npcs/revealed"]),
             ...(definition.groupPage ? ["/group"] : []),
             ...(definition.composition ? ["/system-configuration"] : [])

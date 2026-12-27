@@ -1,3 +1,4 @@
+import { combatantAdd, combatantPatch, initiativeCards, encounterCreate, encounterEdit } from "./encounter-schema.js";
 import express from "express";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
@@ -624,14 +625,7 @@ encounterRouter.get("/rooms/:roomId/encounters/:encounterId", requireAuth, (req:
 encounterRouter.post("/rooms/:roomId/encounters", requireAuth, (req: AuthedRequest, res) => {
   const roomId = gmRoom(req, res);
   if (!roomId) return;
-  const parsed = z
-    .object({
-      name: z.string().trim().min(1).max(120),
-      notes: z.string().max(10000).default(""),
-      mediaId: z.number().int().positive().nullable().optional(),
-      individualInitiative: z.boolean().default(false)
-    })
-    .safeParse(req.body);
+  const parsed = encounterCreate.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Give the encounter a name and valid settings." });
   const context = roomSystem(req.account!.id, roomId)!;
   if (parsed.data.individualInitiative && !systemOrThrow(context.system).initiative.allowIndividualVariant)
@@ -674,44 +668,7 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/cards", requireAuth
   const config = systemOrThrow(access.context.system).initiative;
   if (config.model !== "cards" || !config.cards)
     return res.status(400).json({ error: "This system has no initiative deck." });
-  const input = z
-    .discriminatedUnion("action", [
-      z
-        .object({
-          action: z.literal("deal"),
-          revision: z.number().int().nonnegative(),
-          picks: z
-            .array(
-              z
-                .object({
-                  combatantId: z.number().int().positive(),
-                  rank: z.number().int().positive()
-                })
-                .strict()
-            )
-            .max(config.cards.size)
-            .optional(),
-          groups: z.array(z.array(z.number().int().positive()).min(2)).max(config.cards.size).optional()
-        })
-        .strict(),
-      z
-        .object({
-          action: z.literal("wait"),
-          revision: z.number().int().nonnegative(),
-          rank: z.number().int().positive(),
-          target: z.number().int().positive()
-        })
-        .strict(),
-      z
-        .object({
-          action: z.literal("mark"),
-          revision: z.number().int().nonnegative(),
-          rank: z.number().int().positive(),
-          used: z.enum(["turn", "reaction"]).nullable()
-        })
-        .strict()
-    ])
-    .safeParse(req.body);
+  const input = initiativeCards(config.cards.size).safeParse(req.body);
   if (!input.success) return res.status(400).json({ error: "Invalid card action." });
   let view: ReturnType<typeof visibleEncounter>;
   db.exec("BEGIN IMMEDIATE");
@@ -852,17 +809,7 @@ encounterRouter.patch("/rooms/:roomId/encounters/:encounterId", requireAuth, (re
   if (!roomId) return;
   const existing = encounterForGm(req.account!.id, roomId, Number(req.params.encounterId));
   if (!existing) return res.status(404).json({ error: "Encounter not found." });
-  const parsed = z
-    .object({
-      name: z.string().trim().min(1).max(120).optional(),
-      notes: z.string().max(10000).optional(),
-      mediaId: z.number().int().positive().nullable().optional(),
-      display: z.enum(["map", "zones"]).optional(),
-      individualInitiative: z.boolean().optional(),
-      coreAdrenalineDelta: z.union([z.literal(-1), z.literal(1)]).optional()
-    })
-    .refine((value) => Object.keys(value).length > 0)
-    .safeParse(req.body);
+  const parsed = encounterEdit.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid encounter update." });
   if (parsed.data.coreAdrenalineDelta !== undefined && !isCoreCombatRoom(roomId, existing.context.system))
     return res.status(400).json({ error: "Director Adrenaline is available in Core encounters." });
@@ -1119,26 +1066,7 @@ encounterRouter.post("/rooms/:roomId/encounters/:encounterId/combatants", requir
   if (!roomId) return;
   const existing = encounterForGm(req.account!.id, roomId, Number(req.params.encounterId));
   if (!existing) return res.status(404).json({ error: "Encounter not found." });
-  const parsed = z
-    .object({
-      kind: z.enum(["character", "hireling", "npc"]),
-      characterId: z.number().int().positive().optional(),
-      hirelingId: z.number().int().positive().optional(),
-      npcId: z.number().int().positive().optional(),
-      catalogName: z.string().trim().min(1).max(200).optional(),
-      catalogId: z.string().trim().min(1).max(240).optional(),
-      newNpc: z
-        .object({
-          name: z.string().trim().min(1).max(100),
-          notes: z.string().max(10000).default(""),
-          statblock: z.record(z.union([z.string(), z.number()])).default({})
-        })
-        .optional(),
-      name: z.string().trim().min(1).max(120).optional(),
-      side: z.string().min(1).max(40).optional(),
-      sortOrder: z.number().int().default(0)
-    })
-    .safeParse(req.body);
+  const parsed = combatantAdd.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid combatant." });
   const sides = sidesFor(existing.context.system);
   const partySide = sides.find((side) => side.id === "party") ?? sides[0];
@@ -1282,50 +1210,7 @@ encounterRouter.patch(
       existing.encounter.id
     );
     if (!row) return res.status(404).json({ error: "Combatant not found." });
-    const parsed = z
-      .object({
-        name: z.string().trim().min(1).max(120).optional(),
-        side: z.string().min(1).max(40).optional(),
-        initiative: z.number().int().nullable().optional(),
-        actsFirstTurn: z.boolean().nullable().optional(),
-        sortOrder: z.number().int().optional(),
-        included: z.boolean().optional(),
-        conditions: z.string().max(2000).optional(),
-        npcEdit: z
-          .object({
-            name: z.string().trim().min(1).max(120),
-            current: z.number().int().min(0).nullable(),
-            originalCurrent: z.number().nullable(),
-            originalName: z.string(),
-            originalFields: z.record(z.union([z.number(), z.string()])),
-            fields: z.record(z.union([z.number(), z.string()]))
-          })
-          .optional(),
-        statblockText: z
-          .object({ key: z.string(), value: z.string().max(10000) })
-          .strict()
-          .optional(),
-        hpCurrent: z.number().int().optional(),
-        /** Manual values for meters explicitly offered by this Hero's sheet. */
-        resourceValues: z
-          .record(z.string(), z.number().finite())
-          .refine((value) => Object.keys(value).length > 0)
-          .optional(),
-        /** Scores spent past 0 HP, keyed by the system's attribute ids. */
-        attributes: z.record(z.string(), z.number().int().min(0)).optional(),
-        /** Which zone they are standing in, or null for none. */
-        zoneId: z.number().int().positive().nullable().optional(),
-        /** Normalized coordinates on the encounter map, or null to return to its roster. */
-        mapPosition: z
-          .object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })
-          .nullable()
-          .optional(),
-        /** Monolith's mark for failing the save that follows a spent attribute. */
-        criticalDamage: z.boolean().optional()
-      })
-      .strict()
-      .refine((value) => Object.keys(value).length > 0)
-      .safeParse(req.body);
+    const parsed = combatantPatch.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid combatant update." });
     // Whose character it is decides the rest, and `updateCharacter` below settles
     // that with the same rule the sheet itself uses.

@@ -8,6 +8,7 @@ mod chat;
 mod dice;
 pub(crate) use dice::{Pending, submit};
 mod composition;
+mod encounters;
 mod group;
 mod guide;
 mod items;
@@ -72,6 +73,7 @@ pub fn supports(data: &Value) -> bool {
             path,
             "/api/me" | "/api/status" | "/api/rooms/:roomId/invitations"
         )
+        || encounters::supports(path)
         || npcs::supports(path)
         || group::supports(path)
         || items::supports(path)
@@ -171,6 +173,7 @@ impl Game<'_> {
             "/api/me/dice" | "/api/rooms/:roomId/dice" => dice::handle(self),
             _ if characters::supports(self.data) => characters::handle(self),
             _ if rolls::supports(self.data) => rolls::handle(self),
+            path if encounters::supports(path) => encounters::handle(self),
             path if npcs::supports(path) => npcs::handle(self),
             path if group::supports(path) => group::handle(self),
             path if items::supports(path) => items::handle(self),

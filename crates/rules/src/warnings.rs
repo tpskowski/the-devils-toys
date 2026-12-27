@@ -10,7 +10,7 @@ fn text(v: &Value) -> String {
         other => other.to_string(),
     }
 }
-fn number(v: &Value) -> Option<f64> {
+pub fn number(v: &Value) -> Option<f64> {
     if v.is_boolean() || v.is_null() || v == "" {
         return None;
     }

@@ -262,7 +262,7 @@ impl Reading {
             ranged: patterns("ranged")?,
         })
     }
-    fn range<'a>(&self, name: &str, traits: &[&'a str]) -> &'a str {
+    pub fn range<'a>(&self, name: &str, traits: &[&'a str]) -> &'a str {
         let melee = |s| self.melee.iter().any(|r| r.is_match(s));
         if !name.is_empty() && melee(name) {
             return "Melee";

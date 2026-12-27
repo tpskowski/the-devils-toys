@@ -186,6 +186,49 @@ try {
     }
     await check("calendar.read", (v) => readCalendar(JSON.stringify(v)), legacy);
   }
+  for (const record of [
+    null,
+    true,
+    false,
+    0,
+    {},
+    [],
+    { weapon: false, notes: " Mixed " },
+    { traits: [], traitsCleared: true },
+    { traits: [" ", 5, true, " melee "], weapon: true, damage: " 1d6 " },
+    { coreAmmo: { shots: 4 } },
+    { coreAmmo: { loaded: true, reserve: 3 } },
+    { coreAmmo: { loaded: true, reserve: 4 } }
+  ]) {
+    await check("gear.detail", (v) => reference.slotWeapon({ kitWeapons: [v] }, "kit", 0) ?? null, record);
+  }
+  for (let i = 0; i < 100; i++) {
+    const list = { key: "kit", groupStarts: [i % 6], weaponRange: { melee: ["melee"], ranged: ["far", "range"] } };
+    const sheet = {
+      kit: ["Sling (d4, far)", "Club (d6, melee)", "Bow (d6, bulky)", "Rope", "Dagger (d4)"],
+      kitWeapons: [i % 2 === 0 ? { traits: ["near"], damage: "d8" } : null, i % 3 === 0 ? false : null, null, true],
+      weaponSlot: i % 4,
+      weaponOffhandSlot: 1,
+      dualWield: i % 2 === 0
+    };
+    await check("gear.held", reference.weaponsInHand, sheet, list);
+    const meter = {
+      key: "health",
+      kind: "number",
+      inEncounter: true,
+      meter: {
+        clickable: i % 2 === 0,
+        presentation: i % 3 === 0 ? "cylinder" : "count",
+        capacityKey: "limit",
+        ...(i % 5 === 0 ? { check: {} } : {})
+      }
+    };
+    const def = { sections: [{ fields: [meter, { key: "limit", kind: "number", defaultValue: 6 }] }] };
+    await check("gear.resources", reference.encounterResources, def, {
+      health: i,
+      ...(i % 4 === 0 ? { limit: 3 } : {})
+    });
+  }
   for (const dir of ["fixtures/toybox", "fixtures/plainbox", ...extra]) {
     const definition = JSON.parse(await readFile(path.join(dir, "system.json"), "utf8"));
     for (const e of definition.npcCatalog?.entries ?? [])

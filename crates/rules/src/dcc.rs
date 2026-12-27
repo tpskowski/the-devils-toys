@@ -1,6 +1,7 @@
 //! Deterministic functions for games declaring DCC advancement rules.
 //! All content (including ancestry, weapons and class tables) comes from
 //! the installed system. Callers provide draws for random choices.
+pub mod check;
 pub mod funnel;
 pub mod inventory;
 pub mod treasure;
@@ -95,6 +96,17 @@ pub fn weapon_type(line: &str) -> String {
 pub fn evaluate(op: &str, args: &Value) -> Result<Value> {
     let (a, b, c, d) = (&args[0], &args[1], &args[2], &args[3]);
     match op {
+        "dcc.twoHanded" => Ok(json!(check::two_handed(a, b, c))),
+        "dcc.check" => Ok(if let Some(mut v) = check::prepare(a, b, c) {
+            v["result"] = json!(check::result(
+                &v,
+                integer(d).unwrap_or(1),
+                c["key"] == "luck"
+            ));
+            v
+        } else {
+            Value::Null
+        }),
         "dcc.funnel" => {
             let ts: Vec<crate::tables::Table> = serde_json::from_value(b.clone())?;
             let mut values = list(d).iter();

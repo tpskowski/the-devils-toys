@@ -186,3 +186,27 @@ globalThis.coreGroupWrite = ({ plan, current, proposed }) => {
   preserveChaseState(current, proposed);
   return JSON.stringify(proposed);
 };
+
+import { weaponsInHand, itemRange, classifyItem as classifyWeapon, splitItemLabel } from "@devils-toys/shared";
+import {
+  combatantAdd,
+  combatantPatch,
+  initiativeCards,
+  encounterCreate,
+  encounterEdit
+} from "../../../server/src/encounter-schema.js";
+globalThis.encounterInput = ({ kind, size, body }) => {
+  const schema =
+    kind === "cards" ? initiativeCards(size) : { combatantAdd, combatantPatch, encounterCreate, encounterEdit }[kind];
+  const result = schema.safeParse(body);
+  return JSON.stringify(result.success ? result.data : null);
+};
+globalThis.encounterHeld = ({ list, sheet }) => JSON.stringify(weaponsInHand(sheet, list));
+globalThis.encounterAttack = ({ attacks, bare, weaponRange }) => {
+  const { name, spec, trailing } = splitItemLabel(attacks);
+  return JSON.stringify(
+    spec
+      ? classifyWeapon({ name, spec, detail: trailing, weaponRange })
+      : { range: itemRange({ name: bare }, weaponRange) }
+  );
+};
