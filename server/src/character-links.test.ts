@@ -534,3 +534,32 @@ it.each(["real", "avatar"] as const)(
     expect(JSON.parse(row(survivor).sheet_json).experiences).toEqual(experiences);
   }
 );
+
+it("reserves a shared class once across both linked identities", async () => {
+  const pair = await createPair();
+  const modified = structuredClone(system);
+  modified.classReservation = { field: "job", label: "Job", values: ["Pilot"] };
+  modified.characterSheet = {
+    ...modified.characterSheet,
+    sections: [
+      ...modified.characterSheet.sections,
+      { id: "jobs", label: "Jobs", fields: [{ key: "job", label: "Job", kind: "text" }] }
+    ]
+  };
+  registerSystem(modified);
+  try {
+    db.prepare("UPDATE character_links SET shared_fields_json=?, shared_json=? WHERE real_character_id=?").run(
+      JSON.stringify(["experiences", "job"]),
+      JSON.stringify({ experiences, job: "Pilot" }),
+      pair.real.id
+    );
+    const path = "/rooms/" + roomId + "/characters";
+    for (const id of [pair.real.id, pair.avatar.id]) {
+      expect((await request(path + "?reservedFor=" + id)).data.occupied).toEqual([]);
+    }
+    const duplicate = await request(path, "POST", { name: "Other", sheet: { job: "Pilot" } }, 833);
+    expect(duplicate.status).toBe(409);
+  } finally {
+    registerSystem(system);
+  }
+});

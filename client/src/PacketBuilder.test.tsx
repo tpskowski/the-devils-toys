@@ -86,12 +86,31 @@ describe("Packet character creation", () => {
         />
       );
     const normal = render("Pilot", "start");
+    expect(normal).toContain('data-appearance="floral"');
     expect(normal).toContain("Pick a portrait");
     expect(normal).toContain("packet-guide-gallery-grid");
     expect(normal).toMatch(/aria-label="Job".*aria-label="Portrait".*aria-label="Name"/);
     const twin = render("Echo", "alias");
     expect(twin).not.toContain('aria-label="Portrait"');
     expect(twin).toContain("Copy another pilot");
+  });
+  it("can inherit the room appearance and read independent profiles", () => {
+    const config = definition();
+    config.packetGuide!.presentation!.appearance = "theme";
+    config.classReservation = { field: "job", label: "Job" };
+    config.portraits = {
+      field: "job",
+      title: "Faces",
+      gallery: [1],
+      portraitPrefix: "test-",
+      profiles: [{ name: "Pilot", portrait: 2 }]
+    };
+    const guide = resolveGuide(config);
+    expect(guide.exclusive).toBe(true);
+    expect(guide.books[0].profile.portrait).toBe(2);
+    expect(
+      renderToStaticMarkup(<PacketInvitation guide={guide} busy={false} label="Join" onStart={() => {}} />)
+    ).toContain('data-appearance="theme"');
   });
   it("validates required entries and page references", () => {
     const config = definition();

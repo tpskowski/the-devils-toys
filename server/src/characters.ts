@@ -1,10 +1,17 @@
+import {
+  packetSettings,
+  choiceTaken,
+  reservedChoices,
+  choiceConflict,
+  initialChoiceConflict
+} from "./class-reservations.js";
 import { throwMercurialDice } from "./dcc-mercurial-dice.js";
 import { manualDccBuild } from "./dcc-manual-build.js";
 import type { DccAdvancement } from "@devils-toys/shared";
 import { createHash, randomInt } from "node:crypto";
 import { tablesForSystem } from "./table-sets.js";
 import { finishFunnelLanguages, rollFunnelCharacter } from "./dcc-funnel.js";
-import { belongsToRoom, characterRoomLinks } from "./character-rooms.js";
+import { belongsToRoom } from "./character-rooms.js";
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemForRoom } from "./system-composition.js";
 import {
@@ -223,7 +230,7 @@ function parseSheet(json: string) {
 export function crewRollSource(accountId: number, roomId: number, characterId: number) {
   const row = findAccessibleCharacter(accountId, roomId, characterId)?.row;
   if (!row || row.system !== "boy-problems" || row.owner_account_id !== accountId) return;
-  return { name: row.name, target: Number(parseSheet(row.sheet_json).number) };
+  return { name: row.name, target: Number(characterSheet(row).number) };
 }
 
 export function publicCharacter(row: CharacterRow, roomId: number) {
@@ -347,73 +354,12 @@ export function broadcastCharacterChange(row: Pick<CharacterRow, "system" | "own
   }
 }
 
-function packetSettings(system: string) {
-  const creation = systemOrThrow(system).characterCreation;
-  const guide = creation?.packetGuide;
-  if (!creation || !guide) return;
-  const packet = creation.steps.find((step) => step.id === guide.packetStep);
-  if (packet?.kind !== "packet" || !packet.into?.field) return;
-  return { ...guide, field: packet.into.field, steps: creation.steps };
-}
 function portraitPreset(system: string, sheet: Record<string, unknown>) {
-  const guide = packetSettings(system);
-  const profile = guide?.presentation?.profiles.find((p) => p.name === sheet[guide.field]);
-  return profile?.mirror ? ("mirror" as const) : profile?.portrait;
-}
-
-// Count the room's own sheets and active visitors, independently of which
-// sheets a player can open. Only return public option titles and status.
-function reservedChoices(roomId: number, self: number, system: string) {
-  const guide = packetSettings(system);
-  if (!guide?.exclusive) return new Map<string, string>();
-  const options = resolveCreationDefinition(system, roomId)?.steps.find(
-    ({ step }) => step.id === guide.packetStep
-  )?.options;
-  const allowed = new Set(options?.map((option) => option.name));
-  const occupied = new Map<string, string>();
-  const rows = all<CharacterRow>(
-    `SELECT c.* FROM characters c
-     JOIN (${characterRoomLinks}) link ON link.character_id = c.id
-     WHERE link.room_id = ? AND c.system = ? AND c.id <> ?
-       AND (c.pool_room_id = ? OR c.owner_account_id IN
-         (SELECT account_id FROM memberships WHERE room_id = ?))`,
-    roomId,
-    system,
-    self,
-    roomId,
-    roomId
-  );
-  for (const row of rows) {
-    const name = parseSheet(row.sheet_json)[guide.field];
-    if (typeof name !== "string" || !allowed.has(name) || !characterAdmission(row, roomId).allowed) continue;
-    const draft = readCreationDraft(row.system, row.creation_json);
-    if (!draft || !occupied.has(name)) occupied.set(name, draft ? "In progress" : "Taken");
-  }
-  return occupied;
-}
-
-const choiceConflict = "That choice is already taken in this room.";
-
-function choiceTaken(
-  system: string,
-  roomId: number,
-  self: number,
-  sheet: Record<string, unknown>,
-  includeLinkedRooms = false
-) {
-  const guide = packetSettings(system);
-  if (!guide?.exclusive) return false;
-  const name = sheet[guide.field];
-  if (typeof name !== "string" || !name) return false;
-  const rooms = new Set([roomId]);
-  if (includeLinkedRooms) {
-    for (const link of all<{ room_id: number }>(
-      `SELECT room_id FROM (${characterRoomLinks}) WHERE character_id = ?`,
-      self
-    ))
-      rooms.add(link.room_id);
-  }
-  return [...rooms].some((id) => reservedChoices(id, self, system).has(name));
+  const library = systemOrThrow(system).portraits;
+  const guide = library ? undefined : packetSettings(system);
+  const field = library?.field ?? guide?.field;
+  const profile = field && (library ?? guide?.presentation)?.profiles.find((p) => p.name === sheet[field]);
+  return profile ? (profile.mirror ? ("mirror" as const) : profile.portrait) : undefined;
 }
 
 // Remove only the old packet's contributions. Preserve manual cards and shared story fields.
@@ -507,6 +453,9 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
       activeCharacterId && admitted.some((row) => row.id === activeCharacterId) ? activeCharacterId : null,
     partyLabel: systemOrThrow(context.system).partyLabel,
     sheetDefinition: systemForRoom(roomId).characterSheet,
+    portraits: systemOrThrow(context.system).portraits,
+    classReservation: systemOrThrow(context.system).classReservation,
+    nameGenerator: systemOrThrow(context.system).nameGenerator,
     itemCatalogue: characterItemsFor(context.system, roomId),
     viceCatalogue: systemOrThrow(context.system).viceCatalog ? characterVicesFor(context.system) : [],
     // Null for a system that declares no creation, which is a system whose New
@@ -725,7 +674,8 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
       return res.status(400).json({ error: "Start the builder with a new character." });
     creation = newCreationDraft(context.system, definition.characterCreation);
   }
-  if (choiceTaken(context.system, roomId, 0, initialSheet)) return res.status(409).json({ error: choiceConflict });
+  const conflict = initialChoiceConflict(context.system, roomId, initialSheet, requestedSheet);
+  if (conflict) return res.status(409).json({ error: conflict });
   const gearError = initializeDccInventory(initialSheet, definition.dccAdvancement);
   if (gearError) return res.status(400).json({ error: gearError });
   const choiceError = refuseSheetChoices(definition.characterSheet, initialSheet);
@@ -1191,11 +1141,11 @@ export function updateCharacter(
   if (changes.sheetPatch !== undefined) sheet = { ...characterSheet(accessible.row), ...changes.sheetPatch };
   let updatedDraft: CreationDraft | undefined;
   const guide = packetSettings(accessible.row.system);
+  if (sheet && choiceTaken(accessible.row.system, roomId, characterId, sheet, true, characterSheet(accessible.row)))
+    return { error: choiceConflict(accessible.row.system), status: 409 };
   if (sheet && guide) {
     const previous = characterSheet(accessible.row)[guide.field];
     if (previous !== sheet[guide.field]) {
-      if (choiceTaken(accessible.row.system, roomId, characterId, sheet, true))
-        return { error: choiceConflict, status: 409 };
       updatedDraft = readCreationDraft(accessible.row.system, accessible.row.creation_json);
       if (updatedDraft) {
         if (previous) resetPacket(guide, sheet, updatedDraft);
@@ -1542,12 +1492,12 @@ function commitCreation(
       } else return { error: "Make room in Gear for your kit, then resume creation.", status: 409 };
     }
   }
+  if (choiceTaken(row.system, roomId, row.id, sheet, true, original))
+    return { error: choiceConflict(row.system), status: 409 };
   const guide = packetSettings(row.system);
   if (guide) {
     const previous = original[guide.field];
     const recorded = readCreationDraft(row.system, row.creation_json)?.steps[guide.packetStep]?.chosen;
-    if (previous !== sheet[guide.field] && choiceTaken(row.system, roomId, row.id, sheet, true))
-      return { error: choiceConflict, status: 409 };
     if (
       (previous && previous !== sheet[guide.field]) ||
       (recorded && recorded !== sheet[guide.field] && draft.stepId === guide.packetStep)
@@ -2030,7 +1980,7 @@ export function finishCreation(
   if (staleCreation(accessible.row, request.revision) || (definition?.guidedFinish && !request.revision))
     return { error: "Reopen the draft to finish its latest revision.", status: 409 };
   if (choiceTaken(accessible.row.system, roomId, characterId, target, true))
-    return { error: choiceConflict, status: 409 };
+    return { error: choiceConflict(accessible.row.system), status: 409 };
   if (definition?.guidedFinish) {
     if (!request.manual) {
       const issues = guidedCreationIssues(definition, draft, target);
@@ -2333,8 +2283,6 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/claim", requireAuth
   if (!original) return res.status(409).json({ error: "That character is no longer available to claim." });
   const admission = characterAdmission(original, roomId);
   if (!admission.allowed) return res.status(409).json({ error: admission.reason });
-  if (choiceTaken(context.system, roomId, characterId, characterSheet(original)))
-    return res.status(409).json({ error: choiceConflict });
   const claimIds = linkedCharacterIds(characterId);
   for (const id of claimIds) {
     const linked = one<CharacterRow>(
@@ -2346,6 +2294,8 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/claim", requireAuth
       return res
         .status(409)
         .json({ error: "Both linked sheets must be available and compatible before claiming them." });
+    if (choiceTaken(context.system, roomId, id, characterSheet(linked)))
+      return res.status(409).json({ error: choiceConflict(context.system) });
   }
   db.exec("BEGIN");
   try {
@@ -2428,7 +2378,7 @@ characterRouter.patch("/rooms/:roomId/active-character", requireAuth, (req: Auth
     if (!character)
       return res.status(403).json({ error: "You can only activate one of your own compatible characters." });
     if (choiceTaken(context.system, roomId, character.id, characterSheet(character)))
-      return res.status(409).json({ error: choiceConflict });
+      return res.status(409).json({ error: choiceConflict(context.system) });
     const admission = characterAdmission(character, roomId);
     if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   }

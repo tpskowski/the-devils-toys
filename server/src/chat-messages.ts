@@ -62,7 +62,10 @@ export function publicMessage(row: {
     dccAttack: row.dcc_attack_json ? (JSON.parse(row.dcc_attack_json) as ChatMessage["dccAttack"]) : undefined,
     dccCast: row.dcc_cast_json ? (JSON.parse(row.dcc_cast_json) as ChatMessage["dccCast"]) : undefined,
     dicePair: row.dice_pair_json ? JSON.parse(row.dice_pair_json) : undefined,
-    rollClass: row.roll_class === "crit" ? ("crit" as const) : undefined,
+    rollClass:
+      row.roll_class === "crit" || row.roll_class === "success" || row.roll_class === "failure"
+        ? (row.roll_class as ChatMessage["rollClass"])
+        : undefined,
     meterCheck: meterCheckForMessage(row.id),
     keptMatchingResult: row.matching_result_json
       ? (JSON.parse(row.matching_result_json) as KeptMatchingResult)
@@ -131,7 +134,7 @@ export function privateRollMessage(row: {
     total: number;
     separateValues?: number[];
     detail?: string;
-    outcome?: { tier?: string; label: string };
+    outcome?: { tier?: string; label: string; style?: ChatMessage["rollClass"] };
     matchingPool?: { label: string };
     keptMatchingResult?: KeptMatchingResult;
     visibility?: "private" | "invisible";
@@ -146,6 +149,7 @@ export function privateRollMessage(row: {
     displayName: roomDisplayName(row.room_id, row.account_id, row.username),
     kind: "roll" as const,
     body: `${row.expression} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}${result.outcome?.tier ? ` · ${result.outcome.label}` : ""}`,
+    rollClass: result.outcome?.style,
     detail: result.detail,
     keptMatchingResult: result.keptMatchingResult,
     private: true,

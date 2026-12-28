@@ -446,7 +446,7 @@ export interface ChatDicePair {
 export interface ChatMessage {
   pushReview?: boolean;
   pushSourceId?: number;
-  rollClass?: "crit";
+  rollClass?: DiceResultRule["style"];
   dicePair?: ChatDicePair;
   id: number;
   roomId: number;
@@ -1009,7 +1009,24 @@ export interface FreeRollRules {
   sides?: Record<string, boolean>;
 }
 
+export type ResultMode = "free" | "skill" | "save" | "sheet" | "separate";
+export interface DiceResultRule {
+  id: string;
+  label: string;
+  source: "total" | "natural";
+  equals?: number;
+  equalsField?: string;
+  min?: number;
+  max?: number;
+  priority?: number;
+  passed?: boolean;
+  style?: "crit" | "success" | "failure";
+}
 export interface DiceRules {
+  sheetRolls?: { id: string; label: string; expression: string }[];
+  /** Rules outside a preset must specify both the die and applicable roll modes. */
+  results?: (DiceResultRule & { sides: number; count?: number; modes: ResultMode[] })[];
+
   freeRoll?: FreeRollRules;
   /** Default free-roll die and guidance, without interpreting a game's results. */
   defaultSides?: number;
@@ -1042,7 +1059,9 @@ export interface DiceRules {
   };
   /** A named check preset in addition to the free-form dice builder. */
   skillCheck?: {
-    dice: "2d6";
+    dice: string;
+    results?: DiceResultRule[];
+    modifierLimits?: { min: number; max: number };
     success: "equal-or-over";
     defaultDifficulty: number;
     label: string;
@@ -1061,6 +1080,15 @@ export interface DiceRules {
 
 export function limitDiceModifier(value: number, limits?: { min: number; max: number }) {
   return limits ? Math.max(limits.min, Math.min(limits.max, value)) : value;
+}
+
+/** Sheet buttons use canonical sums. Keep their displayed expression in sync with rolled limits. */
+export function sheetRollExpression(expression: string, check?: DiceRules["skillCheck"]) {
+  const limits = check?.modifierLimits ?? check?.tiers?.modifierLimits;
+  const parts = /^(\d+d\d+)([+-]\d+)?$/.exec(expression);
+  if (!limits || !check || !parts || parts[1] !== check.dice) return expression;
+  const modifier = limitDiceModifier(Number(parts[2] ?? 0), limits);
+  return check.dice + (modifier > 0 ? "+" + modifier : modifier || "");
 }
 
 export interface SystemSourceDocument {
@@ -1353,7 +1381,9 @@ export interface TableRollResult {
   visibility: TableRollVisibility;
 }
 
-export interface GameSystem {
+import type { SystemCapabilities } from "./capabilities.js";
+export * from "./capabilities.js";
+export interface GameSystem extends SystemCapabilities {
   dccAdvancement?: import("./dcc-advancement.js").DccAdvancement;
   coreHeroCreation?: import("./core-hero-creation.js").CoreHeroCreation;
   /** Room-scoped bases, books and dependencies, resolved without executing system content. */

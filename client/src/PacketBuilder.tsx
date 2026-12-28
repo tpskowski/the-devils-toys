@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ResolvedPacketGuide } from "@devils-toys/shared";
+import { generateName, type ResolvedPacketGuide } from "@devils-toys/shared";
 import { ArrowLeft, ArrowRight, Check, Dices, X } from "lucide-react";
 import { CrewPronouns } from "./CrewPronouns";
 import { rollName, packetPrompts } from "./packet-guide";
@@ -265,6 +265,7 @@ export function PacketBuilder<C extends BuilderCharacter>({
   return (
     <>
       <dialog
+        data-appearance={guide.appearance}
         ref={dialog}
         className="packet-guide-dialog packet-guide-wizard"
         aria-labelledby="packet-guide-title"
@@ -393,13 +394,23 @@ export function PacketBuilder<C extends BuilderCharacter>({
                 </div>
                 <div className="packet-guide-name-row">
                   {field(nameStep, "Character name", guide.namePlaceholder)}
-                  {guide.names && (
+                  {(guide.names || guide.generator) && (
                     <button
                       type="button"
                       className="packet-guide-link"
                       disabled={busy}
                       onClick={() => {
-                        const name = rollName(guide.names!, values[pronounStep], values[nameStep]);
+                        const name = guide.generator
+                          ? generateName(
+                              guide.generator,
+                              {
+                                ...character.sheet,
+                                ...Object.fromEntries(Object.entries(fields).map(([step, key]) => [key, values[step]])),
+                                [guide.field]: role
+                              },
+                              values[nameStep]
+                            )
+                          : rollName(guide.names!, values[pronounStep], values[nameStep]);
                         setRolledName(name);
                         write(nameStep, name);
                       }}

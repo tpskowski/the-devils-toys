@@ -2,9 +2,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ScanFace, X } from "lucide-react";
 import { portraitHeaders, uploadCharacterPortrait } from "./character-portrait";
 import { api } from "./api";
-import type { ResolvedPacketGuide as Guide } from "@devils-toys/shared";
+import type { ResolvedPacketGuide, PortraitLibrary } from "@devils-toys/shared";
 import "./PacketGuide.css";
 
+type Guide = PortraitLibrary & { system: string };
 const files = import.meta.glob<string>("./assets/local-portraits/*/*.webp", {
   eager: true,
   import: "default",
@@ -252,6 +253,7 @@ export function PacketPortraitPicker<C extends CastMember>({
   }
   return (
     <dialog
+      data-appearance={guide.appearance ?? "theme"}
       ref={dialog}
       className={
         twin
@@ -316,7 +318,7 @@ export function PacketInvitation({
   onDismiss,
   onChooseExisting
 }: {
-  guide: Guide;
+  guide: ResolvedPacketGuide;
   label: string;
   busy: boolean;
   onStart: () => void;
@@ -332,7 +334,7 @@ export function PacketInvitation({
     return () => node.close();
   }, []);
   const invite = (
-    <div className="packet-guide-invite">
+    <div className="packet-guide-invite" data-appearance={guide.appearance}>
       <div className="packet-guide-lineup" aria-hidden="true">
         {guide.lineup.map((book) => (
           <div key={book}>
@@ -358,6 +360,7 @@ export function PacketInvitation({
   if (!onDismiss) return invite;
   return (
     <dialog
+      data-appearance={guide.appearance ?? "theme"}
       ref={dialog}
       className="packet-guide-dialog packet-guide-entry"
       aria-labelledby="packet-guide-invite-title"

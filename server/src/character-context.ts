@@ -11,7 +11,7 @@ import { characterRuleContextSchema } from "./system-schema.js";
 import { characterLink } from "./character-links.js";
 import { readCreationDraft } from "./character-creation.js";
 
-import { hasActiveCharacterRoom } from "./character-rooms.js";
+import { hasActiveCharacterRoom } from "./character-room-scope.js";
 
 // Used with c for the character and r for the room being viewed.
 const localCharacter = `(COALESCE(c.pool_room_id, c.origin_room_id) = r.id OR (

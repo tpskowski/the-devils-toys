@@ -1,3 +1,4 @@
+import type { SystemCapabilities, GuideAppearance } from "./capabilities.js";
 /**
  * Character creation: the book's own creation chapter, declared as steps a
  * system lists and the application performs.
@@ -626,6 +627,7 @@ export interface GuideNames {
   surnames: string[];
 }
 export interface GuidePresentation {
+  appearance?: GuideAppearance;
   title: string;
   subtitle: string;
   invitation: string;
@@ -637,8 +639,8 @@ export interface GuidePresentation {
   mirrorLabel?: string;
   mirrorHint?: string;
   lineup: string[];
-  gallery: number[];
-  portraitPrefix: string;
+  gallery?: number[];
+  portraitPrefix?: string;
   names?: GuideNames;
   profiles: GuideProfile[];
   pages: GuidePage[];
@@ -833,7 +835,7 @@ export interface ResolvedCreationStep {
   then?: ResolvedCreationStep[];
 }
 
-export interface ResolvedCreationDefinition {
+export interface ResolvedCreationDefinition extends SystemCapabilities {
   specialtyLabels?: Record<string, string>;
   suggestionTables?: Record<string, string[]>;
   packetGuide?: PacketGuide;
@@ -1112,7 +1114,9 @@ export function resolvePacketGuide(definition: ResolvedCreationDefinition, syste
     return;
   const books = [];
   for (const option of packet.options) {
-    const profile = view.profiles.find((p) => p.name === option.name);
+    const declared = view.profiles.find((p) => p.name === option.name);
+    const mapping = definition.portraits?.profiles.find((p) => p.name === option.name);
+    const profile = declared && { ...declared, ...mapping };
     if (
       !profile ||
       option.tables.length ||
@@ -1146,6 +1150,12 @@ export function resolvePacketGuide(definition: ResolvedCreationDefinition, syste
   if (view.lineup.some((name) => !view.profiles.some((book) => book.name === name))) return;
   return {
     ...view,
+    appearance: view.appearance ?? (view.portraitPrefix ? "floral" : "theme"),
+    gallery: definition.portraits?.gallery ?? view.gallery ?? [],
+    portraitPrefix: definition.portraits?.portraitPrefix ?? view.portraitPrefix ?? "tdt-" + system + "-",
+    mirrorLabel: definition.portraits?.mirrorLabel ?? view.mirrorLabel,
+    profiles: books.map((b) => b.profile),
+    generator: definition.nameGenerator,
     system,
     books,
     fields,
@@ -1154,7 +1164,9 @@ export function resolvePacketGuide(definition: ResolvedCreationDefinition, syste
     entriesField: grant.entryInto.field,
     field: packet.step.into.field,
     packetStep: guide.packetStep,
-    exclusive: guide.exclusive,
+    exclusive: definition.classReservation
+      ? definition.classReservation.field === packet.step.into.field && definition.classReservation.exclusive !== false
+      : guide.exclusive,
     resetSteps: guide.resetSteps
   };
 }

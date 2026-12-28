@@ -1,5 +1,7 @@
 # Changelog
 
+- Systems can reserve classes, offer portrait galleries and generate names on ordinary sheets. Guided builders can follow the current theme. Configurable dice results recognize natural faces, character values and total ranges across sheet rolls, the tray and chat.
+
 - Systems can define a guided packet builder with room reservations, suggested names, portraits and prompts. Changing a choice can clear dependent draft entries while keeping manually added entries.
 
 - Systems can name three outcomes for 2d6 rolls. The outcome appears beside the final total in chat and on the dice tray.

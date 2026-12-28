@@ -886,7 +886,7 @@ function performSave(run: Run, step: CreationSaveStep): PartialOutcome {
   if (!Number.isInteger(target) || target < 1 || target > rules.save.sides)
     throw new Error(`This save is rolled against "${step.key}", which the sheet has no score in yet.`);
   const roll = rollForCreation(run, `d${rules.save.sides}`);
-  const outcome = evaluateSave(roll.total, target, "normal", rules);
+  const outcome = evaluateSave(roll.total, target, "normal", rules, run.context.sheet);
   run.rolled.push({
     label: step.label,
     expression: roll.expression,
@@ -1471,7 +1471,12 @@ export function guidedCreationIssues(
 }
 
 export function resolveCreationDefinition(system: SystemId, roomId?: number): ResolvedCreationDefinition | null {
-  const creation = (roomId === undefined ? systemOrThrow(system) : systemForRoom(roomId)).characterCreation;
+  const {
+    characterCreation: creation,
+    portraits,
+    classReservation,
+    nameGenerator
+  } = roomId === undefined ? systemOrThrow(system) : systemForRoom(roomId);
   if (!creation) return null;
   const markdown = packetMarkdown(system, roomId);
   const resolve = (step: CreationStep): ResolvedCreationStep => {
@@ -1530,6 +1535,9 @@ export function resolveCreationDefinition(system: SystemId, roomId?: number): Re
   );
   return {
     label: creation.label,
+    portraits,
+    classReservation,
+    nameGenerator,
     ...(specialties.size && { specialtyLabels }),
     ...(Object.keys(suggestionTables).length && { suggestionTables }),
     ...(creation.packetGuide && { packetGuide: creation.packetGuide }),

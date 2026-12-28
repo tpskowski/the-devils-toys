@@ -8,6 +8,7 @@ import {
   type CharacterSheetDefinition
 } from "@devils-toys/shared";
 import { characterRules, newRoomCharacterRules } from "./character-context.js";
+import { initialChoiceConflict } from "./class-reservations.js";
 import { characterSheetDefaults, refuseImportedSheet } from "./sheet-choices.js";
 import { readCalendar } from "./calendar.js";
 import { config } from "./config.js";
@@ -650,6 +651,8 @@ function applyCharacters(
       continue;
     }
     const { rules, sheet } = prepareCharacter(pc, system, roomId, context);
+    const conflict = initialChoiceConflict(system, roomId, sheet, pc.sheet);
+    if (conflict) throw new Error(pc.path + ": " + conflict);
     const row = db
       .prepare(
         `INSERT INTO characters (system, pool_room_id, origin_room_id, created_by, name, sheet_json, rule_context_json)
