@@ -131,6 +131,7 @@ const tsx = { tsx: true };
 try {
   await execute("coverage", ["init", hits, bin]);
   run("route-contract", [bin, reference], tsx);
+  run("portrait-contract");
   if (opts.reference) run("type-parity", [reference], tsx);
   const smokes = JSON.parse(readFileSync("package.json", "utf8")).scripts.smoke.split(" && ");
   for (const [mode, extra] of [

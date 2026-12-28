@@ -368,6 +368,29 @@ function reservedPlaybooks(roomId: number, self: number) {
   return occupied;
 }
 
+export const returningPlaybookError = "A returning character's playbook is already in the cast.";
+
+export function returningPlaybookConflict(roomId: number, accountId: number) {
+  const rows = all<CharacterRow>(
+    `SELECT c.* FROM characters c JOIN (${characterRoomLinks}) link ON link.character_id=c.id
+     JOIN rooms r ON r.id=link.room_id WHERE r.id=? AND c.owner_account_id=? AND c.system=? AND r.system=c.system
+     AND c.pool_room_id IS NULL AND NOT EXISTS
+       (SELECT 1 FROM memberships WHERE room_id=r.id AND account_id=c.owner_account_id)`,
+    roomId,
+    accountId,
+    pasionSystem
+  );
+  if (!rows.length) return false;
+  const taken = reservedPlaybooks(roomId, 0);
+  for (const row of rows) {
+    const name = parseSheet(row.sheet_json).playbook;
+    if (typeof name !== "string" || !name || !characterAdmission(row, roomId).allowed) continue;
+    if (taken.has(name)) return true;
+    taken.set(name, "Taken");
+  }
+  return false;
+}
+
 const playbookConflict = "That playbook is already in the cast. Choose another playbook.";
 
 function playbookTaken(roomId: number, self: number, name: unknown, includeLinkedRooms = false) {
@@ -1056,6 +1079,7 @@ export function updateCharacter(
     name?: string;
     sheet?: Record<string, unknown>;
     sheetPatch?: Record<string, unknown>;
+    revision?: string;
     dccArmorTotalsApplied?: boolean;
     startingAlignment?: string;
     expectedSheetJson?: string;
@@ -1071,6 +1095,14 @@ export function updateCharacter(
 ): { character: ReturnType<typeof publicCharacter> } | { error: string; status: number } {
   const accessible = findAccessibleCharacter(accountId, roomId, characterId);
   if (!accessible) return { error: "Character not found.", status: 404 };
+  if (
+    accessible.row.system === pasionSystem &&
+    changes.sheet &&
+    changes.expectedSheetJson === undefined &&
+    (accessible.row.creation_json || changes.revision !== undefined) &&
+    changes.revision !== creationRevision(accessible.row)
+  )
+    return { error: "The draft changed. Reopen it to continue.", status: 409 };
   if (changes.startingAlignment !== undefined) {
     const current = characterSheet(accessible.row);
     if (!systemOrThrow(accessible.row.system).dccAdvancement || !current.dccPendingAlignment)

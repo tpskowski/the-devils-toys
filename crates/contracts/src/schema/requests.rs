@@ -518,6 +518,10 @@ fn edit() -> Shape {
                     record(text(), Shape::Unknown),
                 )),
             ),
+            (
+                "revision",
+                optional(string(vec![Check::Length { value: 64 }])),
+            ),
             ("dccArmorTotalsApplied", optional(Shape::Boolean)),
             ("startingAlignment", optional(label())),
             (

@@ -8,7 +8,7 @@ Use the matching browser client and host. Before installing DCC 0.7.0 or Pasión
 
 The host adds a nullable column to public message history on startup. Existing rolls keep their text. New public pairs use the recorded dice appearance even if the player changes their preferences. When testing a rollback, restore the offline backup and the matching system versions together.
 
-Build distributable packages from a clean checkout. Locally prepared licensed portraits under `client/src/assets/pasion-portraits/` belong only in local builds. The release check refuses packages containing the local gallery.
+Build distributable packages from a clean checkout. Locally prepared licensed portraits under `client/src/assets/pasion-portraits/` belong only in local builds. Use `npm run rust:build` for a local binary with portraits. Distribution builds require gallery metadata from the current client build and reject local galleries, including inlined portraits. Rebuild older clients before using `--reuse-clients`.
 
 ## First start
 

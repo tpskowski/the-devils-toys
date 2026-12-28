@@ -144,9 +144,15 @@ pub(super) fn change(g: &mut Game) -> Result<Output> {
                 })
                 .optional()?
                 .ok_or_else(|| missing("Account not found."))?;
+            let tx = rusqlite::Transaction::new_unchecked(
+                g.db,
+                rusqlite::TransactionBehavior::Immediate,
+            )?;
+            characters::pasion::admit(g, room, account)?;
             if g.db.execute("INSERT INTO memberships(room_id,account_id,role) VALUES(?,?,'player') ON CONFLICT DO NOTHING",[room,account])?==0{
                 return Err(reject(409,"That account is already a member."));
             }
+            tx.commit()?;
             Output::json(
                 201,
                 json!({"member":{"accountId":account,"username":name,"role":"player"}}),

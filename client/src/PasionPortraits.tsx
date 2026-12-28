@@ -8,7 +8,7 @@ import "./Pasion.css";
 const files = import.meta.glob<string>("./assets/pasion-portraits/*.webp", {
   eager: true,
   import: "default",
-  query: "?url"
+  query: "?url&no-inline"
 });
 const gallery = Object.entries(files)
   .map(([path, src]) => {

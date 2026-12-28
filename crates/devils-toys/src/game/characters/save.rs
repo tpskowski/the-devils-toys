@@ -187,6 +187,14 @@ pub(in crate::game) fn update(
         return Err(missing("Character not found."));
     }
     let original = row(g, id)?;
+    if original["system"] == pasion::SYSTEM
+        && changes.get("sheet").is_some()
+        && changes.get("expectedSheetJson").is_none()
+        && (original["creation_json"].is_string() || changes.get("revision").is_some())
+        && changes["revision"] != read::revision(&original)
+    {
+        return Err(reject(409, "The draft changed. Reopen it to continue."));
+    }
     let link = links::read(db, id)?.unwrap_or_default();
     let saved = world.sheet(g, &original, &link)?;
     let raw = group::sheet(&original);

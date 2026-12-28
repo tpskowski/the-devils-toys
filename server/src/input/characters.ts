@@ -49,6 +49,7 @@ export const editCharacterInput = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
     sheet: sheetSchema.optional(),
+    revision: z.string().length(64).optional(),
     dccArmorTotalsApplied: z.boolean().optional(),
     startingAlignment: z.string().trim().min(1).max(160).optional(),
     expectedMeterCounts: sheetSchema.optional(),

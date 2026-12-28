@@ -27,7 +27,12 @@ if (
 )
   throw Error("Build public releases in a clean checkout without local Pasión portraits.");
 const target = path.resolve("target");
-const env = { ...process.env, CARGO_TARGET_DIR: target, DEVILS_TOYS_PACKAGE: "1", VITE_TABLES_WASM: wasm ? "1" : "0" };
+const env = {
+  ...process.env,
+  CARGO_TARGET_DIR: target,
+  DEVILS_TOYS_PACKAGE: flag("build-only") ? "local" : "1",
+  VITE_TABLES_WASM: wasm ? "1" : "0"
+};
 const run = (command, argv) =>
   execFileSync(command, argv, {
     env,
@@ -44,7 +49,7 @@ if (!flag("reuse-clients")) {
   if (wasm) npm("rust:editor");
   else npm("build", "-w", "tables-client");
 }
-const paths = assets(root, true);
+const paths = assets(root, true, { distribution: !flag("build-only") });
 assert.equal(
   paths.some((n) => n.endsWith(".wasm")),
   wasm,

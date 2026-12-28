@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { runSmoke } from "./harness.mjs";
 
 // Exercise Pasión-specific draft and room rules with the host's own fixture.
-await runSmoke("Playbook reservations and stale drafts", async ({ setup, bytes, request, base, restartServers }) => {
+await runSmoke("Pasión reservations and drafts", async ({ login, setup, bytes, request, base, restartServers }) => {
   const gm = await setup("CastGM", "temporary-cast-password");
   const id = "pasion-de-las-pasiones";
   const exported = await bytes("/api/admin/systems/toybox/export?as=" + id + "&name=Cast", { headers: gm.headers });
@@ -73,7 +73,7 @@ await runSmoke("Playbook reservations and stale drafts", async ({ setup, bytes, 
   const occupied = (self) => request(root + "?playbooksFor=" + self, { headers: gm.headers });
   assert.deepEqual(await occupied(second.id), { occupied: [["Cooper", "Taken"]] });
   await request(root + "?playbooksFor=bad", { headers: gm.headers }, 404);
-  await send(other, { sheet: { playbook: "Cooper" } }, "PATCH", 409);
+  await send(other, { revision: second.creationRevision, sheet: { playbook: "Cooper" } }, "PATCH", 409);
   await send(other + "/creation/roll", { ...pick, revision: second.creationRevision }, "POST", 409);
   let current = second;
   async function step(body, suffix = "") {
@@ -92,10 +92,16 @@ await runSmoke("Playbook reservations and stale drafts", async ({ setup, bytes, 
   assert.equal(current.sheet.knacks.length, 1);
   await step({ stepId: "feature", text: "Old feature" });
   await step({ stepId: "last-time-on", text: "Old recap" });
+  for (const revision of [undefined, second.creationRevision]) {
+    await send(other, { revision, sheet: { ...second.sheet, notes: "Stale tab" } }, "PATCH", 409);
+  }
   const manual = { title: "Journal", text: "Keep me" };
   const { character: changed } = await send(
     other,
-    { sheet: { ...current.sheet, playbook: "Glazier", notes: "Retained", knacks: [...current.sheet.knacks, manual] } },
+    {
+      revision: current.creationRevision,
+      sheet: { ...current.sheet, playbook: "Glazier", notes: "Retained", knacks: [...current.sheet.knacks, manual] }
+    },
     "PATCH"
   );
   assert.equal(changed.sheet.feature, "");
@@ -113,6 +119,33 @@ await runSmoke("Playbook reservations and stale drafts", async ({ setup, bytes, 
   );
   await send(other + "/creation", { discard: true, revision: current.creationRevision }, "DELETE", 204);
   assert.deepEqual(await occupied(first.id), { occupied: [] });
+  const user = { username: "FirstPlayer", password: "temporary-player-password" };
+  const { account } = await send("/api/accounts", user, "POST", 201);
+  const members = "/api/rooms/" + room.id + "/members";
+  const join = (status) => send(members, { accountId: account.id }, "POST", status);
+  await join(201);
+  const player = await login(user.username, user.password);
+  await request(
+    root,
+    {
+      headers: player.headers,
+      method: "POST",
+      body: JSON.stringify({ name: "Player sheet", sheet: { playbook: "Drayman" } })
+    },
+    201
+  );
+  await send(members + "/" + account.id, {}, "DELETE", 204);
+  const { character: replacement } = await send(
+    root,
+    { name: "Replacement", sheet: { playbook: "Drayman" } },
+    "POST",
+    201
+  );
+  await join(409);
+  await send("/api/management/players/" + account.id + "/rooms/" + room.id, {}, "PUT", 409);
+  await send(root + "/" + replacement.id, { sheet: { playbook: "" } }, "PATCH");
+  await join(201);
+  assert.deepEqual(await occupied(first.id), { occupied: [["Drayman", "Taken"]] });
   const contenders = await Promise.all([create("Left"), create("Right")]);
   const picks = await Promise.all(
     contenders.map(async (c) => {

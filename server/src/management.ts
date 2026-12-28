@@ -1,3 +1,4 @@
+import { returningPlaybookConflict, returningPlaybookError } from "./characters.js";
 import { roomThemeSchema } from "./themes.js";
 import { themeRouter } from "./theme-routes.js";
 import { accountInputs } from "./account-schema.js";
@@ -393,6 +394,7 @@ managementRouter.patch("/management/rooms/:roomId", requireAuth, (req: AuthedReq
   if (!parsed.success) return res.status(400).json({ error: "Choose the account that will run this room." });
   const gm = gmToSeat(parsed.data.gmAccountId, res);
   if (!gm) return;
+  if (returningPlaybookConflict(roomId, gm.id)) return res.status(409).json({ error: returningPlaybookError });
   assignRoomGm(roomId, gm.id);
   // Whoever was running it a moment ago is sitting in it as a player now, and
   // is told so where they sit rather than being signed out: the session is
@@ -511,6 +513,11 @@ managementRouter.patch("/management/players/:playerId/role", requireAuth, (req: 
     });
   }
 
+  if (
+    parsed.data.role === "player" &&
+    roomsToTransfer.some((room) => returningPlaybookConflict(room.id, req.account!.id))
+  )
+    return res.status(409).json({ error: returningPlaybookError });
   db.exec("BEGIN");
   try {
     db.prepare("UPDATE accounts SET account_role = ?, is_admin = ? WHERE id = ?").run(
@@ -551,6 +558,7 @@ managementRouter.put("/management/players/:playerId/rooms/:roomId", requireAuth,
   if (!context.playerCandidates.some((candidate) => candidate.id === playerId))
     return res.status(404).json({ error: "Player not found." });
   if (!context.roomIds.has(roomId)) return res.status(403).json({ error: "You cannot manage that room." });
+  if (returningPlaybookConflict(roomId, playerId)) return res.status(409).json({ error: returningPlaybookError });
   try {
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'player')").run(roomId, playerId);
   } catch (error) {

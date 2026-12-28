@@ -1,3 +1,4 @@
+import { returningPlaybookConflict, returningPlaybookError } from "./characters.js";
 import express from "express";
 import { z } from "zod";
 import type { AuthedRequest } from "./auth.js";
@@ -57,6 +58,7 @@ roomAdminRouter.post("/rooms/:roomId/members", requireAuth, (req: AuthedRequest,
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid player account." });
   const account = one<{ id: number; username: string }>(`${seatableAccounts} AND a.id = ?`, parsed.data.accountId);
   if (!account) return res.status(404).json({ error: "Account not found." });
+  if (returningPlaybookConflict(roomId, account.id)) return res.status(409).json({ error: returningPlaybookError });
   try {
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'player')").run(roomId, account.id);
   } catch (error) {

@@ -234,6 +234,7 @@ fn manage_room(g: &mut Game) -> Result<Output> {
         .query_map([id], |r| r.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if previous != [gm] {
+        characters::pasion::admit(g, id, gm)?;
         tx.execute(
             "UPDATE memberships SET role='player' WHERE room_id=? AND role='gm' AND account_id<>?",
             [id, gm],
@@ -293,6 +294,7 @@ fn change_role(g: &Game) -> Result<Output> {
     if role == "player" {
         for room in &rooms {
             let id = number(room, "id")?;
+            characters::pasion::admit(g, id, g.user.id)?;
             tx.execute(
                 "UPDATE memberships SET role='player' WHERE room_id=? AND account_id=?",
                 [id, account],
@@ -322,9 +324,12 @@ fn seat(g: &Game) -> Result<Output> {
         return Err(reject(403, "You cannot manage that room."));
     }
     if g.method() == "PUT" {
+        let tx = Transaction::new_unchecked(g.db, Immediate)?;
+        characters::pasion::admit(g, id, account)?;
         if g.db.execute("INSERT INTO memberships(room_id,account_id,role) VALUES(?,?,'player') ON CONFLICT DO NOTHING",[id,account])?==0{
             return Err(reject(409,"That account already has room access."));
         }
+        tx.commit()?;
     } else if g.db.execute(
         "DELETE FROM memberships WHERE room_id=? AND account_id=? AND role='player'",
         [id, account],

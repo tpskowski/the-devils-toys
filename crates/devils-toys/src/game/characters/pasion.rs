@@ -4,6 +4,49 @@ use devils_rules::creation::ledger;
 
 pub(super) const SYSTEM: &str = "pasion-de-las-pasiones";
 
+// Check only sheets that would newly enter the cast. Run before inserting
+// membership, in the same immediate transaction.
+pub(in crate::game) fn admit(g: &Game, room: i64, account: i64) -> Result<()> {
+    let rows = api::rows(
+        g.db,
+        &format!(
+            "SELECT c.* FROM characters c
+        JOIN ({}) link ON link.character_id=c.id JOIN rooms r ON r.id=link.room_id
+        WHERE r.id=?1 AND c.owner_account_id=?2 AND c.system=?3 AND r.system=c.system
+        AND c.pool_room_id IS NULL AND NOT EXISTS
+        (SELECT 1 FROM memberships WHERE room_id=?1 AND account_id=?2)",
+            roster::LINKS
+        ),
+        params![room, account, SYSTEM],
+    )?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let world = World::for_room(g.db, g.registry, room)?;
+    let mut taken = occupied(g, &world, room, 0)?;
+    for row in rows {
+        let sheet = group::sheet(&row);
+        let Some(name) = sheet["playbook"].as_str().filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let id = row["id"].as_i64().context("Missing character ID")?;
+        if world
+            .admission(&row, &links::read(g.db, id)?.unwrap_or_default())
+            .is_some()
+        {
+            continue;
+        }
+        if taken.iter().any(|(key, _)| key == name) {
+            return Err(reject(
+                409,
+                "A returning character's playbook is already in the cast.",
+            ));
+        }
+        taken.push((name.into(), "Taken"));
+    }
+    Ok(())
+}
+
 fn occupied(g: &Game, world: &World, room: i64, id: i64) -> Result<Vec<(String, &'static str)>> {
     let definition = builder::book(g, world, None)?.definition(world.creation()?.as_ref());
     let Some(step) = list(&definition["steps"])

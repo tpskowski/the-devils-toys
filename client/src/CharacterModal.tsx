@@ -134,6 +134,7 @@ import { CharacterRuleContextEditor, type CharacterContextChoices } from "./Char
 import type { CharacterRuleContext } from "@devils-toys/shared";
 
 interface Character {
+  creationRevision?: string;
   link?: {
     side: "real" | "avatar";
     label: string;
@@ -1287,6 +1288,7 @@ export function CharacterModal({
           method: "PATCH",
           body: JSON.stringify({
             ...write,
+            revision: pasion ? baseline.creationRevision : undefined,
             dccArmorTotalsApplied: write.sheet.dccInventory !== undefined || undefined,
             expectedRuleContext: baseline.ruleContext,
             expectedMeterCounts: definition ? meterCheckCounts(definition, baseline.sheet) : undefined,

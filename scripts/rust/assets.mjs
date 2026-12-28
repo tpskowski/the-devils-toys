@@ -4,7 +4,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export function assets(root, requireClients = false, { includePublishedSchemas = true } = {}) {
+export function assets(
+  root,
+  requireClients = false,
+  { includePublishedSchemas = true, distribution = requireClients } = {}
+) {
   const files = new Set();
   function resolve(name, directory = false) {
     let file = root;
@@ -57,8 +61,15 @@ export function assets(root, requireClients = false, { includePublishedSchemas =
       continue;
     }
     const bundle = json(manifest);
-    if (requireClients && Object.keys(bundle).some((name) => name.includes("/pasion-portraits/")))
-      throw Error("Rebuild the client without locally licensed Pasión portraits before packaging.");
+    if (distribution && app === "client") {
+      const metadata = prefix + ".vite/portraits.json";
+      if (
+        !fs.existsSync(path.join(root, metadata)) ||
+        json(metadata).gallery !== false ||
+        Object.keys(bundle).some((name) => name.includes("/pasion-portraits/"))
+      )
+        throw Error("Rebuild the client without locally licensed Pasión portraits before packaging.");
+    }
     const entries = Object.values(bundle);
     if (!entries.some((entry) => entry.isEntry && entry.src === "index.html"))
       throw Error("Missing " + app + " entry point.");
