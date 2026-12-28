@@ -886,7 +886,7 @@ function performSave(run: Run, step: CreationSaveStep): PartialOutcome {
   if (!Number.isInteger(target) || target < 1 || target > rules.save.sides)
     throw new Error(`This save is rolled against "${step.key}", which the sheet has no score in yet.`);
   const roll = rollForCreation(run, `d${rules.save.sides}`);
-  const outcome = evaluateSave(roll.total, target, "normal", rules);
+  const outcome = evaluateSave(roll.total, target, "normal", rules, run.context.sheet);
   run.rolled.push({
     label: step.label,
     expression: roll.expression,

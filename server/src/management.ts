@@ -22,12 +22,14 @@ import {
   canDeleteRoom,
   canHoldRoomGm
 } from "./room-management-permissions.js";
-import { characterHomeRoom, hasActiveCharacterRoom, roomCharacterImpact } from "./character-rooms.js";
+import { hasActiveCharacterRoom } from "./character-room-scope.js";
+import { characterHomeRoom, roomCharacterImpact } from "./character-rooms.js";
 import { assignRoomGm, createRoom, deleteRoom } from "./rooms.js";
 import { characterSheetDefaults } from "./sheet-choices.js";
 import { characterAdmission, characterRules, newRoomCharacterRules } from "./character-context.js";
 import { characterRuleContextSchema } from "./system-schema.js";
-import { linkedCharacterIds, detachCharacterForDeletion } from "./character-links.js";
+import { choiceTaken, choiceConflict, initialChoiceConflict } from "./class-reservations.js";
+import { characterSheet, linkedCharacterIds, detachCharacterForDeletion } from "./character-links.js";
 
 export const managementRouter = express.Router();
 
@@ -644,6 +646,7 @@ managementRouter.post("/management/characters", requireAuth, (req: AuthedRequest
     if (targetRoom !== undefined && rules.missingModules.length)
       return res.status(409).json({ error: "Enable this character’s required rules in the target room first." });
     initial = characterSheetDefaults(rules.sheetDefinition);
+    initialChoiceConflict(parsed.data.system, targetRoom, initial);
     ruleContext = rules.context;
   } catch (error) {
     return res.status(400).json({ error: (error as Error).message });
@@ -709,6 +712,11 @@ function editCharacter(req: AuthedRequest, res: express.Response, scope?: number
     const linked = manageable.find((character) => character.id === id);
     if (!linked || (scope !== undefined && linked.home_room_id !== scope))
       return res.status(403).json({ error: "You must be able to manage both linked sheets." });
+    if (
+      (roomId !== linked.home_room_id || ownerAccountId !== linked.owner_account_id) &&
+      choiceTaken(original.system, roomId, id, characterSheet(linked))
+    )
+      return res.status(409).json({ error: choiceConflict(original.system) });
     const admission = characterAdmission(linked, roomId);
     if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   }

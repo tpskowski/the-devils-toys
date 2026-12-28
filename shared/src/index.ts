@@ -1082,6 +1082,15 @@ export function limitDiceModifier(value: number, limits?: { min: number; max: nu
   return limits ? Math.max(limits.min, Math.min(limits.max, value)) : value;
 }
 
+/** Sheet buttons use canonical sums. Keep their displayed expression in sync with rolled limits. */
+export function sheetRollExpression(expression: string, check?: DiceRules["skillCheck"]) {
+  const limits = check?.modifierLimits ?? check?.tiers?.modifierLimits;
+  const parts = /^(\d+d\d+)([+-]\d+)?$/.exec(expression);
+  if (!limits || !check || !parts || parts[1] !== check.dice) return expression;
+  const modifier = limitDiceModifier(Number(parts[2] ?? 0), limits);
+  return check.dice + (modifier > 0 ? "+" + modifier : modifier || "");
+}
+
 export interface SystemSourceDocument {
   /** Stable within the owning system package. */
   id: string;

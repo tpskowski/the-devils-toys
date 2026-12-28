@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { DIE_SIDES_PATTERN, limitDiceModifier } from "@devils-toys/shared";
+import { DIE_SIDES_PATTERN, sheetRollExpression } from "@devils-toys/shared";
 import type {
   DiceResultRule,
   ResultMode,
@@ -129,10 +129,8 @@ export function prepareCheckExpression(input: string, check?: DiceRules["skillCh
   const sum = match && !match[3] && `${Number(match[1] || 1)}d${match[2]}` === check.dice;
   if (difficulty !== undefined && (!sum || difficulty !== check.defaultDifficulty))
     throw new Error("Use the system's dice and fixed thresholds for this check.");
-  const limits = check.modifierLimits ?? check.tiers?.modifierLimits;
-  if (!sum || !limits) return input;
-  const modifier = limitDiceModifier(Number(match[5] ?? 0), limits);
-  return check.dice + (modifier > 0 ? `+${modifier}` : modifier || "");
+  if (!sum || !(check.modifierLimits ?? check.tiers?.modifierLimits)) return input;
+  return sheetRollExpression(check.dice + (match[5] ?? ""), check);
 }
 
 export function rollDice(input: string, random?: () => number): DiceResult {

@@ -90,7 +90,7 @@ import { OpeningQuote } from "./OpeningQuote";
 import { tablesAppUrl, type TablesApp } from "./tables-app";
 import { TablesAppDialog } from "./TablesAppDialog";
 import { shouldSubmitChatOnEnter } from "./chat";
-import { mercurialStep } from "@devils-toys/shared";
+import { mercurialStep, sheetRollExpression } from "@devils-toys/shared";
 import { DccChatMercurial, type ChatCaster } from "./DccChatMercurial";
 import { PushCheck } from "./PushCheck";
 import { DccThiefLuck } from "./DccThiefLuck";
@@ -2096,7 +2096,10 @@ function TableRoom({
           key={room.id}
           diceLook={diceAppearance(dicePreferences ?? DEFAULT_DICE_PREFERENCES, roomDiceTheme, true, diceThemes)}
           onCrewRoll={rollCrewDie}
-          sheetRolls={systemDefinition.dice.sheetRolls}
+          sheetRolls={systemDefinition.dice.sheetRolls?.map((button) => ({
+            ...button,
+            expression: sheetRollExpression(button.expression, systemDefinition.dice.skillCheck)
+          }))}
           onSheetRoll={(characterId, id) => {
             setPanel("chat");
             trackSheetRoll(

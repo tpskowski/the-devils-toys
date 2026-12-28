@@ -1065,7 +1065,7 @@ function resultSheet(roomId: number, accountId: number, system: string, dice: im
     accountId,
     system
   );
-  if (row && characterIsAdmitted(row.id, roomId)) return JSON.parse(row.sheet_json) as Record<string, unknown>;
+  if (row && characterIsAdmitted(row.id, roomId)) return characterSheet({ ...row, system });
 }
 
 function systemResult(
@@ -2786,7 +2786,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         .optional(),
       check: z
         .object({
-          difficulty: z.number().int().min(1).max(30),
+          difficulty: z.number().int(),
           label: checkLabelSchema
         })
         .optional(),
@@ -2909,7 +2909,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
       return res.status(403).json({ error: "Choose your own finished character in this room." });
     body.expression = button.expression;
     declaredRoll = {
-      label: source.name + " \u00b7 " + button.label + " \u00b7 " + button.expression,
+      label: source.name + " \u00b7 " + button.label,
       sheet: characterSheet(source)
     };
   }
@@ -3289,6 +3289,14 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     return res.status(400).json({ error: "That die is not declared by this room's system." });
   if (body.check && !diceRules.skillCheck)
     return res.status(400).json({ error: `${systemOrThrow(system).name} does not define skill checks.` });
+  // Fixed presets are validated against their own difficulty by prepareCheckExpression.
+  if (
+    body.check &&
+    !diceRules.skillCheck?.results &&
+    !diceRules.skillCheck?.tiers &&
+    (body.check.difficulty < 1 || body.check.difficulty > 30)
+  )
+    return res.status(400).json({ error: "Check difficulties must be between 1 and 30." });
   if (body.save && !diceRules.save)
     return res.status(400).json({ error: `${systemOrThrow(system).name} does not define saving throws.` });
   const savePool = body.save?.pool;
@@ -3693,7 +3701,9 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
                   ? body.attack.label
                   : crew
                     ? crewRollLabel(crew.name, body.crewApproach)
-                    : (declaredRoll?.label ?? rolled.expression);
+                    : declaredRoll
+                      ? declaredRoll.label + " \u00b7 " + rolled.expression
+                      : rolled.expression;
   const verifyAim = () => {
     if (followUp || aimWeapon || !encounterAttack || encounterReaction) return;
     const current = coreAimAction(
@@ -3960,7 +3970,8 @@ app.post(pushPath, requireAuth, (req: AuthedRequest, res) => {
     }
     const { side, actor, sheet } = option;
     const roll = rollDice(side.expression);
-    const outcome = evaluateSave(roll.total, side.target, side.position, state.rules);
+    const outcome = evaluateSave(roll.total, side.target, side.position, state.rules, sheet);
+    roll.outcome = outcome;
     let label = outcome.label;
     const { first, second, mode } = state.original;
     if (second && mode && state.rules.save?.opposedBest) {
@@ -3980,6 +3991,7 @@ app.post(pushPath, requireAuth, (req: AuthedRequest, res) => {
       invisible: state.invisible,
       broadcast: false,
       outcomeLabel: label,
+      rollClass: outcome.style,
       pushSourceId: id
     });
     side.pushResult = { messageId: message.id, total: roll.total, passed: outcome.passed, condition: cost.key };

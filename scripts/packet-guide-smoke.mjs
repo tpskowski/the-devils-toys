@@ -146,7 +146,13 @@ await runSmoke("Independent system capabilities", async ({ setup, bytes, request
     id: "jobs",
     label: "Jobs",
     fields: [
-      { kind: "text", key: "job", label: "Job", options: ["Pilot", "Echo"].map((value) => ({ value, label: value })) }
+      {
+        kind: "text",
+        key: "job",
+        label: "Job",
+        defaultValue: "Pilot",
+        options: ["Pilot", "Echo"].map((value) => ({ value, label: value }))
+      }
     ]
   });
   system.classReservation = { field: "job", label: "Job" };
@@ -161,7 +167,21 @@ await runSmoke("Independent system capabilities", async ({ setup, bytes, request
     ]
   };
   system.nameGenerator = { templates: ["{alias}"], pools: [{ id: "alias", values: ["Iris"] }] };
-  system.dice.sheetRolls = [{ id: "test", label: "Trial", expression: "1d20+5" }];
+  system.dice.skillCheck = {
+    dice: "1d100",
+    label: "Percentile",
+    defaultDifficulty: 50,
+    success: "equal-or-over",
+    modifierLimits: { min: -2, max: 2 },
+    results: [
+      { id: "low", source: "total", max: 49, label: "Miss" },
+      { id: "high", source: "total", min: 50, label: "Hit" }
+    ]
+  };
+  system.dice.sheetRolls = [
+    { id: "percent", label: "Percent", expression: "1d100+100" },
+    { id: "test", label: "Trial", expression: "1d20+5" }
+  ];
   system.dice.results = [
     { id: "test", label: "Test result", source: "natural", sides: 20, min: 1, modes: ["free", "sheet"], style: "crit" }
   ];
@@ -176,6 +196,26 @@ await runSmoke("Independent system capabilities", async ({ setup, bytes, request
   const path = root + "/characters";
   const { character } = await send(path, { name: "Iris", sheet: { job: "Pilot" } });
   assert.equal(character.portraitPreset, 2);
+  const { character: blank } = await send(path, { name: "Blank" });
+  assert.equal(blank.sheet.job, "");
+  const management = "/api/management/characters";
+  const managed = await send(management, { roomId: room.id, system: id, name: "New pilot" });
+  const rosterAfter = await request(path, { headers: gm.headers });
+  assert.equal(rosterAfter.characters.find((c) => c.id === managed.character.id).sheet.job, "");
+  const { room: secondRoom } = await send("/api/rooms", { system: id, name: "Second" });
+  const { character: visitor } = await send("/api/rooms/" + secondRoom.id + "/characters", {
+    name: "Visitor",
+    unassigned: true,
+    sheet: { job: "Pilot" }
+  });
+  await send(management + "/" + visitor.id, { roomId: room.id }, 409, "PATCH");
+  const percentile = { expression: "1d100", check: { label: "Percentile", difficulty: 50 } };
+  const { roll } = await send(root + "/rolls", percentile);
+  assert.equal(roll.outcome.passed, roll.total >= 50);
+  await send(root + "/rolls", { ...percentile, check: { ...percentile.check, difficulty: 49 } }, 400);
+  const capped = await send(root + "/rolls", { sheetRoll: { id: "percent", characterId: character.id } });
+  assert.match(capped.message.body, /1d100\+2 →/);
+  assert.equal(capped.roll.modifier, 2);
   const duplicate = await send(path, { name: "Copy", sheet: { job: "Pilot" } }, 409);
   assert.match(duplicate.error, /Job/);
   const { character: echo } = await send(path, { name: "Double", sheet: { job: "Echo" } });
