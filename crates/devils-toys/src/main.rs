@@ -45,7 +45,11 @@ struct Options {
 enum Command {
     /// Evaluate a stream of deterministic rule fixtures.
     #[command(hide = true)]
-    Rules,
+    Rules {
+        /// Print the validation contracts used by this executable.
+        #[arg(long)]
+        shapes: bool,
+    },
     #[command(hide = true)]
     Physics { engine: String },
     /// Validate, build and export declarative game systems.
@@ -159,7 +163,8 @@ fn main() -> Result<()> {
             }
         }
         Command::Physics { engine } => physics::fixtures(&engine)?,
-        Command::Rules => {
+        Command::Rules { shapes: true } => println!("{}", contract::shapes()),
+        Command::Rules { shapes: false } => {
             use std::io::{BufRead, Write};
             let mut out = std::io::stdout().lock();
             let parsers = registry::Registry::default();

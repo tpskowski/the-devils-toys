@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
     process::Command,
@@ -42,18 +43,33 @@ fn main() {
         "devils-tables.md",
         "NOTICE.md",
         "changelog.md",
-        "schema",
+        "schema/devilsystem-1.schema.json",
     ] {
         let path = root.join(source);
         println!("cargo:rerun-if-changed={}", path.display());
     }
     let files = fs::read_to_string(out.join("assets.txt")).unwrap();
+    // Keep the asset index sorted for files::asset. Only v1 comes from disk.
+    // The live schemas must be independent of the files checked by the CLI.
+    let mut assets: BTreeMap<_, _> = files
+        .lines()
+        .map(|name| (name.to_owned(), root.join(name)))
+        .collect();
+    let schemas = devils_contracts::schema::published();
+    for (filename, schema) in schemas.as_object().expect("published schemas") {
+        let path = out.join(filename);
+        let mut bytes = serde_json::to_vec_pretty(schema).unwrap();
+        bytes.push(b'\n');
+        fs::write(&path, bytes).unwrap();
+        let name = format!("schema/{filename}");
+        assert!(
+            assets.insert(name, path).is_none(),
+            "duplicate schema asset"
+        );
+    }
     let mut table = String::from("&[\n");
-    for name in files.lines() {
-        table.push_str(&format!(
-            "({name:?},include_bytes!({:?})),\n",
-            root.join(name)
-        ));
+    for (name, path) in assets {
+        table.push_str(&format!("({name:?},include_bytes!({path:?})),\n"));
     }
     table.push_str("]\n");
     fs::write(out.join("assets.rs"), table).unwrap();

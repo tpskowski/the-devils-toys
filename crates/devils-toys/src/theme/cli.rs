@@ -108,24 +108,9 @@ impl Commands {
     pub fn run(self) -> Result<()> {
         let input = match &self {
             Self::Schema { out, check } => {
-                for (filename, bytes) in [
-                    (
-                        "theme.schema.json",
-                        include_bytes!(concat!(
-                            env!("CARGO_MANIFEST_DIR"),
-                            "/../../schema/theme.schema.json"
-                        ))
-                        .as_slice(),
-                    ),
-                    (
-                        "theme-listing.schema.json",
-                        include_bytes!(concat!(
-                            env!("CARGO_MANIFEST_DIR"),
-                            "/../../schema/theme-listing.schema.json"
-                        ))
-                        .as_slice(),
-                    ),
-                ] {
+                for filename in ["theme.schema.json", "theme-listing.schema.json"] {
+                    let bytes = crate::files::asset(&format!("schema/{filename}"))
+                        .context("Missing generated theme schema")?;
                     write(&out.join(filename), bytes, *check)?;
                 }
                 return Ok(());

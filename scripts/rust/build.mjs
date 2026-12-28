@@ -69,7 +69,10 @@ for (const output of Object.values(result.metafile.outputs)) {
   }
 }
 fs.writeFileSync(path.join(outdir, "packages.json"), JSON.stringify([...packages].sort()));
-fs.writeFileSync(path.join(outdir, "assets.txt"), assets(root, process.env.DEVILS_TOYS_PACKAGE === "1").join("\n"));
+fs.writeFileSync(
+  path.join(outdir, "assets.txt"),
+  assets(root, process.env.DEVILS_TOYS_PACKAGE === "1", { includePublishedSchemas: false }).join("\n")
+);
 const schemaModule = path.join(outdir, "schema.mjs");
 await build({
   absWorkingDir: root,

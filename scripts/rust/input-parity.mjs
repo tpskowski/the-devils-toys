@@ -19,7 +19,7 @@ function expand(value) {
   return value;
 }
 const { requests: shapes, documents } = JSON.parse(
-  execFileSync(process.env.DEVILS_TEST_WIRE_BIN ?? path.resolve("target/debug/devils-contracts"), ["--shapes"], {
+  execFileSync(bin, ["rules", "--shapes"], {
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024
   })

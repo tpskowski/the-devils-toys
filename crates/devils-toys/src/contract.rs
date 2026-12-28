@@ -14,6 +14,12 @@ pub(crate) fn space(c: char) -> bool {
 }
 static CATALOG: LazyLock<HashMap<&str, Shape>> = LazyLock::new(schema::documents);
 static SCHEMAS: LazyLock<HashMap<&str, Shape>> = LazyLock::new(schema::requests);
+
+/// Inspect the same registries used by parse_owned, including their field order.
+pub fn shapes() -> Value {
+    json!({"documents": &*CATALOG, "requests": &*SCHEMAS})
+}
+
 fn verify(rule: &Refinement, v: &Value) -> Option<&'static str> {
     let object = v.as_object()?;
     let size = || compact(v).encode_utf16().count();

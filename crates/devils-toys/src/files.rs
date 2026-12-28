@@ -10,6 +10,10 @@ pub fn asset(name: &str) -> Option<&'static [u8]> {
         .ok()
         .map(|i| ASSETS[i].1)
 }
+pub fn system_schema() -> &'static [u8] {
+    asset("schema/devilsystem-2.schema.json").expect("generated system schema")
+}
+
 #[derive(Clone)]
 pub struct Paths {
     pub root: PathBuf,

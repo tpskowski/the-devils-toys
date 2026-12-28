@@ -169,14 +169,7 @@ impl Systems {
             Self::Tables { repo, check } => extract(&repo, check),
             Self::Schema { out, check } => {
                 let path = out.unwrap_or_else(|| "schema/devilsystem-2.schema.json".into());
-                write(
-                    &path,
-                    include_bytes!(concat!(
-                        env!("CARGO_MANIFEST_DIR"),
-                        "/../../schema/devilsystem-2.schema.json"
-                    )),
-                    check,
-                )?;
+                write(&path, crate::files::system_schema(), check)?;
                 println!("{} matches the server schema.", path.display());
                 Ok(())
             }

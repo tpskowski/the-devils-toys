@@ -150,6 +150,29 @@ try {
       env: { ...env, PATH: path.join(directory, "empty"), DEVILS_TOYS_DATA_DIR: dataDir }
     });
   assert.deepEqual(JSON.parse(cli(["assets"])), release.assets);
+  // Inspection must work in the packaged executable with no development tools.
+  const shapes = JSON.parse(cli(["rules", "--shapes"]));
+  assert(shapes.requests.character && shapes.documents.system && shapes.documents.theme);
+  const schemaDir = path.join(directory, "schema");
+  await mkdir(schemaDir);
+  for (const [command, names] of [
+    ["systems", ["devilsystem-2"]],
+    ["themes", ["theme", "theme-listing"]]
+  ]) {
+    cli([command, "schema"]);
+    for (const name of names) {
+      const file = path.join(schemaDir, name + ".schema.json");
+      assert.deepEqual(await readFile(file), await readFile("schema/" + name + ".schema.json"));
+      await writeFile(file, "{}");
+      assert.throws(
+        () => cli([command, "schema", "--check"]),
+        (error) => error.status === 1 && error.stderr.includes("out of date")
+      );
+      assert.equal(await readFile(file, "utf8"), "{}");
+      cli([command, "schema"]);
+      cli([command, "schema", "--check"]);
+    }
+  }
   // Exercise the extracted executable with no runtime tools on PATH.
   // These cases include both d7 ends and the d20 rounding boundary.
   const throws = [

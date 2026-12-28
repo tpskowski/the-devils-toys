@@ -8,16 +8,8 @@ use ts_rs::{Config, TS};
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("--schemas") => return println!("{}", schema::published()),
-        Some("--shapes") => {
-            return println!(
-                "{}",
-                serde_json::json!({"documents":schema::documents(),"requests":schema::requests()})
-            );
-        }
+        Some("--verify") => return verify_traffic(),
         _ => {}
-    }
-    if std::env::args().nth(1).as_deref() == Some("--verify") {
-        return verify_traffic();
     }
     // The existing protocol transmits JSON numbers. The client cannot
     // consume JavaScript bigint, even on 64-bit servers.

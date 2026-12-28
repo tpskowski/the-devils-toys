@@ -38,9 +38,9 @@ npm run rust:package
 
 The ZIP and its checksum go to `target/package/`. For a build with the TypeScript editor engine, skip the Rust WebAssembly target and generator and run `npm run rust:package -- --no-wasm`. Neither package needs Node on the machine running the server. Keep the executable and license files together.
 
-This install skips the legacy Node server and both Zod packages. The [Rust contracts](crates/contracts/src/schema) define request and document validation. `npm run rust:contracts` checks browser declarations and the published draft-07 files for systems v2, themes and listings. Use `npm run rust:contracts -- --write` after intentional contract changes. The v1 schema stays frozen.
+This install skips the legacy Node server and both Zod packages. The [Rust contracts](crates/contracts/src/schema) define request and document validation. `npm run rust:contracts` checks browser declarations and the published draft-07 files for systems v2, themes and listings. Use `npm run rust:contracts -- --write` after intentional contract changes. Cargo generates the three live schemas from Rust during compilation. The HTTP endpoint and CLI use those embedded bytes. The v1 schema stays frozen.
 
-Use a full `npm ci` for Node development or comparison tests. Those still use the legacy Zod schemas. After building both hosts and running `npm run rust:contracts`, compare the contracts from the repository root.
+Use a full `npm ci` for Node development or comparison tests. Those still use the legacy Zod schemas. After building both hosts and running `npm run rust:contracts`, compare the contracts from the repository root. The input test uses `rules --shapes` on the same executable that validates the examples.
 
 ```sh
 node --import tsx scripts/rust/input-parity.mjs target/release/devils-toys
