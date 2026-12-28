@@ -16,15 +16,40 @@ async function openRoom(page: Page, name: string) {
   await page.getByRole("link", { name: `Open ${name}, Game master` }).click();
 }
 
-test("an unsent chat message survives a failed room-list refresh and retry", async ({ page }) => {
-  const room = await createRoom(page, "room refresh");
+async function openConnectedRoom(page: Page, name: string) {
   const joined = page.waitForEvent("websocket").then((socket) =>
     socket.waitForEvent("framereceived", {
       predicate: ({ payload }) => JSON.parse(String(payload)).type === "presence"
     })
   );
-  await openRoom(page, room.name);
+  await openRoom(page, name);
   await joined;
+}
+
+test("a delayed rail refresh keeps live activity and picks up newly joined rooms", async ({ page }) => {
+  const room = await createRoom(page, "live chat");
+  await openConnectedRoom(page, room.name);
+  await page.getByRole("button", { name: "Collapse left navigation" }).click();
+  const other = await createRoom(page, "new room");
+  const send = async (id: number) => {
+    expect((await page.request.post(`/api/rooms/${id}/messages`, { data: { body: "Hello" } })).ok()).toBe(true);
+  };
+  await send(other.id);
+  const held = await holdResponse(page, "/api/rooms");
+  await page.getByRole("button", { name: "Expand left navigation" }).click();
+  await held.pending;
+  const names = page.locator(".rail-rooms > .room-list .room-link-name");
+  await send(room.id);
+  await expect(page.locator(".message-chat")).toContainText("Hello");
+  await expect(names.first()).toHaveText(room.name);
+  await held.release();
+  await expect(names.nth(1)).toHaveText(other.name);
+  await expect(names.first()).toHaveText(room.name);
+});
+
+test("an unsent chat message survives a failed room-list refresh and retry", async ({ page }) => {
+  const room = await createRoom(page, "room refresh");
+  await openConnectedRoom(page, room.name);
   const draft = page.getByRole("textbox", { name: "Chat message" });
   await draft.fill("Wait for my signal.");
   await page.route("**/api/rooms", (route) => route.fulfill({ status: 503, json: { error: "Try again." } }), {

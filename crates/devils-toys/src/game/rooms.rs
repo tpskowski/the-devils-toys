@@ -103,7 +103,8 @@ fn list(g: &mut Game, configuration: bool) -> Result<Output> {
         format!(
             "SELECT {FIELDS},{EXTENDED},s.name AS systemName,m.role FROM rooms r
             JOIN memberships m ON m.room_id=r.id JOIN systems s ON s.id=r.system
-            WHERE m.account_id=? ORDER BY r.archived,r.name"
+            WHERE m.account_id=? ORDER BY r.archived,
+              (SELECT MAX(id) FROM messages WHERE room_id=r.id) DESC, r.created_at DESC,r.id DESC"
         )
     };
     let db = g.r.db;

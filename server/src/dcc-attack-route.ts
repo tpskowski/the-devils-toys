@@ -21,6 +21,7 @@ import {
   DIE_SIDES_PATTERN,
   attackOutcome,
   attackBonusRules,
+  maneuverInput,
   maneuverResult,
   combatTableEntry,
   pairedAttackRule,
@@ -296,8 +297,17 @@ dccAttackRouter.post(
     const { reuse: reuseDeed, options, rules: maneuver } = attackBonusRules(combat, sheet.class, deed);
     const bonusLabel = maneuver?.label.toLowerCase() ?? "bonus";
     const standard = options?.find((option) => option.name === declaration?.name);
-    if (declaration && (!options || (declaration.name === "Custom" ? !declaration.description : !standard)))
-      return res.status(400).json({ error: "Choose a listed maneuver or describe your custom maneuver." });
+    if (declaration) {
+      const input = maneuverInput(maneuver, declaration.name);
+      if (
+        !options ||
+        (declaration.name !== "Custom" && !standard) ||
+        (maneuver?.dialog && !maneuver.dialog.choices.some((c) => c.value === declaration.name)) ||
+        (input?.required && !declaration.description) ||
+        (!input && declaration.description)
+      )
+        return res.status(400).json({ error: "Choose an available maneuver and follow its description requirements." });
+    }
     const characterId = access.row.id;
     function activeRound() {
       if (!reuseDeed && !extra?.rule.oncePerRound) return;

@@ -51,7 +51,7 @@ export default defineConfig({
       // since `VAR=value command` is shell syntax that `cmd` does not have.
       command: process.env.DEVILS_TEST_GAME_BIN
         ? `"${process.env.DEVILS_TEST_GAME_BIN}" serve`
-        : reference || process.env.DEVILS_TEST_USE_BUILD === "1"
+        : reference || process.env.PLAYWRIGHT_SKIP_BUILD === "1" || process.env.DEVILS_TEST_USE_BUILD === "1"
           ? "node server/dist/index.js"
           : "npm run build && node server/dist/index.js",
       ...(reference ? { cwd: reference } : {}),

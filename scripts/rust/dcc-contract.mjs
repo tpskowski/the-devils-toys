@@ -211,10 +211,22 @@ async function test(root, d, native) {
         if (cls) {
           stage = "bonus die";
           const fighter = { ...sheet, class: cls, deedDie: "+d6+1" };
+          const choices = d.combat.maneuver?.dialog?.choices;
+          const name = d.combat.mightyDeeds?.[0]?.name;
+          const choice = choices?.find((c) => c.value === name);
           const b = {
             ...hand,
-            mightyDeed: d.combat.mightyDeeds?.length ? { name: d.combat.mightyDeeds[0].name } : undefined
+            mightyDeed: name ? { name, ...(choice?.input?.required && { description: "Test" }) } : undefined
           };
+          if (choices) {
+            setSheet(fighter);
+            if (choice?.input?.required) await send(attack, { ...hand, mightyDeed: { name } }, 400);
+            const custom = choices.find((c) => c.value === "Custom");
+            if (custom && !custom.input) {
+              await send(attack, { ...hand, mightyDeed: { name: "Custom", description: "Unexpected" } }, 400);
+              await compare(fighter, { ...hand, mightyDeed: { name: "Custom" } });
+            }
+          }
           for (let i = 0; i < 6; i++) {
             const first = (await compare(fighter, b)).messages[0];
             const next = (await compare(fighter, { ...b, sameRound: true })).messages[0];

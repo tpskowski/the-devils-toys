@@ -222,6 +222,28 @@ pub(in crate::game) fn update(
     if let Some(v) = &mut sheet {
         gear(g, world, &changes, &saved, v)?
     }
+    if original["system"] == pasion::SYSTEM
+        && let Some(next) = &mut sheet
+        && next["playbook"] != saved["playbook"]
+    {
+        pasion::check(g, world, id, next, true)?;
+        if let Some(mut draft) = devils_rules::creation::ledger::read(
+            &world.def["characterCreation"],
+            pasion::SYSTEM,
+            &original["creation_json"],
+        ) {
+            pasion::reset(next, &mut draft, truthy(&saved["playbook"]))?;
+            draft["steps"]
+                .as_object_mut()
+                .context("Invalid creation draft")?
+                .remove("playbook");
+            draft["stepId"] = json!("playbook");
+            db.execute(
+                "UPDATE characters SET creation_json=? WHERE id=?",
+                params![draft.to_string(), id],
+            )?;
+        }
+    }
     let current = world.rules(&original, &raw, &link, None).map_err(invalid)?;
     let requested = changes.get("ruleContext");
     let expected = changes.get("expectedRuleContext");

@@ -30,7 +30,8 @@ FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a63
 WORKDIR /app
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=builder /runtime/ ./
-RUN install -d -m 0700 -o 10001 -g 10001 /data
+# Keep the bundled license readable even when staging inherited a private umask.
+RUN chmod 0755 /app/rust && install -d -m 0700 -o 10001 -g 10001 /data
 ENV HOST=0.0.0.0 \
     PORT=4000 \
     DEVILS_TABLES_PORT=4100 \

@@ -216,6 +216,13 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
                     "{damage} is not one roll; roll it in the dice builder."
                 ))
             })?
+    } else if result_mode.is_none() && custom.is_null() {
+        rules::prepare_check(
+            text(&body, "expression"),
+            &rules["skillCheck"],
+            check.get("difficulty"),
+        )
+        .map_err(invalid)?
     } else {
         text(&body, "expression").to_owned()
     };
@@ -339,6 +346,17 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
                 _ => " (DIS)",
             }
         )
+    } else if attack.is_null()
+        && die.is_null()
+        && let Some(result) = rules::tiered_check(v, &rules["skillCheck"])
+    {
+        outcome = Some(text(&result, "label").to_owned());
+        v["outcome"] = result;
+        if check.is_object() {
+            text(check, "label").to_owned()
+        } else {
+            text(v, "expression").to_owned()
+        }
     } else if check.is_object() {
         let result = rules::check(
             v["total"].as_f64().context("Missing total")?,
@@ -381,6 +399,11 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         &roll.value,
         RollNote {
             outcome: outcome.as_deref(),
+            pair: if hidden || attack.is_object() || save.is_object() {
+                None
+            } else {
+                dice::public_pair(animations.first(), check.is_object())
+            },
             record: recorded.as_ref(),
             source: None,
             critical,
@@ -444,6 +467,7 @@ fn publish(g: &Game, target: &str, m: &Value) {
 }
 #[derive(Default)]
 struct RollNote<'a> {
+    pair: Option<Value>,
     outcome: Option<&'a str>,
     record: Option<&'a Value>,
     source: Option<i64>,
@@ -457,6 +481,7 @@ struct Visibility {
 impl Visibility {
     fn write(&self, g: &Game, label: &str, value: &Value, note: RollNote<'_>) -> Result<Value> {
         let RollNote {
+            pair,
             outcome,
             record,
             source,
@@ -494,7 +519,7 @@ impl Visibility {
         if let Some(result) = outcome {
             message += &format!(" · {result}")
         }
-        g.db.execute("INSERT INTO messages(room_id,account_id,kind,body,detail,save_check_json,push_source_id,roll_class) VALUES(?,?,'roll',?,?,?,?,?)",params![g.room(),g.user.id,message,text(value,"detail"),record.map(Value::to_string),source,critical.then_some("crit")])?;
+        g.db.execute("INSERT INTO messages(room_id,account_id,kind,body,detail,save_check_json,push_source_id,roll_class,dice_pair_json) VALUES(?,?,'roll',?,?,?,?,?,?)",params![g.room(),g.user.id,message,text(value,"detail"),record.map(Value::to_string),source,critical.then_some("crit"),pair.map(|v|v.to_string())])?;
         chat::by_id(g, g.db.last_insert_rowid())
     }
 }

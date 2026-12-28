@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
-pub const DENIED: &str = "CLI keys cannot access this operation.";
+pub const DENIED: &str = "API keys cannot access this operation.";
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 static GENERAL: LazyLock<[(&str, Regex); 4]> = LazyLock::new(|| {

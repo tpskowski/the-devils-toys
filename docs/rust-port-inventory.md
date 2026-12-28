@@ -1,6 +1,6 @@
 # Rust port inventory
 
-Use this inventory alongside the [implementation report](rust-port-report.md) and the [original plan](rust-port-plan.md). It tracks the experimental branch against tabletop `dc2a4df`. Each entry assigns a verification responsibility. The TypeScript implementation remains available for comparison and rollback.
+Use this inventory alongside the [implementation report](rust-port-report.md) and the [original plan](rust-port-plan.md). It tracks the experimental branch against tabletop `5396c78`. Each entry assigns a verification responsibility. The TypeScript implementation remains available for comparison and rollback.
 
 ## How to read the evidence
 

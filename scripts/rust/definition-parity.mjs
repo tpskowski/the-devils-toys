@@ -129,6 +129,22 @@ async function checkDcc(seed) {
         d.combat.mightyDeeds = [{ name: "Invalid", effects: ["x"], contextStart: [1] }];
       }
     );
+  if (combat?.maneuver?.dialog) {
+    mutations.push(
+      (d) => {
+        d.combat.maneuver.dialog.choices.push(d.combat.maneuver.dialog.choices[0]);
+      },
+      (d) => {
+        d.combat.maneuver.dialog.choices.find((c) => !c.value).previews = ["No effect"];
+      },
+      (d) => {
+        d.combat.maneuver.dialog.choices[0].icon = [{ d: "<script/>" }];
+      },
+      (d) => {
+        d.combat.maneuver.dialog.colors.paper = "url(untrusted)";
+      }
+    );
+  }
   if (combat?.twoWeaponFighting)
     mutations.push((d) => {
       d.combat.twoWeaponFighting.bands[0].minAgility = 2;
@@ -158,6 +174,36 @@ async function checkDcc(seed) {
   );
 }
 async function fixtures(d) {
+  const tiered = structuredClone(d);
+  tiered.defaultTheme = "jacaranda";
+  tiered.dice.skillCheck = {
+    dice: "2d6",
+    success: "equal-or-over",
+    defaultDifficulty: 7,
+    label: " Test ",
+    tiers: {
+      miss: "Miss",
+      weakHit: "Partial",
+      strongHit: "Strong",
+      strongHitAt: 10,
+      modifierLimits: { min: -2, max: 3 }
+    }
+  };
+  await compare("system", tiered, true);
+  await vary("system", tiered, [
+    (o) => {
+      o.dice.skillCheck.defaultDifficulty = 10;
+    },
+    (o) => {
+      o.dice.skillCheck.tiers.modifierLimits.min = 4;
+    },
+    (o) => {
+      o.dice.skillCheck.tiers.weakHit = " ";
+    },
+    (o) => {
+      o.dice.skillCheck.label = "x".repeat(41);
+    }
+  ]);
   await vary("system", d, [
     (o) => {
       o.id = "x";

@@ -151,6 +151,34 @@ function advance() {
       untrainedFromLevel: 1,
       weaponFamilies: {},
       reuseDeedClasses: ["guard"],
+      mightyDeeds: [{ name: "Trip", effects: ["Unsteady", "Prone"] }],
+      maneuver: {
+        title: "Trick",
+        label: "Trick",
+        minimum: 3,
+        help: [],
+        dialog: {
+          title: "Choose",
+          helpLabel: "Help",
+          groupLabel: "Options",
+          chooseLabel: "Choose",
+          backLabel: "Back",
+          rollLabel: "Roll",
+          pairedLabel: "Both",
+          unreachable: "Too low",
+          instructions: { new: "Roll", reuse: "Reuse", automatic: "Automatic" },
+          columns: 2,
+          width: 480,
+          buttonHeight: 48,
+          iconSize: 32,
+          colors: keyed("paper ink line button metal active contrast accent roll".split(" "), () => "#ABCDEF"),
+          choices: [
+            { value: "", label: "Skip" },
+            { value: "Trip", label: "Trip", previews: ["Unsteady", "Prone"], input: { label: "How?", required: true } },
+            { value: "Custom", label: "Other" }
+          ]
+        }
+      },
       equipmentAttacks: {
         guard: { requires: "shield", name: "Block", sides: 14, damage: "1d4", oncePerRound: true }
       },

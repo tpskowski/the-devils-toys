@@ -80,6 +80,58 @@ pub fn free(roll: &mut Value, mode: &str) -> Result<()> {
 fn numbers(v: &Value) -> Result<Vec<i64>> {
     Ok(serde_json::from_value(v.clone())?)
 }
+/// Apply limits before asking the physics service for a throw. An explicit
+/// check must use the preset, while an unrelated free roll stays independent.
+pub fn prepare_check(input: &str, check: &Value, difficulty: Option<&Value>) -> Result<String> {
+    let Some(tiers) = check.get("tiers") else {
+        return Ok(input.into());
+    };
+    let parsed = parse(input)
+        .ok()
+        .filter(|p| p.selector.is_none() && p.count == 2 && p.sides == 6);
+    if let Some(difficulty) = difficulty {
+        ensure!(
+            parsed.is_some() && *difficulty == check["defaultDifficulty"],
+            "Use the system's dice and fixed thresholds for this check."
+        );
+    }
+    let (Some(expr), Some(limits)) = (parsed, tiers.get("modifierLimits")) else {
+        return Ok(input.into());
+    };
+    let min = limits["min"].as_i64().context("Missing minimum modifier")?;
+    let max = limits["max"].as_i64().context("Missing maximum modifier")?;
+    ensure!(
+        min <= max,
+        "The minimum modifier cannot exceed the maximum."
+    );
+    let modifier = expr.modifier.clamp(min, max);
+    Ok(if modifier == 0 {
+        "2d6".into()
+    } else {
+        format!("2d6{modifier:+}")
+    })
+}
+
+pub fn tiered_check(roll: &Value, check: &Value) -> Option<Value> {
+    let tiers = check.get("tiers")?;
+    let expr = roll["expression"].as_str()?.split(['+', '-']).next()?;
+    if roll.get("separateValues").is_some() || check["dice"] != expr {
+        return None;
+    }
+    let total = roll["total"].as_i64()?;
+    let difficulty = check["defaultDifficulty"].as_i64()?;
+    let tier = if total < difficulty {
+        "miss"
+    } else if total < tiers["strongHitAt"].as_i64()? {
+        "weakHit"
+    } else {
+        "strongHit"
+    };
+    Some(
+        json!({"tier":tier,"passed":total>=difficulty,"label":tiers[tier],"difficulty":difficulty}),
+    )
+}
+
 pub fn check(total: f64, difficulty: &Value) -> Result<Value> {
     let d = difficulty
         .as_i64()
@@ -245,4 +297,33 @@ pub fn eligible(side: &Value, automatic_failure: &Value) -> bool {
         && side["passed"] != true
         && side["total"] != *automatic_failure
         && side["pushResult"].is_null()
+}
+
+#[cfg(test)]
+mod tier_tests {
+    use super::*;
+    #[test]
+    fn limits_and_tiers_only_apply_to_the_fixed_sum() -> Result<()> {
+        let check = json!({"dice":"2d6","defaultDifficulty":7,"tiers":{"miss":"No","weakHit":"Yes, but","strongHit":"Yes","strongHitAt":10,"modifierLimits":{"min":-2,"max":3}}});
+        assert_eq!(prepare_check(" 2D6 +99", &check, None)?, "2d6+3");
+        assert_eq!(prepare_check("2d6-5", &check, Some(&json!(7)))?, "2d6-2");
+        assert!(prepare_check("2d6", &check, Some(&json!(9))).is_err());
+        for expr in ["2d6kh1", "1d6", "3d6+4"] {
+            assert!(prepare_check(expr, &check, Some(&json!(7))).is_err());
+            assert_eq!(prepare_check(expr, &check, None)?, expr);
+            assert!(tiered_check(&json!({"expression":expr,"total":10}), &check).is_none());
+        }
+        for (total, tier) in [
+            (6, "miss"),
+            (7, "weakHit"),
+            (9, "weakHit"),
+            (10, "strongHit"),
+        ] {
+            let roll = json!({"expression":"2d6-2","total":total});
+            let outcome = tiered_check(&roll, &check).unwrap();
+            assert_eq!(outcome["tier"], tier);
+            assert_eq!(outcome["passed"], total >= 7);
+        }
+        Ok(())
+    }
 }

@@ -7,6 +7,7 @@ mod builder;
 mod context;
 mod funnel;
 mod ownership;
+pub(super) mod pasion;
 mod read;
 mod save;
 pub(super) use context::World;

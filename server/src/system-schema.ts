@@ -343,6 +343,8 @@ const groupPage = z
   .strict();
 
 const saveOutcomes = z.object({ success: z.string(), failure: z.string() }).strict();
+export const checkLabelSchema = z.string().trim().min(1).max(40);
+const modifierLimit = z.number().int().min(-100).max(100);
 
 const freeRoll = z
   .object({
@@ -403,9 +405,30 @@ const dice = z
         dice: z.literal("2d6"),
         success: z.literal("equal-or-over"),
         defaultDifficulty: z.number().int(),
-        label: z.string()
+        label: checkLabelSchema,
+        tiers: z
+          .object({
+            miss: checkLabelSchema,
+            weakHit: checkLabelSchema,
+            strongHit: checkLabelSchema,
+            strongHitAt: z.number().int().min(2).max(30),
+            modifierLimits: z
+              .object({ min: modifierLimit, max: modifierLimit })
+              .strict()
+              .refine(({ min, max }) => min <= max, "The minimum modifier cannot exceed the maximum.")
+              .optional()
+          })
+          .strict()
+          .optional()
       })
       .strict()
+      .refine(
+        ({ tiers, defaultDifficulty }) => !tiers || (defaultDifficulty >= 1 && defaultDifficulty < tiers.strongHitAt),
+        {
+          message: "The first hit threshold must be positive and lower than the strong hit threshold.",
+          path: ["defaultDifficulty"]
+        }
+      )
       .optional()
   })
   .strict();

@@ -67,7 +67,18 @@ pub struct CastRecord {
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
+pub struct ChatDicePair {
+    pub values: (u8, u8),
+    #[ts(type = r#"import("./dice-3d.js").DiceAppearance"#)]
+    pub appearance: Value,
+    pub check: bool,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
 pub struct ChatMessage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dice_pair: Option<ChatDicePair>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub push_review: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

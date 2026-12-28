@@ -56,7 +56,10 @@ export function assets(root, requireClients = false, { includePublishedSchemas =
       if (requireClients) throw Error("Build " + app + " with npm before packaging.");
       continue;
     }
-    const entries = Object.values(json(manifest));
+    const bundle = json(manifest);
+    if (requireClients && Object.keys(bundle).some((name) => name.includes("/pasion-portraits/")))
+      throw Error("Rebuild the client without locally licensed Pasión portraits before packaging.");
+    const entries = Object.values(bundle);
     if (!entries.some((entry) => entry.isEntry && entry.src === "index.html"))
       throw Error("Missing " + app + " entry point.");
     add(prefix + "index.html");

@@ -126,6 +126,7 @@ pub const THEMES: &[&str] = &[
     "classic-dungeons",
     "christmas-town",
     "paper",
+    "jacaranda",
 ];
 pub const TABLE_TAGS: &[&str] = &[
     "fantasy",

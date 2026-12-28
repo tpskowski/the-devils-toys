@@ -67,6 +67,7 @@ pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> 
         None
     };
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
+    pasion::check(g, world, 0, &sheet, false)?;
     let id = insert(
         g,
         world,
@@ -129,6 +130,7 @@ pub(super) fn transfer(g: &Game, world: &World, role: &str, claim: bool) -> Resu
         if let Some(reason) = world.admission(&original, &link) {
             return Err(reject(409, reason));
         }
+        pasion::check(g, world, id, &group::sheet(&original), false)?;
         for &other in &ids {
             if other == id {
                 continue;

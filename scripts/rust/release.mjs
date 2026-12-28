@@ -20,6 +20,12 @@ if (!triple && process.env.CARGO_BUILD_TARGET)
   throw Error("Unset CARGO_BUILD_TARGET or set the package target and runner");
 const wasm = !flag("no-wasm");
 const root = process.cwd();
+if (
+  !flag("build-only") &&
+  fs.existsSync("client/src/assets/pasion-portraits") &&
+  fs.readdirSync("client/src/assets/pasion-portraits").some((file) => file.endsWith(".webp"))
+)
+  throw Error("Build public releases in a clean checkout without local Pasión portraits.");
 const target = path.resolve("target");
 const env = { ...process.env, CARGO_TARGET_DIR: target, DEVILS_TOYS_PACKAGE: "1", VITE_TABLES_WASM: wasm ? "1" : "0" };
 const run = (command, argv) =>

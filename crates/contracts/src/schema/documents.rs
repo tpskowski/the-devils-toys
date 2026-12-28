@@ -35,6 +35,7 @@ fn system() -> Shape {
                     "classic-dungeons",
                     "christmas-town",
                     "paper",
+                    "jacaranda",
                     "heroic",
                     "digital",
                 ]),
@@ -172,7 +173,13 @@ fn dcc_advancement() -> Shape {
     strict(vec![
         ("play", optional(play())),
         ("inventory", optional(inventory())),
-        ("combat", optional(constrain(Constraint::Combat, combat()))),
+        (
+            "combat",
+            optional(constrain(
+                Constraint::ManeuverTable,
+                constrain(Constraint::Combat, combat()),
+            )),
+        ),
         ("modifiers", fixed(integer(-100, 100), 16)),
         ("creation", creation()),
         (
@@ -609,6 +616,97 @@ fn maneuver() -> Shape {
             "help",
             array(string(vec![Check::Trim, min(1), max(2000)]), None, Some(8)),
         ),
+        (
+            "dialog",
+            optional(constrain(Constraint::Dialog, maneuver_dialog())),
+        ),
+    ])
+}
+
+fn maneuver_dialog() -> Shape {
+    let paint = || optional(choices(&["ink", "metal", "cut", "none"]));
+    let path = strict(vec![
+        (
+            "d",
+            string(vec![
+                max(512),
+                matches(r"^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]+$"),
+            ]),
+        ),
+        ("fill", paint()),
+        ("stroke", paint()),
+        ("width", optional(number(vec![gt(0), at_most(12)]))),
+        (
+            "rotate",
+            optional(number(vec![at_least(-360), at_most(360)])),
+        ),
+    ]);
+    let choice = strict(vec![
+        ("value", union(vec![literal(""), label()])),
+        ("label", label()),
+        ("wide", optional(Shape::Boolean)),
+        ("hint", optional(label())),
+        ("roundHint", optional(label())),
+        ("detail", optional(label())),
+        ("icon", optional(array(path, Some(1), Some(24)))),
+        ("previews", optional(array(label(), Some(1), Some(32)))),
+        (
+            "input",
+            optional(strict(vec![
+                ("label", label()),
+                ("required", Shape::Boolean),
+            ])),
+        ),
+    ]);
+    let colors = [
+        "paper", "ink", "line", "button", "metal", "active", "contrast", "accent", "roll",
+    ];
+    strict(vec![
+        ("title", label()),
+        ("helpLabel", label()),
+        ("groupLabel", label()),
+        ("chooseLabel", label()),
+        ("backLabel", label()),
+        ("rollLabel", label()),
+        ("pairedLabel", label()),
+        ("unreachable", label()),
+        (
+            "instructions",
+            strict(vec![
+                ("new", label()),
+                ("reuse", label()),
+                ("automatic", label()),
+            ]),
+        ),
+        (
+            "columns",
+            number(vec![Check::Int, at_least(1), at_most(100), at_most(3)]),
+        ),
+        ("width", integer(300, 960)),
+        (
+            "buttonHeight",
+            number(vec![Check::Int, at_least(1), at_most(100), at_least(40)]),
+        ),
+        (
+            "iconSize",
+            number(vec![
+                Check::Int,
+                at_least(1),
+                at_most(100),
+                at_least(16),
+                at_most(80),
+            ]),
+        ),
+        (
+            "colors",
+            strict(
+                colors
+                    .into_iter()
+                    .map(|key| (key, string(vec![matches(r"^#[a-fA-F0-9]{6}$")])))
+                    .collect(),
+            ),
+        ),
+        ("choices", array(choice, Some(2), Some(34))),
     ])
 }
 
@@ -1508,7 +1606,10 @@ fn dice_rules() -> Shape {
         ("matchingPool", optional(literal("directors-cut"))),
         ("save", optional(dice_save())),
         ("damage", optional(damage())),
-        ("skillCheck", optional(skill_check())),
+        (
+            "skillCheck",
+            optional(constrain(Constraint::TierThreshold, skill_check())),
+        ),
     ])
 }
 
@@ -1595,11 +1696,27 @@ fn damage() -> Shape {
 }
 
 fn skill_check() -> Shape {
+    let check_label = || string(vec![Check::Trim, min(1), max(40)]);
+    let limits = strict(vec![
+        ("min", integer(-100, 100)),
+        ("max", integer(-100, 100)),
+    ]);
+    let tiers = strict(vec![
+        ("miss", check_label()),
+        ("weakHit", check_label()),
+        ("strongHit", check_label()),
+        ("strongHitAt", integer(2, 30)),
+        (
+            "modifierLimits",
+            optional(constrain(Constraint::ModifierLimits, limits)),
+        ),
+    ]);
     strict(vec![
         ("dice", literal("2d6")),
         ("success", literal("equal-or-over")),
         ("defaultDifficulty", number(vec![Check::Int])),
-        ("label", text()),
+        ("label", check_label()),
+        ("tiers", optional(tiers)),
     ])
 }
 

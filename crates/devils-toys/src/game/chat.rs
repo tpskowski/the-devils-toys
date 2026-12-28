@@ -4,7 +4,7 @@ mod cleanup;
 use super::*;
 use rusqlite::{Transaction, TransactionBehavior::Immediate};
 pub(super) const NOTICE: &str = "Rolled on a random table";
-const PUBLIC:&str="SELECT m.id,m.room_id AS roomId,m.account_id AS accountId,a.username,m.kind,m.body,m.detail,m.roll_class AS rollClass,m.created_at AS createdAt,
+const PUBLIC:&str="SELECT m.id,m.room_id AS roomId,m.account_id AS accountId,a.username,m.kind,m.body,m.detail,m.roll_class AS rollClass,m.dice_pair_json AS dicePair,m.created_at AS createdAt,
 json_extract(m.save_check_json,'$.review') AS review,m.push_source_id AS source,
 m.matching_result_json AS keptMatchingResult,m.dcc_attack_json AS dccAttack,m.dcc_skill_json AS dccSkill,m.dcc_cast_json AS dccCast,
 m.mercurial_message_id AS mid,m.mercurial_effect_index AS effect,m.mercurial_option AS choice,m.mercurial_target AS target,
@@ -31,6 +31,7 @@ fn public(row: &Value, seats: &Value) -> Result<Value> {
         m[k] = row[k].clone()
     }
     for k in [
+        "dicePair",
         "keptMatchingResult",
         "dccSkill",
         "dccAttack",
@@ -84,7 +85,8 @@ fn private(row: &Value, seats: &Value) -> Result<Value> {
     };
     m["kind"] = json!("roll");
     m["private"] = json!(true);
-    m["body"] = json!(format!("{expression} → {result}"));
+    let suffix = tier_suffix(&r);
+    m["body"] = json!(format!("{expression} → {result}{suffix}"));
     for k in ["detail", "keptMatchingResult", "pushSourceId"] {
         if let Some(v) = r.get(k) {
             m[k] = v.clone()
@@ -96,10 +98,28 @@ fn private(row: &Value, seats: &Value) -> Result<Value> {
     m["rollVisibility"] = json!(r["visibility"].as_str().unwrap_or("private"));
     Ok(m)
 }
+fn tier_suffix(roll: &Value) -> String {
+    let outcome = &roll["outcome"];
+    if outcome["tier"].is_string()
+        && let Some(label) = outcome["label"].as_str()
+    {
+        return format!(" · {label}");
+    }
+    String::new()
+}
 pub(super) fn insert(g: &Game, kind: &str, body: &str, detail: Option<&str>) -> Result<Value> {
+    insert_with_pair(g, kind, body, detail, None)
+}
+fn insert_with_pair(
+    g: &Game,
+    kind: &str,
+    body: &str,
+    detail: Option<&str>,
+    pair: Option<Value>,
+) -> Result<Value> {
     g.db.execute(
-        "INSERT INTO messages(room_id,account_id,kind,body,detail) VALUES(?,?,?,?,?)",
-        params![g.room(), g.user.id, kind, body, detail],
+        "INSERT INTO messages(room_id,account_id,kind,body,detail,dice_pair_json) VALUES(?,?,?,?,?,?)",
+        params![g.room(), g.user.id, kind, body, detail,pair.map(|v|v.to_string())],
     )?;
     by_id(g, g.db.last_insert_rowid())
 }
@@ -197,16 +217,30 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     let body = api::bounded(&g.body()["body"], 1, 2000)?.to_owned();
     let mut animations = vec![];
     let (kind, text, detail) = if let Some(expr) = devils_rules::dice::command(&body) {
-        let mut roller = dice::Roller::new(g, &json!(expr))?;
-        let roll = roller.standard(g, expr)?;
+        let system: String =
+            g.db.query_row("SELECT system FROM rooms WHERE id=?", [room], |r| r.get(0))?;
+        let check = g
+            .systems()?
+            .iter()
+            .find(|s| s.id == system)
+            .map(|s| s.definition["dice"]["skillCheck"].clone())
+            .unwrap_or_default();
+        let effective = devils_rules::dice::prepare_check(expr, &check, None)
+            .map_err(|e| bad(e.to_string()))?;
+        let mut roller = dice::Roller::new(g, &json!([effective, check]))?;
+        let mut roll = roller.standard(g, &effective)?;
+        if let Some(outcome) = devils_rules::dice::tiered_check(&roll.value, &check) {
+            roll.value["outcome"] = outcome;
+        }
         roller.finish(g)?;
         animations.extend(roller.animation(g, &roll, None)?);
         (
             "roll",
             format!(
-                "{} → {}",
+                "{} → {}{}",
                 roll.value["expression"].as_str().unwrap_or_default(),
-                roll.value["total"]
+                roll.value["total"],
+                tier_suffix(&roll.value)
             ),
             roll.value["detail"].as_str().map(str::to_owned),
         )
@@ -214,7 +248,13 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         ("chat", body, None)
     };
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
-    let message = insert(g, kind, &text, detail.as_deref())?;
+    let message = insert_with_pair(
+        g,
+        kind,
+        &text,
+        detail.as_deref(),
+        dice::public_pair(animations.first(), false),
+    )?;
     tx.commit()?;
     g.send("room", room, chat_frame(&message));
     dice::animate(g, "room", &animations);

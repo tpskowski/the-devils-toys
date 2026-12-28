@@ -116,6 +116,33 @@ pub(super) fn check(rule: &Constraint, v: &mut Value) -> Result {
         {
             "Declare a base die and fumble table available in combat."
         }
+        Dialog
+            if {
+                let mut seen = HashSet::new();
+                let choices = list(&v["choices"]);
+                !choices
+                    .iter()
+                    .any(|c| c["value"] == "" && c.get("input").is_none())
+                    || !choices.iter().all(|c| seen.insert(text(&c["value"])))
+            } =>
+        {
+            "Choose unique values and include a blank option without input."
+        }
+        ManeuverTable if !valid_dialog_table(v) => {
+            "Dialog choices and preview tiers must match the maneuver table."
+        }
+        ModifierLimits if n(&v["min"]) > n(&v["max"]) => {
+            "The minimum modifier cannot exceed the maximum."
+        }
+        TierThreshold
+            if has("tiers")
+                && !(1..n(&v["tiers"]["strongHitAt"])).contains(&n(&v["defaultDifficulty"])) =>
+        {
+            return Err(invalid(
+                "defaultDifficulty",
+                "The first hit threshold must be positive and lower than the strong hit threshold.",
+            ));
+        }
         Ascending if !ascending(items) => "Values must be in ascending order.",
         Agility
             if items.first().is_some_and(|x| x["minAgility"] != 0)
@@ -142,6 +169,29 @@ pub(super) fn check(rule: &Constraint, v: &mut Value) -> Result {
     };
     Err(invalid("", message))
 }
+fn valid_dialog_table(combat: &Value) -> bool {
+    let Some(choices) = combat["maneuver"]["dialog"]["choices"].as_array() else {
+        return true;
+    };
+    let Some(deeds) = combat["mightyDeeds"].as_array() else {
+        return false;
+    };
+    let standard = choices
+        .iter()
+        .filter(|c| !matches!(text(&c["value"]), "" | "Custom"))
+        .count();
+    standard == deeds.len()
+        && choices.iter().all(|c| {
+            let previews = c.get("previews");
+            match text(&c["value"]) {
+                "" | "Custom" => previews.is_none(),
+                name => deeds.iter().find(|d| d["name"] == name).is_some_and(|d| {
+                    previews.is_none_or(|p| list(p).len() == list(&d["effects"]).len())
+                }),
+            }
+        })
+}
+
 fn advancement(d: &Value) -> Result {
     let create = &d["creation"];
     let classes = &d["classes"];

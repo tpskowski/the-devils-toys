@@ -776,6 +776,31 @@ describe("database migrations", () => {
     expect(reopened.all("SELECT group_revision FROM room_state WHERE room_id = 1")).toEqual([{ group_revision: 7 }]);
   });
 
+  it("upgrades public history without inventing dice and preserves saved pairs on restart", async () => {
+    const directory = dataDir();
+    seedLegacyDatabase(directory, legacyThemes, legacySystemColumns.unconstrained);
+    const legacy = new DatabaseSync(path.join(directory, "devils-toys.sqlite"));
+    try {
+      legacy.exec(`
+        CREATE TABLE messages (
+          id INTEGER PRIMARY KEY, room_id INTEGER, account_id INTEGER, kind TEXT,
+          body TEXT, detail TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        INSERT INTO messages (room_id,account_id,kind,body) VALUES (1,1,'roll','2d6 → 7');
+      `);
+    } finally {
+      legacy.close();
+    }
+    const migrated = await openDatabase(directory);
+    const query = "SELECT dice_pair_json FROM messages";
+    expect(migrated.all(query)).toEqual([{ dice_pair_json: null }]);
+    const pair = JSON.stringify({ values: [3, 4], check: false, appearance: { texture: "ciruela-v1" } });
+    migrated.db.prepare("UPDATE messages SET dice_pair_json=?").run(pair);
+    migrated.db.close();
+    opened.splice(opened.indexOf(migrated), 1);
+    expect((await openDatabase(directory)).all(query)).toEqual([{ dice_pair_json: pair }]);
+  });
+
   it("classifies only historical Boy Problems exact rolls as critical", async () => {
     const directory = dataDir();
     seedLegacyDatabase(directory, legacyThemes, legacySystemColumns.unconstrained);

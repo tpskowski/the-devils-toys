@@ -19,10 +19,10 @@ const digits = JSON.parse(
 const svg = (content) =>
   Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${TILE}" height="${TILE}">${content}</svg>`);
 
-function drawNumeral(ink, label, x, y, height, width, angle = 0, outline) {
+function drawNumeral(ink, label, x, y, height, width, angle = 0, outline, alphabet = digits) {
   let advance = 0;
   const glyphs = [...label].map((character) => {
-    const glyph = digits[Number(character)];
+    const glyph = alphabet[Number(character)];
     const positioned = { ...glyph, x: advance };
     advance += glyph.advance + 52;
     return positioned;
@@ -73,9 +73,15 @@ for (let row = 0; row < TILE; row++) {
 const swatch = await sharp(pigment, { raw: { width: TILE, height: TILE, channels: 3 } })
   .png()
   .toBuffer();
-async function writeAtlas(filename, swatch, ink, { outline, corners = "", faceWidth = 52 } = {}) {
-  const numeral = (label, x, y, height, width, angle) => drawNumeral(ink, label, x, y, height, width, angle, outline);
-  const preview = await sharp(swatch)
+async function writeAtlas(
+  filename,
+  swatch,
+  ink,
+  { outline, corners = "", faceWidth = 52, alphabet, wrap, previewBase = swatch } = {}
+) {
+  const numeral = (label, x, y, height, width, angle) =>
+    drawNumeral(ink, label, x, y, height, width, angle, outline, alphabet);
+  const preview = await sharp(previewBase)
     .composite([{ input: svg(numeral("20", 64, 64, 48, 78)) }])
     .png()
     .toBuffer();
@@ -95,7 +101,9 @@ async function writeAtlas(filename, swatch, ink, { outline, corners = "", faceWi
     svg(""),
     ...DICE_DECALS.map((label) => svg(numeral(label, 64, 64, 70, 86))),
     swatch,
-    preview
+    preview,
+    // Ciruela spans the three unused tiles at the end of the final row.
+    ...(wrap ? [wrap] : [])
   ]);
   await sharp({ create: { width: TILE * COLUMNS, height: TILE * ROWS, channels: 4, background: "#00000000" } })
     .composite(
@@ -168,3 +176,15 @@ const play = await sharp(
 // The dot sits inside the cube's corner but outside the shared triangle UVs.
 const corners = `<circle fill="#fff9f4" cx="34" cy="34" r="3"/>`;
 await writeAtlas("play-v1.webp", play, "#fff9f4", { outline: "#430c46", corners, faceWidth: 44 });
+const ciruela = new URL("../artifacts/dice-textures/ciruela/", import.meta.url);
+const plum = (name, columns = 1) =>
+  sharp(fileURLToPath(new URL(name, ciruela)))
+    .resize(columns * TILE, TILE)
+    .png()
+    .toBuffer();
+await writeAtlas("ciruela-v1.webp", await plum("tetrahedron.webp"), "#f9e5ff", {
+  outline: "#380d2a",
+  alphabet: JSON.parse(await readFile(new URL("numerals.json", ciruela), "utf8")),
+  wrap: await plum("plum.webp", 3),
+  previewBase: await plum("preview.webp")
+});

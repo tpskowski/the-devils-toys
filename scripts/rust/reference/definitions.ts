@@ -36,7 +36,10 @@ export function compileDefinitions() {
   named(play.spells.shape.borrowedFumble, "borrowed");
   const action = play.spells.shape.actions.valueSchema.element.shape.steps.element;
   named(named(action, "bounds"), "roll");
-  const combat = named(dcc.combat.unwrap(), "combat").shape;
+  const check = named(s.dice.shape.skillCheck.unwrap(), "tierThreshold").shape;
+  named(check.tiers.unwrap().shape.modifierLimits.unwrap(), "modifierLimits");
+  const combat = named(named(dcc.combat.unwrap(), "maneuverTable"), "combat").shape;
+  named(combat.maneuver.unwrap().shape.dialog.unwrap(), "dialog");
   named(named(combat.dice, "ascending").element, "dieSides");
   named(combat.equipmentAttacks.unwrap().valueSchema.shape.sides, "dieSides");
   named(combat.twoWeaponFighting.unwrap().shape.bands, "agility");

@@ -215,3 +215,7 @@ export * from "./dcc-inventory.js";
 export * from "./dcc-spell-entries.js";
 export * from "./dcc-cleric-roll.js";
 export * from "./dcc-mercurial-actions.js";
+
+export function limitDiceModifier(value: number, limits?: { min: number; max: number }) {
+  return limits ? Math.max(limits.min, Math.min(limits.max, value)) : value;
+}

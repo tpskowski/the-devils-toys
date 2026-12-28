@@ -302,6 +302,7 @@ export const baseSchema = `
     detail TEXT,
     matching_result_json TEXT,
     roll_class TEXT,
+    dice_pair_json TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   CREATE INDEX IF NOT EXISTS messages_room ON messages (room_id, id);

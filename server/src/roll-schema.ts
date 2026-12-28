@@ -1,4 +1,5 @@
 // One validation contract for the TypeScript and Rust roll controllers.
+import { checkLabelSchema } from "./system-schema.js";
 import { z } from "zod";
 import {
   CORE_CAREFREE_WEAPONS,
@@ -178,7 +179,7 @@ export const rollSchema = z.object({
   check: z
     .object({
       difficulty: z.number().int().min(1).max(30),
-      label: z.string().trim().min(1).max(40)
+      label: checkLabelSchema
     })
     .optional(),
   /**

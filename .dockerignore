@@ -7,3 +7,6 @@ raw/*.pdf
 *.log
 
 target/
+
+# Locally prepared licensed portraits
+/client/src/assets/pasion-portraits/

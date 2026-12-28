@@ -20,6 +20,24 @@ fn stat(v: &Value) -> i64 {
 fn includes(listing: &Value, key: &str) -> bool {
     list(listing).iter().any(|v| v == key)
 }
+fn allows_description(combat: &Value, declaration: &Value) -> bool {
+    let described = truthy(&declaration["description"]);
+    let name = &declaration["name"];
+    let Some(dialog) = combat["maneuver"].get("dialog") else {
+        return !list(&combat["mightyDeeds"]).is_empty() && (name != "Custom" || described);
+    };
+    // A Custom-only dialog has an empty standard table. It still has a choice.
+    let Some(choice) = list(&dialog["choices"])
+        .iter()
+        .find(|c| c["value"] == *name)
+    else {
+        return false;
+    };
+    match choice.get("input") {
+        None => !described,
+        Some(input) => input["required"] != true || described,
+    }
+}
 pub fn deed<'a>(s: &'a Value, rules: &'a Value) -> &'a str {
     static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\+?[0-9]*d[0-9]+").unwrap());
     let explicit = text(&s["deedDie"]).trim();
@@ -110,13 +128,9 @@ impl<'a> Attack<'a> {
             ensure!(
                 reuse
                     && combat["maneuver"].is_object()
-                    && !options.is_empty()
-                    && if declaration["name"] == "Custom" {
-                        truthy(&declaration["description"])
-                    } else {
-                        option.is_some()
-                    },
-                "Choose a listed maneuver or describe your custom maneuver."
+                    && (declaration["name"] == "Custom" || option.is_some())
+                    && allows_description(combat, declaration),
+                "Choose an available maneuver and follow its description requirements."
             );
         }
         Ok(Self {
@@ -178,6 +192,26 @@ pub(super) fn evaluate(sheet: &Value, rules: &Value, input: &Value, d: &Value) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declarations_follow_the_selected_input_and_preserve_legacy_rules() {
+        let legacy = json!({"mightyDeeds":[{"name":"Trip"}]});
+        let custom = json!({"name":"Custom"});
+        let described = json!({"name":"Custom","description":"Distract"});
+        assert!(!allows_description(&legacy, &custom));
+        assert!(allows_description(&legacy, &described));
+        let mut combat = json!({"mightyDeeds":[],"maneuver":{"dialog":{"choices":[{"value":""},{"value":"Custom"}]}}});
+        assert!(allows_description(&combat, &custom));
+        assert!(!allows_description(&combat, &described));
+        assert!(!allows_description(&combat, &json!({"name":"Trip"})));
+        let input = &mut combat["maneuver"]["dialog"]["choices"][1];
+        input["input"] = json!({"required":true});
+        assert!(!allows_description(&combat, &custom));
+        assert!(allows_description(&combat, &described));
+        combat["maneuver"]["dialog"]["choices"][1]["input"]["required"] = json!(false);
+        assert!(allows_description(&combat, &custom));
+        assert!(allows_description(&combat, &described));
+    }
 
     #[test]
     fn fumble_uses_the_effective_die_or_the_zero_armor_entry() {

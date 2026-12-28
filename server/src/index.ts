@@ -81,6 +81,7 @@ import { applyCoreProtection, savePoolExpression } from "@devils-toys/shared";
 import {
   gmRollLogQuery,
   privateRollHistory,
+  publicDicePair,
   publicHistoryQuery,
   publicMessage,
   recordPrivateRoll
@@ -118,6 +119,8 @@ import { logger } from "./logger.js";
 import { invitationRouter } from "./invitations.js";
 import {
   applyFreeRollResult,
+  evaluateTieredCheck,
+  prepareCheckExpression,
   evaluateCheck,
   evaluateMatchingPool,
   evaluateSave,
@@ -130,7 +133,15 @@ import {
   rollCustomDie,
   type DiceResult
 } from "./dice.js";
-import { dice3dRouter, keepDiceOnTray, presentDice, withRoomDice, type DiceContinuation } from "./dice-3d.js";
+import {
+  dice3dRouter,
+  prepareDicePresentation,
+  publishDicePresentation,
+  keepDiceOnTray,
+  presentDice,
+  withRoomDice,
+  type DiceContinuation
+} from "./dice-3d.js";
 import { DicePhysicsError } from "./dice-physics.js";
 import { broadcastCharacterChange, characterRouter, findAccessibleCharacter, crewRollSource } from "./characters.js";
 import { crewRollHelp, crewRollLabel } from "./crew-roll.js";
@@ -468,7 +479,11 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     `SELECT r.id, r.name, r.slug, r.system, s.name AS systemName, r.theme, m.role, r.archived, r.calendar_enabled,
             r.map_notation_enabled, r.music_enabled, r.show_other_room_characters, r.character_wizard_on_entry, r.wiki_enabled, r.dice_3d_enabled AS dice3dEnabled, r.dice_3d_theme AS dice3dTheme FROM rooms r
      JOIN memberships m ON m.room_id = r.id
-     JOIN systems s ON s.id = r.system WHERE m.account_id = ? ORDER BY r.archived, r.name`,
+     JOIN systems s ON s.id = r.system WHERE m.account_id = ?
+     -- The room/id index finds the last public chat entry, including shared rolls.
+     -- Private rolls have their own log and never affect another reader’s order.
+     ORDER BY r.archived, (SELECT MAX(id) FROM messages WHERE room_id = r.id) DESC,
+              r.created_at DESC, r.id DESC`,
     req.account!.id
   ).map(
     ({
@@ -968,22 +983,29 @@ app.post("/api/rooms/:roomId/messages", requireAuth, async (req: AuthedRequest, 
   let diceResult: DiceResult | undefined;
   if (expression) {
     try {
-      const rolled = await withRoomDice(roomId, req.account!.id, () => rollDice(expression));
+      const room = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!;
+      const check = findSystem(room.system)?.dice.skillCheck;
+      const effective = prepareCheckExpression(expression, check);
+      const rolled = await withRoomDice(roomId, req.account!.id, () => rollDice(effective));
+      const outcome = evaluateTieredCheck(rolled, check);
+      if (outcome) rolled.outcome = outcome;
       if (maintenanceBlocked(req, res)) return;
       diceResult = rolled;
       kind = "roll";
-      messageBody = `${rolled.expression} → ${rolled.total}`;
+      messageBody = `${rolled.expression} → ${rolled.total}${outcome ? ` · ${outcome.label}` : ""}`;
       detail = rolled.detail;
     } catch (error) {
       return res.status(400).json({ error: (error as Error).message });
     }
   }
+  const animation = diceResult && prepareDicePresentation(roomId, req.account!.id, diceResult);
+  const pair = publicDicePair(animation);
   const result = db
-    .prepare("INSERT INTO messages (room_id, account_id, kind, body, detail) VALUES (?, ?, ?, ?, ?)")
-    .run(roomId, req.account!.id, kind, messageBody, detail ?? null);
+    .prepare("INSERT INTO messages (room_id, account_id, kind, body, detail, dice_pair_json) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(roomId, req.account!.id, kind, messageBody, detail ?? null, pair ? JSON.stringify(pair) : null);
   const row = one<any>(
     `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, m.created_at
+            m.kind, m.body, m.detail, m.dice_pair_json, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id
      LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
      LEFT JOIN characters c ON c.id = rm.active_character_id
@@ -992,9 +1014,7 @@ app.post("/api/rooms/:roomId/messages", requireAuth, async (req: AuthedRequest, 
   )!;
   const message = publicMessage(row);
   broadcastRoom(roomId, { type: "message", message });
-  res
-    .status(201)
-    .json({ message, diceAnimations: diceResult ? presentDice(roomId, req.account!.id, diceResult, "room") : [] });
+  res.status(201).json({ message, diceAnimations: publishDicePresentation(animation, "room") });
 });
 
 const matchingRollNames = { reroll: "Re-roll", "free-reroll": "Free Re-roll", "all-in": "All In" } as const;
@@ -1346,6 +1366,7 @@ function postRollMessage(
     saveCheck?: RecordedCheck;
     pushSourceId?: number;
     privateRecipientId?: number;
+    dicePair?: ChatMessage["dicePair"];
     rollClass?: ChatMessage["rollClass"];
     broadcast?: boolean;
   }
@@ -1368,7 +1389,7 @@ function postRollMessage(
   const text = `${label} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}${options.outcomeLabel ? ` · ${options.outcomeLabel}` : ""}`;
   const inserted = db
     .prepare(
-      "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json, dcc_cast_json, mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_draft, mercurial_target, mercurial_result_json,save_check_json,push_source_id,roll_class) VALUES (?, ?, 'roll', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?)"
+      "INSERT INTO messages (room_id, account_id, kind, body, detail, matching_result_json, dcc_cast_json, mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_draft, mercurial_target, mercurial_result_json,save_check_json,push_source_id,roll_class,dice_pair_json) VALUES (?, ?, 'roll', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?,?)"
     )
     .run(
       roomId,
@@ -1385,10 +1406,11 @@ function postRollMessage(
       options.rollResult ? JSON.stringify(options.rollResult) : null,
       options.saveCheck ? JSON.stringify(options.saveCheck) : null,
       options.pushSourceId ?? null,
-      options.rollClass ?? null
+      options.rollClass ?? null,
+      options.dicePair ? JSON.stringify(options.dicePair) : null
     );
   const row = one<Parameters<typeof publicMessage>[0]>(
-    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.roll_class, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
+    `SELECT m.id, m.room_id, m.account_id, a.username, m.kind, m.body, m.detail, m.roll_class, m.dice_pair_json, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id, m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id, m.mercurial_effect_index, m.mercurial_option, m.mercurial_target, json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id WHERE m.id = ?`,
     Number(inserted.lastInsertRowid)
   )!;
@@ -2930,7 +2952,6 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
       });
   }
   let rolled: DiceResult & {
-    outcome?: ReturnType<typeof evaluateSave> | ReturnType<typeof evaluateCheck>;
     matchingPool?: ReturnType<typeof evaluateMatchingPool>;
   };
   let saveOutcome;
@@ -2969,6 +2990,10 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   let coverCheck: DiceResult | undefined;
   let coverJammed = false;
   try {
+    const expression =
+      body.expression && !matching && !body.save && !body.attack && !body.resultMode
+        ? prepareCheckExpression(body.expression, diceRules.skillCheck, body.check?.difficulty)
+        : body.expression;
     if (coverWeapon?.jam) {
       coverCheck = await withRoomDice(roomId, accountId, () => rollDice("1d6"));
       coverJammed = coverCheck.total === 1;
@@ -2998,11 +3023,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
                 customDie
                   ? rollCustomDie(system, customDie, body.count)
                   : rollDice(
-                      matching
-                        ? `${matchingCount}d6`
-                        : body.save
-                          ? saveExpression
-                          : (attackExpression ?? body.expression!)
+                      matching ? `${matchingCount}d6` : body.save ? saveExpression : (attackExpression ?? expression!)
                     ),
               previous?.diceContinuation?.fixed
             );
@@ -3169,6 +3190,9 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         });
         rolled.detail += ` · ${opposition.mode === "open" ? "Open" : "Active"} opposed check · ${opposingCharacter ? opposingCharacter + " · " : ""}${opposition.source?.use ?? opposition.label} ${opposition.target}: ${second.detail} = ${second.total} (${secondOutcome.label})${opposingCondition ? " · " + opposingCondition : ""} · ${label}`;
       }
+    } else if (diceRules.skillCheck?.tiers && !matching && !body.attack && !customDie) {
+      checkOutcome = evaluateTieredCheck(rolled, diceRules.skillCheck);
+      if (checkOutcome) rolled.outcome = checkOutcome;
     } else if (body.check) {
       checkOutcome = evaluateCheck(rolled.total, body.check.difficulty);
       Object.assign(rolled, {
@@ -3404,9 +3428,12 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     recordedCheck.review =
       eligiblePushSide(recordedCheck.first, diceRules.save?.automaticFailure) ||
       (recordedCheck.mode === "open" && eligiblePushSide(recordedCheck.second, diceRules.save?.automaticFailure));
+  const animation = prepareDicePresentation(roomId, accountId, rolled, rollLabel, previous?.diceContinuation);
   const message = postRollMessage(roomId, accountId, role, rollLabel, rolled, {
     private: hidden,
     invisible,
+    dicePair:
+      hidden || matching || body.attack || body.save ? undefined : publicDicePair(animation, Boolean(body.check)),
     rollClass: crew && rolled.total === crew.target ? "crit" : undefined,
     outcomeLabel: crew
       ? crewRollHelp(rolled.total, crew.target, body.crewApproach)
@@ -3414,13 +3441,9 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     saveCheck: recordedCheck
   });
   if (hidden && accountId !== callerId) sendToRoomAccount(roomId, accountId, { type: "message", message });
-  const diceAnimations = presentDice(
-    roomId,
-    accountId,
-    rolled,
-    hidden ? (role === "gm" ? "roller" : "roller-and-gms") : "room",
-    rollLabel,
-    previous?.diceContinuation
+  const diceAnimations = publishDicePresentation(
+    animation,
+    hidden ? (role === "gm" ? "roller" : "roller-and-gms") : "room"
   );
   finishMatchingStep(message, diceAnimations[0]);
   res.status(201).json({

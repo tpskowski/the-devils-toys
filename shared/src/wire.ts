@@ -8,7 +8,8 @@ export const THEME_IDS = [
   "chinese-cigarettes",
   "classic-dungeons",
   "christmas-town",
-  "paper"
+  "paper",
+  "jacaranda"
 ] as const;
 export const BUILTIN_TABLE_TAGS = [
   "fantasy",
@@ -233,7 +234,21 @@ type SaveRules = {
   outcomes: SaveOutcomes;
 };
 type DamageRules = { impairedSides: 4; enhancedSides: 12; multipleRolls: DamageChoice };
-type SkillCheckRules = { dice: SkillDice; success: SkillDirection; defaultDifficulty: number; label: string };
+type ModifierLimits = { min: number; max: number };
+type CheckTiers = {
+  miss: string;
+  weakHit: string;
+  strongHit: string;
+  strongHitAt: number;
+  modifierLimits?: ModifierLimits;
+};
+type SkillCheckRules = {
+  tiers?: CheckTiers;
+  dice: SkillDice;
+  success: SkillDirection;
+  defaultDifficulty: number;
+  label: string;
+};
 type SupplementSheet = { sections?: readonly CharacterSheetSection[]; lists?: readonly CharacterListDefinition[] };
 type InitiativeCards = {
   size: number;
@@ -1311,7 +1326,13 @@ export type MercurialSource = {
   noSpellLost?: boolean;
 };
 export type CastRecord = { characterId: number; spell: string; effects: Array<number>; rolledSteps?: Array<string> };
+export type ChatDicePair = {
+  values: [number, number];
+  appearance: import("./dice-3d.js").DiceAppearance;
+  check: boolean;
+};
 export type ChatMessage = {
+  dicePair?: ChatDicePair;
   pushReview?: boolean;
   pushSourceId?: number;
   rollClass?: "crit";

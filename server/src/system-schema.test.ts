@@ -51,6 +51,26 @@ describe("the system schema", () => {
     ]);
   });
 
+  it("requires distinct ordered hit thresholds and nonempty outcome names", () => {
+    const tiers = { miss: "Miss", weakHit: "Weak", strongHit: "Strong", strongHitAt: 10 };
+    const validate = (values: typeof tiers & { modifierLimits?: { min: number; max: number } }, label = "Move") =>
+      gameSystemSchema.safeParse({
+        ...valid(),
+        dice: {
+          skillCheck: { dice: "2d6", success: "equal-or-over", defaultDifficulty: 7, label, tiers: values }
+        }
+      }).success;
+    expect(validate(tiers)).toBe(true);
+    expect(validate({ ...tiers, strongHitAt: 7 })).toBe(false);
+    expect(validate({ ...tiers, weakHit: "  " })).toBe(false);
+    expect(validate(tiers, " ")).toBe(false);
+    expect(validate(tiers, "A".repeat(40))).toBe(true);
+    expect(validate(tiers, "A".repeat(41))).toBe(false);
+    expect(validate({ ...tiers, modifierLimits: { min: -3, max: 4 } })).toBe(true);
+    expect(validate({ ...tiers, modifierLimits: { min: 2, max: 1 } })).toBe(false);
+    expect(validate({ ...tiers, modifierLimits: { min: -2.5, max: 3 } })).toBe(false);
+  });
+
   // The test the schema exists for. A working system is a GameSystem, so a
   // schema that rejects one is wrong about the type rather than about the
   // system — and a schema that quietly drops a field it does not know would let

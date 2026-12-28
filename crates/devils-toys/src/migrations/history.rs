@@ -48,7 +48,11 @@ pub(super) fn messages(db: &Connection) -> Result<()> {
       CREATE UNIQUE INDEX mercurial_chat_roll ON messages(mercurial_message_id, mercurial_effect_index, mercurial_option, mercurial_target) WHERE mercurial_message_id IS NOT NULL;
       CREATE UNIQUE INDEX mercurial_dialog_roll ON messages(room_id, account_id, mercurial_draft, mercurial_effect_index, mercurial_option, mercurial_target) WHERE mercurial_draft IS NOT NULL AND mercurial_result_json IS NOT NULL;")?;
     }
-    add(db, "messages", &["matching_result_json TEXT"])?;
+    add(
+        db,
+        "messages",
+        &["matching_result_json TEXT", "dice_pair_json TEXT"],
+    )?;
     if add(db, "messages", &["roll_class TEXT"])?.contains("roll_class") {
         // Only classify old public rolls with the exact matching face and
         // legacy message template. Other systems and hand-typed chat stay as is.

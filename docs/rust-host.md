@@ -2,6 +2,14 @@
 
 Use this build with a new data directory or an offline copy. Keep your original server, matching clients, full data backup and configuration available. No rulebook, accounts or example game system are bundled.
 
+## Upgrading from an earlier experimental build
+
+Use the matching browser client and host. Before installing DCC 0.7.0 or Pasión, update both and reload any open tabs. Earlier hosts can display a room while failing to load its system. Check the character list and make a free roll after opening each test room. Older DCC clients may send a description for a choice that no longer accepts text.
+
+The host adds a nullable column to public message history on startup. Existing rolls keep their text. New public pairs use the recorded dice appearance even if the player changes their preferences. When testing a rollback, restore the offline backup and the matching system versions together.
+
+Build distributable packages from a clean checkout. Locally prepared licensed portraits under `client/src/assets/pasion-portraits/` belong only in local builds. The release check refuses packages containing the local gallery.
+
 ## First start
 
 1. Compare the ZIP's SHA-256 with the checksum supplied alongside it. Extract the whole ZIP and keep the notices with the executable. On Unix, restore the execute bit with `chmod +x devils-toys` if necessary. A checksum detects corruption. This experimental build is unsigned.

@@ -8,7 +8,7 @@ use percent_encoding::utf8_percent_encode;
 use sha2::{Digest, Sha256};
 
 pub(super) fn stale(row: &Value, input: &Value, revision: &str) -> bool {
-    (row["system"] == "boy-problems"
+    ((row["system"] == "boy-problems" || row["system"] == pasion::SYSTEM)
         && (row["creation_json"].as_str().is_none_or(str::is_empty)
             || input["revision"].as_str().is_none_or(str::is_empty)))
         || input.get("revision").is_some_and(|v| v != revision)
@@ -98,7 +98,10 @@ pub(in crate::game) fn describe(g: &Game, world: &World, row: &Value) -> Result<
                 out["ratingReview"] = review
             }
         }
-        if creation["guidedFinish"] == true || row["system"] == "boy-problems" {
+        if creation["guidedFinish"] == true
+            || row["system"] == "boy-problems"
+            || row["system"] == pasion::SYSTEM
+        {
             out["creationRevision"] = json!(revision(row));
         }
         if creation["guidedFinish"] == true {
@@ -132,6 +135,11 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
     let room = g.room();
     let user = g.user.id;
     let d = &world.def;
+    if d["id"] == pasion::SYSTEM
+        && let Some(raw) = g.data["query"].get("playbooksFor")
+    {
+        return pasion::query(g, world, role, raw);
+    }
     let gm = role == "gm";
     let rows=api::rows(g.db,&format!("WITH links AS ({}), scoped AS (
         SELECT c.*,a.username AS owner_username,

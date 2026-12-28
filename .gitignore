@@ -87,3 +87,6 @@ custom-*-repo.zip
 
 # Rust workspace output
 /target/
+
+# Locally prepared licensed portraits
+/client/src/assets/pasion-portraits/

@@ -89,7 +89,27 @@ pub struct DamageRules {
 
 #[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct ModifierLimits {
+    pub min: i32,
+    pub max: i32,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
+pub struct CheckTiers {
+    pub miss: String,
+    pub weak_hit: String,
+    pub strong_hit: String,
+    pub strong_hit_at: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modifier_limits: Option<ModifierLimits>,
+}
+#[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(optional_fields)]
 pub struct SkillCheckRules {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<CheckTiers>,
     pub dice: SkillDice,
     pub success: SkillDirection,
     pub default_difficulty: f64,

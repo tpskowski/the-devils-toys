@@ -293,6 +293,7 @@ function initializeDatabase() {
   }
   if (!hasColumn("messages", "matching_result_json"))
     db.exec("ALTER TABLE messages ADD COLUMN matching_result_json TEXT");
+  if (!hasColumn("messages", "dice_pair_json")) db.exec("ALTER TABLE messages ADD COLUMN dice_pair_json TEXT");
   if (!hasColumn("messages", "roll_class")) {
     db.exec("ALTER TABLE messages ADD COLUMN roll_class TEXT");
     // Older Boy Problems cards only recorded the exact match in the public roll text.

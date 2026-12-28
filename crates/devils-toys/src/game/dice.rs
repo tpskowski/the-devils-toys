@@ -367,6 +367,9 @@ impl Roller {
             "createdAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64,
             "seed":random::random(1u64<<32)?,"label":label.or_else(||roll.value["expression"].as_str()),"appearance":self.appearance(g)?,
             "dice":keep.iter().map(|&i|&dice[i]).collect::<Vec<_>>()});
+        if roll.value["outcome"].get("tier").is_some() {
+            event["outcomeLabel"] = roll.value["outcome"]["label"].clone();
+        }
         if !roll.replay.is_null() {
             let mut replay = roll.replay.clone();
             if dice.len() != keep.len() {
@@ -388,6 +391,23 @@ impl Roller {
             .append(event.as_object_mut().unwrap());
         Ok(Some(animation))
     }
+}
+/// The already-filtered presentation is the source of truth for both
+/// appearance and faces. Only the small static pair belongs in public history.
+pub(super) fn public_pair(animation: Option<&Value>, check: bool) -> Option<Value> {
+    let animation = animation?;
+    let dice = animation["dice"].as_array()?;
+    if animation.get("separateValues").is_some()
+        || dice.len() != 2
+        || dice.iter().any(|d| {
+            d["shape"] != 6 || d["kept"] != true || !d["custom"].is_null() || !d["role"].is_null()
+        })
+    {
+        return None;
+    }
+    Some(
+        json!({"values":[dice[0]["value"],dice[1]["value"]],"appearance":animation["appearance"],"check":check}),
+    )
 }
 pub(super) fn animate(g: &Game, audience: &str, animations: &[Value]) {
     for animation in animations {

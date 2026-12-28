@@ -5,8 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  verify:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        command: [format:check, typecheck, test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -15,22 +23,48 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run format:check
-      - run: npm run typecheck
-      # Both compare a generated file with what this build would generate. They
-      # fail when someone changes the source and forgets to regenerate, which is
-      # the only way either file can be wrong.
+      - run: npm run ${{ matrix.command }}
       - name: The published system schema is current
+        if: matrix.command == 'format:check'
         run: npm run systems:schema -- --check
       - name: The fixture's extracted tables match its rules text
+        if: matrix.command == 'format:check'
         run: npm run tables:check
-      - run: npm test
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: application
+          path: |
+            client/dist/
+            tables-client/dist/
+            server/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: application
       - run: npm run smoke
-      # Nothing ran this until now, which is how three of its assertions came to
-      # be describing an interface that had moved on. It starts its own server.
-      - run: npm run playwright:install
-      - run: npm run test:e2e
       - name: Run the accounts CLI with production dependencies
         env:
           DEVILS_TOYS_DATA_DIR: ${{ runner.temp }}/accounts-cli-data
@@ -38,9 +72,39 @@ jobs:
           npm prune --omit=dev
           export CLI_TEST_PASSWORD="$(openssl rand -hex 24)"
           npm run accounts -- ensure TestAdmin --role admin --password-env CLI_TEST_PASSWORD
+
+  playwright:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: application
+      - run: npm run playwright:install
+      - run: npm run test:e2e
+        env:
+          PLAYWRIGHT_SKIP_BUILD: "1"
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # Keep the original check name and fail it even if a failed build skipped its dependents.
+  verify:
+    needs: [checks, build, smoke, playwright]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every job to succeed
+        run: |
+          for result in ${{ join(needs.*.result, ' ') }}; do
+            test "$result" = success
+          done

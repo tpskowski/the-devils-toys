@@ -92,6 +92,8 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     });
     let mut sheet = group::sheet(&row);
     sheet["$name"] = row["name"].clone();
+    let previous = sheet["playbook"].clone();
+    let recorded = draft["steps"]["playbook"]["chosen"].clone();
     let mut animations = vec![];
     let revision = read::revision(&row);
     let stale = read::stale(&row, &input, &revision);
@@ -210,6 +212,16 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
             )?;
         }
     }
+    let changed_book = previous != sheet["playbook"];
+    if system == pasion::SYSTEM
+        && !finish
+        && ((save::truthy(&previous) && changed_book)
+            || (save::truthy(&recorded)
+                && recorded != sheet["playbook"]
+                && draft["stepId"] == "playbook"))
+    {
+        pasion::reset(&mut sheet, &mut draft, true)?;
+    }
     let name = sheet
         .as_object_mut()
         .context("Invalid sheet")?
@@ -225,6 +237,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         return Err(bad("Invalid character data."));
     }
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
+    if system == pasion::SYSTEM && (finish || changed_book) {
+        pasion::check(g, &world, id, &sheet, true)?;
+    }
     if tx.execute("UPDATE characters SET name=COALESCE(?,name),sheet_json=?,creation_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND name=? AND sheet_json=? AND creation_json IS ?",params![name,encoded,(!finish).then(||draft.to_string()),id,row["name"].as_str(),row["sheet_json"].as_str(),row["creation_json"].as_str()])?!=1{
         return Err(reject(409,"The draft changed. Reopen it to continue."))
     }
