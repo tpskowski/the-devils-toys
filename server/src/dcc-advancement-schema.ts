@@ -9,6 +9,65 @@ const integer = z.number().int().min(-100).max(100);
 const positive = z.number().int().min(1).max(100);
 const die = z.string().regex(/^\d*d\d+(?:\+\d+)?$/);
 const names = z.array(label).nonempty();
+const paint = z.enum(["ink", "metal", "cut", "none"]);
+const iconPath = z
+  .object({
+    d: z
+      .string()
+      .max(512)
+      .regex(/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9., +\-]+$/),
+    fill: paint.optional(),
+    stroke: paint.optional(),
+    width: z.number().positive().max(12).optional(),
+    rotate: z.number().min(-360).max(360).optional()
+  })
+  .strict();
+
+export const maneuverDialogSchema = z
+  .object({
+    title: label,
+    helpLabel: label,
+    groupLabel: label,
+    chooseLabel: label,
+    backLabel: label,
+    rollLabel: label,
+    pairedLabel: label,
+    unreachable: label,
+    instructions: keyed(["new", "reuse", "automatic"] as const, label),
+    columns: positive.max(3),
+    width: z.number().int().min(300).max(960),
+    buttonHeight: positive.min(40),
+    iconSize: positive.min(16).max(80),
+    colors: keyed(
+      ["paper", "ink", "line", "button", "metal", "active", "contrast", "accent", "roll"] as const,
+      z.string().regex(/^#[a-f0-9]{6}$/i)
+    ),
+    choices: z
+      .array(
+        z
+          .object({
+            value: z.union([z.literal(""), label]),
+            label,
+            wide: z.boolean().optional(),
+            hint: label.optional(),
+            roundHint: label.optional(),
+            detail: label.optional(),
+            icon: z.array(iconPath).min(1).max(24).optional(),
+            previews: z.array(label).min(1).max(32).optional(),
+            input: z.object({ label, required: z.boolean() }).strict().optional()
+          })
+          .strict()
+      )
+      .min(2)
+      .max(34)
+  })
+  .strict()
+  .refine(
+    ({ choices }) =>
+      choices.some((c) => c.value === "" && !c.input) && new Set(choices.map((c) => c.value)).size === choices.length,
+    "Choose unique values and include a blank option without input."
+  );
+
 const row = z
   .object({
     attack: z.string().regex(/^\+(?:\d+|d\d+(?:\+\d+)?)$/),
@@ -228,7 +287,8 @@ export const dccAdvancementSchema = z
             title: label,
             label,
             minimum: positive,
-            help: z.array(z.string().trim().min(1).max(2000)).max(8)
+            help: z.array(z.string().trim().min(1).max(2000)).max(8),
+            dialog: maneuverDialogSchema.optional()
           })
           .strict()
           .optional(),
@@ -280,6 +340,19 @@ export const dccAdvancementSchema = z
         (c) => c.dice.includes(c.baseDie) && Object.hasOwn(c.tables, c.fumbleTable),
         "Combat needs its base die and fumble table."
       )
+      .refine(({ maneuver, mightyDeeds }) => {
+        const choices = maneuver?.dialog?.choices;
+        if (!choices) return true;
+        const standard = choices.filter((c) => c.value && c.value !== "Custom");
+        return (
+          standard.length === mightyDeeds?.length &&
+          choices.every((c) => {
+            if (!c.value || c.value === "Custom") return !c.previews;
+            const option = mightyDeeds?.find((o) => o.name === c.value);
+            return option && (!c.previews || c.previews.length === option.effects.length);
+          })
+        );
+      }, "Dialog choices and preview tiers must match the maneuver table.")
       .optional(),
     modifiers: z.array(integer).length(16),
     creation: z
