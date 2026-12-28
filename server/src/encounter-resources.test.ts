@@ -215,7 +215,14 @@ it("carries the scout focus into damage once, including a same-round critical", 
         baseDie: 20,
         fumbleFace: 1,
         reuseDeedClasses: ["scout"],
-        maneuver: { label: "Focus", title: "Focus", minimum: 2, help: ["Declare before rolling."] },
+        maneuver: {
+          label: "Focus",
+          title: "Focus",
+          minimum: 2,
+          help: ["Declare before rolling."],
+          dialog: { choices: [{ value: "" }, { value: "Push" }, { value: "Custom" }] }
+        },
+        mightyDeeds: [{ name: "Push", effects: ["Step back", "Fall prone"] }],
         backstabClasses: [],
         augurEffects: {},
         tables: { III: [{ text: "Critical" }] }
@@ -233,6 +240,7 @@ it("carries the scout focus into damage once, including a same-round critical", 
       sides: 20,
       mode: "melee",
       damage: sameRound ? "4" : "1d10",
+      mightyDeed: { name: sameRound ? "Custom" : "Push" },
       adjustment: 0,
       sameRound
     });
@@ -242,6 +250,9 @@ it("carries the scout focus into damage once, including a same-round critical", 
   try {
     const normal = await attack(false);
     const critical = await attack(true);
+    expect(normal.dccAttack.mightyDeed.effect).toBe("Fall prone");
+    expect(critical.dccAttack.mightyDeed.name).toBe("Custom");
+    expect(critical.dccAttack.mightyDeed.description).toBeUndefined();
     expect(dice.mock.calls).toEqual([
       [20, "d3"],
       [20, ""]
