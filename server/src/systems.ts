@@ -122,7 +122,22 @@ function ruleDocuments(
   role: "gm" | "player" = "gm",
   contentModuleIds?: readonly string[]
 ) {
-  const definition = systemOrThrow(system);
+  return ruleDocumentsFor(
+    systemOrThrow(system),
+    (file) => fs.readFileSync(systemRulesFile(system, file), "utf8"),
+    configuration,
+    role,
+    contentModuleIds
+  );
+}
+
+export function ruleDocumentsFor(
+  definition: GameSystem,
+  readMarkdown: (file: string) => string,
+  configuration?: SystemConfiguration,
+  role: "gm" | "player" = "gm",
+  contentModuleIds?: readonly string[]
+) {
   const resolved = definition.composition
     ? resolveSystemConfiguration(definition.composition, configuration)
     : undefined;
@@ -135,7 +150,7 @@ function ruleDocuments(
         (role === "gm" || module.classification === "player")
     );
     if (enabled && !owners.length) return [];
-    const markdown = fs.readFileSync(systemRulesFile(system, source.markdownFile), "utf8");
+    const markdown = readMarkdown(source.markdownFile);
     const headings = enabled ? owners.flatMap((owner) => [...owner.rootHeadings]) : undefined;
     const selected = headings ? ownedRules(markdown, headings) : markdown;
     return [

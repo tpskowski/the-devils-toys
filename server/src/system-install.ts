@@ -23,12 +23,13 @@ import {
 import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { isBuiltinSystem } from "./builtin-systems.js";
-import { creationPacketOptions, creationPacketSections } from "./character-creation.js";
+import { resolvePacketStep, creationPacketSections } from "./character-creation.js";
 import { supplementCreation } from "./creation-supplements.js";
 import { installedSystemRoot, systemRulesFile, systemTablesJsonFile } from "./system-content.js";
 import { readItemCatalog } from "./item-catalog.js";
 import { readTraitCatalog } from "./trait-catalog.js";
-import { systemOrThrow } from "./systems.js";
+import { compactTablesFromTables } from "./roll-tables.js";
+import { ruleDocumentsFor, systemOrThrow } from "./systems.js";
 import { gameSystemSchema } from "./system-schema.js";
 import {
   buildSystemBundle,
@@ -592,7 +593,7 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
   const guide = creation.packetGuide;
   if (guide) {
     const packet = creation.steps.find((s) => s.id === guide.packetStep);
-    if (packet?.kind !== "packet" || !packet.into?.field || packet.dice)
+    if (packet?.kind !== "packet" || !packet.into?.field || packet.dice || packet.drawTables?.length)
       throw new Error("packetGuide requires a manual packet with a destination field.");
     for (const id of guide.resetSteps) {
       const step = creation.steps.find((s) => s.id === id);
@@ -602,13 +603,21 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
       throw new Error("Invalid dependent packet step: " + id);
     }
     if (guide.presentation) {
-      const options = Object.values(bundle.rules).flatMap((markdown) => creationPacketOptions(markdown, [], packet));
+      const file = system.sourceDocuments[0]?.tablesFile;
+      if (!file || bundle.tables[file] === undefined) throw new Error("A packet guide requires a primary table set.");
+      const tables = compactTablesFromTables(parseSetJson(bundle.tables[file], file).tables, packet.under);
+      const markdown = ruleDocumentsFor(system, (file) => bundle.rules[file], undefined, "player")
+        .map((doc) => doc.markdown)
+        .join("\n\n");
+      const resolved = resolvePacketStep(packet, markdown, tables);
       if (
         !resolvePacketGuide(
           {
             label: creation.label,
             packetGuide: guide,
-            steps: creation.steps.map((step) => (step === packet ? { step, options } : { step }))
+            steps: creation.steps
+              .filter((step) => !("automatic" in step && step.automatic))
+              .map((step) => (step === packet ? resolved : { step }))
           },
           system.id
         )

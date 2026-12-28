@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Check, ScanFace, X } from "lucide-react";
-import { uploadCharacterPortrait } from "./character-portrait";
+import { portraitHeaders, uploadCharacterPortrait } from "./character-portrait";
 import { api } from "./api";
 import type { ResolvedPacketGuide as Guide } from "@devils-toys/shared";
 import "./PacketGuide.css";
@@ -59,13 +59,14 @@ export async function syncPacketPortrait<C extends CastMember>(
   const role = String(character.sheet[guide.field] ?? "");
   if (mirrored(guide, role) && gallery(guide).some((p) => p.filename === character.portraitFilename)) {
     const result = await api<{ character: C }>("/api/rooms/" + roomId + "/characters/" + character.id + "/portrait", {
-      method: "DELETE"
+      method: "DELETE",
+      headers: portraitHeaders(character.creationRevision)
     });
     return result.character;
   }
   const portrait = bookPortrait(guide, role);
   if (portrait && (initial || character.portraitUrl) && needsBookPortrait(guide, character, role)) {
-    return saveStarPortrait<C>(roomId, character.id, portrait);
+    return saveStarPortrait<C>(roomId, character, portrait);
   }
   return character;
 }
@@ -99,6 +100,7 @@ export interface CastMember {
   name: string;
   sheet: Record<string, unknown>;
   portraitUrl: string | null;
+  creationRevision?: string;
   portraitFilename?: string | null;
   creation?: unknown;
 }
@@ -137,7 +139,12 @@ async function mirroredPortrait(src: string) {
   );
 }
 
-export async function saveStarPortrait<C>(roomId: number, characterId: number, choice: PortraitChoice, mirror = false) {
+export async function saveStarPortrait<C>(
+  roomId: number,
+  character: CastMember,
+  choice: PortraitChoice,
+  mirror = false
+) {
   let blob: Blob;
   if (mirror) blob = await mirroredPortrait(choice.src);
   else {
@@ -146,7 +153,12 @@ export async function saveStarPortrait<C>(roomId: number, characterId: number, c
     blob = await response.blob();
   }
   const filename = blob.type === "image/png" ? choice.filename.replace(/\.webp$/, ".png") : choice.filename;
-  return uploadCharacterPortrait<C>(roomId, characterId, new File([blob], filename, { type: blob.type }));
+  return uploadCharacterPortrait<C>(
+    roomId,
+    character.id,
+    new File([blob], filename, { type: blob.type }),
+    character.creationRevision
+  );
 }
 
 export function PacketPortraitGrid({
@@ -231,7 +243,7 @@ export function PacketPortraitPicker<C extends CastMember>({
     setSaving(item.filename);
     setError("");
     try {
-      onCharacter(await saveStarPortrait<C>(roomId, character.id, item, twin));
+      onCharacter(await saveStarPortrait<C>(roomId, character, item, twin));
       onClose();
     } catch (cause) {
       setError((cause as Error).message || "Could not load that portrait. Try again.");

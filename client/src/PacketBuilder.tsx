@@ -360,7 +360,7 @@ export function PacketBuilder<C extends BuilderCharacter>({
                   setSavingPortrait(choice.filename);
                   setError("");
                   try {
-                    onCharacter(await saveStarPortrait<C>(roomId, character.id, choice));
+                    onCharacter(await saveStarPortrait<C>(roomId, character, choice));
                   } catch (cause) {
                     setError((cause as Error).message);
                   } finally {

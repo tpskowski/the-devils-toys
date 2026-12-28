@@ -102,7 +102,7 @@ import { PacketInvitation, PacketPortraitPicker, StarPortrait, syncPacketPortrai
 import { resolvePacketGuide } from "@devils-toys/shared";
 import { mirrored } from "./PacketPortraits";
 import { CrewInvitation } from "./CrewInvitation";
-import { uploadCharacterPortrait } from "./character-portrait";
+import { portraitHeaders, uploadCharacterPortrait } from "./character-portrait";
 import { crewSteps } from "./CrewBuilder";
 import { CoreHeroBuilder } from "./CoreHeroBuilder";
 import { CoreAdvancementForm } from "./CoreAdvancementForm";
@@ -135,6 +135,7 @@ import { CharacterRuleContextEditor, type CharacterContextChoices } from "./Char
 import type { CharacterRuleContext } from "@devils-toys/shared";
 
 interface Character {
+  creationRevision?: string;
   link?: {
     side: "real" | "avatar";
     label: string;
@@ -1420,6 +1421,11 @@ export function CharacterModal({
     setCharacters((current) => current.map((character) => (character.id === updated.id ? updated : character)));
   }
 
+  function portraitRevision(character: Character) {
+    const save = lastSaveRef.current;
+    return (save?.source === character ? save.saved : character).creationRevision;
+  }
+
   async function uploadPortrait(file?: File) {
     if (!file || !selected || !canEdit) return;
     if (file.size > portraitUploadLimitBytes) {
@@ -1435,7 +1441,7 @@ export function CharacterModal({
     setBusy(true);
     setError("");
     try {
-      updatePortrait(await uploadCharacterPortrait<Character>(roomId, characterId, file));
+      updatePortrait(await uploadCharacterPortrait<Character>(roomId, characterId, file, portraitRevision(selected)));
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -1450,7 +1456,8 @@ export function CharacterModal({
     setError("");
     try {
       const result = await api<{ character: Character }>(`/api/rooms/${roomId}/characters/${characterId}/portrait`, {
-        method: "DELETE"
+        method: "DELETE",
+        headers: portraitHeaders(portraitRevision(selected))
       });
       setCharacters((current) =>
         current.map((character) => (character.id === result.character.id ? result.character : character))

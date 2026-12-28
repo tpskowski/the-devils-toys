@@ -73,7 +73,7 @@ export function compactTables(system: SystemId, section: string): CompactRollTab
   return compactTablesFromTables(tablesForSetJson(system, systemTablesFile(system)), section);
 }
 
-function compactTablesFromTables(tables: readonly CatalogRollTable[], section: string): CompactRollTable[] {
+export function compactTablesFromTables(tables: readonly CatalogRollTable[], section: string): CompactRollTable[] {
   const wanted = section.trim().toLocaleLowerCase();
   return tables
     .filter(

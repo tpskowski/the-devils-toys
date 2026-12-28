@@ -2,6 +2,8 @@ import { z } from "zod";
 import { retiredThemes } from "./retired-themes.js";
 import { dccAdvancementSchema } from "./dcc-advancement-schema.js";
 import {
+  CREATION_CHOICE_MAX,
+  CREATION_SELECTION_MAX,
   DICE_SHAPES,
   SUPPORTED_DIE_SIDES,
   NPC_STATBLOCK_PARSERS,
@@ -958,9 +960,9 @@ const guidePage = z
   .strict();
 const guideProfile = z
   .object({
-    name: z.string().trim().min(1).max(800),
-    count: z.number().int().min(1).max(99),
-    fixed: z.array(z.string().trim().min(1).max(800)).max(100),
+    name: z.string().trim().min(1).max(CREATION_CHOICE_MAX),
+    count: z.number().int().min(1).max(CREATION_SELECTION_MAX),
+    fixed: z.array(z.string().trim().min(1).max(800)).max(CREATION_SELECTION_MAX),
     summary: z.string().trim().min(1).max(800).optional(),
     noteCard: z.string().trim().min(1).max(800).optional(),
     noteLabel: z.string().trim().min(1).max(800).optional(),

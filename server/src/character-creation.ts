@@ -641,6 +641,18 @@ function packetTables(system: SystemId, markdown: string, step: CreationPacketSt
   return [...compactTables(system, step.under), ...additionalPacketTables(markdown, step)];
 }
 
+export function resolvePacketStep(
+  step: CreationPacketStep,
+  markdown: string,
+  primaryTables: readonly CompactRollTable[]
+): ResolvedCreationStep {
+  const draw = packetDraw(markdown, step);
+  return {
+    step: draw ? { ...step, dice: draw.dice } : step,
+    options: creationPacketOptions(markdown, [...primaryTables, ...additionalPacketTables(markdown, step)], step)
+  };
+}
+
 function packetDraw(markdown: string, step: CreationPacketStep) {
   if (!step.drawTables) return undefined;
   const tables = parseRollTables(markdown);
@@ -1475,11 +1487,7 @@ export function resolveCreationDefinition(system: SystemId, roomId?: number): Re
       };
     }
     if (step.kind === "packet") {
-      const draw = packetDraw(markdown, step);
-      return {
-        step: draw ? { ...step, dice: draw.dice } : step,
-        options: creationPacketOptions(markdown, packetTables(system, markdown, step), step)
-      };
+      return resolvePacketStep(step, markdown, compactTables(system, step.under));
     }
     if (step.kind === "save") return { step, then: step.then.map(resolve) };
     return { step };

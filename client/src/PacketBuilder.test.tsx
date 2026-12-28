@@ -100,6 +100,21 @@ describe("Packet character creation", () => {
     expect(resolveGuide(config)).toBeUndefined();
     expect(resolveGuide({ ...definition(), steps: definition().steps.slice(1) })).toBeUndefined();
   });
+  it("checks the raw entry length and total grant size including fixed entries", () => {
+    const config = definition();
+    const gear = config.steps[1].options![0].gear;
+    gear[0] = gear[0].padEnd(400, "x");
+    expect(resolveGuide(config)).toBeDefined();
+    gear[0] += "x";
+    expect(resolveGuide(config)).toBeUndefined();
+    gear[0] = "Badge";
+    gear.splice(1, 2, ...Array.from({ length: 50 }, (_, i) => "Item " + i));
+    const pilot = config.packetGuide!.presentation!.profiles[0];
+    pilot.count = 49;
+    expect(resolveGuide(config)).toBeDefined();
+    pilot.count = 50;
+    expect(resolveGuide(config)).toBeUndefined();
+  });
   it("excludes self, drafts and empty portraits", () => {
     const guide = resolveGuide();
     expect(packetPortraitChoices(guide, "Echo")).toEqual([]);

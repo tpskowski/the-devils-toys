@@ -56,7 +56,32 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
   await send(draft + "/roll", pick, "POST", 409);
   await send(draft, { discard: true, revision: first.creationRevision }, "DELETE", 409);
   await send(draft, { discard: true }, "DELETE", 409);
-  await send(draft + "/finish", { revision: chosen.creationRevision });
+  // A portrait response must not hand a stale tab the winning revision.
+  const portrait = path + "/portrait";
+  const changePortrait = (method, revision, expected) => {
+    const headers = { cookie: gm.cookie };
+    if (revision) headers["X-Creation-Revision"] = revision;
+    const body = new FormData();
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    );
+    body.append("file", new File([png], "trade.png", { type: "image/png" }));
+    return request(portrait, { method, headers, body: method === "POST" ? body : undefined }, expected);
+  };
+  for (const revision of [undefined, first.creationRevision]) await changePortrait("POST", revision, 409);
+  const { character: photo } = await changePortrait("POST", chosen.creationRevision, 201);
+  assert.ok(photo.portraitUrl);
+  assert.notEqual(photo.creationRevision, chosen.creationRevision);
+  await changePortrait("POST", chosen.creationRevision, 409);
+  for (const revision of [undefined, first.creationRevision, chosen.creationRevision])
+    await changePortrait("DELETE", revision, 409);
+  const roster = await request(root, { headers: gm.headers });
+  assert.equal(roster.characters.find((c) => c.id === first.id).portraitUrl, photo.portraitUrl);
+  const { character: removed } = await changePortrait("DELETE", photo.creationRevision, 200);
+  assert.equal(removed.portraitUrl, null);
+  await send(draft + "/finish", { revision: removed.creationRevision });
+  await changePortrait("POST", removed.creationRevision, 409);
   await send(draft, { stepId: "specialty", text: "Late", revision: chosen.creationRevision }, "PATCH", 409);
   await send(draft + "/roll", { stepId: "trade", choice: "Drayman" }, "POST", 409);
   await send(root, { name: "Duplicate", sheet: { trade: "Cooper" } }, "POST", 409);

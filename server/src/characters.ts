@@ -8,6 +8,9 @@ import { belongsToRoom, characterRoomLinks } from "./character-rooms.js";
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemForRoom } from "./system-composition.js";
 import {
+  CREATION_CHOICE_MAX,
+  CREATION_ENTRY_MAX,
+  CREATION_SELECTION_MAX,
   weaponOverrideKey,
   ratingSelectionError,
   recoveryOption,
@@ -280,7 +283,7 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     ...(system.characterCreation?.guidedFinish && {
       creationIssues: guidedCreationIssues(system.characterCreation, creation ?? undefined, creationTarget(row))
     }),
-    ...((system.characterCreation?.guidedFinish || row.system === "boy-problems" || packetSettings(row.system)) && {
+    ...(usesCreationRevision(row.system, system.characterCreation?.guidedFinish) && {
       creationRevision: creationRevision(row)
     }),
     ...(Object.keys(ratingReview).length ? { ratingReview } : {}),
@@ -1472,9 +1475,13 @@ function creationTarget(row: CharacterRow): Record<string, unknown> {
   return { ...parseSheet(row.sheet_json), [CREATION_NAME_KEY]: row.name };
 }
 
+function usesCreationRevision(system: string, guidedFinish?: boolean) {
+  return !!guidedFinish || system === "boy-problems" || !!packetSettings(system);
+}
+
 function creationRevision(row: CharacterRow) {
   return createHash("sha256")
-    .update(JSON.stringify([row.id, row.name, row.sheet_json, row.creation_json]))
+    .update(JSON.stringify([row.id, row.name, row.sheet_json, row.creation_json, row.portrait_stored_name]))
     .digest("hex");
 }
 
@@ -2054,7 +2061,7 @@ const creationRollSchema = z
   .object({
     revision: z.string().length(64).optional(),
     stepId: z.string().max(80).optional(),
-    choice: z.string().max(200).optional(),
+    choice: z.string().max(CREATION_CHOICE_MAX).optional(),
     expectedRuns: z.number().int().nonnegative().optional(),
     reviewedRatings: z.record(z.number().finite().nullable()).optional(),
     selectedRatings: z.array(z.string().max(120)).max(100).optional(),
@@ -2071,9 +2078,9 @@ const creationChangeSchema = z
     assign: z.array(z.number().int().min(-100).max(1000)).max(20).optional(),
     array: z.array(z.number().int().min(-100).max(1000)).max(20).optional(),
     text: z.string().max(2000).optional(),
-    take: z.array(z.string().max(400)).max(50).optional(),
-    describe: z.array(z.string().max(400)).max(50).optional(),
-    entry: z.array(z.string().max(400)).max(50).optional(),
+    take: z.array(z.string().max(CREATION_ENTRY_MAX)).max(CREATION_SELECTION_MAX).optional(),
+    describe: z.array(z.string().max(CREATION_ENTRY_MAX)).max(CREATION_SELECTION_MAX).optional(),
+    entry: z.array(z.string().max(CREATION_ENTRY_MAX)).max(CREATION_SELECTION_MAX).optional(),
     skip: z.boolean().optional()
   })
   .strict();
@@ -2161,6 +2168,14 @@ characterRouter.get("/rooms/:roomId/characters/:characterId/portrait", requireAu
   res.sendFile(visible.row.portrait_stored_name, { root: uploadsDir });
 });
 
+// Check after multipart parsing, immediately before the synchronous write.
+// A stale wizard must not acquire a newer revision through a portrait response.
+function stalePortrait(row: CharacterRow, roomId: number, revision: string | undefined) {
+  if (revision !== undefined) return revision !== creationRevision(row);
+  return !!row.creation_json && usesCreationRevision(row.system, systemForRoom(roomId).characterCreation?.guidedFinish);
+}
+const portraitConflict = "This character changed. Reopen it before changing the portrait.";
+
 characterRouter.post(
   "/rooms/:roomId/characters/:characterId/portrait",
   requireAuth,
@@ -2175,6 +2190,10 @@ characterRouter.post(
       return res.status(404).json({ error: "Character not found." });
     }
     if (!req.file) return res.status(400).json({ error: "Choose a PNG, JPEG, or WebP portrait." });
+    if (stalePortrait(accessible.row, roomId, req.get("X-Creation-Revision"))) {
+      removeUploadedPortrait(req.file);
+      return res.status(409).json({ error: portraitConflict });
+    }
     if (!validPortraitFile(req.file)) {
       removeUploadedPortrait(req.file);
       return res.status(415).json({ error: "The file contents do not match a supported image format." });
@@ -2221,6 +2240,8 @@ characterRouter.delete("/rooms/:roomId/characters/:characterId/portrait", requir
   const characterId = Number(req.params.characterId);
   const accessible = findAccessibleCharacter(req.account!.id, roomId, characterId);
   if (!accessible) return res.status(404).json({ error: "Character not found." });
+  if (stalePortrait(accessible.row, roomId, req.get("X-Creation-Revision")))
+    return res.status(409).json({ error: portraitConflict });
   const previousStoredName = accessible.row.portrait_stored_name;
   db.prepare(
     `UPDATE characters

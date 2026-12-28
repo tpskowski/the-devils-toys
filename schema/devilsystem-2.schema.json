@@ -25247,12 +25247,12 @@
                       "name": {
                         "type": "string",
                         "minLength": 1,
-                        "maxLength": 800
+                        "maxLength": 200
                       },
                       "count": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 99
+                        "maximum": 50
                       },
                       "fixed": {
                         "type": "array",
@@ -25261,7 +25261,7 @@
                           "minLength": 1,
                           "maxLength": 800
                         },
-                        "maxItems": 100
+                        "maxItems": 50
                       },
                       "summary": {
                         "type": "string",

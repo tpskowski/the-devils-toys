@@ -1041,6 +1041,10 @@ export function creationStepRollSources(step: CreationStep): string[] {
   return [];
 }
 
+export const CREATION_CHOICE_MAX = 200;
+export const CREATION_ENTRY_MAX = 400;
+export const CREATION_SELECTION_MAX = 50;
+
 /** Resolve the guide against the same choices and raw entries used by the grant. */
 export function resolvePacketGuide(definition: ResolvedCreationDefinition, system: string) {
   const guide = definition.packetGuide;
@@ -1109,7 +1113,15 @@ export function resolvePacketGuide(definition: ResolvedCreationDefinition, syste
   const books = [];
   for (const option of packet.options) {
     const profile = view.profiles.find((p) => p.name === option.name);
-    if (!profile || option.tables.length || (profile.mirror && profile.portrait)) return;
+    if (
+      !profile ||
+      option.tables.length ||
+      (profile.mirror && profile.portrait) ||
+      option.name.length > CREATION_CHOICE_MAX ||
+      option.gear.some((raw) => raw.length > CREATION_ENTRY_MAX) ||
+      profile.fixed.length + profile.count > CREATION_SELECTION_MAX
+    )
+      return;
     const entries = option.gear.map((raw) => ({ raw, ...creationEntryFrom(raw) }));
     const fixed = entries.filter((e) => profile.fixed.includes(e.title));
     const moves = entries.filter((e) => !profile.fixed.includes(e.title));
