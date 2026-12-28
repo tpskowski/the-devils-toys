@@ -3,7 +3,9 @@ import { prepareTable } from "./setup";
 
 test("portrait modal contains focus and returns it after every dismissal", async ({ page }) => {
   const system = await prepareTable(page.request);
-  const created = await page.request.post("/api/rooms", { data: { name: "Portrait Room", system } });
+  const created = await page.request.post("/api/rooms", {
+    data: { name: "Portrait Room", system, theme: "jacaranda" }
+  });
   expect(created.status()).toBe(201);
   const roomId = (await created.json()).room.id;
   const character = await page.request.post(`/api/rooms/${roomId}/characters`, {
@@ -30,9 +32,14 @@ test("portrait modal contains focus and returns it after every dismissal", async
   const trigger = page.getByRole("button", { name: "View Orchid portrait full size" });
   const lightbox = page.locator("dialog.portrait-lightbox");
   const close = page.getByRole("button", { name: "Close full-size portrait" });
+  // The masked portrait clips its own outline. Keyboard focus must be visible on the frame.
+  await page.keyboard.press("Tab");
   await trigger.focus();
+  const frame = page.locator(".character-portrait-frame").filter({ has: trigger });
+  await expect(frame).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
   await expect(close).toBeFocused();
+  await expect(frame).toHaveCSS("outline-style", "none");
   await page.keyboard.press("Tab");
   await expect(close).toBeFocused();
   await page.keyboard.press("Shift+Tab");

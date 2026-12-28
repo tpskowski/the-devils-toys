@@ -1,3 +1,4 @@
+import { diceTexturePreviewStyle } from "./dice-texture-assets";
 import { canonicalRoomHref } from "./theme-location";
 import { ThemeStyles, ThemeOptions, ThemeCredits } from "./ThemeDesign";
 import { ThemeCatalog } from "./theme-catalog";
@@ -63,6 +64,7 @@ import type {
   Account,
   CharacterEntry,
   CharacterSheetDefinition,
+  ChatDicePair,
   ChatMessage,
   CoreAttackTarget,
   CoreHeroCreation,
@@ -205,7 +207,8 @@ const themeNames: Record<ThemeId, string> = {
   "chinese-cigarettes": "Chinese Cigarettes",
   "classic-dungeons": "Classic Dungeons",
   "christmas-town": "Christmas Town",
-  paper: "Paper"
+  paper: "Paper",
+  jacaranda: "Jacaranda"
 };
 
 function emptyRoomAudio(): RoomAudioState {
@@ -601,6 +604,7 @@ function Workspace({
             activeId={active?.id}
             previewPlayer={preview?.player}
           >
+            {displayedTheme === "jacaranda" && <div className="jacaranda-vine" aria-hidden="true" />}
             {displayedTheme === "paper" && <div className="paper-imprint" aria-hidden="true" />}
           </RailRooms>
           {canManage && (
@@ -688,6 +692,7 @@ function Workspace({
         !roomsError && <div className="table-loading">Loading tables…</div>
       ) : active ? (
         <TableRoom
+          displayedTheme={displayedTheme}
           key={`${account.id}:${active.id}:${active.role}`}
           room={active}
           systemDefinition={status.roomSystems.find((system) => system.id === active.system)!}
@@ -825,6 +830,7 @@ function Lobby({
 type ChatUpdate = (current: ChatMessage[]) => ChatMessage[];
 
 function TableRoom({
+  displayedTheme,
   room,
   systemDefinition,
   isAdmin,
@@ -839,6 +845,7 @@ function TableRoom({
   onPersonalTheme
 }: {
   room: RoomSummary;
+  displayedTheme: ThemeId;
   systemDefinition: SystemStatus;
   isAdmin: boolean;
   accountId: number;
@@ -1642,7 +1649,15 @@ function TableRoom({
       <header className="table-header">
         <div>
           <p className="eyebrow" data-ui="connection" data-state={preview ? undefined : connection}>
-            {room.system} ·{" "}
+            {displayedTheme === "jacaranda" ? (
+              <>
+                <span className="jacaranda-system">{systemDefinition.name}</span>
+                <span className="jacaranda-short">{systemDefinition.shortName ?? systemDefinition.name}</span>
+                <span aria-hidden="true"> ♥ </span>
+              </>
+            ) : (
+              room.system + " · "
+            )}
             {preview
               ? "Player · Read-only"
               : room.assumedAdmin
@@ -1906,6 +1921,7 @@ function TableRoom({
           )}
           {combatPicker.menu}
           <Chat
+            jacaranda={displayedTheme === "jacaranda" ? { members: detail.members, presence } : undefined}
             onRolled={noteMessage}
             onPrivateRollsCleared={clearPrivateMessages}
             roomId={room.id}
@@ -2312,7 +2328,39 @@ function RollTraits({ traits, written }: { traits: readonly ItemTrait[]; written
   );
 }
 
+function ChatDice({ pair }: { pair: ChatDicePair }) {
+  const { values, appearance, check } = pair;
+  const ciruela = appearance.texture === "ciruela-v1";
+  return (
+    <span
+      className={`chat-dice-pair${ciruela ? " ciruela-pair" : ""}`}
+      data-check={check || undefined}
+      aria-hidden="true"
+    >
+      {values.map((value, index) => {
+        if (ciruela)
+          return <i key={index} style={{ backgroundPosition: `${(value - 1) * 20}% ${index ? "bottom" : "top"}` }} />;
+        const texture = diceTexturePreviewStyle(appearance.texture, value);
+        return (
+          <i
+            key={index}
+            style={{
+              backgroundColor: appearance.body,
+              color: appearance.ink,
+              borderColor: appearance.accent,
+              ...texture
+            }}
+          >
+            {!texture && value}
+          </i>
+        );
+      })}
+    </span>
+  );
+}
+
 function Chat({
+  jacaranda,
   onRolled,
   onPrivateRollsCleared,
   casters,
@@ -2333,6 +2381,7 @@ function Chat({
   onRouletteResolved
 }: {
   roomId: number;
+  jacaranda?: { members: RoomDetail["members"]; presence: PresenceMember[] };
   messages: ChatMessage[];
   onRolled: (message: ChatMessage) => void;
   onPrivateRollsCleared: (throughId: number) => void;
@@ -2404,8 +2453,31 @@ function Chat({
       setError((cause as Error).message);
     }
   }
+  const clearButton = !readOnly && director && messages.some((message) => !message.private) && (
+    <button className="chat-clear" type="button" onClick={clearChat}>
+      <Trash2 size={13} /> Clear chat permanently
+    </button>
+  );
+  // Players receive player presence only. Membership identifies the GM independently of who is online.
+  const gmIds =
+    jacaranda && new Set(jacaranda.members.filter((member) => member.role === "gm").map((member) => member.accountId));
+  const playersOnline = jacaranda?.presence.filter((member) => member.online && member.role === "player").length;
   return (
     <div className="chat">
+      {jacaranda && (
+        <div className="jacaranda-chat-heading">
+          <strong>
+            <MessageSquare size={15} /> Table chat
+          </strong>
+          {clearButton}
+          {jacaranda.presence.length > 0 && (
+            <span>
+              {playersOnline} {playersOnline === 1 ? "player" : "players"} online
+            </span>
+          )}
+        </div>
+      )}
+
       {reviewingRolls && !readOnly && director && (
         <PrivateRollCleanup
           roomId={roomId}
@@ -2419,11 +2491,7 @@ function Chat({
       <div className="message-list" ref={history}>
         {!readOnly && director && (
           <div className="chat-clear-actions">
-            {messages.some((message) => !message.private) && (
-              <button className="chat-clear" type="button" onClick={clearChat}>
-                <Trash2 size={13} /> Clear chat permanently
-              </button>
-            )}
+            {!jacaranda && clearButton}
             <button ref={reviewButton} className="chat-clear" type="button" onClick={() => setReviewingRolls(true)}>
               <EyeOff size={13} /> Clear private rolls…
             </button>
@@ -2446,6 +2514,13 @@ function Chat({
             data-kind={message.kind}
             data-author-color={message.accountId % 3}
             data-roll-class={message.rollClass}
+            data-gm={gmIds?.has(message.accountId) || undefined}
+            data-initial={
+              jacaranda && message.kind === "chat"
+                ? (message.displayName.match(/[\p{L}\p{N}]/u)?.[0] ?? "?")
+                : undefined
+            }
+
             className={`message message-${message.kind}${message.private ? " message-private" : ""}`}
             id={`chat-${message.private ? "private" : "public"}-${message.id}`}
             key={`${message.private ? "private" : "public"}-${message.id}`}
@@ -2465,6 +2540,7 @@ function Chat({
                 </time>
               </span>
             </div>
+            {jacaranda && message.dicePair && !message.private && <ChatDice pair={message.dicePair} />}
             {message.keptMatchingResult ? (
               <KeptMatchingRollCard result={message.keptMatchingResult} />
             ) : (
@@ -2548,6 +2624,7 @@ function Chat({
             name="body"
             rows={1}
             maxLength={2000}
+            placeholder={jacaranda ? "Message the table…" : undefined}
             aria-label="Chat message"
             onKeyDown={handleChatKeyDown}
             onInput={(event) => {

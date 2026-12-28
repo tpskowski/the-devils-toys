@@ -134,21 +134,26 @@ export function keepDiceOnTray(
   };
 }
 
-/** This must be called at the route's visibility boundary, never by the RNG. */
-export function presentDice(
+type RollPresentationInput = Pick<
+  DiceResult,
+  "dice" | "total" | "separateValues" | "modifier" | "expression" | "physics" | "outcome"
+>;
+
+/** Resolve the appearance and allowed dice once, before storing a public result.
+ * The caller publishes only after the message has been saved. */
+export function prepareDicePresentation(
   roomId: number,
   accountId: number,
-  roll: Pick<DiceResult, "dice" | "total" | "separateValues" | "modifier" | "expression" | "physics">,
-  audience: DiceAudience,
+  roll: RollPresentationInput,
   label = roll.expression,
   continuation?: DiceContinuation,
   overlapGroup?: string
-): DicePresentation[] {
+): DicePresentation | undefined {
   const room = one<{ dice_3d_enabled: number; theme: ThemeId; dice_3d_theme: DiceThemeId | "room"; system: string }>(
     "SELECT dice_3d_enabled, theme, dice_3d_theme, system FROM rooms WHERE id = ?",
     roomId
   );
-  if (!room?.dice_3d_enabled || !roll.dice.length) return [];
+  if (!room?.dice_3d_enabled || !roll.dice.length) return;
   const fixed = roll.physics ? (continuation?.fixed.dice ?? []) : [];
   const fixedPoses = fixed.flatMap(({ pose }) => pose);
   const policy = findSystem(room.system)?.dice3d?.presentation;
@@ -166,7 +171,7 @@ export function presentDice(
     });
     const excludedGroups = new Set(dice.flatMap((die, index) => (die.role && !allowed[index] ? [die.group] : [])));
     const indexes = dice.flatMap((die, index) => (allowed[index] && !excludedGroups.has(die.group) ? [index] : []));
-    if (!indexes.length) return [];
+    if (!indexes.length) return;
     if (indexes.length !== dice.length) {
       dice = indexes.map((index) => dice[index]);
       if (physics)
@@ -178,7 +183,7 @@ export function presentDice(
   }
   const preferences = readDicePreferences(accountId);
   const roomDice = room.dice_3d_theme === "room" ? room.theme : room.dice_3d_theme;
-  const animation: DicePresentation = {
+  return {
     version: 1,
     id: randomUUID(),
     roomId,
@@ -186,6 +191,7 @@ export function presentDice(
     createdAt: Date.now(),
     seed: randomInt(2 ** 32),
     label,
+    ...(roll.outcome && "tier" in roll.outcome && { outcomeLabel: roll.outcome.label }),
     total: roll.total,
     separateValues: roll.separateValues,
     modifier: roll.modifier,
@@ -199,6 +205,15 @@ export function presentDice(
     ...(overlapGroup && { overlapGroup }),
     ...(physics ? { physics, continues: continuation?.id } : {})
   };
+}
+
+/** This must be called at the route's visibility boundary, never by the RNG. */
+export function publishDicePresentation(
+  animation: DicePresentation | undefined,
+  audience: DiceAudience
+): DicePresentation[] {
+  if (!animation) return [];
+  const { roomId, accountId } = animation;
   const event = { type: "dice-roll", animation };
   if (audience === "room") broadcastRoom(roomId, event);
   else {
@@ -206,4 +221,19 @@ export function presentDice(
     if (audience === "roller-and-gms") sendToRoomGms(roomId, event);
   }
   return [animation];
+}
+
+export function presentDice(
+  roomId: number,
+  accountId: number,
+  roll: RollPresentationInput,
+  audience: DiceAudience,
+  label = roll.expression,
+  continuation?: DiceContinuation,
+  overlapGroup?: string
+): DicePresentation[] {
+  return publishDicePresentation(
+    prepareDicePresentation(roomId, accountId, roll, label, continuation, overlapGroup),
+    audience
+  );
 }

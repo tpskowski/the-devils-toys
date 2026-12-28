@@ -137,7 +137,17 @@ function PreviewD6({ appearance }: { appearance: DiceAppearance }) {
             appearance,
             dice: [{ definition: "d6", shape: 6, face: 0, value: 1, kept: true, group: 0 }],
             // A fixed oblique pose shows three faces without simulating a roll.
-            physics: { width: 6, height: 4, radius: 1.35, stepMs: 16, frames: [[0, 0, 1.25, 0.37, -0.32, -0.08, 0.87]] }
+            physics: {
+              width: 6,
+              height: 4,
+              radius: 1.35,
+              stepMs: 16,
+              frames: [
+                appearance.texture === "ciruela-v1"
+                  ? [0, -0.12, 1.25, 0.1493, -0.4863, -0.8587, -0.0627]
+                  : [0, 0, 1.25, 0.37, -0.32, -0.08, 0.87]
+              ]
+            }
           },
           () => {},
           true,

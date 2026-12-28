@@ -529,6 +529,32 @@
   line-height: 1.55;
 }
 
+.dice-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+  margin: 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.dice-tiers > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+.dice-tiers dt {
+  color: var(--accent);
+  font:
+    600 17px "DM Mono",
+    monospace;
+}
+.dice-tiers dd {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 3px 4px 0;
+  overflow-wrap: anywhere;
+}
+
 .roll-result strong {
   margin-bottom: 5px;
   color: var(--text);

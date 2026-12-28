@@ -100,6 +100,7 @@ describe.each([
   "roanapur-1995",
   "shinji",
   "paper",
+  "jacaranda",
   "production-type",
   "classic-dungeons",
   "christmas-town",
@@ -135,12 +136,15 @@ describe.each([
     if (
       theme === "shinji" ||
       theme === "paper" ||
+      theme === "jacaranda" ||
       theme === "production-type" ||
       theme === "classic-dungeons" ||
       theme === "christmas-town" ||
       theme === "first-edition"
     ) {
-      expect((body.material as MeshStandardMaterial).customProgramCacheKey()).toBe(DICE_THEMES[theme].texture);
+      expect((body.material as MeshStandardMaterial).customProgramCacheKey()).toBe(
+        theme === "jacaranda" && shape === 4 ? "ciruela-v1-d4" : DICE_THEMES[theme].texture
+      );
       expect(group.children.some((child) => child.type === "LineSegments")).toBe(false);
       expect(body.geometry.hasAttribute("color")).toBe(false);
     }
@@ -183,7 +187,7 @@ it("gives First Edition percentile tens their own plastic and double-digit marki
   for (const value of die.labels!)
     expect(tiles).toContain(CIGARETTE_D10_OFFSET + CIGARETTE_D10_NUMERALS.indexOf(String(value).padStart(2, "0")));
 });
-describe.each(["paper"] as const)("%s textured dice", (theme) => {
+describe.each(["paper", "jacaranda"] as const)("%s textured dice", (theme) => {
   const appearance = DICE_THEMES[theme];
   const die: PresentedDie = { definition: "d6", shape: 6, face: 0, value: 1, kept: true, group: 0 };
 

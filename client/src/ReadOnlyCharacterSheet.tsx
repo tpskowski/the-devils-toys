@@ -1,3 +1,5 @@
+import { StarPortrait } from "./PasionPortraits";
+import { pasionId } from "./pasion";
 import { useAdvancement } from "./PlayRules";
 import { displayDccTreasure } from "./DccTreasureFields";
 import { DccClassAbility, isClassAbility } from "./DccClassAbility";
@@ -355,6 +357,8 @@ export function ReadOnlyCharacterSheet({
         <div className={`party-character-portrait${character.portraitUrl ? " has-portrait" : ""}`}>
           {character.portraitUrl ? (
             <PortraitImage src={character.portraitUrl} alt={`${character.name} portrait`} />
+          ) : system === pasionId && character.sheet.playbook ? (
+            <StarPortrait book={String(character.sheet.playbook)} />
           ) : (
             <UserRound aria-hidden="true" />
           )}

@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { DIE_SIDES_PATTERN } from "@devils-toys/shared";
+import { DIE_SIDES_PATTERN, limitDiceModifier } from "@devils-toys/shared";
 import type {
   CustomDie,
   DiceRules,
@@ -25,6 +25,7 @@ export interface DiceResult {
   modifier: number;
   detail: string;
   dice: PresentedDie[];
+  outcome?: SaveOutcome | ReturnType<typeof evaluateCheck> | ReturnType<typeof evaluateTieredCheck>;
   /** Live-only replay, deliberately non-enumerable when present. */
   physics?: DicePhysicsReplay;
 }
@@ -105,6 +106,32 @@ function selectedIndexes(rolls: number[], selector?: string, selectorCount = 1) 
   return new Set(indexed.filter(({ index }) => !affected.has(index)).map(({ index }) => index));
 }
 
+const standardDicePattern = new RegExp(
+  `^(\\d{0,2})d(${DIE_SIDES_PATTERN})(?:(kh|kl|dh|dl)(\\d{0,2}))?([+-]\\d{1,3})?$`
+);
+
+function normalizeExpression(input: string) {
+  return input
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/d%(?!10)/, "d100")
+    .replace(/d00$/, "d%10");
+}
+
+/** Apply system limits before physics, totals and the transcript are generated.
+ * A free roll of other dice is independent of the preset. */
+export function prepareCheckExpression(input: string, check?: DiceRules["skillCheck"], difficulty?: number) {
+  if (!check?.tiers) return input;
+  const match = standardDicePattern.exec(normalizeExpression(input));
+  const sum = match && !match[3] && `${Number(match[1] || 1)}d${match[2]}` === check.dice;
+  if (difficulty !== undefined && (!sum || difficulty !== check.defaultDifficulty))
+    throw new Error("Use the system's dice and fixed thresholds for this check.");
+  if (!sum || !check.tiers.modifierLimits) return input;
+  const modifier = limitDiceModifier(Number(match[5] ?? 0), check.tiers.modifierLimits);
+  return check.dice + (modifier > 0 ? `+${modifier}` : modifier || "");
+}
+
 export function rollDice(input: string, random?: () => number): DiceResult {
   if (!random || random === diceRandom) {
     const result = physicalResult(
@@ -125,12 +152,7 @@ export function rollDice(input: string, random?: () => number): DiceResult {
     );
     if (result) return result;
   }
-  const expression = input
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, "")
-    .replace(/d%(?!10)/, "d100")
-    .replace(/d00$/, "d%10");
+  const expression = normalizeExpression(input);
   const tens = /^(\d{0,2})d%10$/.exec(expression);
   if (tens) {
     const rolled = rollDice(`${tens[1]}d10`, random);
@@ -152,9 +174,7 @@ export function rollDice(input: string, random?: () => number): DiceResult {
       }))
     };
   }
-  const match = new RegExp(`^(\\d{0,2})d(${DIE_SIDES_PATTERN})(?:(kh|kl|dh|dl)(\\d{0,2}))?([+-]\\d{1,3})?$`).exec(
-    expression
-  );
+  const match = standardDicePattern.exec(expression);
   if (!match) throw new Error("Use a dice expression like 2d6+1 or 2d20kl1.");
 
   const count = Number(match[1] || 1);
@@ -329,6 +349,17 @@ export function opposedWinner(
   if (first.total === second.total) return mode === "open" ? "reroll" : "first";
   const firstWins = best === "lower" ? first.total < second.total : first.total > second.total;
   return firstWins ? "first" : "second";
+}
+
+/** Only ordinary sums use the preset's bands. Keep/drop and separate dice have other meanings. */
+export function evaluateTieredCheck(
+  roll: Pick<DiceResult, "expression" | "total" | "separateValues">,
+  check?: DiceRules["skillCheck"]
+) {
+  if (!check?.tiers || roll.separateValues || roll.expression.replace(/[+-]\d+$/, "") !== check.dice) return;
+  const { defaultDifficulty: difficulty, tiers } = check;
+  const tier = roll.total < difficulty ? "miss" : roll.total < tiers.strongHitAt ? "weakHit" : "strongHit";
+  return { tier, passed: roll.total >= difficulty, label: tiers[tier], difficulty };
 }
 
 export function parseRollCommand(body: string): string | undefined {
