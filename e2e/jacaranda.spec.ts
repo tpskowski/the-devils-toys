@@ -80,14 +80,14 @@ test("Jacaranda uses room roles and the roller's recorded dice for live chat and
     await expect(ana).toHaveAttribute("data-initial", "A");
     await expect(ana.locator("p")).toHaveCSS("font-style", "normal");
 
-    expect((await player.request.patch("/api/me/dice", { data: { theme: "digital" } })).ok()).toBe(true);
+    expect((await player.request.patch("/api/me/dice", { data: { theme: "grim" } })).ok()).toBe(true);
     const { diceAnimations } = await (
       await player.request.post(`${path}/messages`, { data: { body: "/roll 2d6-1" } })
     ).json();
     const faces = diceAnimations[0].dice.map((die: { value: number }) => String(die.value));
     const pair = page.locator(".chat-dice-pair");
     await expect(pair.locator("i")).toHaveText(faces);
-    await expect(pair.locator("i").first()).toHaveCSS("background-color", "rgb(40, 91, 115)");
+    await expect(pair.locator("i").first()).toHaveCSS("background-color", "rgb(169, 173, 166)");
 
     expect((await player.request.patch("/api/me/dice", { data: { theme: "room" } })).ok()).toBe(true);
     expect((await page.request.patch(path, { data: { dice3dTheme: "paper" } })).ok()).toBe(true);

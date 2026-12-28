@@ -82,20 +82,6 @@
   container-type: size;
   overflow: hidden;
 }
-/* Keep navigation and the account controls in one scroll area on short screens. */
-@media (max-height: 520px) {
-  .theme-jacaranda .rail {
-    overflow: hidden auto;
-    scrollbar-width: thin;
-  }
-  .theme-jacaranda .room-list {
-    flex: none;
-    overflow: visible;
-  }
-  .jacaranda-vine {
-    display: none;
-  }
-}
 .jacaranda-vine::before {
   content: "";
   position: absolute;

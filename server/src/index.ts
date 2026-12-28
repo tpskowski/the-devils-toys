@@ -487,7 +487,11 @@ app.get("/api/rooms", requireAuth, (req: AuthedRequest, res) => {
     `SELECT r.id, r.name, r.slug, r.system, s.name AS systemName, r.theme, m.role, r.archived, r.calendar_enabled,
             r.map_notation_enabled, r.music_enabled, r.show_other_room_characters, r.character_wizard_on_entry, r.wiki_enabled, r.dice_3d_enabled AS dice3dEnabled, r.dice_3d_theme AS dice3dTheme FROM rooms r
      JOIN memberships m ON m.room_id = r.id
-     JOIN systems s ON s.id = r.system WHERE m.account_id = ? ORDER BY r.archived, r.name`,
+     JOIN systems s ON s.id = r.system WHERE m.account_id = ?
+     -- The room/id index finds the last public chat entry, including shared rolls.
+     -- Private rolls have their own log and never affect another reader’s order.
+     ORDER BY r.archived, (SELECT MAX(id) FROM messages WHERE room_id = r.id) DESC,
+              r.created_at DESC, r.id DESC`,
     req.account!.id
   ).map(
     ({
