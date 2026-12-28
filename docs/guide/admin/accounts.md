@@ -18,9 +18,9 @@ Your own account is never in the list. That is why you cannot reset your own
 password or change your own role — see
 [First run](first-run.md#make-a-second-admin-today).
 
-## Personal CLI keys
+## Personal API Keys
 
-Open **CLI keys** in the game sidebar to connect
+Open the account menu at the bottom of the game sidebar and choose **API Keys** to connect
 [The Devil's CLI](https://github.com/tpskowski/the-devils-cli) to a running game.
 Each account can create and revoke its own keys. Give each device or script
 a separate name and expiry. The key is displayed once. Paste it at the hidden

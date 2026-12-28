@@ -87,9 +87,9 @@ export function CliKeysPage({ account }: { account: Account }) {
   if (stale)
     return (
       <main className="cli-keys">
-        <h1>CLI keys</h1>
+        <h1>API Keys</h1>
         <p role="alert">Your sign-in changed. Reload to check the current account before managing keys.</p>
-        <a href="/account/cli-keys">Reload CLI keys</a>
+        <a href="/account/cli-keys">Reload API Keys</a>
       </main>
     );
 
@@ -99,7 +99,7 @@ export function CliKeysPage({ account }: { account: Account }) {
       <p className="eyebrow">
         {viewer.username} · {viewer.role}
       </p>
-      <h1>CLI keys</h1>
+      <h1>API Keys</h1>
       <p>
         Use a separate key for each device or script. A key lets its holder use your current TDT permissions for
         supported commands. In rooms you run, this includes managing players, reading private notes and deleting
@@ -110,7 +110,7 @@ export function CliKeysPage({ account }: { account: Account }) {
           <label>
             Copy this key now. It will only appear once.
             <input
-              aria-label="New CLI key"
+              aria-label="New API key"
               readOnly
               autoComplete="off"
               value={secret}

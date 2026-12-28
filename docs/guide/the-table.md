@@ -8,10 +8,17 @@ between them.
 
 ![The table, as a player sees it](images/the-table.png)
 
-Opening a table folds the navigation rail — your list of tables, down the left
-of every other screen — away, so the room gets the width. The chevron in the
-bottom-left corner brings it back, and each table remembers where you last left
-it.
+The left rail folds away after you open a table. Use the chevron near the
+bottom left to bring it back, or the menu button on a phone.
+
+**Your tables** shows the rooms with the newest public chat messages and
+shared rolls first. Rooms without chat follow, newest first. When the list
+outgrows the rail, choose **More rooms** to search all your active rooms.
+
+Open your account menu at the bottom of the rail for **API Keys**, the
+changelog, issues, credits and sign out.
+
+![Recent tables, the searchable room list and the account menu in the GM view](images/room-navigation.png)
 
 ## The tab strip
 

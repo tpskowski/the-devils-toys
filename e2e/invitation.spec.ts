@@ -38,6 +38,7 @@ test("the invitation form supplies the assigned username and new password for la
   expect((await redemption).postDataJSON()).toEqual({ password });
   const roomLink = page.getByRole("link", { name: "Open Invitation Room, Player" });
   await expect(roomLink).toBeVisible();
+  await page.getByTitle("Account and more").click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.locator('input[autocomplete="username"]').fill(credential.id);
   await page.locator('input[autocomplete="current-password"]').fill(credential.password);

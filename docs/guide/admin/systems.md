@@ -45,7 +45,7 @@ with a running TDT game server that supports CLI system installs. Keep the serve
 running throughout. It validates the system, checks existing rooms and characters,
 and updates the files and registry together. No restart or direct volume access is needed.
 
-Provision a personal key for a server admin using [CLI keys](accounts.md#personal-cli-keys).
+Provision a personal key for a server admin using [API Keys](accounts.md#personal-api-keys).
 For automation, have a secret manager supply `TDT_KEY` and set `TDT_HOST` to the full
 game URL of the deployment. A conflicting `--host` is refused. On a workstation
 you can also use a saved login. Check the host and account before changing a server.
