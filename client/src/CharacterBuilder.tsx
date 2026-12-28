@@ -31,6 +31,8 @@ import {
   creationMarkLimit
 } from "@devils-toys/shared";
 import { api } from "./api";
+import { PasionBuilder } from "./PasionBuilder";
+import { pasionBooks, pasionId } from "./pasion";
 import { CrewBuilder, crewSteps } from "./CrewBuilder";
 import { clearWizardDraft, forgetWizardFields, useWizardExit, useWizardField } from "./WizardExit";
 import { syncCrewPortrait } from "./CrewPortraitPicker";
@@ -306,9 +308,9 @@ interface BuilderProps<C extends BuilderCharacter> {
 export function CharacterBuilder<C extends BuilderCharacter>(props: BuilderProps<C>) {
   const [standard, setStandard] = useWizardField(props.draftKey, "standard", false);
   // Roster refreshes can carry edits from another tab. Only advance the
-  // open crew builder's revision after its own writes succeed.
+  // open builder's revision after its own writes succeed.
   const [snapshot, setSnapshot] = useState(props.character);
-  if (props.system === "boy-problems") {
+  if (props.system === "boy-problems" || props.system === pasionId) {
     const { onCharacter, onDiscard } = props;
     props = {
       ...props,
@@ -320,6 +322,8 @@ export function CharacterBuilder<C extends BuilderCharacter>(props: BuilderProps
       onDiscard: onDiscard && (() => onDiscard(snapshot.creationRevision))
     };
   }
+  const books = !standard && props.system === pasionId && pasionBooks(props.definition);
+  if (books) return <PasionBuilder {...props} books={books} onStandard={() => setStandard(true)} />;
   const crew = !standard && props.system === "boy-problems" && crewSteps(props.definition);
   return crew ? (
     <CrewBuilder {...props} steps={crew} onStandard={() => setStandard(true)} />

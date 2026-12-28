@@ -73,10 +73,38 @@ function roundedDieSurface(planeLimits: THREE.Vector3[], extent: number) {
   return solid;
 }
 
+// Project in die space so a paisley curl flows across the edges as the die turns.
+// A tetrahedron uses the larger repeat in the single swatch tile. All other
+// shapes use the three tiles following the picker preview.
+function ciruelaPigment(tetrahedron: boolean) {
+  const [u0, v0] = diceTileUv(DICE_SWATCH_TILE + (tetrahedron ? 0 : 2), 0, 1, 3);
+  const [u1, v1] = diceTileUv(DICE_SWATCH_TILE + (tetrahedron ? 0 : 4), 1, 0, 3);
+  return `
+    vec3 dir = normalize(p);
+    vec3 axis = vec3(1., -1., 1.) / sqrt(3.);
+    vec3 east = vec3(1., 0., -1.) / sqrt(2.);
+    vec2 equator = vec2(dot(dir, east), dot(dir, cross(axis, east)));
+    float lon = atan(equator.y, equator.x) / (2. * PI);
+    float lat = asin(clamp(dot(dir, axis), -1., 1.)) / PI;
+    vec2 wrapSize = vec2(${u1 - u0}, ${v1 - v0});
+    vec2 wrapUV = vec2(${u0}, ${v0}) + vec2(0.5 + lon, 0.5 - lat) * wrapSize;
+    // Ignore the longitude jump at the seam when selecting the mip level.
+    vec2 dx = dFdx(wrapUV), dy = dFdy(wrapUV);
+    dx.x -= round(dx.x / wrapSize.x) * wrapSize.x;
+    dy.x -= round(dy.x / wrapSize.x) * wrapSize.x;
+    vec3 pigment = textureGrad(map, wrapUV, dx, dy).rgb;`;
+}
+
 // Sample the same pigment field on both sides of every edge. Only the ink uses face UVs.
-function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: DiceAppearance["texture"]) {
+function applyProjectedTexture(
+  material: THREE.MeshStandardMaterial,
+  texture: DiceAppearance["texture"],
+  isD4: boolean
+) {
+  const ciruela = texture === "ciruela-v1";
+  const tetrahedron = ciruela && isD4;
   const foil = usesFoil(texture) && material.flatShading;
-  material.customProgramCacheKey = () => texture ?? "plain";
+  material.customProgramCacheKey = () => (tetrahedron ? "ciruela-v1-d4" : (texture ?? "plain"));
   material.onBeforeCompile = (shader) => {
     shader.vertexShader =
       (foil ? "attribute vec3 playEdges; varying vec3 vEdges;\n" : "") +
@@ -98,7 +126,7 @@ function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: Di
       ? `
       vec3 edgePixels = vEdges / max(fwidth(vEdges), vec3(0.0001));
       float edge = min(min(edgePixels.x, edgePixels.y), edgePixels.z);
-      pigment = mix(pigment, vec3(0.98, 0.73, 0.89), 0.54 * (1.0 - smoothstep(0.0, 1.05, edge)));
+      pigment = mix(pigment, vec3(0.98, 0.73, 0.89), ${ciruela ? "0.34" : "0.54"} * (1.0 - smoothstep(0.0, 1.05, edge)));
     `
       : "";
     shader.fragmentShader =
@@ -113,11 +141,13 @@ function applyProjectedTexture(material: THREE.MeshStandardMaterial, texture: Di
        vec2 swatchUv = mix(vec2(${left}, ${top}), vec2(${right}, ${bottom}), clamp(0.5 + flow*0.33, 0.0, 1.0));
        vec4 ink = texture2D(map, vMapUv);
        ${
-         stone
-           ? `vec3 weight = pow(abs(normalize(p)), vec3(12.0));
+         ciruela
+           ? ciruelaPigment(tetrahedron)
+           : stone
+             ? `vec3 weight = pow(abs(normalize(p)), vec3(12.0));
        weight /= max(dot(weight, vec3(1.0)), 0.00001);
        vec3 pigment = ${stoneSample("yz")} * weight.x + ${stoneSample("xz")} * weight.y + ${stoneSample("xy")} * weight.z;`
-           : "vec3 pigment = texture2D(map, swatchUv).rgb;"
+             : "vec3 pigment = texture2D(map, swatchUv).rgb;"
        }
        ${rim}
        diffuseColor.rgb = mix(diffuseColor.rgb * pigment, ink.rgb, ink.a);`
@@ -278,7 +308,7 @@ export function buildDie(die: PresentedDie, appearance: DiceAppearance, atlas?: 
     metalness: vintage ? 0 : 0.08,
     flatShading: !rounded && !vintage
   });
-  if (projected && texture) applyProjectedTexture(material, appearance.texture);
+  if (projected && texture) applyProjectedTexture(material, appearance.texture, die.shape === 4);
   group.add(new THREE.Mesh(solid, material));
   if (!rounded && !projected) {
     const edgeMaterial = new THREE.LineBasicMaterial({ color: appearance.accent, transparent: true, opacity: 0.48 });

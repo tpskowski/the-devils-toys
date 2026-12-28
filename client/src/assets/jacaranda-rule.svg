@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg"  viewBox="0 0 220 28">
+        <g id="sweep" fill="none" stroke="#76234f" stroke-width="1">
+          <path d="M0 14H64C86 14 92 -2 100 8C105 15 93 18 94 11M105 17Q92 24 76 17Q65 12 53 14M79 13Q67 2 62 10"/>
+          <path fill="#76234f" d="M30 14L37 12L44 14L37 16ZM82 16Q81 22 69 22Q74 17 82 16"/>
+        </g>
+        <use href="#sweep" transform="translate(220 0) scale(-1 1)"/>
+        <path d="M110 5 Q111 13 117 14Q111 15 110 23Q109 15 103 14Q109 13 110 5" fill="#76234f"/>
+      </svg>

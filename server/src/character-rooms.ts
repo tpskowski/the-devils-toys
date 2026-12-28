@@ -11,7 +11,7 @@ export function belongsToRoom(characterId: number, roomId: number) {
 }
 
 // A room that merely offers visiting sheets has no claim on their lifecycle.
-const characterRoomLinks = `SELECT id AS character_id, COALESCE(pool_room_id, origin_room_id) AS room_id
+export const characterRoomLinks = `SELECT id AS character_id, COALESCE(pool_room_id, origin_room_id) AS room_id
   FROM characters WHERE COALESCE(pool_room_id, origin_room_id) IS NOT NULL
   UNION SELECT legacy.character_id, legacy.room_id FROM legacy_character_rooms legacy
     JOIN characters c ON c.id = legacy.character_id WHERE c.pool_room_id IS NULL AND c.origin_room_id IS NULL

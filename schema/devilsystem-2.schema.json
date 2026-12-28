@@ -7919,7 +7919,61 @@
                         "type": "integer"
                       },
                       "label": {
-                        "type": "string"
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "tiers": {
+                        "type": "object",
+                        "properties": {
+                          "miss": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "weakHit": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "strongHit": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 40
+                          },
+                          "strongHitAt": {
+                            "type": "integer",
+                            "minimum": 2,
+                            "maximum": 30
+                          },
+                          "modifierLimits": {
+                            "type": "object",
+                            "properties": {
+                              "min": {
+                                "type": "integer",
+                                "minimum": -100,
+                                "maximum": 100
+                              },
+                              "max": {
+                                "type": "integer",
+                                "minimum": -100,
+                                "maximum": 100
+                              }
+                            },
+                            "required": [
+                              "min",
+                              "max"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "miss",
+                          "weakHit",
+                          "strongHit",
+                          "strongHitAt"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -18403,6 +18457,7 @@
         "classic-dungeons",
         "christmas-town",
         "paper",
+        "jacaranda",
         "heroic",
         "digital"
       ]
@@ -27473,7 +27528,61 @@
               "type": "integer"
             },
             "label": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "tiers": {
+              "type": "object",
+              "properties": {
+                "miss": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "weakHit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "strongHit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "strongHitAt": {
+                  "type": "integer",
+                  "minimum": 2,
+                  "maximum": 30
+                },
+                "modifierLimits": {
+                  "type": "object",
+                  "properties": {
+                    "min": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
+                    "max": {
+                      "type": "integer",
+                      "minimum": -100,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "miss",
+                "weakHit",
+                "strongHit",
+                "strongHitAt"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [

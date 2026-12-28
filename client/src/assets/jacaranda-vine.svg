@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -18 652 425">
+<defs>
+<g id="petal"><path d="M0 -3C-9 -14 -24 -18 -18 -37C-15 -47 -7 -50 1 -56C5 -50 16 -48 18 -36C22 -19 8 -16 0 -3ZM0 -8Q-3 -27 2 -44Q0 -21 0 -8" fill-rule="evenodd"/></g>
+<g id="bloom"><use href="#petal" transform="rotate(0)"/><use href="#petal" transform="rotate(72)"/><use href="#petal" transform="rotate(144)"/><use href="#petal" transform="rotate(216)"/><use href="#petal" transform="rotate(288)"/><circle r="4"/></g>
+<g id="spray">
+  <path d="M0 0C33 -7 55 -36 55 -67C75 -63 78 -43 66 -30C83 -49 106 -36 105 -22C80 -30 70 2 0 0ZM41 -12Q72 -27 65 -52Q67 -28 41 -12" fill-rule="evenodd"/>
+  <path d="M10 -2C41 -7 72 2 79 20C75 24 64 26 55 17C68 31 60 42 52 46C51 20 34 3 10 -2Z"/>
+  <path d="M68 -1C99 -23 139 -32 142 -6C144 7 126 15 122 3C134 5 133 -9 122 -10C107 -13 90 0 68 -1Z"/>
+</g>
+<g id="curl">
+  <path d="M0 0C60 5 80 -39 91 -74C99 -99 116 -112 133 -103C110 -84 145 -62 101 -37C129 -55 152 -41 149 -18C137 -23 130 -20 114 -10C83 10 32 12 0 0ZM47 0C76 -5 107 -38 111 -74Q96 -25 47 0Z" fill-rule="evenodd"/>
+  <path d="M49 -11C85 -33 88 -90 70 -108C45 -133 10 -105 28 -83C41 -67 61 -83 47 -93C48 -82 32 -91 42 -101C62 -115 86 -73 49 -11Z"/>
+  <path d="M8 -5C59 -16 80 -67 52 -71C36 -73 26 -64 26 -49C46 -60 47 -28 8 -5Z"/>
+  <path d="M115 -46C139 -62 124 -90 154 -94C179 -98 182 -70 166 -66C169 -90 153 -81 150 -72C145 -55 125 -47 115 -46Z"/>
+</g>
+<symbol id="vine" viewBox="0 0 610 360">
+ <g fill="currentColor">
+   <path d="M-9 334C72 236 156 313 250 268C363 214 352 62 488 74C346 70 417 274 216 306C118 322 76 256 -9 355Z"/>
+   <path d="M161 303C211 303 200 333 306 286C373 257 442 315 388 345C354 364 324 330 353 319C346 341 384 335 372 316C336 268 250 389 161 303Z"/>
+   <path d="M259 274C376 251 428 312 505 249C580 186 513 92 452 127C410 151 437 207 464 187C478 178 467 156 455 169C460 154 476 152 484 163C505 205 429 223 420 167C410 108 498 94 532 149C599 264 454 319 365 288Q298 267 259 274"/>
+   <use href="#curl" transform="translate(62 274) rotate(2) scale(1.05)"/>
+   <use href="#spray" transform="translate(226 266) rotate(-39) scale(1.17 .98)"/>
+   <use href="#curl" transform="translate(336 256) rotate(18) scale(.88)"/>
+   <use href="#spray" transform="translate(317 205) rotate(-82) scale(.78 .81)"/>
+   <use href="#bloom" transform="translate(210 182) scale(.94) rotate(14)"/>
+   <use href="#bloom" transform="translate(488 64) scale(1.07) rotate(22)"/>
+   <use href="#bloom" transform="translate(64 231) rotate(-15) scale(.68)"/>
+   <use href="#spray" transform="translate(536 154) rotate(-70) scale(.67 .61)"/>
+   <use href="#curl" transform="translate(436 288) rotate(-32) scale(.78 -.61)"/>
+   <use href="#spray" transform="translate(207 317) rotate(182) scale(1 -.56)"/>
+   <use href="#bloom" transform="translate(31 349) scale(.8)"/>
+   <use href="#spray" transform="translate(0 263) rotate(-83) scale(.69 .6)"/>
+   <path d="M340 143C362 57 400 88 418 28C428 80 355 90 340 143ZM197 169C178 107 223 80 260 96C212 110 207 133 197 169ZM66 191C44 147 1 148 11 118C18 147 69 137 66 191ZM509 258Q567 211 563 168Q616 216 509 258"/>
+   <circle cx="292" cy="147" r="6"/><circle cx="290" cy="130" r="5"/><circle cx="283" cy="116" r="4"/><circle cx="272" cy="105" r="3"/><circle cx="555" cy="128" r="5"/><circle cx="569" cy="127" r="4"/><circle cx="580" cy="119" r="3"/><circle cx="586" cy="109" r="2"/><circle cx="390" cy="88" r="6"/><circle cx="407" cy="75" r="5"/><circle cx="420" cy="62" r="4"/><circle cx="430" cy="46" r="3"/><circle cx="438" cy="32" r="2"/><circle cx="524" cy="317" r="7"/><circle cx="541" cy="308" r="5"/><circle cx="555" cy="296" r="4"/><circle cx="566" cy="283" r="3"/><circle cx="11" cy="226" r="6"/><circle cx="16" cy="211" r="4"/><circle cx="26" cy="198" r="3"/>
+ </g>
+</symbol>
+
+</defs>
+<use href="#vine" width="610" height="360"/>
+</svg>

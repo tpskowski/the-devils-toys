@@ -34,6 +34,7 @@ import "./tables.css";
 import "./room-tags.css";
 import "./storybook-themes.css";
 import "./paper.css";
+import "./jacaranda.css";
 
 const rulesSystem = rulesSystemFromPath(window.location.pathname);
 // Room Config is a GM tool most of this application's users never open, so it is

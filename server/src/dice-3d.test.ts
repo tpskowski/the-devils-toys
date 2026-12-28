@@ -7,6 +7,7 @@ import {
   type CustomDie
 } from "@devils-toys/shared";
 import { evaluateMatchingPool, rollDice, rollCustomDie } from "./dice.js";
+import { publicDicePair } from "./chat-messages.js";
 import { gameSystemSchema } from "./system-schema.js";
 import { installToybox, toyboxDefinition } from "./test-fixture.js";
 import { readSystemRepoDirectory } from "./system-repo.js";
@@ -15,7 +16,13 @@ import { buildSystemBundle, readSystemBundle } from "./system-bundles.js";
 import { systemContentFor, writeSystemBundle } from "./system-install.js";
 import { db } from "./db.js";
 import { registerSystem } from "./systems.js";
-import { dicePreferencesSchema, keepDiceOnTray, presentDice, readDicePreferences } from "./dice-3d.js";
+import {
+  dicePreferencesSchema,
+  keepDiceOnTray,
+  prepareDicePresentation,
+  presentDice,
+  readDicePreferences
+} from "./dice-3d.js";
 import { withPhysicalDice } from "./dice-physics.js";
 import { broadcastRoom, sendToRoomAccount, sendToRoomGms } from "./realtime.js";
 vi.mock("./realtime.js", () => ({ broadcastRoom: vi.fn(), sendToRoomAccount: vi.fn(), sendToRoomGms: vi.fn() }));
@@ -158,6 +165,24 @@ describe("audience and preference boundaries", () => {
       );
     }
   );
+  it("records only the two kept standard d6 faces for a public chat pair", () => {
+    db.exec("UPDATE rooms SET dice_3d_enabled=1 WHERE id=920");
+    const prepare = (expression: string) =>
+      prepareDicePresentation(
+        920,
+        920,
+        rollDice(expression, () => 0.5)
+      );
+    const check = prepare("2d6+1")!;
+    expect(publicDicePair(check, true)).toEqual({ values: [4, 4], appearance: check.appearance, check: true });
+    expect(publicDicePair(undefined)).toBeUndefined();
+    expect(publicDicePair({ ...check, separateValues: [5, 5] })).toBeUndefined();
+    for (const expression of ["d66", "2d6kh1", "3d6", "2d8"]) {
+      expect(publicDicePair(prepare(expression))).toBeUndefined();
+    }
+    const fate = rollCustomDie("toybox", { id: "fate", name: "Fate", shape: 6, values: [-1, -1, 0, 0, 1, 1] }, 2);
+    expect(publicDicePair(prepareDicePresentation(920, 920, fate))).toBeUndefined();
+  });
   it("routes result metadata only to the explicit audience", () => {
     for (const audience of ["room", "roller", "roller-and-gms"] as const) {
       vi.clearAllMocks();
@@ -176,6 +201,7 @@ describe("audience and preference boundaries", () => {
   });
   it.each([
     ["paper", "play-v1"],
+    ["jacaranda", "ciruela-v1"],
     ["chinese-cigarettes", "chinese-cigarettes-v1"],
     ["roanapur-1995", "roanapur-1995-v1"]
   ])("shares the %s textured set while filtering disabled system shapes out of the replay", (theme, texture) => {

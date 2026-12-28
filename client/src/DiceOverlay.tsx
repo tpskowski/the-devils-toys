@@ -105,7 +105,7 @@ export function DiceOverlay({
       };
       bounds();
       setCaption(
-        `${roll.label} → ${roll.separateValues?.join(", ") ?? roll.total}${roll.dice.some((die) => !die.kept) ? " · faded dice dropped" : ""}`
+        `${roll.label} → ${roll.separateValues?.join(", ") ?? roll.total}${roll.outcomeLabel ? ` · ${roll.outcomeLabel}` : ""}${roll.dice.some((die) => !die.kept) ? " · faded dice dropped" : ""}`
       );
       if (reduced.matches || failed) {
         fallbackTimer = setTimeout(finish, 1800);

@@ -1,0 +1,788 @@
+@import "@fontsource/great-vibes/latin-400.css";
+
+.theme-jacaranda {
+  --jac-script: "Great Vibes", "Edwardian Script ITC", cursive;
+  --jac-title: "Bodoni MT", "Alegreya", Georgia, serif;
+  --jac-vine: url("./assets/jacaranda-vine.svg");
+  --jac-heart: url("./assets/jacaranda-heart.svg");
+  --jac-paper: linear-gradient(105deg, #e6d6ef, #f6eff9 51%, #e4d2ed);
+  --book-title: var(--jac-title);
+  --book-section: var(--jac-title);
+  --book-caption: var(--jac-title);
+  --book-title-weight: 700;
+}
+.room-link.theme-jacaranda {
+  --room-title-font: var(--jac-title);
+  --room-body-font: Inter, sans-serif;
+}
+.theme-jacaranda .rail {
+  color: var(--text);
+  background: linear-gradient(164deg, #f6eff8, #e5d4ef 42%, #dac6e7 79%, #ede2f3);
+  border-color: #c7aed0;
+}
+.theme-jacaranda .brand {
+  color: #501534;
+  font: bold 18px/1 var(--jac-title);
+  gap: 22px;
+  padding-left: 9px;
+}
+.theme-jacaranda .brand-mark {
+  transform: none;
+  border: 0;
+  position: relative;
+  color: var(--accent);
+  font: bold 15px var(--jac-title);
+}
+.theme-jacaranda .room-list {
+  overflow-y: auto;
+  min-height: 0;
+  align-content: start;
+  scrollbar-width: thin;
+}
+.theme-jacaranda .room-list .nav-label,
+.theme-jacaranda .account-chip small {
+  color: var(--accent);
+}
+.theme-jacaranda .room-list > :is(button, a:not(.room-link)),
+.theme-jacaranda .rail-footer > :is(button, a),
+.theme-jacaranda .rail-collapse {
+  color: var(--text);
+}
+.theme-jacaranda .rail-footer svg,
+.theme-jacaranda .room-list > button svg {
+  color: var(--accent);
+}
+.theme-jacaranda .room-list > :is(button, a:not(.room-link)):is(:hover, .room-active),
+.theme-jacaranda .rail-footer > :is(button, a):hover,
+.theme-jacaranda .rail-collapse:hover {
+  background: #ffffff85;
+  color: var(--accent);
+}
+.theme-jacaranda :is(.account-chip, .management-nav-label) {
+  border-color: #c1a7cd;
+}
+.room-link.theme-jacaranda .system-glyph {
+  color: var(--button-text);
+  background: none;
+  border-color: #ffffff9e;
+  font-size: 15px;
+}
+.room-link.theme-jacaranda:is(.lobby-room, .room-list > a) {
+  font-size: 16px;
+  font-weight: bold;
+}
+.room-link.theme-jacaranda.lobby-room {
+  background: linear-gradient(106deg, #5c1a44, #853467);
+}
+.jacaranda-vine {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 6px -17px;
+  container-type: size;
+  overflow: hidden;
+}
+/* Keep navigation and the account controls in one scroll area on short screens. */
+@media (max-height: 520px) {
+  .theme-jacaranda .rail {
+    overflow: hidden auto;
+    scrollbar-width: thin;
+  }
+  .theme-jacaranda .room-list {
+    flex: none;
+    overflow: visible;
+  }
+  .jacaranda-vine {
+    display: none;
+  }
+}
+.jacaranda-vine::before {
+  content: "";
+  position: absolute;
+  width: min(174%, 85cqh);
+  aspect-ratio: 652/425;
+  top: 49%;
+  left: 45%;
+  background-color: #a377bb;
+  opacity: 0.68;
+  mask: var(--jac-vine) center / contain no-repeat;
+  transform: translate(-50%, -50%) rotate(-50deg);
+  pointer-events: none;
+}
+.theme-jacaranda .room-list > a.room-link {
+  margin-right: 3px;
+  padding-block: 12px;
+}
+.theme-jacaranda .room-list > a small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.theme-jacaranda .account-chip {
+  padding-right: 16px;
+}
+.theme-jacaranda .room-list > :is(button, a:not(.room-link)) {
+  font-size: 14px;
+}
+.theme-jacaranda .room-list .management-nav-label {
+  margin-top: 8px;
+}
+.theme-jacaranda .brand-mark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: rotate(45deg);
+  outline: 1px solid;
+  outline-offset: 3px;
+  border: 1px solid;
+}
+.theme-jacaranda .rail-expand {
+  color: white;
+}
+.theme-jacaranda .table-header,
+.theme-jacaranda .modal > header,
+.appearance-swatch.theme-jacaranda {
+  background: linear-gradient(93deg, #fcf7fd 2%, #f0e5f6 55%, #eadbf2);
+  border-color: #c9b6ce;
+  isolation: isolate;
+}
+.theme-jacaranda .table-header,
+.appearance-swatch.theme-jacaranda {
+  position: relative;
+}
+.theme-jacaranda .table-header::before,
+.theme-jacaranda .modal > header::before,
+.appearance-swatch.theme-jacaranda::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: #b999ca;
+  mask: var(--jac-vine) 25% 72% / clamp(325px, 46%, 670px) auto no-repeat;
+  transform: rotate(180deg);
+  opacity: 0.38;
+  z-index: -1;
+}
+.appearance-swatch.theme-jacaranda::after {
+  mask-size: cover;
+  mask-position: center;
+  opacity: 0.85;
+}
+.theme-jacaranda .table-header > div:first-child {
+  min-width: 0;
+}
+.theme-jacaranda .table-header h1 {
+  color: var(--accent);
+  font: 400 clamp(29px, 3vw, 40px)/1.25 var(--jac-script);
+  letter-spacing: normal;
+  -webkit-text-stroke: 0.38px;
+  padding: 0 6px;
+  margin: 0 0 -3px -4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  display: block;
+}
+.theme-jacaranda .table-header .eyebrow {
+  margin: 0;
+  font:
+    600 10px Inter,
+    sans-serif;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jacaranda-short {
+  display: none;
+}
+.theme-jacaranda .eyebrow span:last-child {
+  color: var(--accent);
+}
+.theme-jacaranda .header-actions {
+  margin-left: 10px;
+}
+.theme-jacaranda .header-actions :is(.icon-button, .secondary-button) {
+  background: #fffbffdf;
+  color: var(--accent);
+  border-color: #c5a7cd;
+}
+.theme-jacaranda .header-actions :is(.icon-button, .secondary-button):hover {
+  color: var(--button-text);
+  background: var(--accent);
+}
+.theme-jacaranda .table-media-tabs {
+  background: var(--surface);
+}
+.theme-jacaranda .table-media-viewer {
+  container-type: inline-size;
+}
+.theme-jacaranda .table-media-tab-main {
+  padding-inline: 12px;
+}
+@container (max-width:680px) {
+  .theme-jacaranda .table-media-tab-main {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+}
+.theme-jacaranda .table-media-tab-main {
+  font:
+    600 10px Inter,
+    sans-serif;
+  letter-spacing: 0.095em;
+}
+.theme-jacaranda .table-media-tab.active {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.theme-jacaranda .table-media-tab.active button {
+  color: var(--accent);
+}
+/* The opening image is strictly an empty state. The map and scene canvas
+   retain their full area and pointer controls once a GM reveals media. */
+.theme-jacaranda .table-media-panel > .scene-empty:has(> .scene-art) {
+  background: var(--jac-paper);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  border-color: #c5abcf;
+  box-shadow: 0 5px 22px #4113440d;
+  container-type: inline-size;
+}
+.theme-jacaranda .scene-art {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 120px;
+  background: url("./assets/jacaranda-terrace.webp") 46% 32% / cover;
+  overflow: visible;
+}
+.theme-jacaranda .scene-art > * {
+  display: none;
+}
+.theme-jacaranda .scene-art::before {
+  inset: auto 0 -12% auto;
+  width: 53%;
+  height: 61%;
+  opacity: 1;
+  background: #c8a4dd;
+  mask: var(--jac-vine) bottom right / contain no-repeat;
+  pointer-events: none;
+}
+.theme-jacaranda .table-media-panel .scene-empty:has(> .scene-art) .scene-copy {
+  position: relative;
+  inset: auto;
+  text-align: center;
+  flex: none;
+  width: 100%;
+  max-width: none;
+  padding: 22px 18px 20px;
+  background: linear-gradient(105deg, #e6d6ef 43%, #f6eff9 58%, transparent 75%);
+}
+.theme-jacaranda .scene-art + .scene-copy::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  background: #ba94cd;
+  opacity: 0.42;
+  mask: var(--jac-vine) right top / 32% auto no-repeat;
+  inset: 40% 0 0 auto;
+  width: 100%;
+  transform: scaleX(-1);
+  pointer-events: none;
+}
+.theme-jacaranda .scene-art + .scene-copy h2 {
+  color: var(--accent);
+  font: 400 clamp(36px, 8.5cqw, 72px)/1.25 var(--jac-script);
+  -webkit-text-stroke: 0.012em;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.theme-jacaranda .scene-art + .scene-copy h2::after {
+  content: "";
+  display: block;
+  height: 20px;
+  margin: 1px auto 7px;
+  background: url("./assets/jacaranda-rule.svg") center/contain no-repeat;
+}
+.theme-jacaranda .scene-art + .scene-copy .eyebrow {
+  font:
+    600 10px Inter,
+    sans-serif;
+  letter-spacing: 0.23em;
+  color: #70408a;
+  margin: 0 0 6px;
+}
+.theme-jacaranda .scene-art + .scene-copy p:not(.eyebrow) {
+  margin: 0;
+  font:
+    14px/1.5 Inter,
+    sans-serif;
+}
+.theme-jacaranda .scene-manage {
+  background: var(--accent);
+  color: var(--button-text);
+  border-color: var(--accent);
+}
+.theme-jacaranda .scene-manage:hover {
+  background: #501534;
+}
+.theme-jacaranda .chat {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  container-type: inline-size;
+}
+@container (max-width: 419px) {
+  .jacaranda-chat-heading:has(.chat-clear) span {
+    display: none;
+  }
+}
+.jacaranda-chat-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 20px;
+  min-height: 50px;
+  border-bottom: 1px solid var(--line);
+}
+.jacaranda-chat-heading strong {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  font:
+    600 10px Inter,
+    sans-serif;
+  letter-spacing: 0.13em;
+  color: var(--accent);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.jacaranda-chat-heading span {
+  font:
+    12px Inter,
+    sans-serif;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.jacaranda-chat-heading span::before {
+  content: "";
+  display: inline-block;
+  margin: 0 7px 2px 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--friendly);
+}
+.jacaranda-chat-heading .chat-clear {
+  position: static;
+  margin: 0;
+  float: none;
+}
+.theme-jacaranda .message-list {
+  background: linear-gradient(#fffcff, #faf6fd);
+}
+.theme-jacaranda .message > div:first-child {
+  flex-wrap: wrap;
+  column-gap: 8px;
+  overflow-wrap: anywhere;
+}
+.theme-jacaranda .message-meta {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.theme-jacaranda .message-chat {
+  --author: var(--accent);
+  position: relative;
+  padding: 0 0 16px 46px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #eaddec;
+}
+.theme-jacaranda .message-chat[data-author-color="2"] {
+  --author: #583478;
+}
+.theme-jacaranda .message-chat[data-author-color="0"] {
+  --author: #954464;
+}
+.theme-jacaranda .message-chat::before {
+  content: attr(data-initial) / "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  mask: var(--jac-heart) center/contain no-repeat;
+  background: var(--author);
+  color: var(--surface);
+  font: bold 15px var(--jac-title);
+  text-transform: uppercase;
+}
+.theme-jacaranda .message-chat > div > strong {
+  color: var(--author);
+  font: bold 17px var(--jac-title);
+  overflow-wrap: anywhere;
+}
+.theme-jacaranda .message-chat p {
+  font:
+    14px/1.6 Inter,
+    sans-serif;
+}
+.theme-jacaranda .message-chat[data-gm] {
+  --author: var(--accent);
+}
+.theme-jacaranda .message-chat[data-gm]::before {
+  content: "♥" / "";
+}
+.theme-jacaranda .message-chat[data-gm] p {
+  font:
+    italic 17px/1.45 Georgia,
+    serif;
+  color: #53304c;
+}
+.theme-jacaranda .message time {
+  font:
+    10px Inter,
+    sans-serif;
+}
+.theme-jacaranda .message-roll:not(.message-private, :has(.chat-roll-kept)) {
+  isolation: isolate;
+  position: relative;
+  padding: 14px;
+  border: 0;
+  border-block: 1px solid #955483;
+  background: linear-gradient(90deg, #ebdcf2, #f3ecf7);
+}
+.theme-jacaranda .message-roll:not(.message-private, :has(.chat-roll-kept))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mask: var(--jac-vine) 132% 58% / 65% auto no-repeat;
+  background: #c7a1d9;
+  opacity: 0.35;
+  pointer-events: none;
+  z-index: -1;
+}
+.theme-jacaranda .message-roll:not(.message-private, :has(.chat-roll-kept)) > p {
+  font: bold 19px/1.35 var(--jac-title);
+}
+.theme-jacaranda .chat-form textarea {
+  background: var(--surface);
+  font:
+    14px/1.35 Inter,
+    sans-serif;
+}
+.theme-jacaranda .dice-caption {
+  font: bold 17px/1.2 var(--jac-title);
+  background: var(--accent);
+  color: var(--button-text);
+  border-color: var(--button-text);
+}
+.theme-jacaranda .table-shell.has-audio-dock .scene-art + .scene-copy {
+  padding-bottom: 78px;
+}
+.theme-jacaranda .modal > header::before {
+  mask-size: 56% auto;
+  mask-position: left 82%;
+}
+.theme-jacaranda .modal > header h2 {
+  color: var(--accent);
+  font: 400 38px/1.23 var(--jac-script);
+  letter-spacing: normal;
+  -webkit-text-stroke: 0.35px;
+  overflow-wrap: anywhere;
+}
+.theme-jacaranda :is(.empty-copy h3, .markdown h2, .markdown h3, .character-sheet h3, .party-character-profile h3) {
+  color: var(--accent);
+  font-family: var(--jac-title);
+  letter-spacing: normal;
+}
+.theme-jacaranda :is(.character-portrait-frame, .party-character-portrait) {
+  background: var(--jac-paper);
+  color: var(--accent);
+  border-color: var(--line);
+}
+.theme-jacaranda :is(.character-portrait-frame, .party-character-portrait) .portrait-zoom-trigger {
+  mask: var(--jac-heart) center/contain no-repeat;
+  background: var(--accent);
+  padding: 3px;
+}
+.theme-jacaranda :is(.character-portrait-frame, .party-character-portrait) img {
+  mask: var(--jac-heart) center/contain no-repeat;
+}
+/* The heart masks the button's own outline. Draw the ring on the frame. */
+.theme-jacaranda :is(.character-portrait-frame, .party-character-portrait):has(.portrait-zoom-trigger:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .theme-jacaranda .table-header h1 {
+    font-size: 27px;
+  }
+  .theme-jacaranda .table-header .eyebrow {
+    font-size: 8px;
+  }
+  .theme-jacaranda .context-panel.panel-chat {
+    min-height: 0;
+    height: 100%;
+  }
+  .theme-jacaranda .message-list {
+    padding: 14px;
+  }
+  .theme-jacaranda .message-chat {
+    padding-left: 40px;
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+  }
+  .theme-jacaranda .message-chat::before {
+    width: 30px;
+    height: 30px;
+  }
+  .theme-jacaranda .chat-form {
+    padding: 9px 12px;
+  }
+  .theme-jacaranda .table-media-tab {
+    flex: 1 1 23%;
+  }
+  .theme-jacaranda .table-media-tab-main {
+    flex-grow: 1;
+    padding-inline: 3px;
+    gap: 3px;
+  }
+  .jacaranda-chat-heading {
+    padding: 6px 14px;
+    min-height: 40px;
+  }
+  .theme-jacaranda .table-header::before {
+    opacity: 0.21;
+    mask-position: left 80%;
+  }
+  .theme-jacaranda .modal > header h2 {
+    font-size: 32px;
+  }
+  .theme-jacaranda .table-media-tab-main {
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+  .theme-jacaranda .rail:not(.rail-open) {
+    box-shadow: none;
+  }
+}
+.theme-jacaranda .message-roll:has(.chat-dice-pair) {
+  display: flow-root;
+}
+.chat-dice-pair {
+  display: flex;
+  float: right;
+  margin: 4px 0 0 4px;
+  filter: drop-shadow(0 4px 4px #4d174633);
+}
+.chat-dice-pair:not(.ciruela-pair) i {
+  display: grid;
+  place-items: center;
+  margin: 4px;
+  width: clamp(32px, 3.2vw, 47px);
+  aspect-ratio: 1;
+  border: 1px solid;
+  border-radius: 14%;
+  box-shadow:
+    inset 0 2px 1px #ffffff42,
+    inset 0 -3px 1px #0003;
+  font:
+    700 clamp(18px, 1.7vw, 25px) Inter,
+    sans-serif;
+  transform: rotate(-7deg);
+}
+.chat-dice-pair:not(.ciruela-pair) i + i {
+  transform: rotate(6deg);
+}
+.ciruela-pair i {
+  width: clamp(40px, 3.8vw, 55px);
+  aspect-ratio: 1;
+  background: url("./assets/ciruela-pair.webp") 0 0 / 600% 200% no-repeat;
+}
+.theme-jacaranda .message-roll:has(.chat-dice-pair) > p {
+  font-size: 22px;
+}
+.theme-jacaranda .message-roll:has(.chat-dice-pair[data-check]) > p {
+  font-size: 17px;
+  text-wrap: pretty;
+}
+.theme-jacaranda .message-roll small {
+  color: var(--text);
+}
+.theme-jacaranda .appearance-preview-closeup .appearance-preview-tray {
+  height: clamp(175px, 26svh, 265px);
+  background: var(--jac-paper);
+}
+.theme-jacaranda .appearance-preview-closeup-label {
+  color: var(--accent);
+  font:
+    600 11px Inter,
+    sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.theme-jacaranda .modal:has(.appearance-settings) > header {
+  padding-block: 14px 10px;
+}
+.theme-jacaranda .appearance-chooser .appearance-theme-info {
+  padding-block: 4px;
+  min-height: 48px;
+}
+.theme-jacaranda .appearance-chooser .appearance-themes tbody th,
+.theme-jacaranda .appearance-chooser .appearance-themes td {
+  padding-block: 0;
+}
+.theme-jacaranda .appearance-preview {
+  scroll-margin-top: 96px;
+}
+.theme-jacaranda .appearance-settings {
+  padding-block: 15px;
+}
+.theme-jacaranda .character-index {
+  background: linear-gradient(#f8f1fb, #eee0f4);
+}
+.theme-jacaranda .character-index-title h2 {
+  font: 34px var(--jac-script);
+  color: var(--accent);
+}
+.theme-jacaranda .character-sheet legend {
+  font: bold 19px/1.2 var(--jac-title);
+  color: var(--accent);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.theme-jacaranda .character-profile {
+  position: relative;
+  isolation: isolate;
+}
+.theme-jacaranda .character-profile:not(:has(.character-profile-heading))::before {
+  position: absolute;
+  content: "";
+  background: #c0a1d2;
+  opacity: 0.27;
+  inset: 0;
+  z-index: -1;
+  mask: var(--jac-vine) left 80% / clamp(180px, 46%, 490px) auto no-repeat;
+  transform: rotate(180deg);
+  pointer-events: none;
+}
+.theme-jacaranda .character-sheet-heading:not(.character-profile-heading) > label > input {
+  color: var(--accent);
+  font: 400 clamp(29px, 3vw, 42px)/1.4 var(--jac-script) !important;
+}
+.theme-jacaranda :is(.character-portrait-frame, .party-character-portrait).has-portrait {
+  background: none;
+  border: 0;
+}
+.theme-jacaranda .character-sheet-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+.theme-jacaranda .character-sheet-field select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  font:
+    14px Inter,
+    sans-serif;
+}
+.theme-jacaranda .character-sheet-field option {
+  color: var(--text);
+  background: var(--surface);
+}
+.theme-jacaranda .character-sheet-fields > .narrow-field:not(.toggle-field) {
+  flex-basis: 186px;
+}
+.theme-jacaranda .character-sheet .character-field-label > label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.theme-jacaranda .character-field-label label {
+  font:
+    600 10px Inter,
+    sans-serif;
+  letter-spacing: 0.06em;
+}
+@media (max-width: 760px) {
+  .theme-jacaranda .table-header .header-actions {
+    gap: 4px;
+  }
+  .theme-jacaranda .table-header .header-actions :is(.icon-button, .secondary-button) {
+    width: 30px;
+    height: 34px;
+    min-height: 0;
+    padding: 0;
+    justify-content: center;
+  }
+  .theme-jacaranda .scene-art + .scene-copy h2 {
+    font-size: clamp(31px, 9.5cqw, 46px);
+  }
+  .theme-jacaranda .table-header .header-actions .simulation-action span {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .jacaranda-short {
+    display: inline;
+  }
+  .jacaranda-system {
+    display: none;
+  }
+  .theme-jacaranda .table-header .header-actions:has(.invite-player-button) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 98px;
+    gap: 3px;
+  }
+  .theme-jacaranda .table-header .header-actions:has(:nth-child(9)) {
+    max-width: 130px;
+  }
+  .theme-jacaranda .table-header .header-actions:has(.invite-player-button) :is(.icon-button, .secondary-button) {
+    height: 29px;
+  }
+  .theme-jacaranda .table-header h1 {
+    font-size: clamp(22px, 6.85vw, 27px);
+  }
+  .theme-jacaranda .table-header .eyebrow {
+    letter-spacing: 0.06em;
+  }
+  .theme-jacaranda .scene-stage {
+    height: 100%;
+    min-height: 0;
+  }
+  .theme-jacaranda .scene-art + .scene-copy .eyebrow {
+    margin-bottom: 10px;
+  }
+  .theme-jacaranda .scene-art + .scene-copy::before {
+    opacity: 0.25;
+    top: 53%;
+  }
+  .theme-jacaranda .scene-art + .scene-copy p:last-child {
+    margin-inline: auto;
+  }
+}
+@media (max-width: 360px) {
+  .theme-jacaranda .table-media-tab-main {
+    letter-spacing: normal;
+    font-size: 8px;
+  }
+  .theme-jacaranda .table-media-tab-main svg:not(.tab-picker-chevron) {
+    width: 13px;
+  }
+  .jacaranda-chat-heading .chat-clear {
+    padding-inline: 5px;
+  }
+  .theme-jacaranda .message-roll:has(.chat-dice-pair) > p {
+    font-size: 18px;
+  }
+  .theme-jacaranda .table-header:has(.invite-player-button) h1 {
+    font-size: 20px;
+  }
+}

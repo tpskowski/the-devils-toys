@@ -1,5 +1,11 @@
 # Changelog
 
+- Pasión de las Pasiones supports guided character creation and twin portraits. Each playbook is reserved for one character per room. Changing a draft’s playbook clears its starting cards, feature and recap while keeping manually added cards.
+
+- Systems can now name three outcomes for 2d6 rolls. Pasión de las Pasiones shows **Miss**, **Weak Hit** or **Strong Hit** beside the final total in chat and on the dice tray.
+
+- **Jacaranda** adds lilac paper, plum lettering, heart portraits and curling leaves to the tabletop. Its **Ciruela** dice carry a continuous paisley pattern under lavender numbers. Choose them together or separately in **Room settings** or **Your view**.
+
 - GMs can offer the character wizard to players who enter a room without an active character. Each game system can set the default. Boy Problems opens with **Join the crew**.
 
 - Closing a character wizard offers **Keep draft**, **Discard draft** and **Continue editing**. You can resume an interrupted character from its sheet. Builders that have yet to create a sheet keep their answers in the same browser.

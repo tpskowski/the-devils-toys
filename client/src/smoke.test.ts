@@ -14,7 +14,8 @@ describe("client system options", () => {
       "chinese-cigarettes",
       "classic-dungeons",
       "christmas-town",
-      "paper"
+      "paper",
+      "jacaranda"
     ]);
   });
 });

@@ -5,3 +5,6 @@ node_modules
 coverage
 raw/*.pdf
 *.log
+
+# Locally prepared licensed portraits
+/client/src/assets/pasion-portraits/

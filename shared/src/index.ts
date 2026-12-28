@@ -82,7 +82,8 @@ export const THEME_IDS = [
   "chinese-cigarettes",
   "classic-dungeons",
   "christmas-town",
-  "paper"
+  "paper",
+  "jacaranda"
 ] as const;
 
 export type BuiltinSystemId = (typeof BUILTIN_SYSTEM_IDS)[number];
@@ -435,10 +436,18 @@ export interface PrivateRollClearPreview {
   lastId: number;
 }
 
+/** A public 2d6 result retains its original faces and appearance, without replay frames. */
+export interface ChatDicePair {
+  values: [number, number];
+  appearance: import("./dice-3d.js").DiceAppearance;
+  check: boolean;
+}
+
 export interface ChatMessage {
   pushReview?: boolean;
   pushSourceId?: number;
   rollClass?: "crit";
+  dicePair?: ChatDicePair;
   id: number;
   roomId: number;
   accountId: number;
@@ -1037,7 +1046,21 @@ export interface DiceRules {
     success: "equal-or-over";
     defaultDifficulty: number;
     label: string;
+    /** Fixed outcome bands for this preset and summed rolls of the same dice.
+     * The weak hit starts at defaultDifficulty and the strong hit at strongHitAt. */
+    tiers?: {
+      miss: string;
+      weakHit: string;
+      strongHit: string;
+      strongHitAt: number;
+      /** Applied to the final modifier after all bonuses and penalties are combined. */
+      modifierLimits?: { min: number; max: number };
+    };
   };
+}
+
+export function limitDiceModifier(value: number, limits?: { min: number; max: number }) {
+  return limits ? Math.max(limits.min, Math.min(limits.max, value)) : value;
 }
 
 export interface SystemSourceDocument {

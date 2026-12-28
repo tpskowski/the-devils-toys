@@ -1,5 +1,6 @@
 import stoneAtlasUrl from "./assets/dungeon-stone-v1.webp";
 import firstEditionAtlasUrl from "./assets/first-edition-v1.webp";
+import ciruelaAtlasUrl from "./assets/ciruela-v1.webp";
 import playAtlasUrl from "./assets/play-v1.webp";
 import wrappingPaperAtlasUrl from "./assets/christmas-wrap-v1.webp";
 import cigaretteAtlasUrl from "./assets/chinese-cigarettes-v1.webp";
@@ -34,6 +35,7 @@ export const firstEditionColors: Record<BuiltInDie, string> = {
 
 export const diceAtlasUrls: Record<NonNullable<DiceAppearance["texture"]>, string> = {
   "first-edition-v1": firstEditionAtlasUrl,
+  "ciruela-v1": ciruelaAtlasUrl,
   "play-v1": playAtlasUrl,
   "christmas-wrap-v1": wrappingPaperAtlasUrl,
   "dungeon-stone-v1": stoneAtlasUrl,
@@ -46,7 +48,7 @@ export const diceAtlasUrls: Record<NonNullable<DiceAppearance["texture"]>, strin
 export const DICE_SWATCH_TILE = DICE_DECAL_OFFSET + DICE_DECALS.length;
 // These finishes support live custom lettering and a rim on faceted geometry.
 export function usesFoil(texture: DiceAppearance["texture"]) {
-  return texture === "play-v1";
+  return texture === "play-v1" || texture === "ciruela-v1";
 }
 
 export function usesProjectedTexture(texture: DiceAppearance["texture"]) {

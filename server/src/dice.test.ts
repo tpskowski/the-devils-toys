@@ -54,11 +54,13 @@ const withQualifiedOutcomes: GameSystem["dice"] = {
 };
 import {
   evaluateCheck,
+  evaluateTieredCheck,
   evaluateMatchingPool,
   evaluateSave,
   keepMatchedDice,
   matchingRollMoves,
   parseRollCommand,
+  prepareCheckExpression,
   resolveMatchingRoll,
   rollDice,
   opposedWinner
@@ -478,6 +480,75 @@ describe("dice expressions", () => {
     expect(() => rollDice("1d2")).toThrow();
     expect(() => rollDice("2d6kh3")).toThrow();
     expect(() => rollDice("2d6dl2")).toThrow();
+  });
+});
+
+describe("three 2d6 outcomes", () => {
+  const check: NonNullable<GameSystem["dice"]["skillCheck"]> = {
+    dice: "2d6",
+    success: "equal-or-over",
+    defaultDifficulty: 7,
+    label: "Move",
+    tiers: { miss: "Miss", weakHit: "Weak Hit", strongHit: "Strong Hit", strongHitAt: 10 }
+  };
+  it.each([
+    ["2d6-3", 5, 4, 6, "Miss"],
+    ["2d6-1", 4, 4, 7, "Weak Hit"],
+    ["2d6", 5, 4, 9, "Weak Hit"],
+    ["2d6+4", 3, 3, 10, "Strong Hit"]
+  ] as const)("uses the modified total of %s for the boundary at %i + %i", (expression, a, b, total, label) => {
+    const roll = rollDice(expression, sequence((a - 0.5) / 6, (b - 0.5) / 6));
+    expect(roll.total).toBe(total);
+    expect(evaluateTieredCheck(roll, check)).toMatchObject({ label, passed: total >= 7, difficulty: 7 });
+  });
+  it("reads both thresholds and the label from the system", () => {
+    expect(
+      evaluateTieredCheck(
+        { expression: "2d6", total: 6 },
+        {
+          ...check,
+          defaultDifficulty: 6,
+          tiers: { miss: "No", weakHit: "Maybe", strongHit: "Yes", strongHitAt: 8 }
+        }
+      )?.label
+    ).toBe("Maybe");
+  });
+  it.each([
+    ["2d6-4", 4, 6, "2d6-3", -3, 7, "Weak Hit"],
+    [" 02D6 + 5 ", 4, 1, "2d6+4", 4, 9, "Weak Hit"]
+  ] as const)("caps %s before computing the result and the log", (input, a, b, expression, modifier, total, label) => {
+    const limited = { ...check, tiers: { ...check.tiers!, modifierLimits: { min: -3, max: 4 } } };
+    for (const difficulty of [undefined, 7]) {
+      const effective = prepareCheckExpression(input, limited, difficulty);
+      const roll = rollDice(effective, sequence((a - 0.5) / 6, (b - 0.5) / 6));
+      expect(roll).toMatchObject({ expression, modifier, total, rolls: [a, b] });
+      expect(roll.detail).toBe(`[${a}, ${b}] ${modifier < 0 ? "−" : "+"} ${Math.abs(modifier)}`);
+      expect(evaluateTieredCheck(roll, limited)?.label).toBe(label);
+    }
+  });
+  it("only limits declared sums and refuses incompatible preset requests before rolling", () => {
+    const limited = { ...check, tiers: { ...check.tiers!, modifierLimits: { min: -1, max: 2 } } };
+    expect(prepareCheckExpression("2d6+5", limited)).toBe("2d6+2");
+    expect(prepareCheckExpression("2d6+5", check)).toBe("2d6+5");
+    expect(prepareCheckExpression("2d6+5")).toBe("2d6+5");
+    for (const input of ["1d6-9", "2d6kh1+5", "d66+5", "2d8+7"]) {
+      expect(prepareCheckExpression(input, limited)).toBe(input);
+      expect(() => prepareCheckExpression(input, limited, 7)).toThrow(/fixed thresholds/);
+    }
+    expect(() => prepareCheckExpression("2d6", limited, 8)).toThrow(/fixed thresholds/);
+  });
+  it("leaves ordinary checks, selectors, separate dice and unrelated rolls alone", () => {
+    const roll = rollDice("2d6", () => 0.5);
+    expect(evaluateTieredCheck(roll, { ...check, tiers: undefined })).toBeUndefined();
+    expect(evaluateTieredCheck({ ...roll, separateValues: roll.rolls }, check)).toBeUndefined();
+    for (const expression of ["1d6", "d66", "2d6kh1", "3d6", "2d8"]) {
+      expect(
+        evaluateTieredCheck(
+          rollDice(expression, () => 0.5),
+          check
+        )
+      ).toBeUndefined();
+    }
   });
 });
 

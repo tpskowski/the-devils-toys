@@ -1,7 +1,16 @@
-import type { ChatMessage, KeptMatchingResult } from "@devils-toys/shared";
+import type { ChatMessage, ChatDicePair, DicePresentation, KeptMatchingResult } from "@devils-toys/shared";
 import { roomDisplayName } from "./display-name.js";
 import { meterCheckForMessage } from "./meter-checks.js";
 import { all, db, one } from "./db.js";
+
+/** Use the same policy-filtered dice that viewers receive. A d66 also
+ * has two six-sided components, but its tens and units are a single result. */
+export function publicDicePair(animation: DicePresentation | undefined, check = false): ChatDicePair | undefined {
+  if (!animation || animation.separateValues || animation.dice.length !== 2) return;
+  if (animation.dice.some((die) => die.shape !== 6 || die.role || die.custom || !die.kept)) return;
+  const [first, second] = animation.dice;
+  return { values: [first.value, second.value], appearance: animation.appearance, check };
+}
 
 /** Public/history readers must not resurrect a stale, incompatible active identity. */
 export function publicMessage(row: {
@@ -24,6 +33,7 @@ export function publicMessage(row: {
   push_review?: number;
   push_source_id?: number | null;
   matching_result_json?: string | null;
+  dice_pair_json?: string | null;
   roll_class?: string | null;
   created_at: string;
 }) {
@@ -51,6 +61,7 @@ export function publicMessage(row: {
     dccSkill: row.dcc_skill_json ? (JSON.parse(row.dcc_skill_json) as ChatMessage["dccSkill"]) : undefined,
     dccAttack: row.dcc_attack_json ? (JSON.parse(row.dcc_attack_json) as ChatMessage["dccAttack"]) : undefined,
     dccCast: row.dcc_cast_json ? (JSON.parse(row.dcc_cast_json) as ChatMessage["dccCast"]) : undefined,
+    dicePair: row.dice_pair_json ? JSON.parse(row.dice_pair_json) : undefined,
     rollClass: row.roll_class === "crit" ? ("crit" as const) : undefined,
     meterCheck: meterCheckForMessage(row.id),
     keptMatchingResult: row.matching_result_json
@@ -64,7 +75,7 @@ export function publicMessage(row: {
 }
 
 export const publicHistoryQuery = `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-    m.kind, m.body, m.detail, m.roll_class, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id,
+    m.kind, m.body, m.detail, m.roll_class, m.dice_pair_json, json_extract(m.save_check_json,'$.review') AS push_review, m.push_source_id,
     m.matching_result_json, m.dcc_attack_json, m.dcc_skill_json, m.dcc_cast_json, m.mercurial_message_id,
     m.mercurial_effect_index, m.mercurial_option, m.mercurial_target,
     json_extract(m.mercurial_result_json, '$.spellLost') AS siphon_loss, m.created_at
@@ -120,6 +131,7 @@ export function privateRollMessage(row: {
     total: number;
     separateValues?: number[];
     detail?: string;
+    outcome?: { tier?: string; label: string };
     matchingPool?: { label: string };
     keptMatchingResult?: KeptMatchingResult;
     visibility?: "private" | "invisible";
@@ -133,7 +145,7 @@ export function privateRollMessage(row: {
     username: row.username,
     displayName: roomDisplayName(row.room_id, row.account_id, row.username),
     kind: "roll" as const,
-    body: `${row.expression} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}`,
+    body: `${row.expression} → ${result.matchingPool?.label ?? result.separateValues?.join(", ") ?? result.total}${result.outcome?.tier ? ` · ${result.outcome.label}` : ""}`,
     detail: result.detail,
     keptMatchingResult: result.keptMatchingResult,
     private: true,

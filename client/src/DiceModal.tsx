@@ -48,6 +48,7 @@ import {
   coreSuccessValueLabel,
   SUPPORTED_DIE_SIDES,
   freeRollSides,
+  limitDiceModifier,
   type CoreCarefreeWeapon,
   type CoreCombatRange,
   type CoreDifficulty,
@@ -62,7 +63,6 @@ import { MatchingDiceFaces, MatchingResultHeading, matchingMoveLabels, RollDeadl
 import type { DicePreferences, DicePresentationPolicy, DiceThemeId } from "@devils-toys/shared";
 import { DicePreferencesPanel } from "./DicePreferencesPanel";
 import { DiceThemePicker } from "./ThemePicker";
-import { supportsDiceTextures } from "@devils-toys/shared";
 import { entryName } from "./character-entries";
 
 type RollMode = "dice" | "matching" | "save" | "skill" | "damage";
@@ -265,8 +265,17 @@ export function DiceModal({
   theme?: DiceThemeId;
   presentation?: DicePresentationPolicy;
 }) {
+  const check = diceRules.skillCheck;
   const [mode, setMode] = useState<RollMode>(
-    supporting ? "matching" : initialSave && diceRules.save ? "save" : diceRules.matchingPool ? "matching" : "dice"
+    supporting
+      ? "matching"
+      : initialSave && diceRules.save
+        ? "save"
+        : diceRules.matchingPool
+          ? "matching"
+          : check?.tiers
+            ? "skill"
+            : "dice"
   );
   const [ruleTopic, setRuleTopic] = useState<DiceRule>();
   const [ruleReference, setRuleReference] = useState<string>();
@@ -497,7 +506,7 @@ export function DiceModal({
   const [selection, setSelection] = useState<Selection>("");
   const [saveLabel, setSaveLabel] = useState(initialSave?.label ?? diceRules.save?.types[0]?.label ?? "Save");
   const [target, setTarget] = useState(initialSave?.target ?? 10);
-  const [difficulty, setDifficulty] = useState(diceRules.skillCheck?.defaultDifficulty ?? 8);
+  const [difficulty, setDifficulty] = useState(check?.defaultDifficulty ?? 8);
   const [savePosition, setSavePosition] = useState<SavePosition>("normal");
   const [favorable, setFavorable] = useState(0);
   const [unfavorable, setUnfavorable] = useState(0);
@@ -563,7 +572,12 @@ export function DiceModal({
           : sides;
   const resultSelection = count === 1 && (selection === "dh1" || selection === "dl1") ? "" : selection;
   const rollSelection = mode === "damage" && rollCount > 1 ? "kh1" : mode === "dice" ? resultSelection : "";
-  const rollModifier = mode === "save" ? 0 : modifier;
+  const showTiers =
+    mode === "skill" ||
+    (mode === "dice" && !selectedCustom && !rollSelection && `${rollCount}d${rollSides}` === check?.dice);
+  const limits = showTiers ? check?.tiers?.modifierLimits : undefined;
+  // Switching from an unrestricted free roll can bring an out-of-range value.
+  const rollModifier = mode === "save" ? 0 : limitDiceModifier(modifier, limits);
   const expression =
     mode === "save" && diceRules.save?.poolLabels
       ? savePoolExpression(diceRules.save.success, favorable - unfavorable - (initialSave?.activeCondition ? 1 : 0))
@@ -938,7 +952,13 @@ export function DiceModal({
                   pool: diceRules.save?.poolLabels ? { favorable, unfavorable } : undefined
                 }
               : undefined,
-          check: mode === "skill" ? { difficulty, label: diceRules.skillCheck?.label ?? "Skill check" } : undefined
+          check:
+            mode === "skill"
+              ? {
+                  difficulty: check?.tiers ? check.defaultDifficulty : difficulty,
+                  label: check?.label ?? "Skill check"
+                }
+              : undefined
         };
     setError("");
     setRolling(true);
@@ -1473,9 +1493,10 @@ export function DiceModal({
   }
 
   const alternateModes: RollMode[] = [
+    ...(check?.tiers ? ["skill" as const] : []),
     ...(!diceRules.matchingPool ? ["dice" as const] : []),
     ...(diceRules.save ? ["save" as const] : []),
-    ...(diceRules.skillCheck ? ["skill" as const] : []),
+    ...(check && !check.tiers ? ["skill" as const] : []),
     ...(diceRules.damage ? ["damage" as const] : [])
   ];
   const currentTurn = timeOutRoll ? "action" : (chase?.turn ?? turn);
@@ -1559,6 +1580,7 @@ export function DiceModal({
                 <button
                   key={item}
                   className={mode === item ? "selected" : ""}
+                  aria-pressed={mode === item}
                   onClick={() => {
                     setMode(item);
                   }}
@@ -1568,7 +1590,9 @@ export function DiceModal({
                     : item === "save"
                       ? "Save"
                       : item === "skill"
-                        ? "Skill check"
+                        ? check?.tiers
+                          ? check.label
+                          : "Skill check"
                         : "Damage"}
                 </button>
               ))}
@@ -1580,6 +1604,26 @@ export function DiceModal({
 
         {!supporting && !diceRules.matchingPool && diceRules.rollHint && (
           <p className="system-dice-note">{diceRules.rollHint}</p>
+        )}
+        {showTiers && check?.tiers && (
+          <dl className="dice-tiers" aria-label="Roll outcomes">
+            <div>
+              <dt>{check.defaultDifficulty - 1}−</dt>
+              <dd>{check.tiers.miss}</dd>
+            </div>
+            <div>
+              <dt>
+                {check.defaultDifficulty === check.tiers.strongHitAt - 1
+                  ? check.defaultDifficulty
+                  : `${check.defaultDifficulty}–${check.tiers.strongHitAt - 1}`}
+              </dt>
+              <dd>{check.tiers.weakHit}</dd>
+            </div>
+            <div>
+              <dt>{check.tiers.strongHitAt}+</dt>
+              <dd>{check.tiers.strongHit}</dd>
+            </div>
+          </dl>
         )}
         {matching ? (
           <>
@@ -2336,7 +2380,7 @@ export function DiceModal({
               fails.
             </p>
           </>
-        ) : mode === "skill" ? (
+        ) : mode === "skill" && !check?.tiers ? (
           <>
             <div className="dice-field-row">
               <label>
@@ -2390,7 +2434,7 @@ export function DiceModal({
                 </select>
               </label>
             )}
-            {!selectedCustom && (mode === "dice" || damagePosition === "normal") && (
+            {!selectedCustom && (mode === "dice" || (mode === "damage" && damagePosition === "normal")) && (
               <div className="die-row">
                 {(mode === "dice" ? visibleSides : [...SUPPORTED_DIE_SIDES].reverse()).map((die) => (
                   <button key={die} className={sides === die ? "selected" : ""} onClick={() => setSides(die)}>
@@ -2399,16 +2443,18 @@ export function DiceModal({
                 ))}
               </div>
             )}
-            <DiceCountRow count={count} sides={rollSides} custom={selectedCustom} onChange={setCount} />
+            {mode !== "skill" && (
+              <DiceCountRow count={count} sides={rollSides} custom={selectedCustom} onChange={setCount} />
+            )}
             {!selectedCustom && (
               <div className="dice-count-row">
                 <output className="dice-modifier-value">
-                  MODIFIER: <strong>{modifier > 0 ? `+${modifier}` : modifier}</strong>
+                  MODIFIER: <strong>{rollModifier > 0 ? `+${rollModifier}` : rollModifier}</strong>
                 </output>
                 <DiceStepButtons
-                  value={modifier}
-                  min={-100}
-                  max={100}
+                  value={rollModifier}
+                  min={limits?.min ?? -100}
+                  max={limits?.max ?? 100}
                   onChange={setModifier}
                   increaseLabel="Increase modifier"
                   decreaseLabel="Decrease modifier"

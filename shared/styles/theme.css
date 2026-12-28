@@ -20,6 +20,7 @@
  */
 :root,
 .theme-paper,
+.theme-jacaranda,
 .theme-used {
   color-scheme: light;
 }
@@ -27,6 +28,24 @@
 .theme-shinji,
 .theme-production-type {
   color-scheme: dark;
+}
+
+.theme-jacaranda {
+  --bg: #efe7f2;
+  --surface: #fffcff;
+  --rail: #501534;
+  --text: #312337;
+  --muted: #69546e;
+  --line: #d6c5db;
+  --accent: #76234f;
+  --accent-soft: #f0dfef;
+  --button-text: #fffaff;
+  --friendly: #286759;
+  --hostile: #a01e4b;
+  --dice-match-1: var(--accent);
+  --dice-match-2: var(--friendly);
+  --dice-match-3: #3f5389;
+  --dice-match-4: #7441aa;
 }
 
 .theme-paper {

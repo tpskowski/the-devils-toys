@@ -84,3 +84,6 @@ desktop.ini
 # Exporter files
 /custom-*-repo
 custom-*-repo.zip
+
+# Locally prepared licensed portraits
+/client/src/assets/pasion-portraits/

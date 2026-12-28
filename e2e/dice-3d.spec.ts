@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { unzipSync, zipSync } from "fflate";
 import { DICE_SHAPES, DICE_THEMES, DEFAULT_DICE_PREFERENCES, diceAppearance } from "../shared/src/dice-3d";
 import { prepareTable } from "./setup";
 import { bundleSystemRepo, MINIMAL_SYSTEM } from "../scripts/harness.mjs";
@@ -376,5 +377,77 @@ test("physics feeds chat, checks, creation ledgers, and encounter initiative", a
     const animation = initiative.diceAnimations.find((entry: any) => entry.label === `${side.side} initiative`);
     expect(side.initiative).toBe(animation.total);
     expect(animation.physics.frames.length).toBeGreaterThan(20);
+  }
+});
+
+test("tiered rolls enforce the same modifier limits in the roller, chat and API", async ({ page }) => {
+  await prepareTable(page.request);
+  const { id, zip } = await bundleSystemRepo(MINIMAL_SYSTEM);
+  const install = async (buffer: Buffer) => {
+    const response = await page.request.post("/api/admin/systems", {
+      multipart: { bundle: { name: `${id}.devilsystem.zip`, mimeType: "application/zip", buffer } }
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+  };
+  const files = unzipSync(zip);
+  const system = JSON.parse(Buffer.from(files["system.json"]).toString());
+  system.dice.defaultSides = 6;
+  system.dice.skillCheck = {
+    dice: "2d6",
+    success: "equal-or-over",
+    label: "Move",
+    defaultDifficulty: 7,
+    tiers: {
+      miss: "Miss",
+      weakHit: "Weak Hit",
+      strongHit: "Strong Hit",
+      strongHitAt: 10,
+      modifierLimits: { min: -3, max: 4 }
+    }
+  };
+  files["system.json"] = Buffer.from(JSON.stringify(system));
+  await install(Buffer.from(zipSync(files)));
+  try {
+    const { room } = await (
+      await page.request.post("/api/rooms", { data: { name: "Tiered rolls", system: id } })
+    ).json();
+    const path = `/api/rooms/${room.id}`;
+    await page.goto(`/?room=${room.id}`);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Roll dice").click();
+    for (let i = 0; i < 3; i++) await button("Decrease modifier").click();
+    await expect(button("Decrease modifier")).toBeDisabled();
+    await expect(button("Roll 2d6-3")).toBeVisible();
+    await button("Free roll").click();
+    await button("Decrease modifier").click();
+    await expect(button("Roll 1d6-4")).toBeVisible();
+    await button("Add one die").click();
+    await expect(button("Roll 2d6-3")).toBeVisible();
+    await button("Move").click();
+    for (let i = 0; i < 7; i++) await button("Increase modifier").click();
+    await expect(button("Increase modifier")).toBeDisabled();
+    await expect(button("Roll 2d6+4")).toBeVisible();
+
+    const check = { label: "Move", difficulty: 7 };
+    const attack = { label: "Strike", damage: "1d6" };
+    const save = { label: "Pluck", target: 10, position: "normal" };
+    for (const conflict of [
+      { attack, check },
+      { save, check },
+      { save, attack },
+      { check, resultMode: "separate" }
+    ]) {
+      const rejected = await page.request.post(`${path}/rolls`, { data: { expression: "2d6", ...conflict } });
+      expect(rejected.status()).toBe(400);
+    }
+    expect((await (await page.request.get(`${path}/messages`)).json()).messages).toHaveLength(0);
+    const move = await (await page.request.post(`${path}/rolls`, { data: { expression: "2d6-4", check } })).json();
+    expect(move.roll.modifier).toBe(-3);
+    expect(move.diceAnimations[0].modifier).toBe(-3);
+    const chat = await (await page.request.post(`${path}/messages`, { data: { body: "/roll 2d6+5" } })).json();
+    expect(chat.diceAnimations[0].modifier).toBe(4);
+    expect(chat.message.body).toMatch(/^2d6\+4 → /);
+  } finally {
+    await install(zip);
   }
 });

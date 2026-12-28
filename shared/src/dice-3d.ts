@@ -30,6 +30,7 @@ export interface DiceAppearance {
   texture?:
     | `/api/theme-assets/${string}`
     | "play-v1"
+    | "ciruela-v1"
     | "chinese-cigarettes-v1"
     | "roanapur-1995-v1"
     | "shinji-swirl-v1"
@@ -86,6 +87,14 @@ export const DICE_THEMES: Record<DiceThemeId, DiceAppearance & { name: string }>
     accent: "#e9d9af",
     finish: "satin",
     texture: "christmas-wrap-v1"
+  },
+  jacaranda: {
+    name: "Ciruela",
+    body: "#731f50",
+    ink: "#f9e5ff",
+    accent: "#d7a2df",
+    finish: "satin",
+    texture: "ciruela-v1"
   },
   paper: {
     name: "Play",
@@ -176,6 +185,7 @@ export interface DicePresentation {
   createdAt: number;
   seed: number;
   label: string;
+  outcomeLabel?: string;
   separateValues?: number[];
   total: number;
   modifier: number;
