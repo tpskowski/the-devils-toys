@@ -1,7 +1,9 @@
 import { createPortal } from "react-dom";
+import { ArrowLeft, Dices } from "lucide-react";
 import { useRef, useState } from "react";
 import {
   attackBonusRules,
+  maneuverInput,
   canMarkDccMiss,
   dccWeaponLabel,
   type DccCombatRules,
@@ -25,7 +27,7 @@ import {
 } from "@devils-toys/shared";
 import { DiceStepButtons, DieIcon } from "./DiceCountRow";
 import { trainedWeapons } from "./dcc-weapon-training";
-import { ManeuverChoice } from "./AttackManeuver";
+import { dialogStyle, ManeuverChoice } from "./AttackManeuver";
 import { api } from "./api";
 
 const signed = (n: number) => (n < 0 ? String(n) : "+" + n);
@@ -72,6 +74,8 @@ export function DccWeaponAttack({
   const [declaring, setDeclaring] = useState(false);
   const [maneuver, setManeuver] = useState("");
   const [description, setDescription] = useState("");
+  const panel = declaring ? maneuverRules?.dialog : undefined;
+  const input = maneuverInput(maneuverRules, maneuver);
   const [sameRound, setSameRound] = useState(false);
   const [closeRange, setCloseRange] = useState(false);
   const [targetAc, setTargetAc] = useState("");
@@ -169,7 +173,9 @@ export function DccWeaponAttack({
             weapon: line.trim(),
             backstab,
             mightyDeed:
-              deeds && maneuver ? { name: maneuver, description: description.trim() || undefined } : undefined,
+              deeds && maneuver
+                ? { name: maneuver, description: input ? description.trim() || undefined : undefined }
+                : undefined,
             sameRound: !automatic && sameRound,
             offhand: paired
               ? { itemId: secondary.gear?.id, weapon: secondary.label, sides: offSides, damage: offDamage.trim() }
@@ -220,7 +226,8 @@ export function DccWeaponAttack({
       {createPortal(
         <dialog
           ref={dialog}
-          className="dcc-attack-dialog"
+          style={panel ? dialogStyle(panel) : undefined}
+          className={panel ? "dcc-attack-dialog declaring" : "dcc-attack-dialog"}
           aria-label={"Attack with " + dccWeaponLabel(line, canBackstab ? combat.backstabWeapons : undefined)}
         >
           <form onSubmit={submit}>
@@ -229,9 +236,14 @@ export function DccWeaponAttack({
                 rules={maneuverRules}
                 options={deeds}
                 name={maneuver}
+                die={deedDie}
+                mode={automatic ? "automatic" : sameRound ? "reuse" : "new"}
                 description={description}
-                choose={setManeuver}
                 describe={setDescription}
+                choose={(v) => {
+                  if (panel && v !== maneuver) setDescription("");
+                  setManeuver(v);
+                }}
               />
             )}
             <div className="dcc-attack-settings" hidden={declaring}>
@@ -434,19 +446,27 @@ export function DccWeaponAttack({
                 disabled={busy}
                 onClick={() => (declaring ? setDeclaring(false) : dialog.current?.close())}
               >
-                {declaring ? "Back" : "Cancel"}
+                {declaring ? (
+                  <>
+                    <ArrowLeft aria-hidden size={17} />
+                    {panel?.backLabel ?? "Back"}
+                  </>
+                ) : (
+                  "Cancel"
+                )}
               </button>
               <button
                 type="submit"
-                disabled={busy || shield || (declaring && maneuver === "Custom" && !description.trim())}
+                disabled={busy || shield || Boolean(declaring && input?.required && !description.trim())}
               >
+                {panel && <Dices aria-hidden size={21} />}
                 {busy
                   ? "Rolling…"
                   : deeds && !declaring
-                    ? "Choose " + bonusLabel + "…"
+                    ? (maneuverRules?.dialog?.chooseLabel ?? "Choose " + bonusLabel + "…")
                     : paired
-                      ? "Roll both attacks"
-                      : "Roll " + rollLabel()}
+                      ? (panel?.pairedLabel ?? "Roll both attacks")
+                      : (panel?.rollLabel.replaceAll("{roll}", rollLabel()) ?? "Roll " + rollLabel())}
               </button>
               {canBackstab && !paired && (
                 <button type="submit" value="backstab" className="dcc-backstab-roll" disabled={busy || shield}>

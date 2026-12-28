@@ -1,22 +1,257 @@
+.dcc-attack-dialog.declaring {
+  --dialog-padding: 1.1rem;
+  width: min(var(--move-width), 95vw);
+  max-height: 94dvh;
+  overflow: auto;
+  background: var(--move-paper);
+  color: var(--move-ink);
+  border: 1px solid var(--move-line);
+  border-radius: 5px;
+  box-shadow: 0 12px 25px -7px #241c1040;
+  padding: var(--dialog-padding) 1.45rem;
+}
+.dcc-attack-dialog.declaring form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(94dvh - 2 * var(--dialog-padding) - 2px);
+}
+.dcc-attack-dialog.declaring footer {
+  flex: none;
+}
+.attack-maneuver-choice {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+  min-width: 0;
+  font:
+    0.92rem/1.4 system-ui,
+    sans-serif;
+}
+.maneuver-picker {
+  overflow: auto;
+  padding: 3px;
+  margin: -3px;
+}
+.maneuver-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem;
+}
+.maneuver-heading details {
+  display: contents;
+}
+.maneuver-heading details p {
+  grid-column: 1/-1;
+}
+.maneuver-heading summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+.maneuver-heading summary::-webkit-details-marker {
+  display: none;
+}
+.maneuver-heading summary:hover,
+.maneuver-heading details[open] summary {
+  text-decoration: underline;
+}
+.attack-maneuver-choice .maneuver-rule {
+  padding-bottom: 0.8rem;
+  margin: 0.25rem 0 0.8rem;
+  border-bottom: 1px solid var(--move-line);
+}
+.maneuver-options {
+  display: grid;
+  grid-template-columns: repeat(var(--move-columns), minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.maneuver-options button[type="button"] {
+  --cut: var(--move-button);
+  --metal: var(--move-metal);
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: left;
+  position: relative;
+  color: var(--move-ink);
+  background: var(--cut);
+  border: 1px solid var(--move-line);
+  border-radius: 4px;
+  cursor: pointer;
+  font:
+    bold 1.05rem/1.2 Georgia,
+    serif;
+  min-width: 0;
+  min-height: var(--move-height);
+  padding: 0.38rem 1.3rem 0.38rem 0.8rem;
+  overflow-wrap: anywhere;
+}
+.maneuver-options button[data-wide="true"] {
+  grid-column: 1/-1;
+  min-height: 3rem;
+}
+.maneuver-options button[data-wide="true"] span {
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.maneuver-options button small {
+  margin-left: auto;
+  text-align: right;
+  font:
+    400 0.86rem/1.3 system-ui,
+    sans-serif;
+}
+.maneuver-options .maneuver-mark {
+  width: var(--move-icon);
+  height: var(--move-icon);
+  flex: none;
+}
+.maneuver-options button[data-wide="true"] .maneuver-mark {
+  height: 2rem;
+}
+.maneuver-options button:hover {
+  border-color: var(--move-ink);
+}
+.maneuver-options button[aria-pressed="true"] {
+  --cut: var(--move-active);
+  --metal: var(--move-accent);
+  color: var(--move-contrast);
+  border-color: var(--cut);
+}
+.maneuver-check {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  color: var(--metal);
+}
+.maneuver-effects:not(:empty) {
+  flex: none;
+  max-height: 35dvh;
+  overflow: auto;
+  display: grid;
+  gap: 0.38rem;
+  margin-top: 0.8rem;
+  font-size: 0.875rem;
+}
+.maneuver-effects summary {
+  cursor: pointer;
+  text-decoration: underline;
+  padding-block: 0.45rem;
+}
+.maneuver-effects details[open] {
+  max-height: 12rem;
+  overflow: auto;
+}
+.maneuver-effects details p + p {
+  margin-top: 0.5rem;
+}
+.maneuver-effects p {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+}
+.maneuver-effects b {
+  flex: none;
+  text-align: center;
+  min-width: 1.65rem;
+  background: var(--move-ink);
+  color: var(--move-contrast);
+  border-radius: 3px;
+  font:
+    bold 1rem/1.55 Georgia,
+    serif;
+}
+.dcc-attack-dialog.declaring footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--move-line);
+  padding-top: 0.75rem;
+}
+.dcc-attack-dialog.declaring footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-content: center;
+  min-height: 2.8rem;
+  border-radius: 4px;
+}
+.dcc-attack-dialog.declaring footer button[type="button"] {
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+}
+@container (max-width:35rem) {
+  .maneuver-options button[type="button"] {
+    font-size: 1rem;
+    padding-left: 0.5rem;
+    gap: 0.45rem;
+  }
+  .maneuver-options .maneuver-mark {
+    width: 2rem;
+    height: 2rem;
+  }
+}
+@container (max-width:24rem) {
+  .maneuver-options {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+  }
+  .maneuver-options button[type="button"] {
+    min-height: 2.9rem;
+    font-size: 0.94rem;
+  }
+  .maneuver-options button small {
+    font-size: 0.76rem;
+  }
+}
+@media (max-width: 32rem) {
+  .dcc-attack-dialog.declaring {
+    --dialog-padding: 0.75rem;
+    padding: var(--dialog-padding);
+  }
+  .dcc-attack-dialog.declaring footer button {
+    padding-inline: 0.5rem;
+    font-size: 0.93rem;
+  }
+}
+.dcc-attack-dialog.declaring footer button[type="submit"] {
+  background: var(--move-roll);
+  color: var(--move-contrast);
+}
+.attack-maneuver-choice p {
+  margin: 0;
+}
+.attack-maneuver-choice textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
 .dcc-attack-settings:not([hidden]) {
   display: contents;
 }
-.attack-maneuver-choice,
-.attack-maneuver-choice label,
+.legacy-maneuver,
+.legacy-maneuver label,
 .attack-maneuver-result {
   display: grid;
   gap: 0.5rem;
   min-width: 0;
 }
-.attack-maneuver-choice p,
+.legacy-maneuver p,
 .attack-maneuver-result p {
   margin: 0;
 }
-.attack-maneuver-choice p,
-.attack-maneuver-choice details {
+.legacy-maneuver p,
+.legacy-maneuver details {
   font-size: 0.94rem;
 }
-.attack-maneuver-choice :is(select, textarea) {
+.legacy-maneuver :is(select, textarea) {
   box-sizing: border-box;
   width: 100%;
   font: inherit;
@@ -25,15 +260,15 @@
   color: var(--text);
   border: 1px solid var(--line);
 }
-.attack-maneuver-choice details[open] {
+.legacy-maneuver details[open] {
   max-height: 12rem;
   overflow: auto;
 }
-.attack-maneuver-choice details p,
+.legacy-maneuver details p,
 .attack-maneuver-result details p {
   margin-top: 0.5rem;
 }
-.attack-maneuver-choice summary,
+.legacy-maneuver summary,
 .attack-maneuver-result summary {
   cursor: pointer;
   text-decoration: underline;
