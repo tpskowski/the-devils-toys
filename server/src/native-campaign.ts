@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { pipeline } from "node:stream/promises";
 import type { Response } from "express";
 import { accountForSession, type AuthedRequest } from "./auth.js";
 import type { planRoomCampaign } from "./campaign-export.js";
@@ -13,6 +12,37 @@ import { roomConfigAccess } from "./room-config-permissions.js";
 
 let active = 0;
 const current = new Set<string>();
+
+// Keep one block per download. A normal file stream allocated a fresh buffer
+// per read and left tens of MiB resident while serving large archives. The
+// write callback signals when it is safe to overwrite the previous block.
+async function sendArchive(res: Response, archive: string, bytes: number) {
+  const file = await fs.promises.open(archive, "r");
+  try {
+    const block = Buffer.alloc(Math.min(bytes, 256 * 1024));
+    let remaining = bytes;
+    while (remaining && !res.destroyed) {
+      const { bytesRead } = await file.read(block, 0, Math.min(remaining, block.length));
+      if (res.destroyed) return;
+      if (!bytesRead) throw new Error("Unexpected end of campaign archive.");
+      await new Promise<void>((resolve, reject) => {
+        const done = (error?: Error | null) => {
+          res.off("close", done);
+          res.off("error", done);
+          if (error) reject(error);
+          else resolve();
+        };
+        res.once("error", done);
+        res.once("close", done);
+        res.write(block.subarray(0, bytesRead), done);
+      });
+      remaining -= bytesRead;
+    }
+    if (!res.destroyed) res.end();
+  } finally {
+    await file.close();
+  }
+}
 
 /** Transitional Node integration. The worker sees one private directory of
  * pinned, immutable files. Neither a path from HTTP nor a DB connection crosses
@@ -75,7 +105,7 @@ export async function streamNativeCampaign(
     logger.info("Campaign exported", { room: roomId, bytes, by: account.username });
     for (const warning of warnings) logger.warn("Campaign export warning", { room: roomId, warning });
     res.type("application/zip").attachment(filename).set("Content-Length", String(bytes));
-    await pipeline(fs.createReadStream(archive), res);
+    await sendArchive(res, archive, bytes);
   } catch (error) {
     if (!res.destroyed) throw error;
   } finally {

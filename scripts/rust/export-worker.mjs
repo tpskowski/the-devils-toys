@@ -2,12 +2,15 @@
 // wrapper lets us change authorization after the archive has been written,
 // before the server has an opportunity to send the first byte.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { unzipSync } from "fflate";
+import sharp from "sharp";
 import { runSmoke } from "../harness.mjs";
 
 assert.equal(process.platform, "linux");
@@ -86,6 +89,7 @@ done
           body: JSON.stringify({ enabled })
         });
       const jobs = path.join(dataDir, "exports");
+      const noJobs = async () => !(await readdir(jobs)).some((name) => name.startsWith("job-"));
       async function waitFor(test, message) {
         for (let i = 0; i < 600; i++) {
           if (await test()) return;
@@ -115,10 +119,7 @@ done
         assert.equal(response.status, status);
         if (during || status === 200) {
           assert(existsSync(ready), "The configured writer was not used");
-          await waitFor(
-            async () => !(await readdir(jobs)).some((name) => name.startsWith("job-")),
-            "Export job not cleaned up"
-          );
+          await waitFor(noJobs, "Export job not cleaned up");
         } else assert(!existsSync(ready), "Denied export reached the ZIP writer");
         if (status !== 200) {
           assert.match(response.headers.get("content-type"), /^application\/json/);
@@ -133,6 +134,32 @@ done
         delete manifest.exportedAt;
         return { ...files, "manifest.json": manifest };
       }
+      // Leave a download unread after the headers. The archive must be large
+      // enough to stop the server on socket backpressure. Closing the client
+      // must release the file and job, and a subsequent copy must be intact.
+      const large = await sharp(randomBytes(2048 * 2048 * 3), { raw: { width: 2048, height: 2048, channels: 3 } })
+        .png({ compressionLevel: 0 })
+        .toBuffer();
+      const { body } = await upload(prefix + "/media", gm.cookie, {
+        kind: "map",
+        file: new File([large], "Stream.png", { type: "image/png" })
+      });
+      const response = await new Promise((resolve, reject) => {
+        const options = { headers: gm.headers, agent: false, signal: AbortSignal.timeout(30000) };
+        get(base + prefix + "/campaign/export", options, resolve).on("error", reject);
+      });
+      try {
+        assert.equal(response.statusCode, 200);
+        assert(Number(response.headers["content-length"]) >= large.length);
+        assert.equal(await noJobs(), false);
+      } finally {
+        response.destroy();
+      }
+      await waitFor(noJobs, "Interrupted download left its export job behind");
+      const complete = await read(gm.headers);
+      assert(Object.values(complete).some((file) => file instanceof Uint8Array && large.equals(file)));
+      await request(prefix + "/media/" + body.media.id, { method: "DELETE", headers: gm.headers }, 204);
+
       const expected = await read(gm.headers);
       const key = await issue(gm);
       assert.deepEqual(await read(key.headers), expected);
