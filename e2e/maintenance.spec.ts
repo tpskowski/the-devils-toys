@@ -134,7 +134,8 @@ test("room panels and standalone pages retry interrupted reads without reopening
         await expect(reader.locator(".help-menu button").first()).toBeVisible();
         await interrupt(reader, tablesBase + "/api/guide");
         await reader.goto(tablesBase + "/guide");
-        await expect(reader.locator(".guide-toc button").first()).toBeVisible();
+        // Recovery can wait for the next four-second maintenance poll.
+        await expect(reader.locator(".guide-toc button").first()).toBeVisible({ timeout: 15000 });
         await reader.close();
 
         // This time the dialog actually opens. A second pause must leave the
