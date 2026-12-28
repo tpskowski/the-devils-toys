@@ -2,32 +2,43 @@ import assert from "node:assert/strict";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { runSmoke } from "./harness.mjs";
 
-// Exercise Pasión-specific draft and room rules with the host's own fixture.
-await runSmoke("Playbook reservations and stale drafts", async ({ setup, bytes, request }) => {
+// Exercise reservations and dependent writes with a synthetic system.
+await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, request }) => {
   const gm = await setup("CastGM", "temporary-cast-password");
-  const id = "pasion-de-las-pasiones";
+  const id = "test-cast";
   const exported = await bytes("/api/admin/systems/toybox/export?as=" + id + "&name=Cast", { headers: gm.headers });
   const files = unzipSync(exported.bytes);
   const system = JSON.parse(strFromU8(files["system.json"]));
   system.characterSheet.sections.push({
     id: "cast",
     label: "Cast",
-    fields: ["playbook", "feature", "recapLog"].map((key) => ({ key, label: key, kind: "text" }))
+    fields: ["trade", "specialty", "career"].map((key) => ({ key, label: key, kind: "text" }))
   });
+  system.characterCreation.packetGuide = {
+    packetStep: "trade",
+    exclusive: true,
+    resetSteps: ["kit", "specialty", "history"]
+  };
   system.characterCreation.steps = [
     {
-      id: "playbook",
+      id: "trade",
       kind: "packet",
       label: "Trade",
       under: "Trades",
       grantFrom: "Kit",
       rollTablesUnder: false,
-      into: { field: "playbook" }
+      into: { field: "trade" }
     },
-    { id: "starting-cards", kind: "grant", label: "Kit", reviewFrom: ["playbook"], entryInto: { field: "knacks" } },
-    { id: "feature", kind: "text", label: "Feature", field: "feature" },
-    { id: "last-time-on", kind: "text", label: "Recap", field: "recapLog" }
+    { id: "kit", kind: "grant", label: "Kit", reviewFrom: ["trade"], entryInto: { field: "knacks" } },
+    { id: "specialty", kind: "text", label: "Feature", field: "specialty" },
+    { id: "history", kind: "text", label: "Recap", field: "career" }
   ];
+  const invalid = structuredClone(system);
+  invalid.characterCreation.packetGuide.resetSteps.push("trade");
+  const bad = new FormData();
+  files["system.json"] = strToU8(JSON.stringify(invalid));
+  bad.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
+  await request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: bad }, 400);
   files["system.json"] = strToU8(JSON.stringify(system));
   const form = new FormData();
   form.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
@@ -40,23 +51,25 @@ await runSmoke("Playbook reservations and stale drafts", async ({ setup, bytes, 
   const first = await create("First");
   const path = root + "/" + first.id;
   const draft = path + "/creation";
-  const pick = { stepId: "playbook", choice: "Cooper", revision: first.creationRevision };
+  const pick = { stepId: "trade", choice: "Cooper", revision: first.creationRevision };
   const { character: chosen } = await send(draft + "/roll", pick);
   await send(draft + "/roll", pick, "POST", 409);
   await send(draft, { discard: true, revision: first.creationRevision }, "DELETE", 409);
   await send(draft, { discard: true }, "DELETE", 409);
   await send(draft + "/finish", { revision: chosen.creationRevision });
-  await send(draft, { stepId: "feature", text: "Late", revision: chosen.creationRevision }, "PATCH", 409);
-  await send(draft + "/roll", { stepId: "playbook", choice: "Drayman" }, "POST", 409);
-  await send(root, { name: "Duplicate", sheet: { playbook: "Cooper" } }, "POST", 409);
+  await send(draft, { stepId: "specialty", text: "Late", revision: chosen.creationRevision }, "PATCH", 409);
+  await send(draft + "/roll", { stepId: "trade", choice: "Drayman" }, "POST", 409);
+  await send(root, { name: "Duplicate", sheet: { trade: "Cooper" } }, "POST", 409);
   const { room: otherRoom } = await send("/api/rooms", { system: id, name: "Guest" }, "POST", 201);
   const away = "/api/rooms/" + otherRoom.id;
   await send(away, { showOtherRoomCharacters: true }, "PATCH", 204);
-  await send(away + "/characters", { name: "Local", sheet: { playbook: "Cooper" } }, "POST", 201);
+  await send(away + "/characters", { name: "Local", sheet: { trade: "Cooper" } }, "POST", 201);
   await send(away + "/active-character", { characterId: first.id }, "PATCH", 409);
   const second = await create("Second");
   const other = root + "/" + second.id;
-  await send(other, { sheet: { playbook: "Cooper" } }, "PATCH", 409);
+  const availability = await request(root + "?reservedFor=" + second.id, { headers: gm.headers });
+  assert.deepEqual(availability.occupied, [["Cooper", "Taken"]]);
+  await send(other, { sheet: { trade: "Cooper" } }, "PATCH", 409);
   await send(other + "/creation/roll", { ...pick, revision: second.creationRevision }, "POST", 409);
   let current = second;
   async function step(body, suffix = "") {
@@ -68,29 +81,29 @@ await runSmoke("Playbook reservations and stale drafts", async ({ setup, bytes, 
       )
     ).character;
   }
-  await step({ stepId: "playbook", choice: "Drayman" }, "/roll");
-  await step({ stepId: "starting-cards" }, "/roll");
-  await step({ stepId: "starting-cards", entry: ["Lantern"] });
+  await step({ stepId: "trade", choice: "Drayman" }, "/roll");
+  await step({ stepId: "kit" }, "/roll");
+  await step({ stepId: "kit", entry: ["Lantern"] });
   assert.equal(current.sheet.knacks.length, 1);
-  await step({ stepId: "feature", text: "Old feature" });
-  await step({ stepId: "last-time-on", text: "Old recap" });
+  await step({ stepId: "specialty", text: "Old specialty" });
+  await step({ stepId: "history", text: "Old recap" });
   const manual = { title: "Journal", text: "Keep me" };
   const { character: changed } = await send(
     other,
-    { sheet: { ...current.sheet, playbook: "Glazier", notes: "Retained", knacks: [...current.sheet.knacks, manual] } },
+    { sheet: { ...current.sheet, trade: "Glazier", notes: "Retained", knacks: [...current.sheet.knacks, manual] } },
     "PATCH"
   );
-  assert.equal(changed.sheet.feature, "");
-  assert.equal(changed.sheet.recapLog, "");
+  assert.equal(changed.sheet.specialty, "");
+  assert.equal(changed.sheet.career, "");
   assert.equal(changed.sheet.notes, "Retained");
   assert.deepEqual(changed.sheet.knacks, [manual]);
-  assert.equal(changed.creation.steps.playbook, undefined);
-  assert.equal(changed.creation.steps["starting-cards"], undefined);
+  assert.equal(changed.creation.steps.trade, undefined);
+  assert.equal(changed.creation.steps["kit"], undefined);
   current = changed;
-  await step({ stepId: "playbook", choice: "Glazier" }, "/roll");
-  await step({ stepId: "starting-cards" }, "/roll");
+  await step({ stepId: "trade", choice: "Glazier" }, "/roll");
+  await step({ stepId: "kit" }, "/roll");
   assert.deepEqual(
-    current.creation.steps["starting-cards"].candidates.map((card) => card.text),
+    current.creation.steps["kit"].candidates.map((card) => card.text),
     ["Lantern", "Crowbar"]
   );
   await send(other + "/creation", { discard: true, revision: current.creationRevision }, "DELETE", 204);

@@ -98,8 +98,9 @@ import { diceTexturePreviewStyle } from "./dice-texture-assets";
 import type { DiceAppearance } from "@devils-toys/shared";
 import { crewSheetLayout } from "./crew-sheet";
 import { CrewGear } from "./CrewGear";
-import { PasionInvitation, PasionPortraitPicker, StarPortrait, syncPasionPortrait } from "./PasionPortraits";
-import { pasionId, twinBook } from "./pasion";
+import { PacketInvitation, PacketPortraitPicker, StarPortrait, syncPacketPortrait } from "./PacketPortraits";
+import { resolvePacketGuide } from "@devils-toys/shared";
+import { mirrored } from "./PacketPortraits";
 import { CrewInvitation } from "./CrewInvitation";
 import { uploadCharacterPortrait } from "./character-portrait";
 import { crewSteps } from "./CrewBuilder";
@@ -472,8 +473,11 @@ export function CharacterModal({
   const pendingRoulette = roulettePending.find(({ characterId }) => characterId === selectedId);
   const definition = selected?.sheetDefinition ?? roomDefinition;
   const playFields = definition?.layout?.kind === "rails" ? definition.layout.playFields : undefined;
-  const pasion = system === pasionId;
-  const Invitation = pasion ? PasionInvitation : CrewInvitation;
+  const guide = useMemo(
+    () => (creationDefinition ? resolvePacketGuide(creationDefinition, system) : undefined),
+    [creationDefinition, system]
+  );
+  const Invitation = guide ? PacketInvitation : CrewInvitation;
   const crew = useMemo(
     () => system === "boy-problems" && !definition?.layout && creationDefinition && crewSteps(creationDefinition),
     [system, definition?.layout, creationDefinition]
@@ -1304,8 +1308,8 @@ export function CharacterModal({
           })
         });
         if (crew) result.character = await syncCrewPortrait(roomId, result.character);
-        if (pasion && character.sheet.playbook !== result.character.sheet.playbook) {
-          result.character = await syncPasionPortrait(roomId, result.character);
+        if (guide && character.sheet[guide.field] !== result.character.sheet[guide.field]) {
+          result.character = await syncPacketPortrait(roomId, result.character, guide);
         }
 
         lastSaveRef.current = { source: character, draft, saved: result.character };
@@ -2915,12 +2919,12 @@ export function CharacterModal({
 
   function renderProfile() {
     if (!selected) return null;
-    const twin = pasion && sheet.playbook === twinBook;
+    const twin = guide && mirrored(guide, sheet[guide.field]);
     const photo = (!twin || selected.portraitFilename?.startsWith("tdt-twin-")) && selected.portraitUrl;
     const pickPortrait = async () => {
       if (await persistCurrent()) setPortraitPickerId(selected.id);
     };
-    const pickerLabel = twin ? "Pick your twin" : "Change portrait";
+    const pickerLabel = twin ? (guide?.mirrorLabel ?? "Mirror a portrait") : "Change portrait";
     const titleParts = dccAdvancement && dccNameParts(sheet);
     const pronouns = String(sheet.pronouns ?? "");
     const roleName = String(sheet.role ?? "").trim();
@@ -2931,7 +2935,7 @@ export function CharacterModal({
     return (
       <div className="character-profile">
         <div
-          className={`character-portrait-frame${photo || (pasion && sheet.playbook && !twin) ? " has-portrait" : ""}`}
+          className={`character-portrait-frame${photo || (guide && sheet[guide.field] && !twin) ? " has-portrait" : ""}`}
         >
           {photo ? (
             <PortraitImage
@@ -2941,16 +2945,16 @@ export function CharacterModal({
           ) : twin && canEdit ? (
             <button
               type="button"
-              className="pasion-twin-prompt"
+              className="packet-guide-twin-prompt"
               disabled={busy || !!selected.creation}
               aria-haspopup="dialog"
               onClick={pickPortrait}
             >
-              <StarPortrait book={twinBook} />
-              {selected.creation ? "Pick your twin after creation" : "Pick your twin"}
+              <StarPortrait guide={guide!} book={String(sheet[guide!.field])} />
+              {selected.creation ? pickerLabel + " after creation" : (guide?.mirrorLabel ?? "Mirror a portrait")}
             </button>
-          ) : pasion && sheet.playbook ? (
-            <StarPortrait book={String(sheet.playbook)} />
+          ) : guide && sheet[guide.field] ? (
+            <StarPortrait guide={guide} book={String(sheet[guide.field])} />
           ) : crew && sheet.role ? (
             <CrewPortrait role={String(sheet.role)} />
           ) : (
@@ -2958,7 +2962,7 @@ export function CharacterModal({
           )}
           {canEdit && (!twin || (photo && !selected.creation)) && (
             <div className="character-portrait-actions">
-              {(crew || pasion) && (
+              {(crew || guide) && (
                 <button
                   type="button"
                   title={pickerLabel}
@@ -2972,7 +2976,7 @@ export function CharacterModal({
               )}
               {!twin && (
                 <label title={selected.portraitUrl ? "Replace portrait" : "Upload portrait"}>
-                  {crew || pasion ? (
+                  {crew || guide ? (
                     <Upload aria-hidden="true" />
                   ) : (
                     <>
@@ -2982,7 +2986,7 @@ export function CharacterModal({
                   )}
                   <input
                     type="file"
-                    aria-label={crew || pasion ? "Upload portrait" : undefined}
+                    aria-label={crew || guide ? "Upload portrait" : undefined}
                     accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
                     disabled={busy}
                     onChange={(event) => {
@@ -3198,8 +3202,15 @@ export function CharacterModal({
       else if (dccFunnel && dccAdvancement) setDccStartingOpen("mode");
     };
     return createPortal(
-      crew || pasion ? (
-        <Invitation label={label} busy={busy} onStart={begin} onDismiss={onClose} onChooseExisting={chooseExisting} />
+      crew || guide ? (
+        <Invitation
+          guide={guide!}
+          label={label}
+          busy={busy}
+          onStart={begin}
+          onDismiss={onClose}
+          onChooseExisting={chooseExisting}
+        />
       ) : (
         <Modal title={label} onClose={onClose}>
           <div className="stack-form hero-entry-prompt">
@@ -3344,10 +3355,10 @@ export function CharacterModal({
                 disabled={busy}
               >
                 <Plus size={15} aria-hidden="true" />
-                <span>{crew || pasion ? "Blank sheet" : "New character"}</span>
+                <span>{crew || guide ? "Blank sheet" : "New character"}</span>
               </button>
             )}
-            {showAlternateCreation && creationDefinition && ((!crew && !pasion) || selected) && (
+            {showAlternateCreation && creationDefinition && ((!crew && !guide) || selected) && (
               <button
                 type="button"
                 className="character-index-create"
@@ -3464,8 +3475,8 @@ export function CharacterModal({
                         <Dices size={16} />{" "}
                         {crew
                           ? "Resume crew file"
-                          : pasion
-                            ? "Resume your script"
+                          : guide
+                            ? guide.resumeLabel
                             : "Carry on with " + creationDefinition.label.toLocaleLowerCase()}
                       </button>
                     )}
@@ -3652,8 +3663,13 @@ export function CharacterModal({
             </SheetRuleContext.Provider>
           ) : (
             <div className="character-empty">
-              {(crew || pasion) && creationDefinition && !readOnly && showAlternateCreation ? (
-                <Invitation label={creationDefinition.label} onStart={() => void buildCharacter()} busy={busy} />
+              {(crew || guide) && creationDefinition && !readOnly && showAlternateCreation ? (
+                <Invitation
+                  guide={guide!}
+                  label={creationDefinition.label}
+                  onStart={() => void buildCharacter()}
+                  busy={busy}
+                />
               ) : (
                 <>
                   <p className="eyebrow">First join</p>
@@ -3981,10 +3997,11 @@ export function CharacterModal({
           }}
         />
       )}
-      {pasion && canEdit && selected && portraitPickerId === selected.id && (
-        <PasionPortraitPicker
+      {guide && canEdit && selected && portraitPickerId === selected.id && (
+        <PacketPortraitPicker
+          guide={guide}
           roomId={roomId}
-          book={String(sheet.playbook ?? "")}
+          book={String(sheet[guide.field] ?? "")}
           cast={characters}
           character={selected}
           onCharacter={updatePortrait}

@@ -1,8 +1,8 @@
 # Changelog
 
-- Pasión de las Pasiones supports guided character creation and twin portraits. Each playbook is reserved for one character per room. Changing a draft’s playbook clears its starting cards, feature and recap while keeping manually added cards.
+- Systems can define a guided packet builder with room reservations, suggested names, portraits and prompts. Changing a choice can clear dependent draft entries while keeping manually added entries.
 
-- Systems can now name three outcomes for 2d6 rolls. Pasión de las Pasiones shows **Miss**, **Weak Hit** or **Strong Hit** beside the final total in chat and on the dice tray.
+- Systems can name three outcomes for 2d6 rolls. The outcome appears beside the final total in chat and on the dice tray.
 
 - **Jacaranda** adds lilac paper, plum lettering, heart portraits and curling leaves to the tabletop. Its **Ciruela** dice carry a continuous paisley pattern under lavender numbers. Choose them together or separately in **Room settings** or **Your view**.
 

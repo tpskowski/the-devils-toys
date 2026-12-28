@@ -1,6 +1,6 @@
-.pasion-dialog,
-.pasion-invite,
-.character-portrait-frame .pasion-twin-prompt {
+.packet-guide-dialog,
+.packet-guide-invite,
+.character-portrait-frame .packet-guide-twin-prompt {
   --script-ink: #402143;
   --script-berry: #802455;
   --script-muted: #6e536d;
@@ -15,7 +15,7 @@
   text-align: left;
   overflow-wrap: anywhere;
 }
-.pasion-dialog {
+.packet-guide-dialog {
   position: fixed;
   margin: auto;
   inset: 0;
@@ -27,32 +27,32 @@
   border-radius: 20px;
   box-shadow: 0 22px 70px #230f2b61;
 }
-.pasion-dialog[open] {
+.packet-guide-dialog[open] {
   display: flex;
   flex-direction: column;
 }
-.pasion-dialog::backdrop {
+.packet-guide-dialog::backdrop {
   background: #26102f94;
   backdrop-filter: blur(5px);
 }
-.pasion-dialog :is(h2, h3, p, ol),
-.pasion-invite :is(h2, p) {
+.packet-guide-dialog :is(h2, h3, p, ol),
+.packet-guide-invite :is(h2, p) {
   margin: 0;
 }
-.pasion-dialog h3,
-.pasion-dialog h2,
-.pasion-invite h2 {
+.packet-guide-dialog h3,
+.packet-guide-dialog h2,
+.packet-guide-invite h2 {
   font-family: Georgia, "Times New Roman", serif;
   font-weight: normal;
   line-height: 1.12;
   color: var(--script-berry);
   letter-spacing: -0.025em;
 }
-.pasion-dialog h3 {
+.packet-guide-dialog h3 {
   font-size: 1.45rem;
 }
-.pasion-heading,
-.pasion-invite {
+.packet-guide-heading,
+.packet-guide-invite {
   flex: none;
   position: relative;
   text-align: center;
@@ -60,12 +60,12 @@
   isolation: isolate;
   overflow: hidden;
 }
-.pasion-heading {
+.packet-guide-heading {
   padding: 20px 48px 17px;
   flex: none;
 }
-:is(.pasion-heading, .pasion-invite)::before,
-:is(.pasion-heading, .pasion-invite)::after {
+:is(.packet-guide-heading, .packet-guide-invite)::before,
+:is(.packet-guide-heading, .packet-guide-invite)::after {
   content: "";
   position: absolute;
   inset: 0 auto auto 0;
@@ -76,35 +76,35 @@
   opacity: 0.27;
   z-index: -1;
 }
-:is(.pasion-heading, .pasion-invite)::after {
+:is(.packet-guide-heading, .packet-guide-invite)::after {
   left: auto;
   right: 0;
   transform: scaleX(-1);
 }
-.pasion-heading::before,
-.pasion-heading::after {
+.packet-guide-heading::before,
+.packet-guide-heading::after {
   width: 24%;
   opacity: 0.18;
   mask-image: linear-gradient(to right, black 40%, transparent);
 }
-.pasion-heading h2 {
+.packet-guide-heading h2 {
   font-size: clamp(26px, 3.2vw, 39px);
   margin-top: 5px;
   outline: none;
 }
-.pasion-heading p {
+.packet-guide-heading p {
   margin: 9px auto 0;
   max-width: 540px;
 }
-.pasion-heading small,
-.pasion-invite small {
+.packet-guide-heading small,
+.packet-guide-invite small {
   font-size: 11px;
   font-weight: 750;
   color: var(--script-muted);
   letter-spacing: 0.19em;
   text-transform: uppercase;
 }
-:is(.pasion-dialog, .pasion-invite) button {
+:is(.packet-guide-dialog, .packet-guide-invite) button {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -117,15 +117,15 @@
     background-color 0.15s,
     border-color 0.15s;
 }
-:is(.pasion-dialog, .pasion-invite) button:disabled {
+:is(.packet-guide-dialog, .packet-guide-invite) button:disabled {
   cursor: default;
 }
-:is(.pasion-dialog, .pasion-invite) :is(button, input, textarea):focus-visible,
-.pasion-twin-prompt:focus-visible {
+:is(.packet-guide-dialog, .packet-guide-invite) :is(button, input, textarea):focus-visible,
+.packet-guide-twin-prompt:focus-visible {
   outline: 3px solid #9d3669;
   outline-offset: 2px;
 }
-.pasion-dialog .pasion-close {
+.packet-guide-dialog .packet-guide-close {
   position: absolute;
   right: 12px;
   top: 12px;
@@ -137,11 +137,11 @@
   background: #fff9fcd9;
   color: var(--script-berry);
 }
-.pasion-dialog .pasion-close:hover {
+.packet-guide-dialog .packet-guide-close:hover {
   background: white;
 }
-:is(.pasion-dialog, .pasion-invite) .pasion-primary,
-:is(.pasion-dialog, .pasion-invite) .pasion-link {
+:is(.packet-guide-dialog, .packet-guide-invite) .packet-guide-primary,
+:is(.packet-guide-dialog, .packet-guide-invite) .packet-guide-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -151,82 +151,82 @@
   color: var(--script-berry);
   font-weight: 600;
 }
-:is(.pasion-dialog, .pasion-invite) .pasion-link:hover {
+:is(.packet-guide-dialog, .packet-guide-invite) .packet-guide-link:hover {
   background: #ead8ed;
 }
-:is(.pasion-dialog, .pasion-invite) .pasion-primary {
+:is(.packet-guide-dialog, .packet-guide-invite) .packet-guide-primary {
   background: var(--script-berry);
   color: #fff9fd;
   padding-inline: 24px;
   border-radius: 24px;
   box-shadow: 0 2px 4px #52164521;
 }
-:is(.pasion-dialog, .pasion-invite) .pasion-primary:enabled:hover {
+:is(.packet-guide-dialog, .packet-guide-invite) .packet-guide-primary:enabled:hover {
   background: #601944;
 }
-:is(.pasion-dialog, .pasion-invite) .pasion-primary:disabled {
+:is(.packet-guide-dialog, .packet-guide-invite) .packet-guide-primary:disabled {
   background: #876b83;
   opacity: 0.67;
 }
-.pasion-entry {
+.packet-guide-entry {
   width: min(960px, 94vw);
   container-type: inline-size;
 }
-.pasion-invite {
+.packet-guide-invite {
   padding: 50px 24px 36px;
   display: grid;
   justify-items: center;
   align-content: center;
 }
-.pasion-credits {
+.packet-guide-credits {
   display: flex;
   align-items: center;
   flex-direction: column;
   min-width: 0;
 }
-.character-workspace > .character-empty:has(> .pasion-invite) {
+.character-workspace > .character-empty:has(> .packet-guide-invite) {
   container-type: inline-size;
   max-width: none;
   padding: 0;
   display: grid;
 }
 @container (min-width: 650px) {
-  .pasion-invite {
+  .packet-guide-invite {
     grid-template-columns: 44fr 56fr;
     align-items: center;
     gap: 4cqw;
     padding: 8cqw 5cqw;
   }
-  .pasion-invite .pasion-lineup {
+  .packet-guide-invite .packet-guide-lineup {
     width: 100%;
     margin: 0;
   }
-  .pasion-invite .pasion-credits h2 {
+  .packet-guide-invite .packet-guide-credits h2 {
     font-size: min(5.6cqw, 68px);
   }
-  :is(.pasion-entry, .character-empty) > .pasion-invite::after {
+  :is(.packet-guide-entry, .character-empty) > .packet-guide-invite::after {
     top: auto;
     bottom: 0;
     transform: rotate(180deg);
   }
 }
 @media (max-width: 700px) {
-  .character-workspace:has(> .character-empty > .pasion-invite) {
+  .character-workspace:has(> .character-empty > .packet-guide-invite) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     min-height: calc(100dvh - 32px);
   }
 }
-.pasion-lineup {
+.packet-guide-lineup {
   display: flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 25px;
   width: min(100%, 395px);
 }
-.pasion-lineup > div,
-.pasion-headshot > div {
+.packet-guide-lineup > div,
+.packet-guide-headshot > div {
   display: grid;
   place-items: center;
   aspect-ratio: 1;
@@ -238,36 +238,36 @@
     0 0 0 1px #b285a7,
     0 5px 16px #5c104627;
 }
-.pasion-lineup > div {
+.packet-guide-lineup > div {
   width: 34%;
   transform: rotate(-7deg);
 }
-.pasion-lineup > div:last-child {
+.packet-guide-lineup > div:last-child {
   transform: rotate(7deg);
 }
-.pasion-lineup > div:nth-child(2) {
+.packet-guide-lineup > div:nth-child(2) {
   width: 43%;
   margin-inline: -6%;
   transform: none;
   z-index: 1;
 }
-:is(.pasion-lineup, .pasion-headshot) img {
+:is(.packet-guide-lineup, .packet-guide-headshot) img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-:is(.pasion-headshot, .pasion-lineup) svg {
+:is(.packet-guide-headshot, .packet-guide-lineup) svg {
   width: 52%;
   height: 52%;
   stroke-width: 1.2;
 }
-.pasion-invite h2 {
+.packet-guide-invite h2 {
   font-family: "Great Vibes", Georgia, serif;
   font-size: clamp(31px, 9cqw, 56px);
   margin: 11px auto 0;
   letter-spacing: 0;
 }
-.pasion-invite h2::after {
+.packet-guide-invite h2::after {
   content: "";
   display: block;
   margin: 6px auto 0;
@@ -275,24 +275,24 @@
   height: 21px;
   background: url("./assets/jacaranda-rule.svg") center/contain no-repeat;
 }
-.pasion-invite p {
+.packet-guide-invite p {
   max-width: 390px;
   margin: 14px auto 24px;
   color: var(--script-ink);
 }
-.pasion-invite .pasion-primary {
+.packet-guide-invite .packet-guide-primary {
   padding: 12px 30px;
   font-size: 17px;
 }
-.pasion-invite .pasion-link {
+.packet-guide-invite .packet-guide-link {
   margin-top: 6px;
   font-size: 14px;
 }
 
-.pasion-wizard {
+.packet-guide-wizard {
   height: min(820px, 94dvh);
 }
-.pasion-wizard .pasion-steps {
+.packet-guide-wizard .packet-guide-steps {
   display: flex;
   list-style: none;
   padding: 8px 3%;
@@ -300,14 +300,14 @@
   background: #f4e8f6;
   border-block: 1px solid #dcc3da;
 }
-.pasion-steps li {
+.packet-guide-steps li {
   flex: 1;
   min-width: 0;
 }
-.pasion-steps button:disabled {
+.packet-guide-steps button:disabled {
   opacity: 1;
 }
-.pasion-steps button {
+.packet-guide-steps button {
   width: 100%;
   padding: 5px 0;
   display: flex;
@@ -317,10 +317,10 @@
   color: var(--script-muted);
   font-size: 13px;
 }
-.pasion-steps b {
+.packet-guide-steps b {
   font-weight: 500;
 }
-.pasion-steps span {
+.packet-guide-steps span {
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -328,22 +328,22 @@
   height: 22px;
   border: 1px solid var(--script-line);
 }
-.pasion-steps [aria-current] button {
+.packet-guide-steps [aria-current] button {
   color: var(--script-berry);
 }
-.pasion-steps [aria-current] b {
+.packet-guide-steps [aria-current] b {
   font-weight: 750;
 }
-.pasion-steps [aria-current] span {
+.packet-guide-steps [aria-current] span {
   background: var(--script-berry);
   border-color: transparent;
   color: white;
 }
-.pasion-steps button:enabled:hover {
+.packet-guide-steps button:enabled:hover {
   background: #e7d4eb;
 }
-.pasion-body,
-.pasion-gallery-grid {
+.packet-guide-body,
+.packet-guide-gallery-grid {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -351,26 +351,26 @@
   flex: auto;
   background: linear-gradient(160deg, #fffbfe, #f5eaf9);
 }
-.pasion-body {
+.packet-guide-body {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 17px;
 }
-.pasion-body > p,
-.pasion-body > strong {
+.packet-guide-body > p,
+.packet-guide-body > strong {
   text-align: center;
 }
-.pasion-books,
-.pasion-moves,
-.pasion-gallery-grid {
+.packet-guide-books,
+.packet-guide-moves,
+.packet-guide-gallery-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
-.pasion-books button,
-.pasion-moves button,
-.pasion-gallery-grid button {
+.packet-guide-books button,
+.packet-guide-moves button,
+.packet-guide-gallery-grid button {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -383,19 +383,19 @@
   box-shadow: 0 2px 5px #4c1c4309;
   font-size: 14px;
 }
-.pasion-books button {
+.packet-guide-books button {
   background: linear-gradient(0deg, #fffafd 42%, #f4e6f5);
   padding: 11px 14px;
   gap: 5px;
   align-items: stretch;
   text-align: left;
 }
-.pasion-book-heading {
+.packet-guide-book-heading {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.pasion-book-heart {
+.packet-guide-book-heart {
   flex: none;
   width: clamp(46px, calc(10dvh - 10px), 78px);
   aspect-ratio: 1;
@@ -404,84 +404,84 @@
   background: var(--script-berry);
   mask: url("./assets/jacaranda-heart.svg") center / contain no-repeat;
 }
-.pasion-book-heart > * {
+.packet-guide-book-heart > * {
   width: calc(100% - 5px);
   height: calc(100% - 5px);
   object-fit: cover;
   background: linear-gradient(#fff9ff, #e7caed);
   mask: inherit;
 }
-.pasion-book-heart .pasion-mystery {
+.packet-guide-book-heart .packet-guide-mystery {
   padding: 18%;
   transform: none;
 }
-.pasion-books button[data-occupied] {
+.packet-guide-books button[data-occupied] {
   filter: grayscale(1);
   background: #f1eff2;
   color: #68636b;
   opacity: 1;
 }
-.pasion-book-heading strong {
+.packet-guide-book-heading strong {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
-.pasion-body:has(.pasion-books) {
+.packet-guide-body:has(.packet-guide-books) {
   gap: 12px;
   padding-block: 14px;
   flex: 1 1 auto;
   justify-content: safe center;
 }
 @media (min-width: 831px) and (max-height: 760px) {
-  .pasion-books button {
+  .packet-guide-books button {
     font-size: 13px;
     line-height: 1.32;
     padding: 7px 12px;
   }
 
-  .pasion-body:has(.pasion-books) {
+  .packet-guide-body:has(.packet-guide-books) {
     gap: 8px;
     padding-block: 8px;
   }
-  .pasion-books {
+  .packet-guide-books {
     gap: 9px;
   }
-  .pasion-wizard:has(.pasion-books) .pasion-heading {
+  .packet-guide-wizard:has(.packet-guide-books) .packet-guide-heading {
     padding-block: 10px;
   }
-  .pasion-wizard:has(.pasion-books) footer {
+  .packet-guide-wizard:has(.packet-guide-books) footer {
     padding-block: 8px;
   }
 }
-.pasion-count {
+.packet-guide-count {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
 }
-.pasion-wizard .pasion-primary:disabled:has(.pasion-count) {
+.packet-guide-wizard .packet-guide-primary:disabled:has(.packet-guide-count) {
   opacity: 1;
   background: #705970;
 }
-.pasion-mystery {
+.packet-guide-mystery {
   position: relative;
   color: #802455;
   transform: translateY(2%);
 }
-.pasion-moves p {
+.packet-guide-moves p {
   margin-top: 6px;
 }
-.pasion-selected {
+.packet-guide-selected {
   position: absolute;
   right: 12px;
   top: 12px;
   color: var(--script-berry);
 }
-.pasion-body .pasion-question {
+.packet-guide-body .packet-guide-question {
   color: var(--script-berry);
   font:
     italic 21px/1.24 Georgia,
     serif;
 }
-.pasion-split {
+.packet-guide-split {
   display: grid;
   grid-template-columns: minmax(160px, 32%) minmax(0, 1fr);
   align-items: center;
@@ -490,58 +490,58 @@
   margin: auto;
   padding: 12px 0;
 }
-.pasion-headshot {
+.packet-guide-headshot {
   text-align: center;
 }
-.pasion-headshot > div {
+.packet-guide-headshot > div {
   width: min(218px, 95%);
   margin: 0 auto 22px;
   border-width: 6px;
 }
-.pasion-headshot h3 {
+.packet-guide-headshot h3 {
   font-size: 28px;
 }
-.pasion-headshot p {
+.packet-guide-headshot p {
   margin-top: 12px;
   font:
     italic 19px/1.35 Georgia,
     serif;
 }
-.pasion-headshot .pasion-link {
+.packet-guide-headshot .packet-guide-link {
   margin-top: 6px;
   border: 1px solid var(--script-line);
   border-radius: 22px;
   font-size: 14px;
 }
-.pasion-stack {
+.packet-guide-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 17px;
 }
-.pasion-writing {
+.packet-guide-writing {
   width: min(720px, 100%);
   margin-block: auto;
   margin-inline: auto;
 }
-.pasion-answer {
+.packet-guide-answer {
   white-space: pre-line;
 }
-.pasion-note {
+.packet-guide-note {
   padding: 14px 18px;
   background: var(--script-tint);
   border-radius: 10px;
 }
-.pasion-note p + p {
+.packet-guide-note p + p {
   margin-top: 7px;
 }
-.pasion-field {
+.packet-guide-field {
   display: grid;
   gap: 6px;
   font-weight: 650;
   font-size: 14px;
   color: var(--script-berry);
 }
-.pasion-field :is(input, textarea) {
+.packet-guide-field :is(input, textarea) {
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
@@ -555,24 +555,24 @@
     sans-serif;
   padding: 11px 13px;
 }
-.pasion-field :is(input, textarea)::placeholder {
+.packet-guide-field :is(input, textarea)::placeholder {
   color: #795f79;
 }
-.pasion-name-row {
+.packet-guide-name-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: end;
 }
-.pasion-name-row .pasion-link {
+.packet-guide-name-row .packet-guide-link {
   min-height: 47px;
   background: var(--script-tint);
   border: 1px solid var(--script-line);
 }
-.pasion-wizard .crew-pronouns {
+.packet-guide-wizard .crew-pronouns {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-.pasion-wizard .crew-pronouns > button[type="button"] {
+.packet-guide-wizard .crew-pronouns > button[type="button"] {
   background: #fffafd;
   border: 1px solid var(--script-line);
   border-radius: 22px;
@@ -582,10 +582,10 @@
     sans-serif;
   color: var(--script-ink);
 }
-.pasion-wizard .crew-pronouns > button[type="button"][aria-pressed="false"]:hover:enabled {
+.packet-guide-wizard .crew-pronouns > button[type="button"][aria-pressed="false"]:hover:enabled {
   background: var(--script-tint);
 }
-.pasion-wizard .crew-pronouns > button[type="button"][aria-pressed="true"] {
+.packet-guide-wizard .crew-pronouns > button[type="button"][aria-pressed="true"] {
   background: var(--script-berry);
   color: white;
 }
@@ -600,85 +600,85 @@
   box-shadow: 0 22px 70px #230f2b61;
 }
 @media (max-width: 830px) {
-  .pasion-wizard .crew-pronouns {
+  .packet-guide-wizard .crew-pronouns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .pasion-name-row {
+  .packet-guide-name-row {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-.pasion-recaps button {
+.packet-guide-recaps button {
   font-size: 14px;
   border: 1px solid var(--script-line);
   border-radius: 22px;
   background: #fffafd;
   padding: 7px 13px;
 }
-.pasion-recaps {
+.packet-guide-recaps {
   display: grid;
   gap: 6px;
 }
-.pasion-recaps button {
+.packet-guide-recaps button {
   border-radius: 9px;
   text-align: left;
   padding: 9px 13px;
 }
-.pasion-moves {
+.packet-guide-moves {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.pasion-moves button {
+.packet-guide-moves button {
   text-align: left;
   align-items: stretch;
   gap: 2px;
 }
-.pasion-moves h3 {
+.packet-guide-moves h3 {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 6px;
 }
-.pasion-moves button:disabled[aria-pressed="false"] {
+.packet-guide-moves button:disabled[aria-pressed="false"] {
   background: #f7eff9;
   color: var(--script-muted);
 }
-.pasion-dialog button[aria-pressed]:enabled:hover {
+.packet-guide-dialog button[aria-pressed]:enabled:hover {
   border-color: var(--script-berry);
   background-color: #f5e5f2;
 }
-.pasion-dialog button[aria-pressed="true"] {
+.packet-guide-dialog button[aria-pressed="true"] {
   border-color: var(--script-berry);
   background: #f2deef;
   box-shadow: inset 0 0 0 1px var(--script-berry);
 }
-.pasion-wizard footer {
+.packet-guide-wizard footer {
   display: flex;
   align-items: center;
   border-top: 1px solid var(--script-line);
   padding: 13px 25px;
   gap: 12px;
 }
-.pasion-wizard footer .pasion-link:has(+ .pasion-primary) {
+.packet-guide-wizard footer .packet-guide-link:has(+ .packet-guide-primary) {
   font-weight: 500;
   font-size: 13px;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.pasion-wizard footer .pasion-primary {
+.packet-guide-wizard footer .packet-guide-primary {
   margin-left: auto;
 }
-.pasion-dialog .pasion-error {
+.packet-guide-dialog .packet-guide-error {
   color: #841431;
   padding: 10px 20px;
   background: #ffe5ef;
 }
-.pasion-gallery {
+.packet-guide-gallery {
   width: min(860px, 94vw);
 }
-.pasion-gallery-grid {
+.packet-guide-gallery-grid {
   grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
   padding: 22px;
 }
-.pasion-body > .pasion-gallery-grid {
+.packet-guide-body > .packet-guide-gallery-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
   overflow: visible;
   flex: none;
@@ -686,40 +686,40 @@
   background: transparent;
   gap: 10px;
 }
-.pasion-body > .pasion-gallery-grid button[aria-pressed="true"] {
+.packet-guide-body > .packet-guide-gallery-grid button[aria-pressed="true"] {
   background: #f1d9ed;
   border-color: var(--script-berry);
   box-shadow: 0 0 0 2px var(--script-berry);
 }
-.pasion-body > .pasion-gallery-grid button:disabled {
+.packet-guide-body > .packet-guide-gallery-grid button:disabled {
   opacity: 1;
 }
-.pasion-gallery.pasion-twins {
+.packet-guide-gallery.packet-guide-twins {
   width: min(665px, 94vw);
 }
-.pasion-twins .pasion-gallery-grid {
+.packet-guide-twins .packet-guide-gallery-grid {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
 }
-.pasion-twins .pasion-gallery-grid button {
+.packet-guide-twins .packet-guide-gallery-grid button {
   width: min(166px, calc(50% - 8px));
 }
-.pasion-twins .pasion-gallery-grid button:only-child {
+.packet-guide-twins .packet-guide-gallery-grid button:only-child {
   width: min(224px, 100%);
 }
-.pasion-gallery-grid button {
+.packet-guide-gallery-grid button {
   gap: 5px;
   padding: 7px;
   border-radius: 11px;
   font-weight: 600;
 }
-.pasion-gallery-grid > p {
+.packet-guide-gallery-grid > p {
   grid-column: 1/-1;
   padding: 30px 10px;
   text-align: center;
 }
-.pasion-gallery-grid button svg {
+.packet-guide-gallery-grid button svg {
   position: absolute;
   top: 11px;
   right: 11px;
@@ -727,16 +727,16 @@
   border-radius: 50%;
   color: var(--script-berry);
 }
-.pasion-gallery-grid img {
+.packet-guide-gallery-grid img {
   border-radius: 7px;
   aspect-ratio: 1;
   object-fit: cover;
   width: 100%;
 }
-.pasion-reflected {
+.packet-guide-reflected {
   transform: scaleX(-1);
 }
-.character-portrait-frame .pasion-twin-prompt {
+.character-portrait-frame .packet-guide-twin-prompt {
   width: 100%;
   height: 100%;
   display: flex;
@@ -752,36 +752,36 @@
   color: var(--script-berry);
   border: 0;
 }
-.pasion-twin-prompt svg {
+.packet-guide-twin-prompt svg {
   width: 36%;
   height: 36%;
   stroke-width: 1.25;
 }
-.character-portrait-frame .pasion-twin-prompt:enabled:hover {
+.character-portrait-frame .packet-guide-twin-prompt:enabled:hover {
   background: #f2deef;
   cursor: pointer;
 }
 @media (max-width: 830px) {
-  .pasion-books {
+  .packet-guide-books {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .pasion-steps b {
+  .packet-guide-steps b {
     display: none;
   }
-  .pasion-steps span {
+  .packet-guide-steps span {
     width: 27px;
     height: 27px;
   }
 }
 @media (min-width: 621px) and (max-width: 830px) {
-  .pasion-body:has(.pasion-books) {
+  .packet-guide-body:has(.packet-guide-books) {
     padding: 10px 16px;
     gap: 9px;
   }
-  .pasion-books {
+  .packet-guide-books {
     gap: 9px;
   }
-  .pasion-books button {
+  .packet-guide-books button {
     display: grid;
     grid-template-columns: 50px minmax(0, 1fr);
     padding: 10px;
@@ -790,110 +790,110 @@
     line-height: 1.35;
     align-content: center;
   }
-  .pasion-book-heading {
+  .packet-guide-book-heading {
     display: contents;
   }
-  .pasion-book-heart {
+  .packet-guide-book-heart {
     width: 50px;
     grid-row: 1/3;
     align-self: center;
   }
-  .pasion-book-heading h3 {
+  .packet-guide-book-heading h3 {
     font-size: 21px;
   }
-  .pasion-wizard:has(.pasion-books) .pasion-heading {
+  .packet-guide-wizard:has(.packet-guide-books) .packet-guide-heading {
     padding-block: 10px;
   }
-  .pasion-wizard:has(.pasion-books) footer {
+  .packet-guide-wizard:has(.packet-guide-books) footer {
     padding-block: 8px;
   }
 }
 @media (max-width: 620px) {
-  .pasion-dialog.pasion-wizard {
+  .packet-guide-dialog.packet-guide-wizard {
     width: 100%;
     height: 100dvh;
     max-height: 100dvh;
     border-radius: 0;
     border: 0;
   }
-  .pasion-heading {
+  .packet-guide-heading {
     padding: 16px 44px 12px;
   }
-  .pasion-heading small,
-  .pasion-invite small {
+  .packet-guide-heading small,
+  .packet-guide-invite small {
     font-size: 10px;
   }
-  .pasion-dialog .pasion-close {
+  .packet-guide-dialog .packet-guide-close {
     right: 7px;
     top: 8px;
     width: 32px;
     height: 32px;
   }
-  .pasion-heading p {
+  .packet-guide-heading p {
     font-size: 13px;
   }
-  .pasion-wizard .pasion-steps {
+  .packet-guide-wizard .packet-guide-steps {
     padding: 3px 8px;
     gap: 0;
   }
-  .pasion-body {
+  .packet-guide-body {
     padding: 17px 14px;
   }
-  .pasion-books,
-  .pasion-moves,
-  .pasion-split {
+  .packet-guide-books,
+  .packet-guide-moves,
+  .packet-guide-split {
     grid-template-columns: minmax(0, 1fr);
     gap: 11px;
   }
-  .pasion-books button {
+  .packet-guide-books button {
     display: grid;
     grid-template-columns: 52px minmax(0, 1fr);
     gap: 3px 10px;
     padding: 10px 14px 10px 10px;
     font-size: 13px;
   }
-  .pasion-book-heading {
+  .packet-guide-book-heading {
     display: contents;
   }
-  .pasion-book-heart {
+  .packet-guide-book-heart {
     grid-row: 1/3;
     width: 52px;
     align-self: center;
   }
-  .pasion-books h3 {
+  .packet-guide-books h3 {
     font-size: 21px;
   }
-  .pasion-selected {
+  .packet-guide-selected {
     top: 5px;
     right: 5px;
     width: 15px;
   }
 
-  .pasion-split {
+  .packet-guide-split {
     padding: 0;
     gap: 22px;
   }
-  .pasion-headshot > div {
+  .packet-guide-headshot > div {
     width: 118px;
     margin-bottom: 12px;
     border-width: 3px;
   }
-  .pasion-headshot h3 {
+  .packet-guide-headshot h3 {
     font-size: 23px;
   }
-  .pasion-wizard footer {
+  .packet-guide-wizard footer {
     padding: 9px 9px max(9px, env(safe-area-inset-bottom));
     gap: 4px;
   }
-  .pasion-wizard footer :is(.pasion-primary, .pasion-link) {
+  .packet-guide-wizard footer :is(.packet-guide-primary, .packet-guide-link) {
     font-size: 14px;
     padding-inline: 10px;
     gap: 3px;
   }
-  .pasion-wizard footer .pasion-link svg {
+  .packet-guide-wizard footer .packet-guide-link svg {
     display: none;
   }
-  .pasion-gallery-grid {
+  .packet-guide-gallery-grid {
     padding: 14px;
     gap: 10px;
   }

@@ -1524,6 +1524,7 @@ export function resolveCreationDefinition(system: SystemId, roomId?: number): Re
     label: creation.label,
     ...(specialties.size && { specialtyLabels }),
     ...(Object.keys(suggestionTables).length && { suggestionTables }),
+    ...(creation.packetGuide && { packetGuide: creation.packetGuide }),
     ...(creation.guidedFinish && { guidedFinish: true }),
     ...(creation.rulesQuery ? { rulesQuery: creation.rulesQuery } : {}),
     steps

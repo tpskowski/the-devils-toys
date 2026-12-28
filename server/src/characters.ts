@@ -270,6 +270,7 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     portraitUrl: row.portrait_stored_name
       ? `/api/rooms/${roomId}/characters/${row.id}/portrait?v=${encodeURIComponent(row.portrait_stored_name)}`
       : null,
+    portraitPreset: portraitPreset(row.system, sheet),
     portraitFilename: row.portrait_filename,
     warnings: characterWarningsFor(row.system, sheet),
     // What the builder has done so far, so a half-built character resumes where
@@ -279,7 +280,7 @@ export function publicCharacter(row: CharacterRow, roomId: number) {
     ...(system.characterCreation?.guidedFinish && {
       creationIssues: guidedCreationIssues(system.characterCreation, creation ?? undefined, creationTarget(row))
     }),
-    ...((system.characterCreation?.guidedFinish || row.system === "boy-problems" || row.system === pasionSystem) && {
+    ...((system.characterCreation?.guidedFinish || row.system === "boy-problems" || packetSettings(row.system)) && {
       creationRevision: creationRevision(row)
     }),
     ...(Object.keys(ratingReview).length ? { ratingReview } : {}),
@@ -343,13 +344,27 @@ export function broadcastCharacterChange(row: Pick<CharacterRow, "system" | "own
   }
 }
 
-const pasionSystem = "pasion-de-las-pasiones";
+function packetSettings(system: string) {
+  const creation = systemOrThrow(system).characterCreation;
+  const guide = creation?.packetGuide;
+  if (!creation || !guide) return;
+  const packet = creation.steps.find((step) => step.id === guide.packetStep);
+  if (packet?.kind !== "packet" || !packet.into?.field) return;
+  return { ...guide, field: packet.into.field, steps: creation.steps };
+}
+function portraitPreset(system: string, sheet: Record<string, unknown>) {
+  const guide = packetSettings(system);
+  const profile = guide?.presentation?.profiles.find((p) => p.name === sheet[guide.field]);
+  return profile?.mirror ? ("mirror" as const) : profile?.portrait;
+}
 
 // Count the room's own sheets and active visitors, independently of which
-// sheets a player can open. Only return public playbook titles and status.
-function reservedPlaybooks(roomId: number, self: number) {
-  const options = resolveCreationDefinition(pasionSystem, roomId)?.steps.find(
-    ({ step }) => step.id === "playbook"
+// sheets a player can open. Only return public option titles and status.
+function reservedChoices(roomId: number, self: number, system: string) {
+  const guide = packetSettings(system);
+  if (!guide?.exclusive) return new Map<string, string>();
+  const options = resolveCreationDefinition(system, roomId)?.steps.find(
+    ({ step }) => step.id === guide.packetStep
   )?.options;
   const allowed = new Set(options?.map((option) => option.name));
   const occupied = new Map<string, string>();
@@ -360,13 +375,13 @@ function reservedPlaybooks(roomId: number, self: number) {
        AND (c.pool_room_id = ? OR c.owner_account_id IN
          (SELECT account_id FROM memberships WHERE room_id = ?))`,
     roomId,
-    pasionSystem,
+    system,
     self,
     roomId,
     roomId
   );
   for (const row of rows) {
-    const name = parseSheet(row.sheet_json).playbook;
+    const name = parseSheet(row.sheet_json)[guide.field];
     if (typeof name !== "string" || !allowed.has(name) || !characterAdmission(row, roomId).allowed) continue;
     const draft = readCreationDraft(row.system, row.creation_json);
     if (!draft || !occupied.has(name)) occupied.set(name, draft ? "In progress" : "Taken");
@@ -374,9 +389,18 @@ function reservedPlaybooks(roomId: number, self: number) {
   return occupied;
 }
 
-const playbookConflict = "That playbook is already in the cast. Choose another playbook.";
+const choiceConflict = "That choice is already taken in this room.";
 
-function playbookTaken(roomId: number, self: number, name: unknown, includeLinkedRooms = false) {
+function choiceTaken(
+  system: string,
+  roomId: number,
+  self: number,
+  sheet: Record<string, unknown>,
+  includeLinkedRooms = false
+) {
+  const guide = packetSettings(system);
+  if (!guide?.exclusive) return false;
+  const name = sheet[guide.field];
   if (typeof name !== "string" || !name) return false;
   const rooms = new Set([roomId]);
   if (includeLinkedRooms) {
@@ -386,19 +410,22 @@ function playbookTaken(roomId: number, self: number, name: unknown, includeLinke
     ))
       rooms.add(link.room_id);
   }
-  return [...rooms].some((id) => reservedPlaybooks(id, self).has(name));
+  return [...rooms].some((id) => reservedChoices(id, self, system).has(name));
 }
 
 // Remove only the old packet's contributions. Preserve manual cards and shared story fields.
-function changeDraftPlaybook(sheet: Record<string, unknown>, draft: CreationDraft, previous: unknown) {
-  const cards = draft.steps["starting-cards"];
-  if (cards?.applied && !cards.skipped) Object.assign(sheet, revertCreationWrite(sheet, cards.applied));
-  delete draft.steps["starting-cards"];
-  delete draft.steps.feature;
-  delete draft.steps["last-time-on"];
-  if (previous) {
-    sheet.feature = "";
-    sheet.recapLog = "";
+function resetPacket(
+  guide: NonNullable<ReturnType<typeof packetSettings>>,
+  sheet: Record<string, unknown>,
+  draft: CreationDraft
+) {
+  for (const id of guide.resetSteps) {
+    const step = guide.steps.find((s) => s.id === id);
+    const record = draft.steps[id];
+    if (step?.kind === "grant" && record?.applied && !record.skipped)
+      Object.assign(sheet, revertCreationWrite(sheet, record.applied));
+    if (step?.kind === "text") sheet[step.field] = "";
+    delete draft.steps[id];
   }
 }
 
@@ -406,11 +433,11 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
   const roomId = Number(req.params.roomId);
   const context = roomContext(req.account!.id, roomId);
   if (!context) return res.status(404).json({ error: "Room not found." });
-  if (context.system === pasionSystem && req.query.playbooksFor !== undefined) {
-    const self = Number(req.query.playbooksFor);
+  if (req.query.reservedFor !== undefined) {
+    const self = Number(req.query.reservedFor);
     if (!Number.isSafeInteger(self) || !findAccessibleCharacter(req.account!.id, roomId, self))
       return res.status(404).json({ error: "Character not found." });
-    return res.json({ occupied: [...reservedPlaybooks(roomId, self)] });
+    return res.json({ occupied: [...reservedChoices(roomId, self, context.system)] });
   }
   const select = `SELECT c.*, a.username AS owner_username FROM characters c
     LEFT JOIN accounts a ON a.id = c.owner_account_id JOIN rooms r ON r.id = ?`;
@@ -695,8 +722,7 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
       return res.status(400).json({ error: "Start the builder with a new character." });
     creation = newCreationDraft(context.system, definition.characterCreation);
   }
-  if (context.system === pasionSystem && playbookTaken(roomId, 0, initialSheet.playbook))
-    return res.status(409).json({ error: playbookConflict });
+  if (choiceTaken(context.system, roomId, 0, initialSheet)) return res.status(409).json({ error: choiceConflict });
   const gearError = initializeDccInventory(initialSheet, definition.dccAdvancement);
   if (gearError) return res.status(400).json({ error: gearError });
   const choiceError = refuseSheetChoices(definition.characterSheet, initialSheet);
@@ -1161,15 +1187,17 @@ export function updateCharacter(
   if (changes.sheet !== undefined) sheet = changes.sheet;
   if (changes.sheetPatch !== undefined) sheet = { ...characterSheet(accessible.row), ...changes.sheetPatch };
   let updatedDraft: CreationDraft | undefined;
-  if (sheet && accessible.row.system === pasionSystem) {
-    const previous = characterSheet(accessible.row).playbook;
-    if (previous !== sheet.playbook) {
-      if (playbookTaken(roomId, characterId, sheet.playbook, true)) return { error: playbookConflict, status: 409 };
-      updatedDraft = readCreationDraft(pasionSystem, accessible.row.creation_json);
+  const guide = packetSettings(accessible.row.system);
+  if (sheet && guide) {
+    const previous = characterSheet(accessible.row)[guide.field];
+    if (previous !== sheet[guide.field]) {
+      if (choiceTaken(accessible.row.system, roomId, characterId, sheet, true))
+        return { error: choiceConflict, status: 409 };
+      updatedDraft = readCreationDraft(accessible.row.system, accessible.row.creation_json);
       if (updatedDraft) {
-        changeDraftPlaybook(sheet, updatedDraft, previous);
-        delete updatedDraft.steps.playbook;
-        updatedDraft.stepId = "playbook";
+        if (previous) resetPacket(guide, sheet, updatedDraft);
+        delete updatedDraft.steps[guide.packetStep];
+        updatedDraft.stepId = guide.packetStep;
       }
     }
   }
@@ -1451,9 +1479,9 @@ function creationRevision(row: CharacterRow) {
 }
 
 function staleCreation(row: CharacterRow, revision?: string) {
-  // Crew and Pasión creation always starts with an explicit draft. A stale tab cannot
+  // Guided packet and crew creation always starts with an explicit draft. A stale tab cannot
   // turn a finished character back into a draft, even without a revision.
-  if ((row.system === "boy-problems" || row.system === pasionSystem) && (!row.creation_json || !revision)) return true;
+  if ((row.system === "boy-problems" || packetSettings(row.system)) && (!row.creation_json || !revision)) return true;
   return revision !== undefined && revision !== creationRevision(row);
 }
 
@@ -1507,16 +1535,17 @@ function commitCreation(
       } else return { error: "Make room in Gear for your kit, then resume creation.", status: 409 };
     }
   }
-  if (row.system === pasionSystem) {
-    const previous = original.playbook;
-    const recorded = readCreationDraft(row.system, row.creation_json)?.steps.playbook?.chosen;
-    if (previous !== sheet.playbook && playbookTaken(roomId, row.id, sheet.playbook, true))
-      return { error: playbookConflict, status: 409 };
+  const guide = packetSettings(row.system);
+  if (guide) {
+    const previous = original[guide.field];
+    const recorded = readCreationDraft(row.system, row.creation_json)?.steps[guide.packetStep]?.chosen;
+    if (previous !== sheet[guide.field] && choiceTaken(row.system, roomId, row.id, sheet, true))
+      return { error: choiceConflict, status: 409 };
     if (
-      (previous && previous !== sheet.playbook) ||
-      (recorded && recorded !== sheet.playbook && draft.stepId === "playbook")
+      (previous && previous !== sheet[guide.field]) ||
+      (recorded && recorded !== sheet[guide.field] && draft.stepId === guide.packetStep)
     )
-      changeDraftPlaybook(sheet, draft, previous || recorded);
+      resetPacket(guide, sheet, draft);
   }
   return saveCreation(row, roomId, name, sheet, draft);
 }
@@ -1993,8 +2022,8 @@ export function finishCreation(
   let target = creationTarget(accessible.row);
   if (staleCreation(accessible.row, request.revision) || (definition?.guidedFinish && !request.revision))
     return { error: "Reopen the draft to finish its latest revision.", status: 409 };
-  if (accessible.row.system === pasionSystem && playbookTaken(roomId, characterId, target.playbook, true))
-    return { error: playbookConflict, status: 409 };
+  if (choiceTaken(accessible.row.system, roomId, characterId, target, true))
+    return { error: choiceConflict, status: 409 };
   if (definition?.guidedFinish) {
     if (!request.manual) {
       const issues = guidedCreationIssues(definition, draft, target);
@@ -2283,8 +2312,8 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/claim", requireAuth
   if (!original) return res.status(409).json({ error: "That character is no longer available to claim." });
   const admission = characterAdmission(original, roomId);
   if (!admission.allowed) return res.status(409).json({ error: admission.reason });
-  if (context.system === pasionSystem && playbookTaken(roomId, characterId, characterSheet(original).playbook))
-    return res.status(409).json({ error: playbookConflict });
+  if (choiceTaken(context.system, roomId, characterId, characterSheet(original)))
+    return res.status(409).json({ error: choiceConflict });
   const claimIds = linkedCharacterIds(characterId);
   for (const id of claimIds) {
     const linked = one<CharacterRow>(
@@ -2377,8 +2406,8 @@ characterRouter.patch("/rooms/:roomId/active-character", requireAuth, (req: Auth
     );
     if (!character)
       return res.status(403).json({ error: "You can only activate one of your own compatible characters." });
-    if (context.system === pasionSystem && playbookTaken(roomId, character.id, characterSheet(character).playbook))
-      return res.status(409).json({ error: playbookConflict });
+    if (choiceTaken(context.system, roomId, character.id, characterSheet(character)))
+      return res.status(409).json({ error: choiceConflict });
     const admission = characterAdmission(character, roomId);
     if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   }

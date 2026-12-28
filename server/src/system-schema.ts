@@ -935,11 +935,89 @@ const creationStep = z.discriminatedUnion("kind", [
 /** A kind added to the shared list without a member above does not compile. */
 const _everyKindDeclared: Record<SystemCreationStepKind, z.infer<typeof creationStep>["kind"]> = kind;
 
+const guideInput = z
+  .object({
+    step: z.string().trim().min(1).max(800),
+    label: z.string().trim().min(1).max(800),
+    placeholder: z.string().trim().min(1).max(800),
+    rows: z.number().int().min(1).max(99).optional(),
+    notes: z.boolean().optional(),
+    suggestions: z.string().trim().min(1).max(800).optional(),
+    pick: z.boolean().optional()
+  })
+  .strict();
+const guidePage = z
+  .object({
+    kind: z.enum(["choice", "portrait", "identity", "fields", "entries", "review"]),
+    step: z.string().trim().min(1).max(800),
+    label: z.string().trim().min(1).max(800),
+    title: z.string().trim().min(1).max(800),
+    hint: z.string().trim().min(1).max(800).optional(),
+    inputs: z.array(guideInput).max(16).min(1).optional()
+  })
+  .strict();
+const guideProfile = z
+  .object({
+    name: z.string().trim().min(1).max(800),
+    count: z.number().int().min(1).max(99),
+    fixed: z.array(z.string().trim().min(1).max(800)).max(100),
+    summary: z.string().trim().min(1).max(800).optional(),
+    noteCard: z.string().trim().min(1).max(800).optional(),
+    noteLabel: z.string().trim().min(1).max(800).optional(),
+    prompt: z.string().trim().min(1).max(800).optional(),
+    identityHint: z.string().trim().min(1).max(800).optional(),
+    entryHint: z.string().trim().min(1).max(800).optional(),
+    portrait: z.number().int().min(1).max(99).optional(),
+    mirror: z.boolean().optional()
+  })
+  .strict();
+const givenNames = z
+  .object({
+    match: z.string().trim().min(1).max(800),
+    names: z.array(z.string().trim().min(1).max(800)).max(100).min(1)
+  })
+  .strict();
+const guideNames = z
+  .object({
+    given: z.array(givenNames).max(8).min(1),
+    surnames: z.array(z.string().trim().min(1).max(800)).max(100).min(1)
+  })
+  .strict();
+const guidePresentation = z
+  .object({
+    title: z.string().trim().min(1).max(800),
+    subtitle: z.string().trim().min(1).max(800),
+    invitation: z.string().trim().min(1).max(800),
+    resumeLabel: z.string().trim().min(1).max(800),
+    changeWarning: z.string().trim().min(1).max(800),
+    entriesLabel: z.string().trim().min(1).max(800),
+    namePlaceholder: z.string().trim().min(1).max(800),
+    pronounStep: z.string().trim().min(1).max(800),
+    mirrorLabel: z.string().trim().min(1).max(800).optional(),
+    mirrorHint: z.string().trim().min(1).max(800).optional(),
+    lineup: z.array(z.string().trim().min(1).max(800)).max(100),
+    gallery: z.array(z.number().int().min(1).max(99)).max(100),
+    portraitPrefix: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    names: guideNames.optional(),
+    profiles: z.array(guideProfile).max(100).min(1),
+    pages: z.array(guidePage).max(40)
+  })
+  .strict();
+const packetGuide = z
+  .object({
+    packetStep: z.string().trim().min(1).max(800),
+    exclusive: z.boolean().optional(),
+    resetSteps: z.array(z.string().trim().min(1).max(800)).max(100),
+    presentation: guidePresentation.optional()
+  })
+  .strict();
+
 const characterCreation = z
   .object({
     label: nonEmpty,
     rulesQuery: z.string().optional(),
     guidedFinish: z.boolean().optional(),
+    packetGuide: packetGuide.optional(),
     steps: z.array(creationStep).min(1)
   })
   .strict()

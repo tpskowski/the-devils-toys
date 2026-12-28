@@ -12,6 +12,7 @@ import {
   creationStepRollSources,
   creationStepRolls,
   creationStepTables,
+  resolvePacketGuide,
   creationSteps,
   validateSystemComposition,
   validateGroupPage,
@@ -22,7 +23,7 @@ import {
 import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { isBuiltinSystem } from "./builtin-systems.js";
-import { creationPacketSections } from "./character-creation.js";
+import { creationPacketOptions, creationPacketSections } from "./character-creation.js";
 import { supplementCreation } from "./creation-supplements.js";
 import { installedSystemRoot, systemRulesFile, systemTablesJsonFile } from "./system-content.js";
 import { readItemCatalog } from "./item-catalog.js";
@@ -588,6 +589,33 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
       );
 
   const steps = creationSteps(creation);
+  const guide = creation.packetGuide;
+  if (guide) {
+    const packet = creation.steps.find((s) => s.id === guide.packetStep);
+    if (packet?.kind !== "packet" || !packet.into?.field || packet.dice)
+      throw new Error("packetGuide requires a manual packet with a destination field.");
+    for (const id of guide.resetSteps) {
+      const step = creation.steps.find((s) => s.id === id);
+      if (step?.kind === "text" && step.field !== packet.into.field && !step.field.startsWith("$")) continue;
+      if (step?.kind === "grant" && step.entryInto && step.reviewFrom?.length === 1 && step.reviewFrom[0] === packet.id)
+        continue;
+      throw new Error("Invalid dependent packet step: " + id);
+    }
+    if (guide.presentation) {
+      const options = Object.values(bundle.rules).flatMap((markdown) => creationPacketOptions(markdown, [], packet));
+      if (
+        !resolvePacketGuide(
+          {
+            label: creation.label,
+            packetGuide: guide,
+            steps: creation.steps.map((step) => (step === packet ? { step, options } : { step }))
+          },
+          system.id
+        )
+      )
+        throw new Error("Packet guide pages, profiles or entries do not match the declared creation steps and rules.");
+    }
+  }
 
   const seen = new Set<string>();
   for (const step of steps) {
