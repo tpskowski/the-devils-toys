@@ -1,10 +1,9 @@
-// Attach Rust checks by schema identity so a change in order cannot retarget
-// a constraint. All of these imports are pure data, safe to read at build time.
+// Test-only mapping of legacy semantic checks to their native equivalents.
 import { z } from "zod";
-import { gameSystemSchema } from "../../server/src/system-schema.js";
-import { retiredThemes } from "../../server/src/retired-themes.js";
-import { manifestSchema, listingSchema } from "../../server/src/theme-manifest.js";
-import { storedSetSchema } from "../../server/src/table-schema.js";
+import { gameSystemSchema } from "../../../server/src/system-schema.js";
+import { retiredThemes } from "../../../server/src/retired-themes.js";
+import { manifestSchema, listingSchema } from "../../../server/src/theme-manifest.js";
+import { storedSetSchema } from "../../../server/src/table-schema.js";
 import { compileShapes } from "./inputs.js";
 
 export function compileDefinitions() {

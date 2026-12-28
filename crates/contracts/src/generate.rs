@@ -6,6 +6,16 @@ use devils_rules::calendar::{Cadence, Calendar, Event};
 use devils_tables::{Heading, Row, SIDES, Source, Table, csv};
 use ts_rs::{Config, TS};
 fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some("--schemas") => return println!("{}", schema::published()),
+        Some("--shapes") => {
+            return println!(
+                "{}",
+                serde_json::json!({"documents":schema::documents(),"requests":schema::requests()})
+            );
+        }
+        _ => {}
+    }
     if std::env::args().nth(1).as_deref() == Some("--verify") {
         return verify_traffic();
     }

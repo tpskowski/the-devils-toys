@@ -16,7 +16,8 @@ RUN --mount=type=bind,from=js,source=/usr/local,target=/opt/node \
     mkdir -p /app; \
     cp -R /source/. /app; \
     cd /app; \
-    npm ci --no-audit --no-fund --fetch-retries=1; \
+    npm ci -w client -w tables-client -w shared --include-workspace-root --no-audit --no-fund --fetch-retries=1; \
+    test ! -d node_modules/zod; test ! -d node_modules/zod-to-json-schema; \
     rustup target add wasm32-unknown-unknown; \
     cargo install --locked wasm-bindgen-cli --version "$(node -e 'process.stdout.write(require("fs").readFileSync("Cargo.lock","utf8").match(/name = "wasm-bindgen"\s+version = "([^"]+)"/)[1])')"; \
     npm run rust:contracts; \

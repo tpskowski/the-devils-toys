@@ -111,11 +111,19 @@ impl Commands {
                 for (filename, bytes) in [
                     (
                         "theme.schema.json",
-                        include_bytes!(concat!(env!("OUT_DIR"), "/THEME_SCHEMA")).as_slice(),
+                        include_bytes!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../schema/theme.schema.json"
+                        ))
+                        .as_slice(),
                     ),
                     (
                         "theme-listing.schema.json",
-                        include_bytes!(concat!(env!("OUT_DIR"), "/LISTING_SCHEMA")).as_slice(),
+                        include_bytes!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../schema/theme-listing.schema.json"
+                        ))
+                        .as_slice(),
                     ),
                 ] {
                     write(&out.join(filename), bytes, *check)?;

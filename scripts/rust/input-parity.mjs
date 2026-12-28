@@ -1,13 +1,31 @@
 // Compare the compiled, native schemas to Zod on successful and unsuccessful
 // inputs. Exercise every discriminated variant and every reachable field.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
-import { compileContracts, contracts } from "./inputs.ts";
+import { compileContracts, contracts } from "./reference/inputs.ts";
+import { compileDefinitions } from "./reference/definitions.ts";
 const bin = path.resolve(process.argv[2]);
 const deck = 5;
-const original = contracts(deck),
-  shapes = compileContracts();
+const original = contracts(deck);
+// Check all fields, even when the generated examples do not reach a branch.
+// The reference interns shared objects. Rust builds the trees directly.
+const { roots, definitions } = compileDefinitions();
+function expand(value) {
+  if (value?.type === "Ref") return expand(definitions[value.index]);
+  if (Array.isArray(value)) return value.map(expand);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, expand(v)]));
+  return value;
+}
+const { requests: shapes, documents } = JSON.parse(
+  execFileSync(process.env.DEVILS_TEST_WIRE_BIN ?? path.resolve("target/debug/devils-contracts"), ["--shapes"], {
+    encoding: "utf8",
+    maxBuffer: 8 * 1024 * 1024
+  })
+);
+assert.deepEqual(shapes, JSON.parse(JSON.stringify(compileContracts())));
+assert.deepEqual(documents, JSON.parse(JSON.stringify(expand(roots))));
 const uuid = "b4c0be81-002e-4992-a3fd-3e7cfd880013";
 const OMIT = Symbol("absent");
 function example(shape) {

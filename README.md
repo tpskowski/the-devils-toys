@@ -31,12 +31,21 @@ To build the experimental package from this checkout, install Node 22, Rust 1.10
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.131
-npm ci
+npm ci -w client -w tables-client -w shared --include-workspace-root
 npm run rust:contracts
 npm run rust:package
 ```
 
 The ZIP and its checksum go to `target/package/`. For a build with the TypeScript editor engine, skip the Rust WebAssembly target and generator and run `npm run rust:package -- --no-wasm`. Neither package needs Node on the machine running the server. Keep the executable and license files together.
+
+This install skips the legacy Node server and both Zod packages. The [Rust contracts](crates/contracts/src/schema) define request and document validation. `npm run rust:contracts` checks browser declarations and the published draft-07 files for systems v2, themes and listings. Use `npm run rust:contracts -- --write` after intentional contract changes. The v1 schema stays frozen.
+
+Use a full `npm ci` for Node development or comparison tests. Those still use the legacy Zod schemas. After building both hosts and running `npm run rust:contracts`, compare the contracts from the repository root.
+
+```sh
+node --import tsx scripts/rust/input-parity.mjs target/release/devils-toys
+node --import tsx scripts/rust/definition-parity.mjs target/release/devils-toys
+```
 
 ## Start developing
 

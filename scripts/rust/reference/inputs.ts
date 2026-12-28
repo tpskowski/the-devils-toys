@@ -1,23 +1,21 @@
-// Compile the declarative request contracts to data for the Rust server.
-// Keep this list explicit. A new Zod construct fails the build until its
-// behavior, error and parity cases are covered by the native reader.
+// Test-only description of legacy Node validation. Never imported by the Rust build.
 import { z } from "zod";
-import { advanceCalendarInput } from "../../server/src/calendar.js";
-import { accountInputs } from "../../server/src/account-schema.js";
-import * as character from "../../server/src/input/characters.js";
-import { roomItemInput } from "../../server/src/input/inventory.js";
-import * as group from "../../server/src/input/group.js";
-import { planBInput, savedCampaign } from "../../server/src/input/core-plan-b.js";
-import { coreSupportingInput, supportingSchema } from "../../server/src/input/core-supporting.js";
-import { milestoneSchema, advancementSchema } from "../../server/src/input/core-advancement.js";
-import { stateSchema, coreFeatInput } from "../../server/src/input/core-hero-feats.js";
-import { timeOutInput } from "../../server/src/input/core-time-out.js";
-import { sceneSchema, coreChaseInput } from "../../server/src/input/core-chase.js";
-import { attackRequest, checkRequest, levelRequest } from "../../server/src/input/dcc.js";
-import { castInput, mercurialInput } from "../../server/src/dcc-cast-input.js";
-import { rollSchema, coverInput, protectionInput, keepMatchingSchema } from "../../server/src/roll-schema.js";
-import { sheetActions } from "../../server/src/sheet-input.js";
-import * as encounter from "../../server/src/encounter-schema.js";
+import { advanceCalendarInput } from "../../../server/src/calendar.js";
+import { accountInputs } from "../../../server/src/account-schema.js";
+import * as character from "../../../server/src/input/characters.js";
+import { roomItemInput } from "../../../server/src/input/inventory.js";
+import * as group from "../../../server/src/input/group.js";
+import { planBInput, savedCampaign } from "../../../server/src/input/core-plan-b.js";
+import { coreSupportingInput, supportingSchema } from "../../../server/src/input/core-supporting.js";
+import { milestoneSchema, advancementSchema } from "../../../server/src/input/core-advancement.js";
+import { stateSchema, coreFeatInput } from "../../../server/src/input/core-hero-feats.js";
+import { timeOutInput } from "../../../server/src/input/core-time-out.js";
+import { sceneSchema, coreChaseInput } from "../../../server/src/input/core-chase.js";
+import { attackRequest, checkRequest, levelRequest } from "../../../server/src/input/dcc.js";
+import { castInput, mercurialInput } from "../../../server/src/dcc-cast-input.js";
+import { rollSchema, coverInput, protectionInput, keepMatchingSchema } from "../../../server/src/roll-schema.js";
+import { sheetActions } from "../../../server/src/sheet-input.js";
+import * as encounter from "../../../server/src/encounter-schema.js";
 
 export const contracts = (deckSize: number) => ({
   ...Object.fromEntries(Object.entries(accountInputs).map(([name, schema]) => ["account." + name, schema])),

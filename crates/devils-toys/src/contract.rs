@@ -1,160 +1,41 @@
-//! Native evaluator for the request, system and theme contracts emitted at build time.
+//! Native evaluator for the request, system and theme contracts.
 //! Schema order determines error priority and the key order of canonical JSON.
 //! A missing field, an explicit null and a default have distinct meanings.
 mod mesh;
 mod semantic;
 use devils_archives::wire::compact;
+use devils_contracts::schema::{self, Check, Refinement, Shape};
 use regex::Regex;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::LazyLock};
 
 pub(crate) fn space(c: char) -> bool {
     c.is_whitespace() && c != '\u{85}' || c == '\u{feff}'
 }
-#[derive(Deserialize)]
-struct Catalog {
-    roots: HashMap<String, Shape>,
-    definitions: Vec<Shape>,
-    retired: HashMap<String, String>,
-}
-static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-    serde_json::from_slice(include_bytes!(concat!(env!("OUT_DIR"), "/CATALOG")))
-        .expect("checked definition contracts")
-});
-
-#[derive(Deserialize)]
-#[serde(tag = "type", deny_unknown_fields)]
-enum Shape {
-    Ref {
-        index: usize,
-    },
-    Tuple {
-        items: Vec<Shape>,
-    },
-    Semantic {
-        rule: semantic::Constraint,
-        inner: Box<Shape>,
-    },
-    Unknown,
-    Boolean,
-    String {
-        checks: Vec<Check>,
-    },
-    Number {
-        checks: Vec<Check>,
-    },
-    Literal {
-        value: Value,
-    },
-    Enum {
-        values: Vec<String>,
-    },
-    Object {
-        fields: Vec<(String, Shape)>,
-        strict: bool,
-    },
-    Record {
-        key: Box<Shape>,
-        value: Box<Shape>,
-    },
-    Array {
-        inner: Box<Shape>,
-        min: Option<usize>,
-        max: Option<usize>,
-        exact: Option<usize>,
-        deck: bool,
-    },
-    DiscriminatedUnion {
-        key: String,
-        options: Vec<(String, Shape)>,
-    },
-    Union {
-        options: Vec<Shape>,
-    },
-    Optional {
-        inner: Box<Shape>,
-    },
-    Nullable {
-        inner: Box<Shape>,
-    },
-    Default {
-        inner: Box<Shape>,
-        value: Value,
-    },
-    Catch {
-        inner: Box<Shape>,
-    },
-    Effects {
-        name: Refinement,
-        inner: Box<Shape>,
-    },
-}
-
-fn pattern<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Regex, D::Error> {
-    Regex::new(&String::deserialize(d)?).map_err(serde::de::Error::custom)
-}
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-enum Check {
-    Min {
-        value: f64,
-        message: Option<String>,
-        inclusive: Option<bool>,
-    },
-    Max {
-        value: f64,
-        inclusive: Option<bool>,
-    },
-    Length {
-        value: usize,
-    },
-    Int,
-    Trim,
-    Finite,
-    Uuid,
-    Url,
-    Regex {
-        message: Option<String>,
-        #[serde(deserialize_with = "pattern")]
-        pattern: Regex,
-    },
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Refinement {
-    Nonempty,
-    Edit,
-    Attributes,
-    CharacterSheet,
-    LinkedSheet,
-    GroupState,
-    GroupSheet,
-}
-impl Refinement {
-    fn verify(&self, v: &Value) -> Option<&'static str> {
-        let object = v.as_object()?;
-        let size = || compact(v).encode_utf16().count();
-        match self {
-            Self::Nonempty if object.is_empty() => Some("Invalid input"),
-            Self::Edit
-                if !["startingAlignment", "name", "sheet", "ruleContext"]
-                    .iter()
-                    .any(|k| object.contains_key(*k)) =>
-            {
-                Some("Invalid input")
-            }
-            Self::Attributes
-                if !(16..=21).contains(&object.values().filter_map(Value::as_i64).sum::<i64>()) =>
-            {
-                Some("Allocate one to six additional Attribute points.")
-            }
-            Self::CharacterSheet if size() > 250_000 => Some("Character data is too large."),
-            Self::LinkedSheet if size() > 250_000 => Some("Invalid input"),
-            Self::GroupState if size() > 250_000 => Some("Group data is too large."),
-            Self::GroupSheet if size() > 100_000 => Some("That sheet is too large."),
-            _ => None,
+static CATALOG: LazyLock<HashMap<&str, Shape>> = LazyLock::new(schema::documents);
+static SCHEMAS: LazyLock<HashMap<&str, Shape>> = LazyLock::new(schema::requests);
+fn verify(rule: &Refinement, v: &Value) -> Option<&'static str> {
+    let object = v.as_object()?;
+    let size = || compact(v).encode_utf16().count();
+    match rule {
+        Refinement::Nonempty if object.is_empty() => Some("Invalid input"),
+        Refinement::Edit
+            if !["startingAlignment", "name", "sheet", "ruleContext"]
+                .iter()
+                .any(|k| object.contains_key(*k)) =>
+        {
+            Some("Invalid input")
         }
+        Refinement::Attributes
+            if !(16..=21).contains(&object.values().filter_map(Value::as_i64).sum::<i64>()) =>
+        {
+            Some("Allocate one to six additional Attribute points.")
+        }
+        Refinement::CharacterSheet if size() > 250_000 => Some("Character data is too large."),
+        Refinement::LinkedSheet if size() > 250_000 => Some("Invalid input"),
+        Refinement::GroupState if size() > 250_000 => Some("Group data is too large."),
+        Refinement::GroupSheet if size() > 100_000 => Some("That sheet is too large."),
+        _ => None,
     }
 }
 fn choices<'a>(keys: impl Iterator<Item = &'a String>, separator: &str) -> String {
@@ -173,10 +54,6 @@ fn kind(v: &Value) -> &'static str {
     }
 }
 
-static SCHEMAS: LazyLock<HashMap<String, Shape>> = LazyLock::new(|| {
-    serde_json::from_slice(include_bytes!(concat!(env!("OUT_DIR"), "/CONTRACTS")))
-        .expect("checked request contracts")
-});
 static UUID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("(?i)^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$").unwrap());
 
@@ -259,9 +136,9 @@ impl Reader {
                 }
                 Check::Url if url::Url::parse(s).is_err() => self.issue("Invalid url"),
                 Check::Uuid if !UUID.is_match(s) => self.issue("Invalid uuid"),
-                Check::Regex { pattern, message } if !pattern.is_match(s) => {
-                    self.issue(message.as_deref().unwrap_or("Invalid"))
-                }
+                Check::Regex {
+                    pattern, message, ..
+                } if !pattern.is_match(s) => self.issue(message.as_deref().unwrap_or("Invalid")),
                 _ => {}
             }
         }
@@ -287,7 +164,6 @@ impl Reader {
             return Value::Null;
         }
         match shape {
-            Ref { index } => self.read(&CATALOG.definitions[*index], input),
             Tuple { items } => {
                 let Some(Value::Array(values)) = input else {
                     return self.wrong("array", input.as_ref());
@@ -316,7 +192,7 @@ impl Reader {
             Semantic { rule, inner } => {
                 let mut data = self.read(inner, input);
                 if self.first.is_none()
-                    && let Err(issue) = rule.check(&mut data)
+                    && let Err(issue) = semantic::check(rule, &mut data)
                 {
                     if !issue.key.is_empty() {
                         self.path.push(issue.key);
@@ -487,7 +363,7 @@ impl Reader {
             Effects { name, inner } => {
                 let data = self.read(inner, input);
                 if self.first.is_none()
-                    && let Some(problem) = name.verify(&data)
+                    && let Some(problem) = verify(name, &data)
                 {
                     self.issue(problem)
                 }
@@ -502,9 +378,9 @@ pub(crate) fn parse(name: &str, v: &Value, deck: Option<u64>) -> Result<Value, S
 }
 
 pub(crate) fn parse_owned(name: &str, v: Value, deck: Option<u64>) -> Result<Value, String> {
-    let catalog = CATALOG.roots.contains_key(name);
+    let catalog = CATALOG.contains_key(name);
     let shape = if catalog {
-        CATALOG.roots.get(name)
+        CATALOG.get(name)
     } else {
         SCHEMAS.get(name)
     }
@@ -535,7 +411,8 @@ mod tests {
     use super::*;
     #[test]
     fn compiled_contracts() {
-        assert!(SCHEMAS.len() >= 43);
+        assert_eq!(SCHEMAS.len(), 52);
+        assert_eq!(CATALOG.len(), 4);
         assert_eq!(
             parse("character", &json!({"name":"  Cat  ","admin":true}), None).unwrap(),
             json!({"name":"Cat","unassigned":false,"sheet":{}})

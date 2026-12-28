@@ -1,6 +1,8 @@
 // Shared allowlist for TypeScript and the native theme compiler.
 import { themeColors } from "@devils-toys/shared";
 
+export const themeCompilerRevision = 1;
+
 export const states: Record<string, string> = {
   active: ":is(.active,:active,[data-state=active],[aria-pressed=true])",
   selected:

@@ -1,12 +1,13 @@
 //! Public wire shapes shared by the server, editor and browser type generator.
 //! Serde owns the field names and omissions. Storage-only fields never appear
-//! in a response struct. Zod still owns the installed book and theme formats.
+//! in a response struct. See schema for requests and installed documents.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
 pub mod books;
+pub mod schema;
 pub use books::*;
 pub mod events;
 pub mod matching;

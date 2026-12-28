@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
 devils-rules = {path="../rules",features=["bindings"]}

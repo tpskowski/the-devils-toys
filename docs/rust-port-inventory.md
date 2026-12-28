@@ -27,7 +27,7 @@ The [test harness](../scripts/harness.mjs) and browser tests run on Node. [Rust 
 
 ### P2 — Formats, system validation and author tools
 
-[Authoring](../crates/devils-toys/src/author), [table formats](../crates/tables/src), [system validation](../crates/devils-toys/src/systems), [themes](../crates/devils-toys/src/theme) and [Wiki targets](../crates/devils-toys/src/markdown.rs) run in the executable. The build still compiles declarative validators and bundles compatible syntax helpers.
+[Authoring](../crates/devils-toys/src/author), [table formats](../crates/tables/src), [system validation](../crates/devils-toys/src/systems), [themes](../crates/devils-toys/src/theme) and [Wiki targets](../crates/devils-toys/src/markdown.rs) run in the executable. The [native definitions](../crates/contracts/src/schema) drive validation and public schema generation. The [request tests](../scripts/rust/input-parity.mjs) compare every rule with the Node reference. The [document tests](../scripts/rust/definition-parity.mjs) check acceptance, normalization and error paths. The build still bundles Markdown and CSS syntax helpers.
 
 **[server/src](../server/src)** · `build-catalogs`, `build-schema`, `builtin-systems`, `bundle-system`, `download`, `item-catalog`, `repository-table-import-script`, `retired-themes`, `roll-tables`, `rules-substitution`, `rules-tables`, `starship-parts`, `system-bundles`, `system-content`, `system-install`, `system-repo`, `system-schema`, `system-schema-json`, `systems`, `table-bundles`, `table-json`, `table-schema`, `theme-bundle`, `theme-cli`, `theme-css`, `theme-grammar`, `theme-hooks`, `theme-manifest`, `theme-preview`, `trait-catalog`, `validate-system`
 

@@ -1,4 +1,4 @@
-// Run from the root with npm ci, the locked Rust workspace and (for the
+// Run from the root with the README workspace install, the locked Rust workspace and (for the
 // accelerated editor) the matching wasm-bindgen CLI. Production needs
 // only the executable, its notices and a writable data directory.
 import fs from "node:fs";

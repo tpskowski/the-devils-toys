@@ -1,9 +1,7 @@
-//! Cross-field schema constraints which cannot be expressed as field types.
-//! The keys in scripts/rust/definitions.ts attach these to the original
-//! definitions. The catalog reader and the live registry use the same checks.
-use super::{CATALOG, mesh};
+//! Cross-field constraints shared by the catalog reader and live registry.
+use super::mesh;
+use devils_contracts::schema::Constraint;
 use devils_rules::{creation::ledger, tables::SIDES};
-use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashSet;
 pub(super) struct Issue {
@@ -32,145 +30,117 @@ fn n(v: &Value) -> i64 {
 fn ascending(values: &[Value]) -> bool {
     values.windows(2).all(|pair| n(&pair[0]) < n(&pair[1]))
 }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum Constraint {
-    StoredRows,
-    RetiredTheme,
-    UniqueIds,
-    RequiredRule,
-    CustomDie,
-    Unique,
-    Creation,
-    Column,
-    Position,
-    Table,
-    Choose,
-    Advancement,
-    DieSides,
-    Borrowed,
-    Bounds,
-    Roll,
-    Combat,
-    Ascending,
-    Agility,
-    Context,
-    Language,
-}
-impl Constraint {
-    pub(super) fn check(&self, v: &mut Value) -> Result {
-        use Constraint::*;
-        let has = |key: &str| v.get(key).is_some();
-        let items = list(v);
-        let message = match self {
-            StoredRows
-                if list(&v["rows"]).iter().any(|row| {
-                    n(&row["max"]) < n(&row["min"])
-                        || list(&row["cells"]).len() != list(&v["columns"]).len()
-                }) =>
-            {
-                "Invalid row range or column count."
+pub(super) fn check(rule: &Constraint, v: &mut Value) -> Result {
+    use Constraint::*;
+    let has = |key: &str| v.get(key).is_some();
+    let items = list(v);
+    let message = match rule {
+        StoredRows
+            if list(&v["rows"]).iter().any(|row| {
+                n(&row["max"]) < n(&row["min"])
+                    || list(&row["cells"]).len() != list(&v["columns"]).len()
+            }) =>
+        {
+            "Invalid row range or column count."
+        }
+        RetiredTheme => {
+            if let Some(next) = retired().get(text(v)) {
+                *v = next.clone()
             }
-            RetiredTheme => {
-                if let Some(next) = CATALOG.retired.get(text(v)) {
-                    *v = Value::String(next.clone())
-                }
+            return Ok(());
+        }
+        UniqueIds
+            if items
+                .iter()
+                .map(|x| text(&x["id"]))
+                .collect::<HashSet<_>>()
+                .len()
+                != items.len() =>
+        {
+            "Ids must be unique."
+        }
+        RequiredRule if v["required"] == true && v["default"] != true => {
+            "A required rule is always on, so its default cannot be false."
+        }
+        CustomDie => return mesh::check(v).map_err(|e| invalid("", e.to_string())),
+        Unique
+            if items
+                .iter()
+                .enumerate()
+                .any(|(i, x)| items[..i].contains(x)) =>
+        {
+            "Values must be unique."
+        }
+        Creation => {
+            let mut ids = HashSet::new();
+            if ledger::declared(v).all(|step| ids.insert(text(&step["id"]))) {
                 return Ok(());
             }
-            UniqueIds
-                if items
-                    .iter()
-                    .map(|x| text(&x["id"]))
-                    .collect::<HashSet<_>>()
-                    .len()
-                    != items.len() =>
-            {
-                "Ids must be unique."
-            }
-            RequiredRule if v["required"] == true && v["default"] != true => {
-                "A required rule is always on, so its default cannot be false."
-            }
-            CustomDie => return mesh::check(v).map_err(|e| invalid("", e.to_string())),
-            Unique
-                if items
-                    .iter()
-                    .enumerate()
-                    .any(|(i, x)| items[..i].contains(x)) =>
-            {
-                "Values must be unique."
-            }
-            Creation => {
-                let mut ids = HashSet::new();
-                if ledger::declared(v).all(|step| ids.insert(text(&step["id"]))) {
-                    return Ok(());
-                }
-                "Two creation steps share an id."
-            }
-            Column if has("column") && has("columnFirstOf") => {
-                "A table roll names either one column or a columnFirstOf to choose between, and not both."
-            }
-            Position if has("fromPacket") != has("position") => {
-                "A table roll resolving an earlier packet names both fromPacket and position."
-            }
-            Table
-                if ["table", "firstOf", "fromPacket"]
-                    .into_iter()
-                    .filter(|key| has(key))
-                    .count()
-                    != 1 =>
-            {
-                "A table roll names one table, a firstOf choice, or an earlier packet, and only one."
-            }
-            Choose if v["choose"] == true && !has("firstOf") => {
-                "A table roll only lets the player choose where it offers a firstOf to choose between."
-            }
-            Advancement => return advancement(v),
-            DieSides if !SIDES.contains(&n(v)) => "Use a supported die.",
-            Borrowed
-                if items.len() != 2
-                    && (!SIDES.contains(&(items.len() as i64))
-                        || matches!(items.len(), 44 | 66)) =>
-            {
-                "Unsupported fumble table length."
-            }
-            Bounds if v["when"][1] == "between" && v["when"].get(3).is_none() => {
-                "A range needs two bounds."
-            }
-            Roll if matches!(text(&v["op"]), "roll" | "save") && !has("sides") => {
-                "A roll requires a supported die."
-            }
-            Combat
-                if !list(&v["dice"]).contains(&v["baseDie"])
-                    || v["tables"].get(text(&v["fumbleTable"])).is_none() =>
-            {
-                "Declare a base die and fumble table available in combat."
-            }
-            Ascending if !ascending(items) => "Values must be in ascending order.",
-            Agility
-                if items.first().is_some_and(|x| x["minAgility"] != 0)
-                    || items
-                        .windows(2)
-                        .any(|p| n(&p[0]["minAgility"]) >= n(&p[1]["minAgility"])) =>
-            {
-                "Start at zero and increase Agility thresholds."
-            }
-            Context
-                if has("contextStart")
-                    && (list(&v["contextStart"]).len() != list(&v["effects"]).len()
-                        || list(&v["contextStart"])
-                            .iter()
-                            .enumerate()
-                            .any(|(i, x)| n(x) > i as i64)) =>
-            {
-                "Each effect must reference itself or an earlier tier."
-            }
-            Language if fields(v).map(|(_, x)| n(x)).sum::<i64>() != 100 => {
-                "Language weights must total 100."
-            }
-            _ => return Ok(()),
-        };
-        Err(invalid("", message))
-    }
+            "Two creation steps share an id."
+        }
+        Column if has("column") && has("columnFirstOf") => {
+            "A table roll names either one column or a columnFirstOf to choose between, and not both."
+        }
+        Position if has("fromPacket") != has("position") => {
+            "A table roll resolving an earlier packet names both fromPacket and position."
+        }
+        Table
+            if ["table", "firstOf", "fromPacket"]
+                .into_iter()
+                .filter(|key| has(key))
+                .count()
+                != 1 =>
+        {
+            "A table roll names one table, a firstOf choice, or an earlier packet, and only one."
+        }
+        Choose if v["choose"] == true && !has("firstOf") => {
+            "A table roll only lets the player choose where it offers a firstOf to choose between."
+        }
+        Advancement => return advancement(v),
+        DieSides if !SIDES.contains(&n(v)) => "Use a supported die.",
+        Borrowed
+            if items.len() != 2
+                && (!SIDES.contains(&(items.len() as i64)) || matches!(items.len(), 44 | 66)) =>
+        {
+            "Unsupported fumble table length."
+        }
+        Bounds if v["when"][1] == "between" && v["when"].get(3).is_none() => {
+            "A range needs two bounds."
+        }
+        Roll if matches!(text(&v["op"]), "roll" | "save") && !has("sides") => {
+            "A roll requires a supported die."
+        }
+        Combat
+            if !list(&v["dice"]).contains(&v["baseDie"])
+                || v["tables"].get(text(&v["fumbleTable"])).is_none() =>
+        {
+            "Declare a base die and fumble table available in combat."
+        }
+        Ascending if !ascending(items) => "Values must be in ascending order.",
+        Agility
+            if items.first().is_some_and(|x| x["minAgility"] != 0)
+                || items
+                    .windows(2)
+                    .any(|p| n(&p[0]["minAgility"]) >= n(&p[1]["minAgility"])) =>
+        {
+            "Start at zero and increase Agility thresholds."
+        }
+        Context
+            if has("contextStart")
+                && (list(&v["contextStart"]).len() != list(&v["effects"]).len()
+                    || list(&v["contextStart"])
+                        .iter()
+                        .enumerate()
+                        .any(|(i, x)| n(x) > i as i64)) =>
+        {
+            "Each effect must reference itself or an earlier tier."
+        }
+        Language if fields(v).map(|(_, x)| n(x)).sum::<i64>() != 100 => {
+            "Language weights must total 100."
+        }
+        _ => return Ok(()),
+    };
+    Err(invalid("", message))
 }
 fn advancement(d: &Value) -> Result {
     let create = &d["creation"];
@@ -320,4 +290,12 @@ fn advancement(d: &Value) -> Result {
         }
     }
     Ok(())
+}
+
+// Use the same retirement map as database migration.
+fn retired() -> &'static serde_json::Value {
+    static THEMES: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+        serde_json::from_slice(include_bytes!(concat!(env!("OUT_DIR"), "/RETIRED_THEMES"))).unwrap()
+    });
+    &THEMES
 }

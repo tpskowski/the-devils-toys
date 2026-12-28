@@ -2,8 +2,7 @@
 // application's own preview markup, with no installed HTML or scripting.
 import { themeSample, themeColors, type InstalledTheme, type ThemeLook } from "@devils-toys/shared";
 import { themeHooks, hook } from "../../server/src/theme-hooks.js";
-import { states, paints, fonts, functions, variables } from "../../server/src/theme-grammar.js";
-import { themeCompilerRevision } from "../../server/src/theme-manifest.js";
+import { themeCompilerRevision, states, paints, fonts, functions, variables } from "../../server/src/theme-grammar.js";
 
 export function themeGrammar() {
   const empty = { id: "installed-preview", name: "Preview" };

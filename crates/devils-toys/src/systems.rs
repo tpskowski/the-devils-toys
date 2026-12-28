@@ -108,7 +108,11 @@ fn dispatch(registry: &mut Registry, r: &Request, task: Result<Prepared>) -> Res
     if r.resource() == "/api/systems/schema" {
         return Ok(Output::bytes(
             "application/schema+json; charset=utf-8",
-            include_bytes!(concat!(env!("OUT_DIR"), "/SYSTEM_SCHEMA")).to_vec(),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../schema/devilsystem-2.schema.json"
+            ))
+            .to_vec(),
         ));
     }
     require_admin(r)?;

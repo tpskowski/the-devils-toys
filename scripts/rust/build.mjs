@@ -10,7 +10,17 @@ const outdir = path.resolve(process.argv[2]);
 const outputs = {
   parsers: "crates/devils-toys/adapter/parsers.js"
 };
+// Fail during resolution, even if tree shaking would remove the dependency.
+const noZod = {
+  name: "native-contracts",
+  setup(build) {
+    build.onResolve({ filter: /^(zod|zod-to-json-schema)(\/|$)/ }, ({ path, importer }) => {
+      throw Error("Rust builds must not import " + path + " from " + importer);
+    });
+  }
+};
 const result = await build({
+  plugins: [noZod],
   absWorkingDir: root,
   entryPoints: outputs,
   bundle: true,
@@ -65,6 +75,7 @@ await build({
   absWorkingDir: root,
   entryPoints: ["scripts/rust/schema.ts"],
   outfile: schemaModule,
+  plugins: [noZod],
   platform: "node",
   format: "esm",
   bundle: true

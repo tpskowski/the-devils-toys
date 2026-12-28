@@ -417,6 +417,7 @@ version = "0.1.0"
 dependencies = [
  "devils-rules",
  "devils-tables",
+ "regex",
  "serde",
  "serde_json",
  "ts-rs",

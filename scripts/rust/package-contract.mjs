@@ -65,6 +65,7 @@ assert.equal(release.crossTarget, triple);
 for (const lock of ["package-lock.json", "Cargo.lock"])
   assert.equal(release.dependencyLocks[lock], digest(await readFile(lock)));
 const notices = Buffer.from(contents[name + "/THIRD-PARTY.txt"]).toString();
+assert.doesNotMatch(notices, /npm zod(?:-to-json-schema)? /);
 for (const key of [
   "QuickJS-NG",
   "SQLite",

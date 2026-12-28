@@ -171,7 +171,10 @@ impl Systems {
                 let path = out.unwrap_or_else(|| "schema/devilsystem-2.schema.json".into());
                 write(
                     &path,
-                    include_bytes!(concat!(env!("OUT_DIR"), "/SYSTEM_SCHEMA")),
+                    include_bytes!(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/../../schema/devilsystem-2.schema.json"
+                    )),
                     check,
                 )?;
                 println!("{} matches the server schema.", path.display());

@@ -1,7 +1,4 @@
-import { renderSystemJsonSchema } from "../../server/src/system-schema-json.js";
-import { compileDefinitions } from "./definitions.js";
 import { themeGrammar } from "./themes.js";
-import { compileContracts } from "./inputs.js";
 import * as eggs from "../../server/src/easter-egg-messages.js";
 import * as schema from "../../server/src/schema-sql.js";
 import { retiredThemes, retiredDiceThemes } from "../../server/src/retired-themes.js";
@@ -10,9 +7,8 @@ import {
   REPOSITORY_TABLE_IMPORT_SCRIPT,
   REPOSITORY_TABLE_README
 } from "../../server/src/repository-table-import-script.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
-import { manifestSchema, listingSchema, themeApi } from "../../server/src/theme-manifest.js";
 import {
+  THEME_API,
   spellSettings,
   DICE_SHAPES,
   DEFAULT_DICE_PREFERENCES,
@@ -28,25 +24,13 @@ import {
 // Only immutable schema inputs are exported. Keep the DB-opening module out
 // of the build, even if a developer sets DEVILS_TOYS_DATA_DIR.
 export const resources = {
-  CATALOG: compileDefinitions(),
+  RETIRED_THEMES: Object.fromEntries(retiredThemes),
   BUILTIN_SYSTEM_IDS: Object.keys(builtinSystems),
-  CONTRACTS: compileContracts(),
   ROOM_MESSAGES: [
     [eggs.CALENDAR_STRICT_TIME_EGG_ID, eggs.CALENDAR_STRICT_TIME_EGG_MESSAGE],
     [eggs.MAP_NOTATION_ROAD_EGG_ID, eggs.MAP_NOTATION_ROAD_EGG_MESSAGE]
   ],
   LEGACY_SPELLS: spellSettings(),
-  SYSTEM_SCHEMA: renderSystemJsonSchema(),
-  THEME_SCHEMA:
-    JSON.stringify(
-      {
-        ...zodToJsonSchema(manifestSchema, { $refStrategy: "none" }),
-        anyOf: [{ required: ["room"] }, { required: ["dice"] }]
-      },
-      null,
-      2
-    ) + "\n",
-  LISTING_SCHEMA: JSON.stringify(zodToJsonSchema(listingSchema, { $refStrategy: "none" }), null, 2) + "\n",
   DICE_THEMES,
   DEFAULT_DICE_PREFERENCES,
   RETIRED_DICE_THEMES: [...retiredDiceThemes],
@@ -58,7 +42,7 @@ export const resources = {
   ),
   THEME_GRAMMAR: themeGrammar(),
   THEME_COLORS: themeColors,
-  THEME_API: themeApi,
+  THEME_API,
   REPOSITORY_TABLE_IMPORT_SCRIPT,
   REPOSITORY_TABLE_README,
   SAMPLE_CSV

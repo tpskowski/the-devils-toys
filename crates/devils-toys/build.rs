@@ -15,8 +15,6 @@ fn main() {
         "scripts/rust/build.mjs",
         "scripts/rust/assets.mjs",
         "scripts/rust/schema.ts",
-        "scripts/rust/inputs.ts",
-        "scripts/rust/definitions.ts",
         "scripts/rust/themes.ts",
         "crates/devils-toys/adapter",
         "shared/src",
@@ -33,7 +31,7 @@ fn main() {
         .expect("Install Node 22 and run npm ci before building");
     assert!(
         status.success(),
-        "Unable to compile the server adapters. Did you run npm ci?"
+        "Unable to compile the server adapters. Install the Rust build workspaces listed in the README."
     );
     for source in [
         "client/dist",
