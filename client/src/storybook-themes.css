@@ -202,10 +202,17 @@
   }
 }
 
-:is(.theme-classic-dungeons, .theme-christmas-town) :is(.room-list .nav-label, .room-list small, .account-chip small) {
+:is(.theme-classic-dungeons, .theme-christmas-town) :is(.rail-heading .nav-label, .account-chip small) {
   color: var(--accent-soft);
 }
 
+.room-list > a.room-link:is(.theme-classic-dungeons, .theme-christmas-town) {
+  font-size: 14px;
+  font-weight: 400;
+}
+.rail-rooms > .room-list small {
+  line-height: 1;
+}
 .theme-christmas-town .table-header {
   --surface: #98223a;
   --text: #ffffff;
@@ -247,8 +254,8 @@
     center,
     right center;
 }
-.theme-christmas-town .room-list :is(.new-room, .management-nav-button) {
-  color: #ffe4be;
+.theme-christmas-town .rail {
+  --rail-highlight: #ffe4be;
 }
 .theme-christmas-town .table-media-tab.active {
   background: var(--rail);

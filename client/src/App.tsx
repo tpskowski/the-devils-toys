@@ -32,7 +32,6 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
-  CircleUserRound,
   Copy,
   CornerDownRight,
   Dices,
@@ -40,20 +39,15 @@ import {
   Eye,
   EyeOff,
   FileText,
-  LogOut,
   Map,
   Menu,
   MessageSquare,
   Music,
   ChevronRight,
   Plus,
-  LifeBuoy,
-  KeyRound,
-  ScrollText,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Skull,
   RotateCcw,
   Table2,
@@ -113,7 +107,8 @@ import { CharacterWizardToggle } from "./CharacterWizardToggle";
 import { readEntries } from "./character-entries";
 import { filterRuleReference, rulesPath } from "./rules";
 import { roomConfigPath } from "./room-config";
-import { helpPath } from "./help";
+import { RailFooter } from "./RailFooter";
+import { RailRooms } from "./RailRooms";
 import { MediaModal, type RoomMediaState } from "./MediaModal";
 import { LibraryModal } from "./LibraryModal";
 import { RulesMarkdown, type WikiMentionTarget } from "./RulesMarkdown";
@@ -429,6 +424,12 @@ function AuthScreen({ mode, onSuccess }: { mode: "setup" | "login"; onSuccess: (
   );
 }
 
+function recentRoomFirst(rooms: RoomSummary[], roomId: number | undefined) {
+  if (roomId === undefined || rooms[0]?.id === roomId) return rooms;
+  const room = rooms.find((entry) => entry.id === roomId && !entry.archived);
+  return room ? [room, ...rooms.filter((entry) => entry !== room)] : rooms;
+}
+
 function Workspace({
   account,
   status,
@@ -453,6 +454,7 @@ function Workspace({
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [autoClosingRail, setAutoClosingRail] = useState(false);
   const railTimer = useRef<number | undefined>(undefined);
+  const railBody = useRef<HTMLDivElement>(null);
   const [tablesApp, setTablesApp] = useState<TablesApp>();
   const [tablesPrompt, setTablesPrompt] = useState(false);
   const [checkingTables, setCheckingTables] = useState(false);
@@ -462,8 +464,12 @@ function Workspace({
   const [themeChoiceRevision, setThemeChoiceRevision] = useState(0);
 
   const roomListGeneration = useRef(0);
+  // Only the open room receives live messages. Replay its activity on the
+  // fresh membership list so a delayed response cannot undo the new order.
+  const activitySinceRequest = useRef<number | undefined>(undefined);
   async function loadRooms() {
     const generation = ++roomListGeneration.current;
+    activitySinceRequest.current = undefined;
     try {
       const next = preview
         ? [(await api<RoomDetail>(`/api/rooms/${preview.roomId}`)).room]
@@ -476,7 +482,7 @@ function Workspace({
         if (href !== window.location.pathname + window.location.search + window.location.hash)
           window.history.replaceState(null, "", href);
       }
-      setRooms(next);
+      setRooms(recentRoomFirst(next, activitySinceRequest.current));
       setRoomsError("");
     } catch (cause) {
       if (generation === roomListGeneration.current && !isMaintenanceError(cause))
@@ -540,6 +546,10 @@ function Workspace({
     setAutoClosingRail(false);
     setRailCollapsed(collapsed);
     setMenuOpen(!collapsed);
+    if (!collapsed) {
+      if (railBody.current) railBody.current.scrollTop = 0;
+      if (readKey !== null && !preview) void loadRooms();
+    }
   }
   return (
     <main
@@ -549,171 +559,100 @@ function Workspace({
     >
       <ThemeStyles active={managementOpen ? "used" : displayedTheme} />
       {displayedTheme === "christmas-town" && <ChristmasLights />}
-      <aside className={`rail ${menuOpen ? "rail-open" : ""}`}>
-        <a className="brand" href="/" aria-label="The Devil's Toys home">
-          <span className="brand-mark">DT</span>
-          <span>
-            The Devil’s
-            <br />
-            Toys
-          </span>
-        </a>
-        <nav className="room-list" aria-label="Rooms">
+      <aside
+        id="left-navigation"
+        className={`rail ${menuOpen ? "rail-open" : ""}`}
+        onPointerDown={() => window.clearTimeout(railTimer.current)}
+        onFocus={() => window.clearTimeout(railTimer.current)}
+        onWheel={() => window.clearTimeout(railTimer.current)}
+        inert={railCollapsed}
+      >
+        <div className="rail-header">
+          <a className="brand" href="/" aria-label="The Devil's Toys home">
+            <span className="brand-mark">DT</span>
+            <span>
+              The Devil’s
+              <br />
+              Toys
+            </span>
+          </a>
+          <button
+            className="rail-collapse"
+            type="button"
+            onClick={() => moveRail(true)}
+            aria-label="Collapse left navigation"
+            title="Collapse navigation"
+          >
+            <ChevronLeft />
+          </button>
+        </div>
+        <div className="rail-heading">
           <p className="nav-label">Your tables</p>
-          {rooms
-            ?.filter((room) => !room.archived)
-            .map((room) => (
-              <a
-                key={room.id}
-                href={preview ? playerPreviewUrl(room, preview.player) : roomPath(room)}
-                className={`room-link theme-${room.theme}${active?.id === room.id ? " room-active" : ""}`}
-                aria-current={active?.id === room.id ? "page" : undefined}
-                aria-label={`${room.name}, ${room.role === "gm" ? "Game master" : room.system}`}
-                title={room.name}
-              >
-                <span className="system-glyph">
-                  {status.roomSystems.find((system) => system.id === room.system)?.glyph ?? "?"}
-                </span>
-                <span>
-                  {room.name}
-                  <small>{room.role === "gm" ? "Game master" : room.system}</small>
-                </span>
-                {room.theme === "christmas-town" && <ChristmasLights compact />}
-              </a>
-            ))}
-          {account.role !== "player" && (
+          {canManage && (
             <button className="new-room" onClick={() => setShowCreate(true)} title="New room">
-              <Plus size={16} /> <span>New room</span>
+              <Plus size={14} /> New room
             </button>
           )}
+        </div>
+        <div className="rail-body" ref={railBody}>
+          <RailRooms
+            rooms={rooms ?? []}
+            systems={status.roomSystems}
+            activeId={active?.id}
+            previewPlayer={preview?.player}
+          >
+            {displayedTheme === "paper" && <div className="paper-imprint" aria-hidden="true" />}
+          </RailRooms>
           {canManage && (
-            <>
-              <p className="nav-label management-nav-label">Manage</p>
-              {/*
-                Named for what is behind it. An admin also installs game systems
-                here, and "Players & characters" hid that — nobody goes looking
-                for a game system under the people.
-              */}
+            <nav className="rail-tools" aria-label="Manage">
               <a
-                className={`management-nav-button ${managementOpen ? "room-active" : ""}`}
+                className="rail-action"
+                aria-current={managementOpen ? "page" : undefined}
                 href="/management"
                 title={account.isAdmin ? "Accounts, characters, and game systems" : "Players and characters"}
+                aria-label={account.isAdmin ? "Management Setup & systems" : "Players & characters Company setup"}
               >
-                <UsersRound size={18} />
-                <span>
-                  {account.isAdmin ? "Management" : "Players & characters"}
-                  {/* The rail truncates, so this stays as short as its neighbours. */}
-                  <small>{account.isAdmin ? "Setup & systems" : "Company setup"}</small>
-                </span>
+                <UsersRound size={16} />
+                {account.isAdmin ? "Management" : "Players & characters"}
               </a>
-              {/*
-                Room Config is a page of this same application at an address of
-                its own, so it opens in a new tab beside the game rather than
-                replacing it — and carries the open room, since configuring the
-                room you are sitting in is the ordinary case.
-              */}
               <a
-                className="management-nav-button"
+                className="rail-action"
                 href={roomConfigPath(active?.role === "gm" ? active.id : undefined)}
                 target="_blank"
                 rel="noreferrer"
-                title="Room Config, the GM control panel"
+                title={active?.role === "gm" ? `Room Config · ${active.name}` : "Room Config, the GM control panel"}
               >
-                <SlidersHorizontal size={18} />
-                <span>
-                  Room Config
-                  <small>{active?.role === "gm" ? active.name : "Choose a room"}</small>
-                </span>
+                <SlidersHorizontal size={16} />
+                Room Config
+                <ArrowUpRight size={14} />
               </a>
               {tablesUrl &&
-                // The editor is its own application on its own port, so a link
-                // leaves the game rather than opening a screen inside it. When
-                // that process is not running the link would simply fail, so it
-                // becomes a button that says how to start it instead.
                 (tablesApp?.running ? (
                   <a
-                    className="management-nav-button"
+                    className="rail-action"
                     href={tablesUrl}
                     target="_blank"
                     rel="noreferrer"
                     title="The Devil's Tables, the random-table editor"
                   >
-                    <Library size={18} />
-                    <span>
-                      The Devil’s Tables
-                      <small>Build random tables</small>
-                    </span>
+                    <Library size={16} /> The Devil’s Tables <ArrowUpRight size={14} />
                   </a>
                 ) : (
                   <button
-                    className="management-nav-button tables-nav-stopped"
+                    className="rail-action tables-nav-stopped"
                     title="The Devil's Tables is not running"
                     onClick={() => {
                       setTablesPrompt(true);
                       if (window.matchMedia("(max-width: 760px)").matches) moveRail(true);
                     }}
                   >
-                    <Library size={18} />
-                    <span>
-                      The Devil’s Tables
-                      <small>Not running</small>
-                    </span>
+                    <Library size={16} /> The Devil’s Tables <small>Offline</small>
                   </button>
                 ))}
-            </>
+            </nav>
           )}
-        </nav>
-        {displayedTheme === "paper" && <div className="paper-imprint" aria-hidden="true" />}
-        <div className="rail-footer">
-          {/*
-            The written guides, at an address of their own so they open beside
-            the game rather than over it. Which one opens is read from the
-            account's role, and any of them can be switched to from the page.
-          */}
-          <a href={helpPath()} target="_blank" rel="noreferrer" title="Help and guides">
-            <LifeBuoy size={16} /> <span>Help</span>
-          </a>
-          <button onClick={() => setDocument("credits")} title="Credits">
-            <Sparkles size={16} /> <span>Credits</span>
-          </button>
-          <a
-            href="https://github.com/tpskowski/the-devils-toys/issues"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Issues and planned work"
-          >
-            <ScrollText size={16} /> <span>Issues</span>
-          </a>
-          <button onClick={() => setDocument("changelog")} title="Changelog">
-            <FileText size={16} /> <span>Changelog</span>
-          </button>
-          {!previewSelection() && (
-            <a href="/account/cli-keys" target="_blank" rel="noreferrer" title="Manage CLI keys">
-              <KeyRound size={16} /> <span>CLI keys</span>
-            </a>
-          )}
-          <button onClick={onLogout} title="Sign out">
-            <LogOut size={16} /> <span>Sign out</span>
-          </button>
-          <div className="account-chip">
-            <CircleUserRound size={18} />
-            <span>
-              {account.username}
-              <small>
-                {account.role === "admin" ? "Server admin" : account.role === "gm" ? "Game master" : "Player"}
-              </small>
-            </span>
-            <button
-              className="rail-collapse"
-              type="button"
-              onClick={() => moveRail(true)}
-              aria-label="Collapse left navigation"
-              title="Collapse navigation"
-            >
-              <ChevronLeft />
-            </button>
-          </div>
         </div>
+        <RailFooter account={account} preview={Boolean(preview)} onDocument={setDocument} onLogout={onLogout} />
       </aside>
       {railCollapsed && (
         <button
@@ -726,7 +665,13 @@ function Workspace({
           <ChevronRight />
         </button>
       )}
-      <button className="mobile-menu" onClick={() => moveRail(menuOpen)} aria-label="Toggle rooms">
+      <button
+        className="mobile-menu"
+        onClick={() => moveRail(menuOpen)}
+        aria-label="Toggle rooms"
+        aria-controls="left-navigation"
+        aria-expanded={menuOpen}
+      >
         <Menu />
       </button>
       {roomsError && !(managementOpen && canManage) && (
@@ -750,6 +695,10 @@ function Workspace({
           accountId={account.id}
           hasGroupPage={status.roomSystems.find((system) => system.id === active.system)?.groupPage ?? false}
           onRoomChange={loadRooms}
+          onPublicMessage={() => {
+            activitySinceRequest.current = active.id;
+            setRooms((current) => current && recentRoomFirst(current, active.id));
+          }}
           onAccessChange={() => {
             setShowPlayer(false);
             setRoomThemePreview(undefined);
@@ -882,6 +831,7 @@ function TableRoom({
   accountId,
   hasGroupPage,
   onRoomChange,
+  onPublicMessage,
   onAccessChange,
   onRoomThemePreview,
   onCreatePlayer,
@@ -894,6 +844,7 @@ function TableRoom({
   accountId: number;
   hasGroupPage: boolean;
   onRoomChange: () => void;
+  onPublicMessage: () => void;
   onAccessChange: () => void;
   onRoomThemePreview: (theme: ThemeId | undefined) => void;
   onCreatePlayer: () => void;
@@ -1512,8 +1463,10 @@ function TableRoom({
           refreshPendingRolls();
         }
         if (data.type === "message" || data.type === "presence-notice") noteMessage(data.message);
+        if (data.type === "message" && !data.message.private) onPublicMessage();
         if (data.type === "private-rolls-cleared") clearPrivateMessages(data.throughId);
         if (data.type === "messages-cleared") {
+          onRoomChange();
           liveMeterChecks.current.clear();
           playedMeterChecks.current.clear();
           updateChat((current) => current.filter((message) => message.private));
@@ -2414,9 +2367,11 @@ function Chat({
     }
     return byMessage;
   }, [messages]);
-  const end = useRef<HTMLDivElement>(null);
+  const history = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    end.current?.scrollIntoView?.({ behavior: "smooth" });
+    // Only chat should follow a new message, even while the rail is resizing.
+    const list = history.current;
+    list?.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
   }, [messages.length, pendingRolls.length]);
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2461,7 +2416,7 @@ function Chat({
           }}
         />
       )}
-      <div className="message-list">
+      <div className="message-list" ref={history}>
         {!readOnly && director && (
           <div className="chat-clear-actions">
             {messages.some((message) => !message.private) && (
@@ -2586,7 +2541,6 @@ function Chat({
             />
           ))}
         </div>
-        <div ref={end} />
       </div>
       {!readOnly && (
         <form className="chat-form" onSubmit={send}>

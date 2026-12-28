@@ -1,5 +1,7 @@
 # Changelog
 
+- The left rail fits recent tables to the available space and keeps the tabletop in place when opened. **More rooms** searches all your active rooms. Find **API Keys** in the account menu.
+
 - GMs can offer the character wizard to players who enter a room without an active character. Each game system can set the default. Boy Problems opens with **Join the crew**.
 
 - Closing a character wizard offers **Keep draft**, **Discard draft** and **Continue editing**. You can resume an interrupted character from its sheet. Builders that have yet to create a sheet keep their answers in the same browser.

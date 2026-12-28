@@ -13,6 +13,9 @@
   background-blend-mode: overlay, normal;
 }
 .theme-paper .rail {
+  --rail-line: #25122e55;
+  --rail-muted: var(--text);
+  --rail-highlight: var(--text);
   border-right-color: transparent;
   color: var(--text);
   background:
@@ -31,53 +34,16 @@
   font-size: 14px;
   letter-spacing: -0.035em;
 }
-/* Give space back to the links on a short screen or for users with many rooms. */
-.theme-paper .room-list {
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  align-content: start;
-}
 .theme-paper .paper-imprint {
   flex: 1 1 0;
   min-height: 0;
   margin-block: 12px;
   background: url("./assets/paper-imprint.svg") center / contain no-repeat;
 }
-/* On short screens the footer alone can consume the room list's scroll area. */
-@media (max-height: 520px) {
-  .theme-paper .rail {
-    overflow: hidden auto;
-    scrollbar-width: thin;
-    background-attachment: local;
-  }
-  .theme-paper .room-list {
-    flex: none;
-    overflow: visible;
-  }
-  .theme-paper .paper-imprint {
-    display: none;
-  }
-}
-.theme-paper .room-list .nav-label {
-  color: var(--text);
-}
-.theme-paper .room-list > a.room-link {
-  font-size: 13px;
-  margin-right: 2px;
-}
-.theme-paper .room-list .management-nav-label {
-  border-color: #25122e55;
-}
-.theme-paper .room-list > button,
-.theme-paper .room-list > a:not(.room-link) {
-  color: var(--text);
-  background: #fffdfcd9;
-}
-.theme-paper .room-list > .management-nav-button:is(:hover, .room-active),
-.theme-paper .room-list > button:hover {
-  background: var(--text);
-  color: white;
+.theme-paper .rail-tools {
+  background: #fffdfce6;
+  padding-block: 4px;
+  border: 0;
 }
 .room-link.theme-paper:is(.lobby-room, .room-list > a) {
   color: var(--text);
@@ -99,20 +65,10 @@ a.lobby-room.room-link.theme-paper {
   background: var(--paper-grain), linear-gradient(105deg, #b7f0dd, #ffd8b5 63%, #ff8db3);
   background-blend-mode: overlay, normal;
 }
-.theme-paper .room-list > :is(button, .management-nav-button):hover small,
-.theme-paper .room-list .management-nav-button.room-active small {
-  color: white;
-}
-.theme-paper .rail-footer,
-.theme-paper .rail-footer > :is(button, a),
-.theme-paper .account-chip :is(small, button) {
-  color: white;
-}
-.theme-paper .account-chip {
-  border-color: #ffffff60;
-}
-.theme-paper .rail-footer > :is(button, a):hover {
-  background: #250c4977;
+.theme-paper .rail-footer {
+  --rail-muted: white;
+  --rail-highlight: white;
+  --rail-line: #ffffff60;
   color: white;
 }
 .theme-paper .table-header {
