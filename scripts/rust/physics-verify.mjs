@@ -2,7 +2,7 @@
 // An equivalence screen, not a proof of fairness. Decide the thresholds BEFORE
 // inspecting outcomes. Both solvers receive the same launch stream. Compare
 // against Cannon, including its non-uniform odd and asymmetric dice.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -30,6 +30,12 @@ const gates = {
   maxFinalPenetration: 0.025
 };
 const binary = process.argv[2];
+// The fixture command must reject the retired engine even without input.
+// This also catches builds that inadvertently restore the old dispatcher.
+const retired = spawnSync(binary, ["physics", "cannon"], { input: "", encoding: "utf8" });
+if (retired.error) throw retired.error;
+assert.equal(retired.status, 1);
+assert.match(retired.stderr, /Only native dice are supported/);
 const round = (x) => Number(x.toFixed(6));
 function rng(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
@@ -328,8 +334,7 @@ async function comparePeers(args, answer) {
     }
   }
 }
-const tray = endpoint("native"),
-  embedded = endpoint("cannon");
+const tray = endpoint("native");
 try {
   const randomSeed = () => Math.floor(starts() * 4294967296);
   for (const die of shapes) {
@@ -370,7 +375,7 @@ try {
   }
   const repeat = full ? 24 : 2;
   const comparison = async (name, dice, n, options = {}) => {
-    const engines = { node: reference, native: tray.ask, embedded: embedded.ask };
+    const engines = { node: reference, native: tray.ask };
     const scenario = {};
     const originals = [];
     const seeds = Array.from({ length: n }, randomSeed);
@@ -378,10 +383,7 @@ try {
       const counter = counts(),
         latency = [],
         total = [];
-      // The reference-in-QuickJS 40-die case can be very slow. Exercise
-      // that bound once, in addition to the normal physical workloads.
-      const repetitions = engine === "embedded" ? Math.min(n, dice.length > 10 ? 1 : 4) : n;
-      for (let i = 0; i < repetitions; i++) {
+      for (let i = 0; i < n; i++) {
         const args = { dice, seed: seeds[i], ...options };
         const start = performance.now();
         const output = await run(args);
@@ -394,7 +396,7 @@ try {
           if (peers.length) await comparePeers(args, output);
         }
       }
-      scenario[engine] = { n: repetitions, ...counter, ms: summary(latency), includingTransport: summary(total) };
+      scenario[engine] = { n, ...counter, ms: summary(latency), includingTransport: summary(total) };
     }
     report.scenarios[name] = scenario;
     console.error(
@@ -421,7 +423,7 @@ try {
   await comparison("held", [base(6), base(6)], repeat, {
     fixed: { width, height, radius, dice: [{ die: base(6), pose: frames.at(-1) }] }
   });
-  for (const engine of [reference, tray.ask, embedded.ask]) {
+  for (const engine of [reference, tray.ask]) {
     for (const n of [0, 41]) assert.match((await engine({ dice: Array(n).fill(base(6)), seed: 3 })).error, /1–40/);
   }
   report.variations = await checkVariations(tray.ask);
@@ -459,5 +461,5 @@ try {
   if (full) assert(report.pass, "Physics acceptance thresholds failed");
   else assert.equal(report.posesSha256, quickPoses, "Seeded replay corpus changed");
 } finally {
-  await Promise.all([tray.end(), embedded.end(), ...peers.map((p) => p.endpoint.end())]);
+  await Promise.all([tray.end(), ...peers.map((p) => p.endpoint.end())]);
 }

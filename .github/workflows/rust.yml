@@ -54,13 +54,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run rust:contracts
-      - name: Check the workspace and fallback build
+      - name: Check the Rust workspace
         if: runner.os == 'Linux'
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
           cargo test --workspace --all-features --locked
-          cargo test --locked -p devils-toys --no-default-features
       - name: Build and verify the package
         run: |
           npm run rust:editor

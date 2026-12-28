@@ -20,11 +20,6 @@ ts-rs = { version="12.0.1", features=["no-serde-warnings","serde-json-impl"] }
 [profile.dev]
 debug = 0
 
-# The optional Cannon worker has the same wall-clock limit in every build.
-# Keep its C interpreter fast enough to handle a full tray in debug tests.
-[profile.dev.package.rquickjs-sys]
-opt-level = 3
-
 [profile.release]
 strip = "debuginfo"
 

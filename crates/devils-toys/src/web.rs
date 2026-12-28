@@ -102,7 +102,7 @@ pub async fn run(config: Config, app: App, routes: Vec<Route>) -> Result<()> {
         "info",
         label,
         json!({"port":listener.local_addr()?.port(),"dataDir":config.data_dir(),
-            "diceEngine":(config.mode==Mode::Game).then(crate::physics::selected).transpose()?}),
+            "diceEngine":(config.mode==Mode::Game).then_some("native")}),
     );
     // Match Node's HTTP defaults. A streamed body can become ready just
     // after its headers or a short WebSocket message. Avoid holding that

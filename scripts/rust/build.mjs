@@ -1,4 +1,4 @@
-// Bundle the trusted syntax and dice helpers at compile time. No node/npm, dynamic
+// Bundle the trusted syntax helpers at compile time. No node/npm, dynamic
 // module loader or executable extension point is shipped with the service.
 import { build } from "esbuild";
 import { assets } from "./assets.mjs";
@@ -8,8 +8,7 @@ import fs from "node:fs";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const outdir = path.resolve(process.argv[2]);
 const outputs = {
-  parsers: "crates/devils-toys/adapter/parsers.js",
-  physics: "crates/devils-toys/adapter/physics.js"
+  parsers: "crates/devils-toys/adapter/parsers.js"
 };
 const result = await build({
   absWorkingDir: root,
@@ -34,6 +33,10 @@ const result = await build({
 for (const [file, output] of Object.entries(result.metafile.outputs)) {
   if (output.imports.length) throw Error(file + " requires runtime imports: " + JSON.stringify(output.imports));
 }
+// The web client still uses cannon-es for previews. Keep it out of the
+// host's QuickJS helpers, including through transitive parser imports.
+if (Object.keys(result.metafile.inputs).some((name) => name.split("/").includes("cannon-es")))
+  throw Error("The native server cannot bundle cannon-es in its parser adapter.");
 const manifest = [
   ...new Set(
     Object.values(result.metafile.outputs).flatMap((output) =>

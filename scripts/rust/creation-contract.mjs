@@ -164,7 +164,7 @@ async function run(native) {
         assert.equal((await get(player)).characters.find((v) => v.id === c.id).name, "Latest");
       }
     },
-    { env: { DEVILS_TOYS_DICE_ENGINE: "cannon" } }
+    { env: { DEVILS_TEST_DELAY_PHYSICS: "1" } }
   );
   return JSON.parse(JSON.stringify(results, (k, v) => (["updatedAt", "creationRevision"].includes(k) ? undefined : v)));
 }

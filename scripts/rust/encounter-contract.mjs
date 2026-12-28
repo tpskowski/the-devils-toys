@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import assert from "node:assert/strict";
 
-process.env.DEVILS_TOYS_DICE_ENGINE = "cannon";
+process.env.DEVILS_TEST_DELAY_PHYSICS = "1";
 await compare(
   "encounter actions",
   async ({ save, action, get, post, room, prefix, other, dataDir, gm, player, native, base, sleep }) => {

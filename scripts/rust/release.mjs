@@ -51,8 +51,6 @@ const messages = run("cargo", [
   "--release",
   "-p",
   "devils-toys",
-  "--features",
-  "native-physics",
   "--message-format=json-render-diagnostics"
 ])
   .trim()

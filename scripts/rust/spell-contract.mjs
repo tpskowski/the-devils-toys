@@ -8,6 +8,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 const [binary, ...roots] = process.argv.slice(2);
 if (!binary || !roots.length) throw new Error("Provide a binary and at least one system directory.");
+process.env.DEVILS_TEST_DELAY_PHYSICS = "1";
 let requests = 0,
   matches = 0;
 async function run(root, d, native) {
@@ -171,7 +172,7 @@ async function run(root, d, native) {
         const natural = dice.reduce((n, x) => n + Math.ceil(x.value / 2), 0);
         assert(c.message.detail.startsWith("2d2 (" + natural + ")"));
         if (native) {
-          if (process.env.DEVILS_TOYS_DICE_ENGINE === "cannon") {
+          {
             stage = "edited during physical cast";
             const initial = count();
             let revision = 0;

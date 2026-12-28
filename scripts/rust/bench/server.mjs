@@ -57,7 +57,7 @@ async function ordinary(ctx) {
 }
 async function physical(ctx) {
   for (const expression of ["1d20", "3d6"]) {
-    await timed(ctx, expression, ctx.mode === "embedded" ? 30 : 80, async () => {
+    await timed(ctx, expression, 80, async () => {
       const result = await api(ctx, ctx.room + "/rolls", { expression });
       assert.equal(result.diceAnimations.length, 1);
       assert(result.diceAnimations[0].physics.frames.length > 1);
@@ -100,7 +100,7 @@ await withSeed(
         for (const [key, values] of Object.entries(services[label][mode])) services[label][mode][key] = stats(values);
       }
     }
-    for (const mode of paired([...modes, "embedded"])) {
+    for (const mode of order) {
       console.error("Physical rolls", mode);
       await withHost(seed, mode, physical);
     }

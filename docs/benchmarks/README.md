@@ -47,7 +47,6 @@ npm test
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
-cargo test --locked -p devils-toys --no-default-features
 
 DEVILS_TEST_MIGRATE_BIN="$binary" DEVILS_TEST_ACCOUNTS_BIN="$binary" DEVILS_TEST_AUTHOR_BIN="$binary" \
   npm run test:server -- --maxWorkers=2 --testTimeout=30000 \
@@ -103,13 +102,11 @@ Use Playwright's Chromium or set `PLAYWRIGHT_CHROME_PATH` to a local compatible 
 npm run playwright:install
 (cd "$DEVILS_TEST_REFERENCE_ROOT" && npm run test:e2e -- --timeout=90000)
 npm run test:e2e -- --timeout=90000
-DEVILS_TEST_GAME_BIN="$binary" DEVILS_TEST_TABLES_BIN="$binary" DEVILS_TOYS_DICE_ENGINE=native \
-  npm run test:e2e -- --timeout=90000
-DEVILS_TEST_GAME_BIN="$binary" DEVILS_TEST_TABLES_BIN="$binary" DEVILS_TOYS_DICE_ENGINE=cannon \
+DEVILS_TEST_GAME_BIN="$binary" DEVILS_TEST_TABLES_BIN="$binary" \
   npm run test:e2e -- --timeout=90000
 env -u DEVILS_TEST_REFERENCE_ROOT DEVILS_TEST_USE_BUILD=1 npm run test:e2e -- --timeout=90000
 DEVILS_TEST_PREVIOUS_CLIENT="$DEVILS_TEST_REFERENCE_ROOT" DEVILS_TEST_GAME_BIN="$binary" \
-  DEVILS_TEST_TABLES_BIN="$binary" DEVILS_TOYS_DICE_ENGINE=native npm run test:e2e -- --timeout=90000
+  DEVILS_TEST_TABLES_BIN="$binary" npm run test:e2e -- --timeout=90000
 DEVILS_TEST_PREVIOUS_CLIENT="$DEVILS_TEST_REFERENCE_ROOT" node scripts/rust/editor-browser.mjs "$binary" --plain
 env -u DEVILS_TEST_REFERENCE_ROOT node scripts/rust/editor-browser.mjs
 node scripts/rust/editor-browser.mjs "$binary"
@@ -137,7 +134,7 @@ The first Playwright run uses the reference checkout’s original tests. The nex
 To check whether differences in the test code affect the result, run the [original scenario comparison](../../scripts/rust/reference-browser.mjs) separately from this branch. Give it the same clean, trusted reference checkout as above. This runs executable Playwright tests from its Git commit. It reads all 23 TypeScript files under `e2e` unchanged, including the original timing checks. It uses the reference browser assets on both hosts. The service launcher and fixture helpers come from this branch so the three maintenance tests use the intended host too. The test systems are identical at the two revisions. Append `--list` to check discovery only.
 
 ```sh
-DEVILS_TOYS_DICE_ENGINE=native node scripts/rust/reference-browser.mjs "$binary"
+node scripts/rust/reference-browser.mjs "$binary"
 node scripts/rust/reference-browser.mjs node
 ```
 
@@ -162,7 +159,7 @@ The [original prototype](rapier-linux-x64.json) at [`2c76ec3`](https://github.co
 
 To repeat the historical comparison, build that prototype in a separate checkout and generate its corpus using its copy of `physics-verify.mjs`. Return here and pass those two paths plus `--prototype` to `solver-compatibility.mjs`. This selects Rapier and records every frequency result, including the failed d7 check. The current package does not contain Rapier.
 
-The current build’s follow-up also checks the first 128 recorded inputs for each shape and four cases from each scenario on the original Cannon implementation in Node and the embedded version in QuickJS. It compares the reported results and the serialized replay after JSON conversion. It decodes each reported face from the final orientation. Any differing replay is checked for changes to the frame count, position and orientation at the same time step. The distance is measured in tray coordinates, and angular separation uses normalized quaternions. This is a comparison between JavaScript engines, separate from replaying Rapier on other platforms.
+The original results also include a comparison with the retired QuickJS solver. To reproduce that historical comparison, use commit `be5dfc1`. Current runs compare native Rust against Node only.
 
 ### Target platforms
 

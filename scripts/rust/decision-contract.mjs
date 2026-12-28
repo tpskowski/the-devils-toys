@@ -3,7 +3,8 @@ import { fight } from "./combat-cases.mjs";
 import { order, table, verify } from "./matching-cases.mjs";
 import assert from "node:assert/strict";
 // Simultaneous decisions, a disconnected player returning to the room, and
-// a mutation during a throw. Use Cannon for the longer in-flight window.
+// a mutation during a throw.
+process.env.DEVILS_TEST_DELAY_PHYSICS = "1";
 await compare("decision races", async (ctx) => {
   const {
     step,
@@ -103,7 +104,7 @@ await compare("decision races", async (ctx) => {
   assert.deepEqual(transcript[2], ["public"]);
   assert.equal(events[2].find((e) => e.message).message.body, "Rolled privately");
   assert.equal((await get(prefix + "/messages", ally)).messages.filter((v) => v.private).length, 0);
-  if (native && process.env.DEVILS_TOYS_DICE_ENGINE === "cannon") {
+  if (native) {
     step("mid-roll changes");
     enable(true);
     const cost = { adrenaline: { expected: 4, dice: 1, requestId: token(), clearDistracted: false } };

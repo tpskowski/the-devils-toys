@@ -158,7 +158,7 @@ async function run(native) {
         assert.equal(clipped.at(-1).body, "Entry 210");
         save("clipped", clipped);
         if (native) {
-          // A crowded Cannon tray keeps the worker busy well beyond each DB change.
+          // The harness pauses native throws while the room state changes.
           await call("PATCH", url, { dice3dEnabled: true }, 204);
           await call("DELETE", messages, undefined, 204);
           const attempt = (who) =>
@@ -207,7 +207,7 @@ async function run(native) {
         db.close();
       }
     },
-    { env: { DEVILS_TOYS_DICE_ENGINE: "cannon" } }
+    { env: { DEVILS_TEST_DELAY_PHYSICS: "1" } }
   );
   return results;
 }

@@ -63,7 +63,7 @@ The [test harness](../scripts/harness.mjs) and browser tests run on Node. [Rust 
 
 ### P6 — Dice, chat, rolls and physics
 
-[Rolls](../crates/devils-toys/src/game/rolls.rs), [chat](../crates/devils-toys/src/game/chat.rs) and [physical throws](../crates/devils-toys/src/physics.rs) use the native service. The default [Rust tray](../crates/devils-toys/src/physics/tray.rs) implements the tabletop subset of Cannon. Embedded Cannon remains available for comparison.
+[Rolls](../crates/devils-toys/src/game/rolls.rs), [chat](../crates/devils-toys/src/game/chat.rs) and [physical throws](../crates/devils-toys/src/physics.rs) use the native service. The [Rust tray](../crates/devils-toys/src/physics/tray.rs) implements the tabletop subset of Cannon. Node provides the reference implementation for replay comparisons.
 
 **[server/src](../server/src)** · `chat-messages`, `crew-roll`, `dice`, `dice-3d`, `dice-physics`, `dice-physics-worker`, `dice-worker`, `easter-egg-messages`, `easter-eggs`, `matching-roll-timer`, `private-roll-cleanup`, `roll-schema`, `tables`
 

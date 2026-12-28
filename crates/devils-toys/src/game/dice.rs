@@ -138,6 +138,13 @@ pub(crate) async fn submit(app: &crate::app::App, mut data: Value) -> Result<Out
         let Some(job) = output.throw.take() else {
             return Ok(output);
         };
+        // Acceptance tests need an in-flight request while changing permissions,
+        // revisions or maintenance state. No request data controls this pause.
+        if std::env::var_os("DEVILS_TEST_DELAY_PHYSICS").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
         let result = crate::physics::prepare(json!({"dice":job.dice,"fixed":job.fixed})).await;
         // A failed worker can also outlive the session or a maintenance
         // change. Return through the same actor and guard checks as a hit.

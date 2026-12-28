@@ -1,13 +1,9 @@
-//! Isolated compatibility code. These contexts receive data and pure
-//! helpers only. The legacy dice worker has a separate random source.
-use crate::random::random;
-use anyhow::{Result, ensure};
+//! Isolated syntax parsers receive only input data and pure helpers.
+use anyhow::Result;
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
-use serde_json::{Value, json};
-use std::cell::RefCell;
+use serde_json::Value;
 
 const PARSERS: &str = include_str!(concat!(env!("OUT_DIR"), "/parsers.js"));
-const PHYSICS: &str = include_str!(concat!(env!("OUT_DIR"), "/physics.js"));
 
 fn context() -> Result<Context> {
     let rt = Runtime::new()?;
@@ -23,49 +19,6 @@ pub fn parsers() -> Result<Context> {
             .catch(&js)
             .map_err(|e| anyhow::anyhow!("Parser startup failed: {e}"))?;
         Ok(())
-    })?;
-    Ok(ctx)
-}
-pub fn simulate(data: &Value, seed: Option<u32>) -> Result<Value> {
-    // Only retain a successful worker, and only on its own thread.
-    thread_local! {static WARM:RefCell<Option<Context>>=const{RefCell::new(None)};}
-    let ctx = match WARM.take() {
-        Some(ctx) => ctx,
-        None => physics()?,
-    };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    ctx.runtime().set_interrupt_handler(Some(Box::new(move || {
-        std::time::Instant::now() >= deadline
-    })));
-    let result = invoke(
-        &ctx,
-        "simulate",
-        &json!({"dice":data["dice"],"fixed":data["fixed"],"seed":seed}),
-    );
-    ensure!(
-        std::time::Instant::now() < deadline,
-        "The physical throw timed out. Please roll again."
-    );
-    if result.is_ok() {
-        WARM.set(Some(ctx))
-    }
-    result
-}
-fn physics() -> Result<Context> {
-    let ctx = context()?;
-    ctx.with(|js| {
-        js.globals().set(
-            "native",
-            Function::new(js.clone(), |op: String, bound: u64| {
-                if op != "random" {
-                    return Err(rquickjs::Error::Unknown);
-                }
-                random(bound).map_err(|_| rquickjs::Error::Unknown)
-            })?,
-        )?;
-        js.eval::<(), _>(PHYSICS)
-            .catch(&js)
-            .map_err(|e| anyhow::anyhow!("Physics startup failed: {e}"))
     })?;
     Ok(ctx)
 }

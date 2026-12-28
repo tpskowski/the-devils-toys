@@ -176,7 +176,6 @@ export async function withHost(seed, mode, run, { tables = false, env = {} } = {
         NODE_ENV: "production",
         DEVILS_TOYS_THEME_CATALOG_URL: "",
         ...(mode === "node" ? {} : { DEVILS_TOYS_QUEUE_STATS: "1" }),
-        DEVILS_TOYS_DICE_ENGINE: mode === "rust" ? "native" : "cannon",
         ...env
       }
     });

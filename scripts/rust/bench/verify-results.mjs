@@ -139,7 +139,9 @@ for (const source of [server, repeat, tails, reads]) {
   for (const [op, group] of Object.entries(source.operations)) {
     const physical = op === "1d20" || op === "3d6";
     const runs = extended ? 4 : physical ? 2 : 8;
-    for (const mode of physical ? ["node", "rust", "embedded"] : ["node", "rust"]) {
+    const modes = physical && !process.argv[2] ? ["node", "rust", "embedded"] : ["node", "rust"];
+    assert.deepEqual(Object.keys(group).sort(), modes.toSorted(), op + " implementations");
+    for (const mode of modes) {
       const series = group[mode];
       assert.equal(series.runs.length, runs, op + " run count");
       for (const sample of series.runs) {
@@ -477,23 +479,27 @@ if (!process.argv[2]) {
     assert.equal(values.seedsSha256, followup.distributions[id].seedsSha256);
   }
 }
-const trays = { single: 1, matching: 6, mixed: 14, crowded: 40, held: 2 };
-const shapes = Object.keys(physics.shapes).map((id) => (id === "prism" ? "test:prism" : id));
-assert.deepEqual(Object.keys(followup.embedded).sort(), [...shapes, ...Object.keys(trays)].sort());
-for (const [id, sample] of Object.entries(followup.embedded)) {
-  const size = trays[id] ?? 1;
-  assert.equal(sample.count, id in trays ? 4 : 128);
-  assert.equal(sample.facesChecked, sample.count * size);
-  for (const key of ["faceDifferences", "replayDifferences", "metadataDifferences"]) {
-    assert(Number.isInteger(sample[key]) && sample[key] >= 0 && sample[key] <= sample.count);
+// The published captures predate removal of the QuickJS solver.
+if (!process.argv[2]) {
+  const trays = { single: 1, matching: 6, mixed: 14, crowded: 40, held: 2 };
+  const shapes = Object.keys(physics.shapes).map((id) => (id === "prism" ? "test:prism" : id));
+  assert.deepEqual(Object.keys(followup.embedded).sort(), [...shapes, ...Object.keys(trays)].sort());
+  for (const [id, sample] of Object.entries(followup.embedded)) {
+    const size = trays[id] ?? 1;
+    assert.equal(sample.count, id in trays ? 4 : 128);
+    assert.equal(sample.facesChecked, sample.count * size);
+    for (const key of ["faceDifferences", "replayDifferences", "metadataDifferences"]) {
+      assert(Number.isInteger(sample[key]) && sample[key] >= 0 && sample[key] <= sample.count);
+    }
+    assert(sample.faceDifferences <= sample.replayDifferences);
+    assert(sample.metadataDifferences <= sample.replayDifferences);
+    for (const value of [sample.maxDistance, sample.maxDegrees, sample.maxFrameCountGap, sample.differingFrames])
+      assert(Number.isFinite(value) && value >= 0 && (sample.replayDifferences > 0 || value === 0));
+    if (sample.faceDifferences) console.warn(id, "embedded Cannon face differences", sample.faceDifferences);
   }
-  assert(sample.faceDifferences <= sample.replayDifferences);
-  assert(sample.metadataDifferences <= sample.replayDifferences);
-  for (const value of [sample.maxDistance, sample.maxDegrees, sample.maxFrameCountGap, sample.differingFrames])
-    assert(Number.isFinite(value) && value >= 0 && (sample.replayDifferences > 0 || value === 0));
-  if (sample.faceDifferences) console.warn(id, "embedded Cannon face differences", sample.faceDifferences);
+} else {
+  assert(!Object.hasOwn(followup, "embedded"));
 }
-
 const all = [...Object.values(physics.shapes), ...Object.values(physics.scenarios)];
 const verified = all.reduce((sum, r) => sum + r.native.verified, 0);
 const unsettled = all.reduce((sum, r) => sum + r.native.failures, 0);

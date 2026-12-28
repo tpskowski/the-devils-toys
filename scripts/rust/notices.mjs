@@ -19,7 +19,15 @@ const metadata = (target, feature) =>
   JSON.parse(
     execFileSync(
       "cargo",
-      ["metadata", "--locked", "--format-version", "1", "--filter-platform", target, "--features", feature],
+      [
+        "metadata",
+        "--locked",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        target,
+        ...(feature ? ["--features", feature] : [])
+      ],
       { maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }
     )
   );
@@ -38,7 +46,7 @@ function dependencies(graph, name) {
 
 export function notices(adapters, wasm, target) {
   const host = rustc("-vV").match(/^host: (\S+)/m)[1];
-  const deps = dependencies(metadata(target ?? host, "devils-toys/native-physics"), "devils-toys");
+  const deps = dependencies(metadata(target ?? host), "devils-toys");
   if (wasm) deps.push(...dependencies(metadata("wasm32-unknown-unknown", "devils-tables/browser"), "devils-tables"));
   const entries = new Map(),
     bodies = new Map();

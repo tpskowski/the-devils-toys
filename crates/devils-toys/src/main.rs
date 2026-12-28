@@ -111,7 +111,7 @@ struct Serve {
 }
 fn serve(mode: Mode, opts: Serve) -> Result<()> {
     if mode == Mode::Game {
-        physics::selected()?;
+        physics::validate_config()?;
     }
     let config = Config::load(mode, opts.data_dir, opts.port, opts.host)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()

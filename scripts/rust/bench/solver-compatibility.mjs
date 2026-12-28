@@ -38,8 +38,7 @@ const result = {
   samples,
   engine,
   referenceRounding: [],
-  distributions: {},
-  embedded: {}
+  distributions: {}
 };
 
 async function withSolver(engine, f) {
@@ -175,64 +174,4 @@ await withSolver(engine, async (solve) => {
   }
 });
 
-function compareReplays(row, original, candidate) {
-  if (isDeepStrictEqual(original, candidate)) return;
-  row.replayDifferences++;
-  const { frames: a, ...left } = original,
-    { frames: b, ...right } = candidate;
-  if (!isDeepStrictEqual(left, right)) row.metadataDifferences++;
-  row.maxFrameCountGap = Math.max(row.maxFrameCountGap, Math.abs(a.length - b.length));
-  // Compare the same time step in each replay. A quaternion and its
-  // negation represent the same orientation. Normalize after rounding.
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    const x = a[i],
-      y = b[i];
-    assert.equal(x.length, y.length);
-    if (isDeepStrictEqual(x, y)) continue;
-    row.differingFrames++;
-    for (let j = 0; j < x.length; j += 7) {
-      const displacement = Math.hypot(...x.slice(j, j + 3).map((v, k) => v - y[j + k]));
-      const u = x.slice(j + 3, j + 7),
-        v = y.slice(j + 3, j + 7);
-      const dot = Math.abs(u.reduce((n, t, k) => n + t * v[k], 0)) / (Math.hypot(...u) * Math.hypot(...v));
-      const degrees = (Math.acos(Math.min(1, dot)) * 360) / Math.PI;
-      assert(Number.isFinite(displacement) && Number.isFinite(degrees));
-      row.maxDistance = Math.max(row.maxDistance, displacement);
-      row.maxDegrees = Math.max(row.maxDegrees, degrees);
-    }
-  }
-}
-
-// Check the legacy engine on the same inputs in V8 and QuickJS. Compare
-// decoded values after normal JSON wire conversion, including signed zero.
-if (!prototype)
-  await withSolver("cannon", async (solve) => {
-    const scenarios = ["single", "matching", "mixed", "crowded", "held"];
-    for (let i = 0; i < 19; i++) {
-      const group = i < 14 ? i * 4096 : 14 * 4096 + (i - 14) * 24;
-      const id = i < 14 ? corpus[group].args.dice[0].definition : scenarios[i - 14];
-      const count = quick ? 1 : i < 14 ? 128 : 4;
-      const row = {
-        count,
-        facesChecked: 0,
-        faceDifferences: 0,
-        replayDifferences: 0,
-        metadataDifferences: 0,
-        maxFrameCountGap: 0,
-        differingFrames: 0,
-        maxDistance: 0,
-        maxDegrees: 0
-      };
-      for (let j = 0; j < count; j++) {
-        const { args } = corpus[group + j];
-        const a = JSON.parse(JSON.stringify(reference(args)));
-        const b = await solve(args);
-        row.facesChecked += args.dice.length;
-        if (!isDeepStrictEqual(a.faces, b.faces)) row.faceDifferences++;
-        compareReplays(row, a.replay, b.replay);
-      }
-      result.embedded[id] = row;
-      console.error(id, count, "Cannon comparisons", row.faceDifferences, row.replayDifferences);
-    }
-  });
 console.log(JSON.stringify(result, null, 2));

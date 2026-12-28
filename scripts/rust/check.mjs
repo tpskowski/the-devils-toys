@@ -63,7 +63,6 @@ Object.assign(env, {
   DEVILS_TEST_REFERENCE_ROOT: reference,
   DEVILS_TEST_COVERAGE_DIR: hits,
   DEVILS_TEST_WASM: wasm,
-  DEVILS_TOYS_DICE_ENGINE: "native",
   HOST: "127.0.0.1",
   TDT_TEST_KEYRING: "0"
 });

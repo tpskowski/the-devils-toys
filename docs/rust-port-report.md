@@ -1,5 +1,7 @@
 # Rust port of The Devil’s Toys
 
+> **Version note** — This report records the original trial at `af51a93`. The Rust host has since removed the optional QuickJS dice engine. New builds always use native physics. The archived measurements below still include the original comparison. See the [host guide](rust-host.md) for current settings.
+
 **Ready for an opt-in trial on a copy of your data.** The experimental executable can run the tabletop and the optional Tables editor without Node installed on the host. Rust serves all 269 game and 27 editor operations. React and TypeScript still run in the browser. The original Node services remain available for recovery. Keep the previous release, settings and a full offline backup. The evidence below covers generated test installations and two additional game systems. No production data or sessions were used.
 
 | Linux x64 · two run orders            |                Node |          Rust |
@@ -47,7 +49,7 @@ The [Cargo workspace](../Cargo.toml) has five crates. [`devils-toys`](../crates/
 
 - **Browser experience.** React, TypeScript, rich editing, accessibility, focus, browser storage, networking and reconnection, Three.js, audio and animation remain client-side. Several local previews and form calculations still use TypeScript. The larger rules WASM build is for comparison tests. Only the editor accelerator is included in these packages.
 - **Formats and build tools.** The shared SQL, Zod schemas, dice meshes and other declarative inputs still originate in the TypeScript project. Build scripts generate resources embedded into Rust. An author building from source needs Node, npm, Rust, a C toolchain and, for the accelerated editor, wasm-bindgen. The existing TypeScript services and author scripts remain usable for comparison and recovery.
-- **Embedded helpers.** The [parser adapter](../crates/devils-toys/adapter/parsers.js) keeps the existing Markdown and CSS syntax parsers in QuickJS. Rust applies visibility, rewriting and theme policy. Some weapon patterns use bounded ECMAScript matching. The optional [Cannon adapter](../crates/devils-toys/adapter/physics.js) is also bundled. These trusted helpers have no application database, filesystem or network bindings. Installed systems cannot supply executable code.
+- **Embedded helpers.** The [parser adapter](../crates/devils-toys/adapter/parsers.js) keeps the existing Markdown and CSS syntax parsers in QuickJS. Rust applies visibility, rewriting and theme policy. Some weapon patterns use bounded ECMAScript matching. The optional [Cannon adapter](https://github.com/tpskowski/the-devils-toys/blob/af51a9312feb5d5774b349a0891fa506c9178303/crates/devils-toys/adapter/physics.js) is also bundled. These trusted helpers have no application database, filesystem or network bindings. Installed systems cannot supply executable code.
 - **Storage and native dependencies.** SQLite and its file format stay in place. Each service has a serialized database worker with a queue of 128 tasks. The game separately limits incoming streams, imports, exports, simulations, password work and image jobs. Long writes can still delay other work. The binary contains native dependencies including bundled SQLite and QuickJS. Linux packages depend on a compatible glibc and the OS trust store for HTTPS.
 
 ### What changes for maintainers
