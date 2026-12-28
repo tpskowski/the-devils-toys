@@ -53,6 +53,9 @@ export function notices(adapters, wasm, target) {
   }
   const apache = read(path.join(rustDocs, "licenses/Apache-2.0.txt"));
   include("Rust standard library", "MIT OR Apache-2.0", [apache, read(path.join(rustDocs, "licenses/MIT.txt"))]);
+  const tray = "crates/devils-toys/src/physics/tray/";
+  include("Native dice tray adapted from cannon-es 0.20.0", "MIT", [read(tray + "CANNON-LICENSE")]);
+  include("Launch angle math adapted from fdlibm and libm 0.2.16", "see notices", [read(tray + "FDLIBM-LICENSE")]);
   for (const pkg of new Map(deps.map((p) => [p.id, p])).values()) {
     const root = path.dirname(pkg.manifest_path);
     const texts = files(root);
@@ -70,12 +73,7 @@ export function notices(adapters, wasm, target) {
         // Each crate's published .cargo_vcs_info.json points to the same
         // workspace LICENSE-MIT at bdd04c1, 2e7481b and 0c9c822 respectively.
         texts.push(read("scripts/rust/licenses/lofty-rs.LICENSE-MIT"), apache);
-      } else if (
-        ["parry3d-f64", "rapier3d-f64", "rstar", "profiling", "profiling-procmacros"].includes(pkg.name) &&
-        pkg.license.includes("Apache-2.0")
-      )
-        texts.push(apache);
-      else throw Error("Missing Cargo notices for " + pkg.name + " " + pkg.version);
+      } else throw Error("Missing Cargo notices for " + pkg.name + " " + pkg.version);
     }
     include("cargo " + pkg.name + " " + pkg.version, pkg.license, texts);
     if (pkg.name === "rquickjs-sys") include("QuickJS-NG", "MIT", [read(path.join(root, "quickjs/LICENSE"))]);

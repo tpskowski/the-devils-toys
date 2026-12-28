@@ -6,6 +6,12 @@ import { defineConfig } from "@playwright/test";
 const port = 4321;
 const previousClient = Boolean(process.env.DEVILS_TEST_PREVIOUS_CLIENT);
 const servicePort = previousClient ? port + 1 : port;
+// Run the same scenarios on the original server and its own built client.
+// Use the same checkout as the isolated maintenance servers in harness.mjs.
+const reference =
+  !process.env.DEVILS_TEST_GAME_BIN && process.env.DEVILS_TEST_REFERENCE_ROOT
+    ? path.resolve(process.env.DEVILS_TEST_REFERENCE_ROOT)
+    : undefined;
 const dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".visual-playwright");
 
 /**
@@ -45,9 +51,10 @@ export default defineConfig({
       // since `VAR=value command` is shell syntax that `cmd` does not have.
       command: process.env.DEVILS_TEST_GAME_BIN
         ? `"${process.env.DEVILS_TEST_GAME_BIN}" serve`
-        : process.env.DEVILS_TEST_USE_BUILD === "1"
+        : reference || process.env.DEVILS_TEST_USE_BUILD === "1"
           ? "node server/dist/index.js"
           : "npm run build && node server/dist/index.js",
+      ...(reference ? { cwd: reference } : {}),
       env: {
         NODE_ENV: "production",
         PORT: String(servicePort),

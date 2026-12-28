@@ -55,7 +55,7 @@ let failed = false;
 // Every process receives the original inputs including explicit seeds and
 // held poses. Work distribution cannot change the next launch.
 async function replay() {
-  const child = spawn(runner || binary, [...(runner ? [binary] : []), "physics", "rapier"], {
+  const child = spawn(runner || binary, [...(runner ? [binary] : []), "physics", "native"], {
     stdio: ["pipe", "pipe", "inherit"]
   });
   const closed = new Promise((resolve) => child.once("close", resolve));

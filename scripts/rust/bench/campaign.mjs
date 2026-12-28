@@ -31,6 +31,8 @@ const sizes = quick ? [16] : [128, 512];
 const onlyRust = process.argv.includes("--rust-only");
 const large = process.argv.includes("--large");
 const compareLarge = process.argv.includes("--compare-large");
+const rustFirst = process.argv.includes("--rust-first");
+if (rustFirst) assert(compareLarge, "Use --rust-first for the large paired run only");
 const writer = process.argv.includes("--node-writer");
 if (writer) {
   assert(!onlyRust && !large, "Use --node-writer separately for the standard archive sizes");
@@ -225,6 +227,7 @@ await withSeed(
       const sample = { requestedMiB: size, files: media.files, bytes: media.bytes, runs: [] };
       const candidate = writer ? "writer" : "rust";
       const order = onlyRust ? ["rust"] : quick || large ? ["node", candidate] : ["node", candidate, candidate, "node"];
+      if (rustFirst) order.reverse();
       for (const mode of order) {
         console.error(size, "MiB", mode, live ? "active" : "idle");
         const env = { DEVILS_TOYS_UPLOAD_LIMIT_MB: "6144" };

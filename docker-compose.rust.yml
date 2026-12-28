@@ -9,7 +9,7 @@ services:
     environment:
       DEVILS_TABLES_COMPOSE: "1"
       DEVILS_TABLES_URL: ${DEVILS_TABLES_URL-}
-      DEVILS_TOYS_DICE_ENGINE: ${DEVILS_TOYS_DICE_ENGINE-rapier}
+      DEVILS_TOYS_DICE_ENGINE: ${DEVILS_TOYS_DICE_ENGINE-native}
       DEVILS_TOYS_SYSTEM_CATALOG_URL: ${DEVILS_TOYS_SYSTEM_CATALOG_URL-https://raw.githubusercontent.com/tpskowski/devils-toys-systems/main/index.json}
 
   tables:

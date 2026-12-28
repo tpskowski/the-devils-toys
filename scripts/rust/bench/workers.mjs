@@ -34,14 +34,16 @@ function nodeLane(reuse) {
   };
 }
 function rustLane() {
-  const child = spawn(binary, ["physics", "rapier"], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(binary, ["physics", "native"], { stdio: ["pipe", "pipe", "inherit"] });
   const done = once(child, "close");
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   return {
-    async ask(dice, seed) {
-      child.stdin.write(JSON.stringify({ dice, seed }) + "\n");
+    async ask(dice) {
+      // Leave the fixture seed unset. Both servers must pay the cost of
+      // their normal OS-backed random draws in the timing comparison.
+      child.stdin.write(JSON.stringify({ dice }) + "\n");
       const line = await lines.next();
-      assert(!line.done, "Rapier service stopped");
+      assert(!line.done, "Native service stopped");
       const { value, error } = JSON.parse(line.value);
       return { result: value, error };
     },
@@ -69,7 +71,7 @@ function check(dice, msg) {
 }
 
 const results = [];
-const order = ["fresh", "pooled", "rapier"];
+const order = ["fresh", "pooled", "native"];
 for (const [count, shape] of [
   [1, 20],
   [3, 6],
@@ -92,7 +94,7 @@ for (const [count, shape] of [
     for (const block of quick ? [0] : [0, 1]) {
       for (const mode of block ? [...order].reverse() : order) {
         const lanes = Array.from({ length: concurrent }, () =>
-          mode === "rapier" ? rustLane() : nodeLane(mode === "pooled")
+          mode === "native" ? rustLane() : nodeLane(mode === "pooled")
         );
         const ms = [];
         let failures = 0;
@@ -103,10 +105,9 @@ for (const [count, shape] of [
           for (let i = -warm; i < rounds; i++) {
             const start = performance.now();
             const replies = await Promise.all(
-              lanes.map(async (lane, index) => {
-                const seed = 4357 + 10000 * block + (i + warm) * concurrent + index;
+              lanes.map(async (lane) => {
                 const sent = performance.now();
-                const data = await lane.ask(dice, seed);
+                const data = await lane.ask(dice);
                 return { data, duration: performance.now() - sent };
               })
             );
@@ -142,4 +143,4 @@ for (const [count, shape] of [
     results.push({ expression, concurrent, warmupsPerLane: warm, trials, summary });
   }
 }
-await report("Physics worker comparison", { results });
+await report("Physics worker comparison", { draws: "live", results });

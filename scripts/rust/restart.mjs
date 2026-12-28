@@ -3,9 +3,44 @@
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
+
+// Run both services over the same disposable data. A caller may reuse only
+// a stopped copy after this function returns, including on partial startup.
+async function address(dataDir) {
+  const socket = createServer();
+  socket.listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const { port } = socket.address();
+  await new Promise((resolve) => socket.close(resolve));
+  return { dataDir, port, base: "http://127.0.0.1:" + port };
+}
+export async function withHosts(dataDir, binary, fn) {
+  const game = await address(dataDir);
+  let editor;
+  do editor = await address(dataDir);
+  while (editor.port === game.port);
+  const options = {
+    cwd: process.env.DEVILS_TEST_REFERENCE_ROOT || process.cwd(),
+    probeInterval: 150,
+    env: { DEVILS_TOYS_THEME_CATALOG_URL: "", DEVILS_TABLES_PORT: String(editor.port) }
+  };
+  const primary = await host(game, binary, options);
+  try {
+    const second = await host(editor, binary, { ...options, tables: true });
+    try {
+      await fn(game.base, editor.base);
+    } finally {
+      await second.stop();
+    }
+  } finally {
+    await primary.stop();
+  }
+}
+
 export async function host(
   { dataDir, port, base },
   executable,

@@ -1,5 +1,6 @@
 // Deliberately run against the real three-minute lifetime on each server.
-// This also checks the order of private and public WebSocket deliveries.
+// Check private and public WebSocket audiences without assuming an order
+// between the three independent timers when maintenance ends.
 import { compare } from "./core-cases.mjs";
 import { order, table } from "./matching-cases.mjs";
 import assert from "node:assert/strict";
@@ -28,8 +29,10 @@ await compare("matching expiry", async (ctx) => {
   const secret = await send({ ...basic, private: true }, 201, ally);
   const invisible = await send({ ...basic, invisible: true }, 201, gm);
   const changed = (log) => log.filter((e) => e.type === "matching-rolls-changed");
-  await waitFor(logs[0], () => changed(logs[0]).length >= 3);
-  await sleep(100);
+  const audience = [[publicRoll, secret, invisible], [publicRoll], [publicRoll, secret]];
+  await Promise.all(
+    audience.map((rolls, i) => waitFor(logs[i], () => changed(logs[i]).length >= rolls.length, "pending rolls"))
+  );
   const lengths = () => logs.map((log) => changed(log).length);
   save("pending socket audience", lengths());
   assert.deepEqual(lengths(), [3, 1, 2]);
@@ -49,17 +52,25 @@ await compare("matching expiry", async (ctx) => {
   assert.equal((await get(prefix + "/messages")).messages.filter((m) => m.keptMatchingResult?.automatic).length, 0);
   await pause(false);
   step("automatic expiry after service resumes");
-  await waitFor(logs[0], (e) => e.closedToken === invisible.matchingProgress.nextToken, "all roll expirations", {
-    timeoutMs: 15000
-  });
+  // Node rechecks each expired roll once a second while paused. The last
+  // issued roll may close first. Require every expected notification on
+  // every socket before checking counts and persisted history.
+  await Promise.all(
+    audience.flatMap((rolls, i) =>
+      rolls.map((roll) =>
+        waitFor(
+          logs[i],
+          (event) => event.type === "matching-rolls-changed" && event.closedToken === roll.matchingProgress.nextToken,
+          "roll expiry for audience " + i,
+          { timeoutMs: 15000 }
+        )
+      )
+    )
+  );
   await sleep(200);
   assert(Date.now() >= expires);
   assert.deepEqual(lengths(), [6, 2, 4]);
-  for (const [i, expected] of [
-    [0, [publicRoll, secret, invisible]],
-    [1, [publicRoll]],
-    [2, [publicRoll, secret]]
-  ]) {
+  for (const [i, expected] of audience.entries()) {
     const automatic = logs[i].map((e) => e.message).filter((m) => m?.keptMatchingResult?.automatic);
     assert.equal(automatic.length, expected.length);
     for (const v of expected) {

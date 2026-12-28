@@ -89,6 +89,7 @@ jobs:
           npm run rust:check -- --source
           node scripts/rust/inventory.mjs
           node scripts/rust/export-worker.mjs target/release/devils-toys
+          node scripts/rust/portable-install.mjs target/release/devils-toys
       - name: Run the clients against the release host
         if: runner.os == 'Linux'
         run: |

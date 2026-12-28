@@ -70,7 +70,8 @@ for (const key of [
   "SQLite",
   "npm react ",
   "npm @fontsource/great-vibes ",
-  "cargo rapier3d-f64 ",
+  "Native dice tray adapted from cannon-es 0.20.0",
+  "Launch angle math adapted from fdlibm",
   "cargo lofty ",
   "cargo lofty_attr ",
   "cargo ogg_pager ",
@@ -79,6 +80,13 @@ for (const key of [
 ])
   assert(notices.includes(key), key);
 assert(notices.includes((await readFile("scripts/rust/licenses/lofty-rs.LICENSE-MIT", "utf8")).trim()));
+for (const file of ["CANNON-LICENSE", "FDLIBM-LICENSE"])
+  assert(
+    notices.includes(
+      (await readFile("crates/devils-toys/src/physics/tray/" + file, "utf8")).replaceAll("\r\n", "\n").trim()
+    )
+  );
+assert(!notices.includes("cargo rapier3d-f64 "));
 assert(
   notices.includes(
     (await readFile("node_modules/@fontsource/great-vibes/LICENSE", "utf8")).replaceAll("\r\n", "\n").trim()
@@ -141,6 +149,24 @@ try {
       env: { ...env, PATH: path.join(directory, "empty"), DEVILS_TOYS_DATA_DIR: dataDir }
     });
   assert.deepEqual(JSON.parse(cli(["assets"])), release.assets);
+  // Exercise the extracted executable with no runtime tools on PATH.
+  // These cases include both d7 ends and the d20 rounding boundary.
+  const throws = [
+    [7, 1],
+    [7, 6],
+    [20, 1735467527]
+  ].map(([shape, seed]) => JSON.stringify({ dice: [{ shape }], seed }));
+  const results = cli(["physics", "native"], throws.join("\n") + "\n")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).value);
+  assert.deepEqual(
+    results.map((v) => v.faces),
+    [[5], [6], [3]]
+  );
+  assert.deepEqual(results[1].replay.frames.at(-1), [4.30306, 0.3889, 0.315, -0.83789, 0.54584, 0, 0]);
+  const rotation = results[2].replay.frames.at(-1).slice(3);
+  assert(Math.abs(Math.hypot(...rotation) - 1) < 1e-13);
   assert.match(cli(["maintenance", "enable", "Taking a break"]), /enabled.*Taking a break/);
   assert.match(cli(["maintenance", "status"]), /enabled.*Taking a break/);
   assert.match(cli(["maintenance", "disable"]), /disabled/);

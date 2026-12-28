@@ -4,8 +4,11 @@
 import { withSeed, withHost, stats, measure, api, quick, report } from "./common.mjs";
 import assert from "node:assert/strict";
 
-const order = quick ? ["node", "rust"] : ["node", "rust", "rust", "node"];
-const modes = Object.keys(Object.fromEntries(order.map((mode) => [mode, true])));
+// Repeat the full comparison with the other service first to expose
+// ordering and cache effects. Keep each run as a separate capture.
+const modes = process.argv.includes("--rust-first") ? ["rust", "node"] : ["node", "rust"];
+const paired = (hosts) => (quick ? hosts : [...hosts, ...hosts.toReversed()]);
+const order = paired(modes);
 const trials = quick ? 1 : 4;
 const repeats = quick ? 1 : 4;
 const services = {};
@@ -97,9 +100,7 @@ await withSeed(
         for (const [key, values] of Object.entries(services[label][mode])) services[label][mode][key] = stats(values);
       }
     }
-    for (const mode of quick
-      ? ["node", "rust", "embedded"]
-      : ["node", "rust", "embedded", "embedded", "rust", "node"]) {
+    for (const mode of paired([...modes, "embedded"])) {
       console.error("Physical rolls", mode);
       await withHost(seed, mode, physical);
     }

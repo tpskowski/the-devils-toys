@@ -1,14 +1,14 @@
 //! Bound simulation work separately from the game actor. The experimental
-//! host defaults to Rapier when built in. Never substitute random faces
+//! host uses the native tray when built in. Never substitute random faces
 //! for an interrupted, failed or unnumbered physical throw.
 #[cfg(feature = "native-physics")]
-mod rapier;
+mod tray;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 
 pub fn selected() -> Result<String> {
     let default = if cfg!(feature = "native-physics") {
-        "rapier"
+        "native"
     } else {
         "cannon"
     };
@@ -18,12 +18,12 @@ pub fn selected() -> Result<String> {
 }
 fn check(name: &str) -> Result<()> {
     ensure!(
-        matches!(name, "cannon" | "rapier"),
-        "Use cannon or rapier for DEVILS_TOYS_DICE_ENGINE."
+        matches!(name, "cannon" | "native"),
+        "Use native or cannon for DEVILS_TOYS_DICE_ENGINE."
     );
     ensure!(
-        name != "rapier" || cfg!(feature = "native-physics"),
-        "Rebuild with --features native-physics to use Rapier."
+        name != "native" || cfg!(feature = "native-physics"),
+        "Rebuild with --features native-physics to use the native tray."
     );
     Ok(())
 }
@@ -32,8 +32,8 @@ fn run(name: &str, data: &Value, seed: Option<u32>) -> Result<Value> {
         return crate::bridge::simulate(data, seed);
     }
     #[cfg(feature = "native-physics")]
-    if name == "rapier" {
-        return rapier::simulate(data, seed);
+    if name == "native" {
+        return tray::simulate(data, seed);
     }
     bail!("Unrecognized dice engine.")
 }

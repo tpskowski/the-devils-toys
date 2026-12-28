@@ -6,6 +6,9 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import assert from "node:assert/strict";
 
+// The optional read-only pass rechecks high percentiles for rosters,
+// opening the room and editor requests, with the same number of trials.
+const reads = process.argv.includes("--reads");
 const size = quick ? 5 : 50;
 const blocks = quick ? 1 : 20;
 const order = quick ? ["node", "rust"] : ["node", "rust", "rust", "node", "node", "rust", "rust", "node"];
@@ -17,8 +20,17 @@ function describe(ms) {
   };
 }
 let index = 0;
-async function measureRequests(ctx) {
-  const jobs = [
+function readRequests(ctx, tables) {
+  const get = (label, route) => [label, () => api(ctx, route)];
+  if (tables) return [get("editorTags", "/api/table-tags"), get("editorSets", "/api/table-sets")];
+  return [
+    get("room", ctx.room),
+    get("characters", ctx.room + "/characters"),
+    ...ctx.extra.map((room, i) => get("extra" + (i + 1) + "Roster", room + "/characters"))
+  ];
+}
+function mixedRequests(ctx) {
+  return [
     [
       "postChat",
       async () => {
@@ -34,6 +46,9 @@ async function measureRequests(ctx) {
       }
     ])
   ];
+}
+async function measureRequests(ctx, tables = false) {
+  const jobs = reads ? readRequests(ctx, tables) : mixedRequests(ctx);
   const warm = quick ? 1 : 10;
   for (const [, run] of jobs) for (let n = 0; n < warm; n++) await run();
   const trial = {};
@@ -56,6 +71,7 @@ async function measureRequests(ctx) {
     aggregate.runs.push({ ms: describe(values), cpuMs: cpu });
     aggregate.values.push(...values);
   }
+  if (reads) return;
   await ctx.server.stop();
   const db = new DatabaseSync(path.join(ctx.dataDir, "devils-toys.sqlite"), { readOnly: true });
   try {
@@ -69,11 +85,12 @@ async function measureRequests(ctx) {
   }
 }
 await withSeed(
-  "interleaved reads and writes",
+  reads ? "interleaved read requests" : "interleaved reads and writes",
   async (seed) => {
     for (const mode of order) {
-      console.error("mixed round", index + 1, mode);
+      console.error(reads ? "read round" : "mixed round", index + 1, mode);
       await withHost(seed, mode, measureRequests);
+      if (reads) await withHost(seed, mode, (ctx) => measureRequests(ctx, true), { tables: true });
       index++;
     }
   },
