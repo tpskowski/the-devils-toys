@@ -203,8 +203,9 @@ test("GM configures shared calendar and persistent map notation", async ({ page,
   await page.getByRole("button", { name: "Group" }).click();
   await page.getByRole("button", { name: "Group" }).click();
   await page.getByRole("option", { name: "Party Members" }).click();
-  await expect(page.getByText("Ash the Scout", { exact: true })).toBeVisible();
-  await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+  const scout = page.getByRole("button", { name: /Ash the Scout/ });
+  await expect(scout.getByText("Ash the Scout", { exact: true })).toBeVisible();
+  await expect(scout.getByText("Offline", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "People" })).toHaveCount(0);
   await page.screenshot({ path: "test-results/group-presence-desktop.png", fullPage: true });
 
