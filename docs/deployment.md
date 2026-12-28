@@ -2,7 +2,9 @@
 
 ## Experimental Rust host
 
-Use the [Rust host guide](rust-host.md) for the packaged executable, settings, account recovery, maintenance, backups and rollback. Trial the native services on a separate volume. The Rust game and editor share a SQLite database. Run one of each at most. Keep the existing Node distribution and a verified offline backup from the same point in time.
+Use the [Rust host guide](rust-host.md) for the packaged executable, settings, account recovery, maintenance, backups and rollback. Trial the native services on a separate volume. The Rust game and editor share a SQLite database. Run one of each at most. Keep the existing Node distribution and a verified offline backup from the same point in time. Review the [tested configurations, performance and remaining differences](rust-port-report.md) before trying the switch.
+
+For recovery, stop both services and other writers and back up the **entire data directory**. Restore it to a different location and verify that both services can reopen it. A room campaign ZIP leaves out accounts and character sheets. In both hosts, it can also omit a server-wide set of tables that was imported without a room ledger entry. Keep the original table source and export any required sets separately if transferring just a room.
 
 The optional Compose file builds a separate Debian-based image with the two clients and a single executable. BuildKit and a current Docker Compose plugin are required. From a clean checkout, with ports 4000 and 4100 available and access restricted to the local host by your firewall, run
 

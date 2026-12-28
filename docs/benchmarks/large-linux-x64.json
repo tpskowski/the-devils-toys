@@ -1,0 +1,220 @@
+{
+  "environment": {
+    "platform": "x64",
+    "kernel": "6.18.64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cpuQuota": "400000 100000",
+    "ramLimitBytes": "17179869184",
+    "cpuTicksPerSecond": 100,
+    "node": "v22.23.5",
+    "reference": "dc2a4df2dd6b",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "binaryBytes": 51884792,
+    "binarySha256": "ad06fd3d2f446eb071d5812cd5ac610190344872e5e39b86b7edaf4f0cca6efe",
+    "additionalSystems": 0,
+    "quick": false
+  },
+  "live": true,
+  "results": [
+    {
+      "requestedMiB": 2016,
+      "files": 64,
+      "bytes": 2116874944,
+      "runs": [
+        {
+          "mode": "node",
+          "export": {
+            "wallMs": 45062.01,
+            "cpuMs": 43070,
+            "startMiB": 113.723,
+            "endMiB": 2180.27,
+            "peakMiB": 4216.805,
+            "extraMiB": 4103.082,
+            "processHighWaterMiB": 4216.121,
+            "memorySamples": 2153,
+            "headersMs": 32295.804,
+            "bytes": 2116882693
+          },
+          "stage": {
+            "wallMs": 40038.387,
+            "cpuMs": 41360,
+            "startMiB": 2180.27,
+            "endMiB": 247.48,
+            "peakMiB": 2190.203,
+            "extraMiB": 9.933,
+            "processHighWaterMiB": 4216.121,
+            "memorySamples": 1784
+          },
+          "apply": {
+            "wallMs": 5371.196,
+            "cpuMs": 5590,
+            "startMiB": 247.48,
+            "endMiB": 265.145,
+            "peakMiB": 393.762,
+            "extraMiB": 146.282,
+            "processHighWaterMiB": 4216.121,
+            "memorySamples": 254
+          },
+          "client": {
+            "wallMs": 90475.227,
+            "cpuMs": 40380,
+            "startMiB": 102.273,
+            "endMiB": 150.75,
+            "peakMiB": 150.75,
+            "extraMiB": 48.477,
+            "processHighWaterMiB": 195.43,
+            "memorySamples": 4192
+          },
+          "live": {
+            "users": 11,
+            "tabs": 22,
+            "joinMs": 170.68,
+            "activeMs": 92688.439,
+            "rounds": 457,
+            "peakClientRequests": 11,
+            "maxCarriedOver": 11,
+            "maxUnansweredPings": 3536,
+            "skippedRequests": 2683,
+            "failed": 11,
+            "failureCounts": {
+              "timeout": 11
+            },
+            "connectionsLost": 0,
+            "pendingRequests": 0,
+            "pongsMissing": 0,
+            "echoesMissing": 0,
+            "pongMs": {
+              "count": 10054,
+              "mean": 6264.291,
+              "p50": 182.525,
+              "p95": 28353.698,
+              "p99": 31975.415,
+              "max": 32823.999
+            },
+            "sceneMs": {
+              "count": 457,
+              "mean": 6174.202,
+              "p50": 179.901,
+              "p95": 27968.826,
+              "p99": 31503.059,
+              "max": 32154.077
+            },
+            "historyMs": {
+              "count": 1866,
+              "mean": 154.161,
+              "p50": 63.713,
+              "p95": 344.008,
+              "p99": 3085.296,
+              "max": 5886.843
+            },
+            "rollMs": {
+              "count": 467,
+              "mean": 201.613,
+              "p50": 107.375,
+              "p95": 460.324,
+              "p99": 3080.612,
+              "max": 5895.876
+            }
+          },
+          "verified": true
+        },
+        {
+          "mode": "rust",
+          "export": {
+            "wallMs": 20826.978,
+            "cpuMs": 12920,
+            "startMiB": 21.73,
+            "endMiB": 27.137,
+            "peakMiB": 27.137,
+            "extraMiB": 5.407,
+            "processHighWaterMiB": 27.137,
+            "memorySamples": 994,
+            "headersMs": 5567.983,
+            "bytes": 2116882687
+          },
+          "stage": {
+            "wallMs": 12921.539,
+            "cpuMs": 13760,
+            "startMiB": 27.137,
+            "endMiB": 28.914,
+            "peakMiB": 28.953,
+            "extraMiB": 1.816,
+            "processHighWaterMiB": 28.914,
+            "memorySamples": 565
+          },
+          "apply": {
+            "wallMs": 2689.19,
+            "cpuMs": 2870,
+            "startMiB": 28.914,
+            "endMiB": 29.32,
+            "peakMiB": 29.32,
+            "extraMiB": 0.406,
+            "processHighWaterMiB": 29.32,
+            "memorySamples": 122
+          },
+          "client": {
+            "wallMs": 36440.681,
+            "cpuMs": 35500,
+            "startMiB": 159.246,
+            "endMiB": 164.555,
+            "peakMiB": 164.555,
+            "extraMiB": 5.309,
+            "processHighWaterMiB": 195.43,
+            "memorySamples": 1682
+          },
+          "maxWaitingTasks": 14,
+          "live": {
+            "users": 11,
+            "tabs": 22,
+            "joinMs": 73.926,
+            "activeMs": 38452.513,
+            "rounds": 190,
+            "peakClientRequests": 11,
+            "maxCarriedOver": 11,
+            "maxUnansweredPings": 0,
+            "skippedRequests": 71,
+            "failed": 0,
+            "failureCounts": {},
+            "connectionsLost": 0,
+            "pendingRequests": 0,
+            "pongsMissing": 0,
+            "echoesMissing": 0,
+            "pongMs": {
+              "count": 4180,
+              "mean": 7.744,
+              "p50": 3.235,
+              "p95": 24.448,
+              "p99": 103.546,
+              "max": 250.783
+            },
+            "sceneMs": {
+              "count": 190,
+              "mean": 19.267,
+              "p50": 3.973,
+              "p95": 82.137,
+              "p99": 345.633,
+              "max": 553.086
+            },
+            "historyMs": {
+              "count": 1615,
+              "mean": 34.906,
+              "p50": 23.121,
+              "p95": 85.512,
+              "p99": 302.259,
+              "max": 569.99
+            },
+            "rollMs": {
+              "count": 404,
+              "mean": 52.556,
+              "p50": 36.888,
+              "p95": 149.601,
+              "p99": 492.937,
+              "max": 570.926
+            }
+          },
+          "verified": true
+        }
+      ]
+    }
+  ]
+}

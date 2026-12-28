@@ -24,6 +24,8 @@ Use either:
 
 On the `experimental/rust-port` branch, one native executable can run either service. The game and the editor can share a data directory. The release bundle includes both web clients. For an isolated trial, start with the [Rust host guide](docs/rust-host.md) and [deployment notes](docs/deployment.md#experimental-rust-host). Use a fresh data directory or a stopped copy. The normal npm and Compose commands continue to run the Node version.
 
+See the [port report](docs/rust-port-report.md) for benchmark results, compatibility limits and the platforms tested. The [operation inventory](docs/rust-port-inventory.md) links to the corresponding checks.
+
 To build the experimental package from this checkout, install Node 22, Rust 1.101, the Rust WebAssembly target and the matching generator. A C toolchain is required for the bundled dependencies. Run these commands from the repository root.
 
 ```sh

@@ -1,0 +1,141 @@
+{
+  "reference": "dc2a4df2dd6ba6c9d43b65dd91655066d3f8936d",
+  "binarySha256": "ad06fd3d2f446eb071d5812cd5ac610190344872e5e39b86b7edaf4f0cca6efe",
+  "node": "v22.23.5",
+  "profiles": {
+    "desktop": { "viewport": { "width": 1360, "height": 860 } },
+    "phone": { "viewport": { "width": 390, "height": 844 }, "isMobile": true, "hasTouch": true }
+  },
+  "order": ["node", "rust", "rust", "node"],
+  "comparisons": {
+    "desktop/login": {
+      "pixels": 1169600,
+      "rgbSha256": "11eef243edc7f24abf40c25b641abfb51644fe3f9adccd58250e5e21389ccf38",
+      "ariaSha256": "5ad2951f59d3f5a4cabd0d5c8d419af1aa82891081f060e9eb6b34ca6a85f07a",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "desktop/rooms": {
+      "pixels": 1169600,
+      "rgbSha256": "49301b697d6c06acf3882a2bd9d08258ee655089b368340c27eca2c233650d5c",
+      "ariaSha256": "4607a1c6948bd2dce20fb81abf2f1e57b9ca77d80fc2266655e316b60f8c771e",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "desktop/chat": {
+      "pixels": 1169600,
+      "rgbSha256": "391f5217d1df72d033b9652c29efc918ed4cecd870884b1145eca283ac82d6a0",
+      "ariaSha256": "9bdac6db82c9a20c6ba65aab86bd8212999dff72d151e1124c751f45b3dcb85e",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "desktop/dice": {
+      "pixels": 1169600,
+      "rgbSha256": "f2f62c54b2384b67aa00339c583f9cd358e4e039c682ff519e238e697efd3cb6",
+      "ariaSha256": "46018f7386d3a580a44c532cf18e210f1372f21dac08cf4a3ea1cb39a9c64d40",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "desktop/sheet": {
+      "pixels": 1169600,
+      "rgbSha256": "71ed3b2a9f9e52be828a23d30ea9c437cc4d72521a320ff8590cc2ac253543e9",
+      "ariaSha256": "4860369f20f585f7ab947cbce8a801f122997e511a77862db988addc60f72b85",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "desktop/sets": {
+      "pixels": 1169600,
+      "rgbSha256": "d2d13b05550063d69c7771c191c880d3d44d72ada33b73b30a10df0f728bc7d8",
+      "ariaSha256": "7879612228e84c1e0f0f0038595792dc273904294695d87cbbfe5c3b0ea46876",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "desktop/table-list": {
+      "pixels": 1169600,
+      "rgbSha256": "3c10b0a998f3327517dd8dbab4d38aaa2d4065582d43b20c55b3ea6fc82aafeb",
+      "ariaSha256": "6f5fa4f880d9fa40d806b25207ce66a6b899e97fc984a75f8df9bb3882525bd1",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "desktop/grid": {
+      "pixels": 1169600,
+      "rgbSha256": "d3c1c13060d47553dd7c8394a35f6f0d8efd92ff964b9bcaf767b1a6542d1027",
+      "ariaSha256": "921ea8b028904f65b3eed064aa15a0bbc19c0b187ae643c420a7419f98891f24",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/login": {
+      "pixels": 329160,
+      "rgbSha256": "b30eebfd26b254d2c0b6e84dcc35385fd09153e0821cacbf6edb7261ca4b355c",
+      "ariaSha256": "5ad2951f59d3f5a4cabd0d5c8d419af1aa82891081f060e9eb6b34ca6a85f07a",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/rooms": {
+      "pixels": 329160,
+      "rgbSha256": "e22f6ff9f11ac4548931f9b9f3f0f0a92d5a46fbef9b8dcae130101e9eb55107",
+      "ariaSha256": "7599050215aa5963ce14fe96e43fdc384be84ef563002fab9a8accd3e4820850",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/chat": {
+      "pixels": 329160,
+      "rgbSha256": "18c668708cd01775ca3b74128343dea648ec417ff7124091b7e61a28ccd3823b",
+      "ariaSha256": "8aba113fcbd55c0f23fe4c6ed0ffe22b6648bf6c656cf6ce43f4fb456f9bec1f",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/dice": {
+      "pixels": 329160,
+      "rgbSha256": "0a718dc829382b0fee795fad4af99e15587b46de0c1fe30610191d4a63cc939e",
+      "ariaSha256": "26052aa3fb3d2d99d39aeb5d332fef95e8dac00a27c873201562a340858ebd7e",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/sheet": {
+      "pixels": 329160,
+      "rgbSha256": "db41858bf874f681b1d0f338a247cfc3b2c8ca9275e552f745c8feba59fa89ec",
+      "ariaSha256": "ec2a7b870f1e44afae1e6d3248346338c77f63b4872cb426a20eec8c77f72424",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/sets": {
+      "pixels": 329160,
+      "rgbSha256": "1100eb746fa7d3628092b274205f1f81e1048d5ca80dd4db695b93f1777129c5",
+      "ariaSha256": "7879612228e84c1e0f0f0038595792dc273904294695d87cbbfe5c3b0ea46876",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/table-list": {
+      "pixels": 329160,
+      "rgbSha256": "6f27dddd72011a985ef2c78dd3755ed160b8a8d4434d90dbc079e4156603aa3f",
+      "ariaSha256": "6f5fa4f880d9fa40d806b25207ce66a6b899e97fc984a75f8df9bb3882525bd1",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    },
+    "phone/grid": {
+      "pixels": 329160,
+      "rgbSha256": "8d9e55599a03fccc130da3cad541ae06de9b497542bfbc0e47c8d07e6d93fa7c",
+      "ariaSha256": "921ea8b028904f65b3eed064aa15a0bbc19c0b187ae643c420a7419f98891f24",
+      "changed": [0, 0, 0],
+      "maxChannelDelta": [0, 0, 0],
+      "accessible": [true, true, true]
+    }
+  },
+  "chromium": "156.0.8078.79"
+}

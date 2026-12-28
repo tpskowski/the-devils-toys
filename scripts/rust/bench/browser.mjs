@@ -11,11 +11,50 @@ const profiles = {
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" }
 };
 const slow = { latency: 80, downloadThroughput: 1_000_000, uploadThroughput: 250_000, cpuRate: 3 };
-const order = quick ? ["node", "rust"] : Array(3).fill(["node", "rust", "rust", "node"]).flat();
+const compareMenu = process.argv.includes("--phone-menu");
+const order = quick
+  ? ["node", "rust"]
+  : compareMenu
+    ? Array(4).fill(["rust", "node", "node", "rust"]).flat()
+    : Array(3).fill(["node", "rust", "rust", "node"]).flat();
 const results = {};
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROME_PATH });
 const browserVersion = browser.version();
-async function load(ctx, profile) {
+// Visibility alone does not mean the Dice button can receive a tap. In a
+// separate experiment, observe the real menu and click events. One path
+// taps the exposed right edge of the backdrop. The other waits for the
+// normal Dice tap to become possible. Neither path bypasses hit testing.
+async function observeMenu(page, open, strategy) {
+  const backdrop = page.getByRole("button", { name: "Close menu", exact: true });
+  await backdrop.waitFor();
+  const probe = await open.evaluateHandle((button) => {
+    const scrim = document.querySelector(".rail-scrim");
+    const box = button.getBoundingClientRect();
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const times = {
+      coveredByMenu: Boolean(top?.closest(".rail, .rail-scrim")),
+      observed: performance.now(),
+      closed: null,
+      clicked: null
+    };
+    const observer = new MutationObserver(() => {
+      if (!scrim.isConnected) {
+        times.closed = performance.now();
+        observer.disconnect();
+      }
+    });
+    observer.observe(scrim.parentElement, { childList: true });
+    button.addEventListener("click", () => (times.clicked = performance.now()), { capture: true, once: true });
+    return times;
+  });
+  if (strategy === "dismiss") {
+    const { width, height } = profiles.phone.viewport;
+    await backdrop.tap({ position: { x: width - 16, y: height / 2 } });
+  }
+  return probe;
+}
+
+async function load(ctx, profile, strategy) {
   const mobile = profile === "phone";
   const context = await browser.newContext(profiles[profile]);
   try {
@@ -52,6 +91,7 @@ async function load(ctx, profile) {
     await open.waitFor();
     const visible = await page.evaluate(() => performance.now());
     capture = false;
+    const probe = strategy ? await observeMenu(page, open, strategy) : null;
     if (mobile) await open.tap();
     else await open.press("Enter");
     const roll = page.getByRole("button", { name: "Roll 1d20", exact: true });
@@ -80,12 +120,27 @@ async function load(ctx, profile) {
       bytes.transferredPayload += (await request.sizes()).responseBodySize;
     }
     assert.deepEqual(errors, []);
+    const menu = {};
+    if (probe) {
+      const { coveredByMenu, observed, closed, clicked } = await probe.jsonValue();
+      assert(closed >= observed && clicked >= closed && interactive >= clicked);
+      Object.assign(menu, {
+        coveredByMenu,
+        menuClosedMs: round(closed),
+        diceClickMs: round(clicked),
+        waitForMenuMs: round(closed - observed),
+        afterMenuMs: round(clicked - closed),
+        dialogAfterClickMs: round(interactive - clicked),
+        replyAfterDialogMs: round(now.time - interactive)
+      });
+    }
     return {
       paintMs: round(now.fcp),
       buttonMs: round(visible),
       dialogMs: round(interactive),
       replyMs: round(now.time),
-      bytes
+      bytes,
+      ...menu
     };
   } finally {
     await context.close();
@@ -97,10 +152,11 @@ try {
     async (seed) => {
       for (const [i, mode] of order.entries()) {
         await withHost(seed, mode, async (ctx) => {
-          for (const profile of i % 2 ? ["phone", "desktop"] : ["desktop", "phone"]) {
-            console.error("cold load", i + 1, mode, profile);
-            const result = await load(ctx, profile);
-            const group = (results[profile] ??= {});
+          const paths = compareMenu ? ["automatic", "dismiss"] : ["desktop", "phone"];
+          for (const key of i % 2 ? paths.reverse() : paths) {
+            console.error("cold load", i + 1, mode, key);
+            const result = compareMenu ? await load(ctx, "phone", key) : await load(ctx, key);
+            const group = (results[key] ??= {});
             (group[mode] ??= { runs: [] }).runs.push(result);
           }
         });
@@ -123,8 +179,13 @@ for (const pair of Object.values(results)) {
   for (const series of Object.values(pair)) {
     for (const name of ["paintMs", "buttonMs", "dialogMs", "replyMs"])
       series[name] = stats(series.runs.map((r) => r[name]));
+    if (compareMenu) {
+      for (const name of ["waitForMenuMs", "afterMenuMs", "dialogAfterClickMs", "replyAfterDialogMs"])
+        series[name] = stats(series.runs.map((r) => r[name]));
+      series.covered = series.runs.filter((r) => r.coveredByMenu).length;
+    }
     for (const key of ["js", "wasm", "gzip", "transferredPayload"])
       series[key] = stats(series.runs.map((r) => r.bytes[key]));
   }
 }
-await report("Browser startup", { browserVersion, profiles, slow, order, results });
+await report(compareMenu ? "Phone menu" : "Browser startup", { browserVersion, profiles, slow, order, results });

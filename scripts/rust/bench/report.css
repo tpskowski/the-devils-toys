@@ -1,0 +1,498 @@
+:root {
+  --paper: #fcfcf9;
+  --ink: #152b37;
+  --muted: #455f6a;
+  --rule: #d4dfdf;
+  --wash: #edf3f2;
+  --green: #076059;
+  --red: #9d3e26;
+  --blue: #305588;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    16px/1.62 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  scroll-padding: 1.4rem;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+.mast {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1.5rem;
+  background: var(--ink);
+  color: #d7efeb;
+  padding: 1rem max(5vw, calc(50vw - 43rem));
+  font-size: 0.88rem;
+}
+.mast a {
+  color: white;
+  text-decoration: none;
+  font-family: Georgia, serif;
+  letter-spacing: 0.01em;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+a {
+  color: #055b65;
+  text-underline-offset: 0.18em;
+}
+a:hover {
+  color: #843219;
+}
+:focus-visible {
+  outline: 3px solid #c85028;
+  outline-offset: 3px;
+}
+.skip {
+  position: absolute;
+  top: -7rem;
+  background: white;
+  padding: 0.5rem;
+}
+.skip:focus {
+  top: 0;
+  left: 0;
+}
+.page {
+  margin: auto;
+  max-width: 94rem;
+  display: grid;
+  grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
+  gap: 4.4vw;
+  padding: 2.25rem 4vw;
+}
+main,
+aside {
+  min-width: 0;
+}
+aside {
+  position: sticky;
+  top: 0.5rem;
+  height: fit-content;
+  max-height: 96vh;
+  overflow: auto;
+  padding: 0.25rem 0.75rem 1.5rem 0.25rem;
+  border-right: 1px solid var(--rule);
+  scrollbar-width: thin;
+}
+aside p {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0.1rem 0;
+}
+nav a {
+  display: block;
+  text-decoration: none;
+  padding: 0.24rem 0.2rem;
+  line-height: 1.28;
+  font-size: 0.86rem;
+}
+nav a:hover {
+  background: var(--wash);
+}
+nav .level1 {
+  font-weight: 720;
+  font-size: 0.99rem;
+  margin-top: 0.6rem;
+}
+nav .level2 {
+  font-weight: 600;
+}
+nav .level3 {
+  padding-left: 1.2rem;
+  color: var(--muted);
+  font-size: 0.815rem;
+}
+.mobile-contents {
+  display: none;
+}
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.3rem;
+  font-size: 0.88rem;
+  font-weight: 660;
+}
+.jump a {
+  padding: 0.12rem 0;
+}
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.13;
+  letter-spacing: -0.026em;
+  text-wrap: balance;
+}
+h1 {
+  font-family: Georgia, serif;
+  font-size: clamp(2.2rem, 4.4vw, 3.5rem);
+  font-weight: 500;
+  margin: 3.4rem 0 1.3rem;
+  padding-top: 2rem;
+  border-top: 3px solid var(--green);
+}
+#overview {
+  margin-top: 1.2rem;
+  padding: 0;
+  border: none;
+}
+#overview + p {
+  font-size: 1.105rem;
+  color: var(--green);
+  max-width: 80ch;
+}
+h2 {
+  margin: 3rem 0 1rem;
+  font-size: 1.77rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 1.6rem;
+}
+h3 {
+  margin: 2rem 0 0.8rem;
+  font-size: 1.25rem;
+  line-height: 1.27;
+}
+p,
+li {
+  max-width: 86ch;
+  overflow-wrap: anywhere;
+}
+p {
+  margin: 0.7rem 0 1rem;
+}
+li {
+  margin: 0.45rem 0;
+}
+code {
+  font:
+    0.895em/1.45 ui-monospace,
+    "DejaVu Sans Mono",
+    monospace;
+  overflow-wrap: anywhere;
+  background: var(--wash);
+  padding: 0.1em 0.23em;
+  border-radius: 0.25rem;
+}
+img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--rule);
+  border-radius: 0.45rem;
+}
+p:has(img) {
+  max-width: none;
+}
+.scroll {
+  width: 100%;
+  overflow: auto;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  margin: 1.4rem 0;
+}
+table {
+  font-size: 0.875rem;
+  line-height: 1.48;
+  border-collapse: collapse;
+  width: 100%;
+  background: white;
+}
+td,
+th {
+  vertical-align: top;
+  padding: 0.67rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+}
+tbody tr:last-child td,
+tbody tr:last-child th {
+  border: 0;
+}
+th {
+  color: var(--ink);
+  font-weight: 650;
+}
+thead th {
+  background: #e4eeed;
+  min-width: 5.25rem;
+  border-bottom: 1px solid #afc7c4;
+  font-size: 0.833rem;
+  vertical-align: bottom;
+}
+td:first-child,
+th:first-child {
+  min-width: 6.4rem;
+}
+td[style*="right"] {
+  white-space: nowrap;
+}
+td code {
+  word-break: break-word;
+}
+tbody tr:nth-child(even) {
+  background: #f6f8f7;
+}
+tbody tr:hover {
+  background: #edf6f4;
+}
+.choices {
+  display: flex;
+  gap: 0 1.8rem;
+  flex-wrap: wrap;
+}
+fieldset {
+  min-inline-size: 0;
+  border: 0;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+legend {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  margin-bottom: 0.45rem;
+}
+label {
+  font-size: 0.9rem;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  cursor: pointer;
+  padding: 0.52rem 0.72rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--rule);
+}
+label:has(:checked) {
+  background: #dcf0ed;
+  color: var(--green);
+  border-color: var(--green);
+  font-weight: 600;
+}
+input {
+  margin: 0;
+  accent-color: var(--green);
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.metric caption {
+  text-align: left;
+  font-size: 0.97rem;
+  padding: 0.7rem 0.8rem;
+  font-weight: 660;
+}
+.metric td,
+.metric th {
+  min-width: initial;
+  text-align: right;
+  vertical-align: middle;
+}
+.metric th:first-child {
+  text-align: left;
+}
+.metric .bar {
+  width: 33%;
+  min-width: 6.2rem;
+  text-align: left;
+}
+.bar i {
+  display: block;
+  height: 0.48rem;
+  margin: 0.13rem 0;
+  border-radius: 0.06rem;
+}
+.node {
+  background: var(--blue);
+}
+.rust {
+  background: var(--green);
+}
+.node-label {
+  color: var(--blue);
+}
+.rust-label,
+.less {
+  color: var(--green);
+}
+.more {
+  color: var(--red);
+}
+.less,
+.more {
+  font-weight: 650;
+}
+@supports selector(:has(input)) {
+  .latency:has(#nodeFirst:checked) .comparison.rustFirst,
+  .latency:has(#rustFirst:checked) .comparison.nodeFirst {
+    display: none;
+  }
+  .metric {
+    display: none;
+  }
+  .latency:has(#p50:checked) .p50,
+  .latency:has(#p95:checked) .p95,
+  .latency:has(#p99:checked) .p99 {
+    display: block;
+  }
+}
+.note,
+footer {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+footer {
+  margin: 2.8rem 0 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+@media (max-width: 940px) {
+  .page {
+    display: block;
+    padding-top: 1.3rem;
+  }
+  aside {
+    display: none;
+  }
+  .mobile-contents {
+    display: block;
+    margin-bottom: 0.8rem;
+    border-bottom: 1px solid var(--rule);
+  }
+  .mobile-contents summary {
+    padding: 0.4rem 0 0.65rem;
+    color: var(--green);
+    cursor: pointer;
+    font-weight: 650;
+  }
+  .mobile-contents nav {
+    max-height: 60vh;
+    overflow-y: auto;
+    background-color: var(--wash);
+    padding: 0 0.5rem 0.6rem;
+  }
+  .mobile-contents a {
+    min-height: 2.35rem;
+    padding-top: 0.55rem;
+    font-size: 0.94rem;
+  }
+  .mast {
+    gap: 0.55rem;
+  }
+  .mast span {
+    font-size: 0.76rem;
+  }
+  .mast a {
+    font-size: 1.2rem;
+  }
+  .latency h1 {
+    margin-top: 2rem;
+  }
+}
+@media (max-width: 560px) {
+  .mast {
+    flex-wrap: wrap;
+  }
+  .metric .bar,
+  .chart-key {
+    display: none;
+  }
+  .metric table,
+  .metric th {
+    font-size: 0.77rem;
+  }
+  .metric td,
+  .metric th {
+    padding: 0.5rem 0.38rem;
+  }
+  h2 {
+    font-size: 1.55rem;
+  }
+  ul,
+  ol {
+    padding-left: 1.25rem;
+  }
+  table {
+    font-size: 0.83rem;
+  }
+}
+@media print {
+  @page {
+    margin: 13mm;
+    size: A4 landscape;
+  }
+  :root {
+    font-size: 11pt;
+    color: black;
+    background: white;
+  }
+  .comparison {
+    display: block !important;
+  }
+  .mast,
+  .mobile-contents,
+  .jump,
+  aside,
+  fieldset,
+  .skip,
+  .metric.p99,
+  .metric.p50 {
+    display: none !important;
+  }
+  .metric.p95 {
+    display: block !important;
+  }
+  .page,
+  main {
+    display: block;
+    padding: 0;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+  h1:not(#overview) {
+    break-before: page;
+  }
+  .scroll {
+    overflow: visible;
+    border: none;
+  }
+  table,
+  thead th,
+  td,
+  th {
+    font-size: 8.5pt;
+    line-height: 1.3;
+    padding: 4pt;
+    min-width: unset;
+    white-space: normal !important;
+  }
+  tbody tr {
+    break-inside: avoid;
+  }
+  p,
+  li {
+    max-width: none;
+  }
+  img {
+    max-width: 90%;
+    break-inside: avoid;
+  }
+}

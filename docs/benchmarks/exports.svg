@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 488" width="1060" height="488" role="img" aria-labelledby="title detail">
+<title id="title">Campaign export with 22 connected tabs</title>
+<desc id="detail">Mean seconds to receive the full archive and maximum increase in resident memory, for each server and campaign size. Both scales begin at zero. The report links to all measurements.</desc>
+<rect width="1060" height="488" rx="8" fill="#f8faf9"/>
+<g font-family="DejaVu Sans, sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="30" y="42" font-size="26" font-weight="700" fill="#152b37" text-anchor="start">Campaign export with 22 connected tabs</text>
+<text x="30" y="72" font-size="16" font-weight="400" fill="#445c66" text-anchor="start">64 images per campaign. One GM and ten players continued sending requests throughout the transfer.</text>
+<text x="30" y="121" font-size="18" font-weight="700" fill="#152b37" text-anchor="start">Target size</text>
+<text x="166" y="121" font-size="18" font-weight="700" fill="#152b37" text-anchor="start">Host</text>
+<text x="250" y="121" font-size="18" font-weight="700" fill="#152b37" text-anchor="start">Download time, seconds</text>
+<text x="642" y="121" font-size="18" font-weight="700" fill="#152b37" text-anchor="start">Extra server memory, MiB</text>
+<path d="M30 140 H1030" stroke="#cbd6d8"/>
+<text x="30" y="192" font-size="17" font-weight="700" fill="#152b37" text-anchor="start">128 MiB</text>
+<text x="166" y="176" font-size="16" font-weight="700" fill="#465885" text-anchor="start">Node</text>
+<rect x="250" y="163" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="250" y="163" width="21.672" height="16" fill="#465885"/>
+<text x="593" y="176" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">3.62</text>
+<rect x="642" y="163" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="642" y="163" width="17.957" height="16" fill="#465885"/>
+<text x="1030" y="176" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">272.9</text>
+<text x="166" y="209" font-size="16" font-weight="700" fill="#00796c" text-anchor="start">Rust</text>
+<rect x="250" y="196" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="250" y="196" width="11.620" height="16" fill="#00796c"/>
+<text x="593" y="209" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">1.94</text>
+<rect x="642" y="196" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="642" y="196" width="0.247" height="16" fill="#00796c"/>
+<text x="1030" y="209" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">3.7</text>
+<path d="M30 235 H1030" stroke="#cbd6d8"/>
+<text x="30" y="287" font-size="17" font-weight="700" fill="#152b37" text-anchor="start">512 MiB</text>
+<text x="166" y="271" font-size="16" font-weight="700" fill="#465885" text-anchor="start">Node</text>
+<rect x="250" y="258" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="250" y="258" width="84.014" height="16" fill="#465885"/>
+<text x="593" y="271" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">14.02</text>
+<rect x="642" y="258" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="642" y="258" width="69.176" height="16" fill="#465885"/>
+<text x="1030" y="271" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">1,051.2</text>
+<text x="166" y="304" font-size="16" font-weight="700" fill="#00796c" text-anchor="start">Rust</text>
+<rect x="250" y="291" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="250" y="291" width="39.460" height="16" fill="#00796c"/>
+<text x="593" y="304" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">6.59</text>
+<rect x="642" y="291" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="642" y="291" width="0.292" height="16" fill="#00796c"/>
+<text x="1030" y="304" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">4.4</text>
+<path d="M30 330 H1030" stroke="#cbd6d8"/>
+<text x="30" y="382" font-size="17" font-weight="700" fill="#152b37" text-anchor="start">2,016 MiB</text>
+<text x="166" y="366" font-size="16" font-weight="700" fill="#465885" text-anchor="start">Node</text>
+<rect x="250" y="353" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="250" y="353" width="270.000" height="16" fill="#465885"/>
+<text x="593" y="366" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">45.06</text>
+<rect x="642" y="353" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="642" y="353" width="270.000" height="16" fill="#465885"/>
+<text x="1030" y="366" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">4,103.1</text>
+<text x="166" y="399" font-size="16" font-weight="700" fill="#00796c" text-anchor="start">Rust</text>
+<rect x="250" y="386" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="250" y="386" width="124.790" height="16" fill="#00796c"/>
+<text x="593" y="399" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">20.83</text>
+<rect x="642" y="386" width="270.000" height="16" fill="#e1e9e9"/>
+<rect x="642" y="386" width="0.356" height="16" fill="#00796c"/>
+<text x="1030" y="399" font-size="17" font-weight="700" fill="#152b37" text-anchor="end">5.4</text>
+<text x="30" y="446" font-size="15" font-weight="400" fill="#445c66" text-anchor="start">Bars start at zero. Values show mean time to the last byte and peak RSS growth over the pre-export baseline.</text>
+<text x="30" y="470" font-size="15" font-weight="400" fill="#445c66" text-anchor="start">Two runs per host at 128 and 512 MiB, one at 2,016 MiB. Each restore passed file and database checks.</text>
+</g></svg>

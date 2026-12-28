@@ -1,0 +1,1077 @@
+{
+  "environment": {
+    "platform": "x64",
+    "kernel": "6.18.64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cpuQuota": "400000 100000",
+    "ramLimitBytes": "17179869184",
+    "cpuTicksPerSecond": 100,
+    "node": "v22.23.5",
+    "reference": "dc2a4df2dd6b",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "binaryBytes": 51884792,
+    "binarySha256": "ad06fd3d2f446eb071d5812cd5ac610190344872e5e39b86b7edaf4f0cca6efe",
+    "additionalSystems": 0,
+    "quick": false
+  },
+  "browserVersion": "156.0.8078.79",
+  "profiles": {
+    "desktop": {
+      "viewport": {
+        "width": 1360,
+        "height": 860
+      }
+    },
+    "phone": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "isMobile": true,
+      "hasTouch": true,
+      "reducedMotion": "reduce"
+    }
+  },
+  "slow": {
+    "latency": 80,
+    "downloadThroughput": 1000000,
+    "uploadThroughput": 250000,
+    "cpuRate": 3
+  },
+  "order": [
+    "rust",
+    "node",
+    "node",
+    "rust",
+    "rust",
+    "node",
+    "node",
+    "rust",
+    "rust",
+    "node",
+    "node",
+    "rust",
+    "rust",
+    "node",
+    "node",
+    "rust"
+  ],
+  "results": {
+    "automatic": {
+      "rust": {
+        "runs": [
+          {
+            "paintMs": 2476,
+            "buttonMs": 3997.7,
+            "dialogMs": 9525.2,
+            "replyMs": 9938.7,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8451.1,
+            "diceClickMs": 9195.8,
+            "waitForMenuMs": 4311.9,
+            "afterMenuMs": 744.7,
+            "dialogAfterClickMs": 329.4,
+            "replyAfterDialogMs": 413.5
+          },
+          {
+            "paintMs": 2508,
+            "buttonMs": 3966.3,
+            "dialogMs": 9130.7,
+            "replyMs": 9436.9,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8288.3,
+            "diceClickMs": 8813.1,
+            "waitForMenuMs": 4218.6,
+            "afterMenuMs": 524.8,
+            "dialogAfterClickMs": 317.6,
+            "replyAfterDialogMs": 306.2
+          },
+          {
+            "paintMs": 2332,
+            "buttonMs": 3544.9,
+            "dialogMs": 8730.9,
+            "replyMs": 9306.1,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8054.1,
+            "diceClickMs": 8423.3,
+            "waitForMenuMs": 4326.9,
+            "afterMenuMs": 369.2,
+            "dialogAfterClickMs": 307.6,
+            "replyAfterDialogMs": 575.2
+          },
+          {
+            "paintMs": 2468,
+            "buttonMs": 3839.8,
+            "dialogMs": 8701.6,
+            "replyMs": 9041.3,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8193.3,
+            "diceClickMs": 8388.9,
+            "waitForMenuMs": 4167.2,
+            "afterMenuMs": 195.6,
+            "dialogAfterClickMs": 312.7,
+            "replyAfterDialogMs": 339.7
+          },
+          {
+            "paintMs": 2628,
+            "buttonMs": 4174.6,
+            "dialogMs": 8776.3,
+            "replyMs": 9213.4,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8355.2,
+            "diceClickMs": 8535.2,
+            "waitForMenuMs": 4025.4,
+            "afterMenuMs": 180,
+            "dialogAfterClickMs": 241.1,
+            "replyAfterDialogMs": 437.1
+          },
+          {
+            "paintMs": 2912,
+            "buttonMs": 4266.3,
+            "dialogMs": 9918.3,
+            "replyMs": 10265.1,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8615.8,
+            "diceClickMs": 8840.4,
+            "waitForMenuMs": 4150.5,
+            "afterMenuMs": 224.6,
+            "dialogAfterClickMs": 1077.9,
+            "replyAfterDialogMs": 346.8
+          },
+          {
+            "paintMs": 2612,
+            "buttonMs": 4319.6,
+            "dialogMs": 9524.7,
+            "replyMs": 10412.5,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8403.4,
+            "diceClickMs": 8752.6,
+            "waitForMenuMs": 3885.9,
+            "afterMenuMs": 349.2,
+            "dialogAfterClickMs": 772.1,
+            "replyAfterDialogMs": 887.8
+          },
+          {
+            "paintMs": 2388,
+            "buttonMs": 4366.3,
+            "dialogMs": 9225.1,
+            "replyMs": 9572.1,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8322.9,
+            "diceClickMs": 8976.1,
+            "waitForMenuMs": 3800.1,
+            "afterMenuMs": 653.2,
+            "dialogAfterClickMs": 249,
+            "replyAfterDialogMs": 347
+          }
+        ],
+        "paintMs": {
+          "count": 8,
+          "mean": 2540.5,
+          "p50": 2476,
+          "p95": 2912,
+          "p99": 2912,
+          "max": 2912
+        },
+        "buttonMs": {
+          "count": 8,
+          "mean": 4059.438,
+          "p50": 3997.7,
+          "p95": 4366.3,
+          "p99": 4366.3,
+          "max": 4366.3
+        },
+        "dialogMs": {
+          "count": 8,
+          "mean": 9191.6,
+          "p50": 9130.7,
+          "p95": 9918.3,
+          "p99": 9918.3,
+          "max": 9918.3
+        },
+        "replyMs": {
+          "count": 8,
+          "mean": 9648.263,
+          "p50": 9436.9,
+          "p95": 10412.5,
+          "p99": 10412.5,
+          "max": 10412.5
+        },
+        "waitForMenuMs": {
+          "count": 8,
+          "mean": 4110.813,
+          "p50": 4150.5,
+          "p95": 4326.9,
+          "p99": 4326.9,
+          "max": 4326.9
+        },
+        "afterMenuMs": {
+          "count": 8,
+          "mean": 405.163,
+          "p50": 349.2,
+          "p95": 744.7,
+          "p99": 744.7,
+          "max": 744.7
+        },
+        "dialogAfterClickMs": {
+          "count": 8,
+          "mean": 450.925,
+          "p50": 312.7,
+          "p95": 1077.9,
+          "p99": 1077.9,
+          "max": 1077.9
+        },
+        "replyAfterDialogMs": {
+          "count": 8,
+          "mean": 456.663,
+          "p50": 347,
+          "p95": 887.8,
+          "p99": 887.8,
+          "max": 887.8
+        },
+        "covered": 8,
+        "js": {
+          "count": 8,
+          "mean": 1258227,
+          "p50": 1258227,
+          "p95": 1258227,
+          "p99": 1258227,
+          "max": 1258227
+        },
+        "wasm": {
+          "count": 8,
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "gzip": {
+          "count": 8,
+          "mean": 388750,
+          "p50": 388750,
+          "p95": 388750,
+          "p99": 388750,
+          "max": 388750
+        },
+        "transferredPayload": {
+          "count": 8,
+          "mean": 1258227,
+          "p50": 1258227,
+          "p95": 1258227,
+          "p99": 1258227,
+          "max": 1258227
+        }
+      },
+      "node": {
+        "runs": [
+          {
+            "paintMs": 2336,
+            "buttonMs": 3912.1,
+            "dialogMs": 8733.7,
+            "replyMs": 9209.9,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8073.7,
+            "diceClickMs": 8355.1,
+            "waitForMenuMs": 3994.6,
+            "afterMenuMs": 281.4,
+            "dialogAfterClickMs": 378.6,
+            "replyAfterDialogMs": 476.2
+          },
+          {
+            "paintMs": 2488,
+            "buttonMs": 3609.5,
+            "dialogMs": 8828.7,
+            "replyMs": 9478.6,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8076.4,
+            "diceClickMs": 8579.8,
+            "waitForMenuMs": 4275.8,
+            "afterMenuMs": 503.4,
+            "dialogAfterClickMs": 248.9,
+            "replyAfterDialogMs": 649.9
+          },
+          {
+            "paintMs": 2508,
+            "buttonMs": 3636.4,
+            "dialogMs": 8543.5,
+            "replyMs": 9035.3,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8172.8,
+            "diceClickMs": 8298.8,
+            "waitForMenuMs": 4301.8,
+            "afterMenuMs": 126,
+            "dialogAfterClickMs": 244.7,
+            "replyAfterDialogMs": 491.8
+          },
+          {
+            "paintMs": 2360,
+            "buttonMs": 3506.1,
+            "dialogMs": 8607.2,
+            "replyMs": 9158.4,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8031.8,
+            "diceClickMs": 8420.4,
+            "waitForMenuMs": 4355.9,
+            "afterMenuMs": 388.6,
+            "dialogAfterClickMs": 186.8,
+            "replyAfterDialogMs": 551.2
+          },
+          {
+            "paintMs": 2452,
+            "buttonMs": 3658.5,
+            "dialogMs": 8858.2,
+            "replyMs": 9353.3,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8097,
+            "diceClickMs": 8582.3,
+            "waitForMenuMs": 4270.6,
+            "afterMenuMs": 485.3,
+            "dialogAfterClickMs": 275.9,
+            "replyAfterDialogMs": 495.1
+          },
+          {
+            "paintMs": 2476,
+            "buttonMs": 3668.4,
+            "dialogMs": 8941.6,
+            "replyMs": 9573.4,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8161.7,
+            "diceClickMs": 8728,
+            "waitForMenuMs": 4375,
+            "afterMenuMs": 566.3,
+            "dialogAfterClickMs": 213.6,
+            "replyAfterDialogMs": 631.8
+          },
+          {
+            "paintMs": 2352,
+            "buttonMs": 3737.6,
+            "dialogMs": 9006.2,
+            "replyMs": 9518.4,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8235.4,
+            "diceClickMs": 8694.4,
+            "waitForMenuMs": 4348.8,
+            "afterMenuMs": 459,
+            "dialogAfterClickMs": 311.8,
+            "replyAfterDialogMs": 512.2
+          },
+          {
+            "paintMs": 2648,
+            "buttonMs": 4037.9,
+            "dialogMs": 8785.7,
+            "replyMs": 9416.1,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 8376.8,
+            "diceClickMs": 8502.8,
+            "waitForMenuMs": 4219.3,
+            "afterMenuMs": 126,
+            "dialogAfterClickMs": 282.9,
+            "replyAfterDialogMs": 630.4
+          }
+        ],
+        "paintMs": {
+          "count": 8,
+          "mean": 2452.5,
+          "p50": 2452,
+          "p95": 2648,
+          "p99": 2648,
+          "max": 2648
+        },
+        "buttonMs": {
+          "count": 8,
+          "mean": 3720.813,
+          "p50": 3658.5,
+          "p95": 4037.9,
+          "p99": 4037.9,
+          "max": 4037.9
+        },
+        "dialogMs": {
+          "count": 8,
+          "mean": 8788.1,
+          "p50": 8785.7,
+          "p95": 9006.2,
+          "p99": 9006.2,
+          "max": 9006.2
+        },
+        "replyMs": {
+          "count": 8,
+          "mean": 9342.925,
+          "p50": 9353.3,
+          "p95": 9573.4,
+          "p99": 9573.4,
+          "max": 9573.4
+        },
+        "waitForMenuMs": {
+          "count": 8,
+          "mean": 4267.725,
+          "p50": 4275.8,
+          "p95": 4375,
+          "p99": 4375,
+          "max": 4375
+        },
+        "afterMenuMs": {
+          "count": 8,
+          "mean": 367,
+          "p50": 388.6,
+          "p95": 566.3,
+          "p99": 566.3,
+          "max": 566.3
+        },
+        "dialogAfterClickMs": {
+          "count": 8,
+          "mean": 267.9,
+          "p50": 248.9,
+          "p95": 378.6,
+          "p99": 378.6,
+          "max": 378.6
+        },
+        "replyAfterDialogMs": {
+          "count": 8,
+          "mean": 554.825,
+          "p50": 512.2,
+          "p95": 649.9,
+          "p99": 649.9,
+          "max": 649.9
+        },
+        "covered": 8,
+        "js": {
+          "count": 8,
+          "mean": 1258267,
+          "p50": 1258267,
+          "p95": 1258267,
+          "p99": 1258267,
+          "max": 1258267
+        },
+        "wasm": {
+          "count": 8,
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "gzip": {
+          "count": 8,
+          "mean": 388770,
+          "p50": 388770,
+          "p95": 388770,
+          "p99": 388770,
+          "max": 388770
+        },
+        "transferredPayload": {
+          "count": 8,
+          "mean": 1258267,
+          "p50": 1258267,
+          "p95": 1258267,
+          "p99": 1258267,
+          "max": 1258267
+        }
+      }
+    },
+    "dismiss": {
+      "rust": {
+        "runs": [
+          {
+            "paintMs": 2452,
+            "buttonMs": 3756.2,
+            "dialogMs": 4284.2,
+            "replyMs": 4721.2,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4015.5,
+            "diceClickMs": 4113.2,
+            "waitForMenuMs": 113,
+            "afterMenuMs": 97.7,
+            "dialogAfterClickMs": 171,
+            "replyAfterDialogMs": 437
+          },
+          {
+            "paintMs": 2276,
+            "buttonMs": 3313.6,
+            "dialogMs": 3828.6,
+            "replyMs": 4225.4,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 3553.3,
+            "diceClickMs": 3646,
+            "waitForMenuMs": 99.4,
+            "afterMenuMs": 92.7,
+            "dialogAfterClickMs": 182.6,
+            "replyAfterDialogMs": 396.8
+          },
+          {
+            "paintMs": 2372,
+            "buttonMs": 3985,
+            "dialogMs": 4677.2,
+            "replyMs": 5007.3,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4353,
+            "diceClickMs": 4453.1,
+            "waitForMenuMs": 228.7,
+            "afterMenuMs": 100.1,
+            "dialogAfterClickMs": 224.1,
+            "replyAfterDialogMs": 330.1
+          },
+          {
+            "paintMs": 2400,
+            "buttonMs": 3519.6,
+            "dialogMs": 4179.5,
+            "replyMs": 4670.6,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 3827.7,
+            "diceClickMs": 3931.8,
+            "waitForMenuMs": 117.7,
+            "afterMenuMs": 104.1,
+            "dialogAfterClickMs": 247.7,
+            "replyAfterDialogMs": 491.1
+          },
+          {
+            "paintMs": 2424,
+            "buttonMs": 3811.6,
+            "dialogMs": 4504.6,
+            "replyMs": 4853.1,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4154.4,
+            "diceClickMs": 4253.8,
+            "waitForMenuMs": 155.9,
+            "afterMenuMs": 99.4,
+            "dialogAfterClickMs": 250.8,
+            "replyAfterDialogMs": 348.5
+          },
+          {
+            "paintMs": 3360,
+            "buttonMs": 4399.8,
+            "dialogMs": 5706.4,
+            "replyMs": 6376.9,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4622,
+            "diceClickMs": 4706.9,
+            "waitForMenuMs": 105.6,
+            "afterMenuMs": 84.9,
+            "dialogAfterClickMs": 999.5,
+            "replyAfterDialogMs": 670.5
+          },
+          {
+            "paintMs": 2504,
+            "buttonMs": 4159.3,
+            "dialogMs": 4823.9,
+            "replyMs": 5222.8,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4453.1,
+            "diceClickMs": 4561.7,
+            "waitForMenuMs": 117.8,
+            "afterMenuMs": 108.6,
+            "dialogAfterClickMs": 262.2,
+            "replyAfterDialogMs": 398.9
+          },
+          {
+            "paintMs": 2620,
+            "buttonMs": 3995,
+            "dialogMs": 4555.7,
+            "replyMs": 5161.2,
+            "bytes": {
+              "js": 1258227,
+              "wasm": 0,
+              "gzip": 388750,
+              "transferredPayload": 1258227
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4237.7,
+            "diceClickMs": 4338,
+            "waitForMenuMs": 98.5,
+            "afterMenuMs": 100.3,
+            "dialogAfterClickMs": 217.7,
+            "replyAfterDialogMs": 605.5
+          }
+        ],
+        "paintMs": {
+          "count": 8,
+          "mean": 2551,
+          "p50": 2424,
+          "p95": 3360,
+          "p99": 3360,
+          "max": 3360
+        },
+        "buttonMs": {
+          "count": 8,
+          "mean": 3867.513,
+          "p50": 3811.6,
+          "p95": 4399.8,
+          "p99": 4399.8,
+          "max": 4399.8
+        },
+        "dialogMs": {
+          "count": 8,
+          "mean": 4570.013,
+          "p50": 4504.6,
+          "p95": 5706.4,
+          "p99": 5706.4,
+          "max": 5706.4
+        },
+        "replyMs": {
+          "count": 8,
+          "mean": 5029.813,
+          "p50": 4853.1,
+          "p95": 6376.9,
+          "p99": 6376.9,
+          "max": 6376.9
+        },
+        "waitForMenuMs": {
+          "count": 8,
+          "mean": 129.575,
+          "p50": 113,
+          "p95": 228.7,
+          "p99": 228.7,
+          "max": 228.7
+        },
+        "afterMenuMs": {
+          "count": 8,
+          "mean": 98.475,
+          "p50": 99.4,
+          "p95": 108.6,
+          "p99": 108.6,
+          "max": 108.6
+        },
+        "dialogAfterClickMs": {
+          "count": 8,
+          "mean": 319.45,
+          "p50": 224.1,
+          "p95": 999.5,
+          "p99": 999.5,
+          "max": 999.5
+        },
+        "replyAfterDialogMs": {
+          "count": 8,
+          "mean": 459.8,
+          "p50": 398.9,
+          "p95": 670.5,
+          "p99": 670.5,
+          "max": 670.5
+        },
+        "covered": 8,
+        "js": {
+          "count": 8,
+          "mean": 1258227,
+          "p50": 1258227,
+          "p95": 1258227,
+          "p99": 1258227,
+          "max": 1258227
+        },
+        "wasm": {
+          "count": 8,
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "gzip": {
+          "count": 8,
+          "mean": 388750,
+          "p50": 388750,
+          "p95": 388750,
+          "p99": 388750,
+          "max": 388750
+        },
+        "transferredPayload": {
+          "count": 8,
+          "mean": 1258227,
+          "p50": 1258227,
+          "p95": 1258227,
+          "p99": 1258227,
+          "max": 1258227
+        }
+      },
+      "node": {
+        "runs": [
+          {
+            "paintMs": 2360,
+            "buttonMs": 3411.3,
+            "dialogMs": 4113.2,
+            "replyMs": 4741.9,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 3786.1,
+            "diceClickMs": 3893.6,
+            "waitForMenuMs": 149.5,
+            "afterMenuMs": 107.5,
+            "dialogAfterClickMs": 219.6,
+            "replyAfterDialogMs": 628.7
+          },
+          {
+            "paintMs": 2396,
+            "buttonMs": 3644.5,
+            "dialogMs": 4532.9,
+            "replyMs": 5113.5,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 3990.7,
+            "diceClickMs": 4306.8,
+            "waitForMenuMs": 138.5,
+            "afterMenuMs": 316.1,
+            "dialogAfterClickMs": 226.1,
+            "replyAfterDialogMs": 580.6
+          },
+          {
+            "paintMs": 2328,
+            "buttonMs": 3366.4,
+            "dialogMs": 3987.1,
+            "replyMs": 4667.4,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 3659.5,
+            "diceClickMs": 3747.9,
+            "waitForMenuMs": 125.7,
+            "afterMenuMs": 88.4,
+            "dialogAfterClickMs": 239.2,
+            "replyAfterDialogMs": 680.3
+          },
+          {
+            "paintMs": 2488,
+            "buttonMs": 3763.4,
+            "dialogMs": 4465.1,
+            "replyMs": 5127.9,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4104.9,
+            "diceClickMs": 4204.7,
+            "waitForMenuMs": 125.5,
+            "afterMenuMs": 99.8,
+            "dialogAfterClickMs": 260.4,
+            "replyAfterDialogMs": 662.8
+          },
+          {
+            "paintMs": 2736,
+            "buttonMs": 3893.7,
+            "dialogMs": 4534.1,
+            "replyMs": 5151,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4189.3,
+            "diceClickMs": 4280.3,
+            "waitForMenuMs": 124.3,
+            "afterMenuMs": 91,
+            "dialogAfterClickMs": 253.8,
+            "replyAfterDialogMs": 616.9
+          },
+          {
+            "paintMs": 2484,
+            "buttonMs": 3680.6,
+            "dialogMs": 4572.1,
+            "replyMs": 5050.8,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 3989.2,
+            "diceClickMs": 4239.6,
+            "waitForMenuMs": 128.2,
+            "afterMenuMs": 250.4,
+            "dialogAfterClickMs": 332.5,
+            "replyAfterDialogMs": 478.7
+          },
+          {
+            "paintMs": 2460,
+            "buttonMs": 3668.9,
+            "dialogMs": 4322.2,
+            "replyMs": 5001.1,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 3976.6,
+            "diceClickMs": 4093.1,
+            "waitForMenuMs": 111.3,
+            "afterMenuMs": 116.5,
+            "dialogAfterClickMs": 229.1,
+            "replyAfterDialogMs": 678.9
+          },
+          {
+            "paintMs": 2376,
+            "buttonMs": 3766.6,
+            "dialogMs": 4966.1,
+            "replyMs": 5501,
+            "bytes": {
+              "js": 1258267,
+              "wasm": 0,
+              "gzip": 388770,
+              "transferredPayload": 1258267
+            },
+            "coveredByMenu": true,
+            "menuClosedMs": 4343.5,
+            "diceClickMs": 4510.6,
+            "waitForMenuMs": 202.3,
+            "afterMenuMs": 167.1,
+            "dialogAfterClickMs": 455.5,
+            "replyAfterDialogMs": 534.9
+          }
+        ],
+        "paintMs": {
+          "count": 8,
+          "mean": 2453.5,
+          "p50": 2396,
+          "p95": 2736,
+          "p99": 2736,
+          "max": 2736
+        },
+        "buttonMs": {
+          "count": 8,
+          "mean": 3649.425,
+          "p50": 3668.9,
+          "p95": 3893.7,
+          "p99": 3893.7,
+          "max": 3893.7
+        },
+        "dialogMs": {
+          "count": 8,
+          "mean": 4436.6,
+          "p50": 4465.1,
+          "p95": 4966.1,
+          "p99": 4966.1,
+          "max": 4966.1
+        },
+        "replyMs": {
+          "count": 8,
+          "mean": 5044.325,
+          "p50": 5050.8,
+          "p95": 5501,
+          "p99": 5501,
+          "max": 5501
+        },
+        "waitForMenuMs": {
+          "count": 8,
+          "mean": 138.163,
+          "p50": 125.7,
+          "p95": 202.3,
+          "p99": 202.3,
+          "max": 202.3
+        },
+        "afterMenuMs": {
+          "count": 8,
+          "mean": 154.6,
+          "p50": 107.5,
+          "p95": 316.1,
+          "p99": 316.1,
+          "max": 316.1
+        },
+        "dialogAfterClickMs": {
+          "count": 8,
+          "mean": 277.025,
+          "p50": 239.2,
+          "p95": 455.5,
+          "p99": 455.5,
+          "max": 455.5
+        },
+        "replyAfterDialogMs": {
+          "count": 8,
+          "mean": 607.725,
+          "p50": 616.9,
+          "p95": 680.3,
+          "p99": 680.3,
+          "max": 680.3
+        },
+        "covered": 8,
+        "js": {
+          "count": 8,
+          "mean": 1258267,
+          "p50": 1258267,
+          "p95": 1258267,
+          "p99": 1258267,
+          "max": 1258267
+        },
+        "wasm": {
+          "count": 8,
+          "mean": 0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0
+        },
+        "gzip": {
+          "count": 8,
+          "mean": 388770,
+          "p50": 388770,
+          "p95": 388770,
+          "p99": 388770,
+          "max": 388770
+        },
+        "transferredPayload": {
+          "count": 8,
+          "mean": 1258267,
+          "p50": 1258267,
+          "p95": 1258267,
+          "p99": 1258267,
+          "max": 1258267
+        }
+      }
+    }
+  }
+}

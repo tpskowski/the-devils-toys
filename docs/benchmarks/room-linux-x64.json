@@ -1,0 +1,291 @@
+{
+  "environment": {
+    "platform": "x64",
+    "kernel": "6.18.64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cpuQuota": "400000 100000",
+    "ramLimitBytes": "17179869184",
+    "cpuTicksPerSecond": 100,
+    "node": "v22.23.5",
+    "reference": "dc2a4df2dd6b",
+    "rust": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "binaryBytes": 51884792,
+    "binarySha256": "ad06fd3d2f446eb071d5812cd5ac610190344872e5e39b86b7edaf4f0cca6efe",
+    "additionalSystems": 0,
+    "quick": false
+  },
+  "order": ["node", "rust", "rust", "node"],
+  "durationMs": 20000,
+  "results": [
+    {
+      "mode": "node",
+      "wallMs": 20292.255,
+      "cpuMs": 59460,
+      "startMiB": 108.297,
+      "endMiB": 224.672,
+      "peakMiB": 256.43,
+      "extraMiB": 148.133,
+      "processHighWaterMiB": 255.832,
+      "memorySamples": 946,
+      "live": {
+        "users": 11,
+        "tabs": 22,
+        "joinMs": 146.169,
+        "activeMs": 20291.028,
+        "rounds": 100,
+        "peakClientRequests": 11,
+        "maxCarriedOver": 5,
+        "maxUnansweredPings": 0,
+        "skippedRequests": 275,
+        "failed": 0,
+        "failureCounts": {},
+        "connectionsLost": 0,
+        "pendingRequests": 0,
+        "pongsMissing": 0,
+        "echoesMissing": 0,
+        "pongMs": {
+          "count": 2200,
+          "mean": 11.316,
+          "p50": 5.991,
+          "p95": 43.912,
+          "p99": 63.812,
+          "max": 72.146
+        },
+        "sceneMs": {
+          "count": 100,
+          "mean": 10.24,
+          "p50": 4.003,
+          "p95": 43.001,
+          "p99": 64.489,
+          "max": 68.242
+        },
+        "historyMs": {
+          "count": 605,
+          "mean": 53.894,
+          "p50": 47.838,
+          "p95": 106.906,
+          "p99": 143.406,
+          "max": 190.199
+        },
+        "rollMs": {
+          "count": 220,
+          "mean": 355.023,
+          "p50": 327.569,
+          "p95": 536.88,
+          "p99": 593.968,
+          "max": 684.611
+        },
+        "replays": {
+          "deliveries": 4840,
+          "missing": 0,
+          "duplicates": 0,
+          "unexpected": 0,
+          "mismatched": 0
+        }
+      }
+    },
+    {
+      "mode": "rust",
+      "wallMs": 20005.283,
+      "cpuMs": 3760,
+      "startMiB": 20.289,
+      "endMiB": 25.625,
+      "peakMiB": 25.625,
+      "extraMiB": 5.336,
+      "processHighWaterMiB": 25.625,
+      "memorySamples": 961,
+      "live": {
+        "users": 11,
+        "tabs": 22,
+        "joinMs": 47.401,
+        "activeMs": 20002.273,
+        "rounds": 100,
+        "peakClientRequests": 11,
+        "maxCarriedOver": 0,
+        "maxUnansweredPings": 0,
+        "skippedRequests": 0,
+        "failed": 0,
+        "failureCounts": {},
+        "connectionsLost": 0,
+        "pendingRequests": 0,
+        "pongsMissing": 0,
+        "echoesMissing": 0,
+        "pongMs": {
+          "count": 2200,
+          "mean": 3.952,
+          "p50": 2.546,
+          "p95": 10.221,
+          "p99": 23.953,
+          "max": 28.96
+        },
+        "sceneMs": {
+          "count": 100,
+          "mean": 3.617,
+          "p50": 2.397,
+          "p95": 8.551,
+          "p99": 19.307,
+          "max": 19.336
+        },
+        "historyMs": {
+          "count": 880,
+          "mean": 14.877,
+          "p50": 12.254,
+          "p95": 33.583,
+          "p99": 50.801,
+          "max": 70.116
+        },
+        "rollMs": {
+          "count": 220,
+          "mean": 31.891,
+          "p50": 30.34,
+          "p95": 60.692,
+          "p99": 80.723,
+          "max": 132.496
+        },
+        "replays": {
+          "deliveries": 4840,
+          "missing": 0,
+          "duplicates": 0,
+          "unexpected": 0,
+          "mismatched": 0
+        }
+      },
+      "maxWaitingTasks": 11
+    },
+    {
+      "mode": "rust",
+      "wallMs": 20004.489,
+      "cpuMs": 3320,
+      "startMiB": 20.141,
+      "endMiB": 25.645,
+      "peakMiB": 25.645,
+      "extraMiB": 5.504,
+      "processHighWaterMiB": 25.645,
+      "memorySamples": 976,
+      "live": {
+        "users": 11,
+        "tabs": 22,
+        "joinMs": 49.952,
+        "activeMs": 20003.346,
+        "rounds": 100,
+        "peakClientRequests": 11,
+        "maxCarriedOver": 0,
+        "maxUnansweredPings": 0,
+        "skippedRequests": 0,
+        "failed": 0,
+        "failureCounts": {},
+        "connectionsLost": 0,
+        "pendingRequests": 0,
+        "pongsMissing": 0,
+        "echoesMissing": 0,
+        "pongMs": {
+          "count": 2200,
+          "mean": 3.998,
+          "p50": 1.991,
+          "p95": 8.309,
+          "p99": 21.591,
+          "max": 133.891
+        },
+        "sceneMs": {
+          "count": 100,
+          "mean": 3.999,
+          "p50": 1.796,
+          "p95": 7.589,
+          "p99": 27.115,
+          "max": 135.379
+        },
+        "historyMs": {
+          "count": 880,
+          "mean": 13.348,
+          "p50": 10.524,
+          "p95": 27.203,
+          "p99": 136.673,
+          "max": 138.357
+        },
+        "rollMs": {
+          "count": 220,
+          "mean": 27.269,
+          "p50": 25.104,
+          "p95": 41.582,
+          "p99": 115.422,
+          "max": 143.853
+        },
+        "replays": {
+          "deliveries": 4840,
+          "missing": 0,
+          "duplicates": 0,
+          "unexpected": 0,
+          "mismatched": 0
+        }
+      },
+      "maxWaitingTasks": 11
+    },
+    {
+      "mode": "node",
+      "wallMs": 20440.359,
+      "cpuMs": 59840,
+      "startMiB": 109.379,
+      "endMiB": 223.238,
+      "peakMiB": 259.41,
+      "extraMiB": 150.031,
+      "processHighWaterMiB": 259.395,
+      "memorySamples": 975,
+      "live": {
+        "users": 11,
+        "tabs": 22,
+        "joinMs": 100.893,
+        "activeMs": 20438.47,
+        "rounds": 100,
+        "peakClientRequests": 11,
+        "maxCarriedOver": 6,
+        "maxUnansweredPings": 0,
+        "skippedRequests": 266,
+        "failed": 0,
+        "failureCounts": {},
+        "connectionsLost": 0,
+        "pendingRequests": 0,
+        "pongsMissing": 0,
+        "echoesMissing": 0,
+        "pongMs": {
+          "count": 2200,
+          "mean": 9.569,
+          "p50": 6.231,
+          "p95": 25.461,
+          "p99": 48.056,
+          "max": 84.115
+        },
+        "sceneMs": {
+          "count": 100,
+          "mean": 7.039,
+          "p50": 3.126,
+          "p95": 22.326,
+          "p99": 43.328,
+          "max": 79.435
+        },
+        "historyMs": {
+          "count": 614,
+          "mean": 50.153,
+          "p50": 45.038,
+          "p95": 98.17,
+          "p99": 137.058,
+          "max": 174.036
+        },
+        "rollMs": {
+          "count": 220,
+          "mean": 350.662,
+          "p50": 320.213,
+          "p95": 573.916,
+          "p99": 685.03,
+          "max": 773.533
+        },
+        "replays": {
+          "deliveries": 4840,
+          "missing": 0,
+          "duplicates": 0,
+          "unexpected": 0,
+          "mismatched": 0
+        }
+      }
+    }
+  ]
+}

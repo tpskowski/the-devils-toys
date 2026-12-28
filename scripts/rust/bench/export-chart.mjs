@@ -54,7 +54,7 @@ text(
   16,
   muted
 );
-text(30, 121, "Input", 18, ink, 700);
+text(30, 121, "Target size", 18, ink, 700);
 text(166, 121, "Host", 18, ink, 700);
 text(250, 121, "Download time, seconds", 18, ink, 700);
 text(642, 121, "Extra server memory, MiB", 18, ink, 700);
