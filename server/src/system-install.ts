@@ -13,6 +13,7 @@ import {
   creationStepRolls,
   creationStepTables,
   resolvePacketGuide,
+  validateNames,
   creationSteps,
   validateSystemComposition,
   validateGroupPage,
@@ -572,6 +573,37 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
       `The sheet declares a field called "${CREATION_NAME_KEY}", which is how a creation step names the character's own name.`
     );
 
+  for (const rule of [...(system.dice.results ?? []), ...(system.dice.skillCheck?.results ?? [])]) {
+    if (rule.equalsField && !fieldKeys.has(rule.equalsField))
+      throw new Error("Unknown dice result field: " + rule.equalsField);
+  }
+  const { classReservation, portraits, nameGenerator } = system;
+  const fields = system.characterSheet.sections.flatMap((section) => section.fields);
+  if (classReservation) {
+    const field = fields.find((f) => f.key === classReservation.field);
+    const values = field?.options?.map((o) => o.value);
+    if (
+      !field ||
+      field.kind !== "text" ||
+      (!values?.length && !classReservation.values?.length) ||
+      classReservation.values?.some((value) => values?.length && !values.includes(value))
+    )
+      throw new Error("Class reservations require a text field with public class options or declared values.");
+  }
+  if (portraits) {
+    const names = new Set(portraits.profiles.map((p) => p.name));
+    if (
+      !fieldKeys.has(portraits.field) ||
+      names.size !== portraits.profiles.length ||
+      portraits.profiles.some(
+        (p) => !!p.mirror === !!p.portrait || (p.portrait && portraits.gallery.includes(p.portrait))
+      )
+    )
+      throw new Error(
+        "Portrait profiles need a sheet field, unique names and either a default outside the gallery or mirroring."
+      );
+  }
+  if (nameGenerator) validateNames(nameGenerator, fieldKeys);
   const creation = system.characterCreation;
   if (!creation) return;
   supplementCreation(
@@ -603,6 +635,8 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
       throw new Error("Invalid dependent packet step: " + id);
     }
     if (guide.presentation) {
+      if (portraits && portraits.field !== packet.into.field)
+        throw new Error("Guided portraits must use the packet field.");
       const file = system.sourceDocuments[0]?.tablesFile;
       if (!file || bundle.tables[file] === undefined) throw new Error("A packet guide requires a primary table set.");
       const tables = compactTablesFromTables(parseSetJson(bundle.tables[file], file).tables, packet.under);
@@ -615,6 +649,9 @@ export function refuseUninstallableCreation(bundle: SystemBundleContent) {
           {
             label: creation.label,
             packetGuide: guide,
+            portraits,
+            classReservation,
+            nameGenerator,
             steps: creation.steps
               .filter((step) => !("automatic" in step && step.automatic))
               .map((step) => (step === packet ? resolved : { step }))

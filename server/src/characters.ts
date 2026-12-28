@@ -356,20 +356,35 @@ function packetSettings(system: string) {
   return { ...guide, field: packet.into.field, steps: creation.steps };
 }
 function portraitPreset(system: string, sheet: Record<string, unknown>) {
-  const guide = packetSettings(system);
-  const profile = guide?.presentation?.profiles.find((p) => p.name === sheet[guide.field]);
-  return profile?.mirror ? ("mirror" as const) : profile?.portrait;
+  const library = systemOrThrow(system).portraits;
+  const guide = library ? undefined : packetSettings(system);
+  const field = library?.field ?? guide?.field;
+  const profile = field && (library ?? guide?.presentation)?.profiles.find((p) => p.name === sheet[field]);
+  return profile ? (profile.mirror ? ("mirror" as const) : profile.portrait) : undefined;
 }
 
-// Count the room's own sheets and active visitors, independently of which
-// sheets a player can open. Only return public option titles and status.
-function reservedChoices(roomId: number, self: number, system: string) {
+function reservation(system: string) {
+  const definition = systemOrThrow(system);
+  const rule = definition.classReservation;
+  if (rule) {
+    if (rule.exclusive === false) return;
+    const field = definition.characterSheet.sections.flatMap((s) => s.fields).find((f) => f.key === rule.field);
+    return { field: rule.field, values: rule.values ?? field?.options?.map((o) => o.value) ?? [], label: rule.label };
+  }
   const guide = packetSettings(system);
-  if (!guide?.exclusive) return new Map<string, string>();
-  const options = resolveCreationDefinition(system, roomId)?.steps.find(
-    ({ step }) => step.id === guide.packetStep
-  )?.options;
-  const allowed = new Set(options?.map((option) => option.name));
+  if (guide?.exclusive) return { field: guide.field, packetStep: guide.packetStep, label: "Choice" };
+}
+
+// Only expose declared public options, even for sheets the player cannot open.
+function reservedChoices(roomId: number, self: number, system: string) {
+  const guide = reservation(system);
+  if (!guide) return new Map<string, string>();
+  const allowed = new Set(
+    guide.values ??
+      resolveCreationDefinition(system, roomId)
+        ?.steps.find(({ step }) => step.id === guide.packetStep)
+        ?.options?.map((o) => o.name)
+  );
   const occupied = new Map<string, string>();
   const rows = all<CharacterRow>(
     `SELECT c.* FROM characters c
@@ -392,17 +407,21 @@ function reservedChoices(roomId: number, self: number, system: string) {
   return occupied;
 }
 
-const choiceConflict = "That choice is already taken in this room.";
+function choiceConflict(system: string) {
+  const label = reservation(system)?.label ?? "Choice";
+  return label + " already taken in this room.";
+}
 
 function choiceTaken(
   system: string,
   roomId: number,
   self: number,
   sheet: Record<string, unknown>,
-  includeLinkedRooms = false
+  includeLinkedRooms = false,
+  previous?: Record<string, unknown>
 ) {
-  const guide = packetSettings(system);
-  if (!guide?.exclusive) return false;
+  const guide = reservation(system);
+  if (!guide || (previous && previous[guide.field] === sheet[guide.field])) return false;
   const name = sheet[guide.field];
   if (typeof name !== "string" || !name) return false;
   const rooms = new Set([roomId]);
@@ -507,6 +526,9 @@ characterRouter.get("/rooms/:roomId/characters", requireAuth, (req: AuthedReques
       activeCharacterId && admitted.some((row) => row.id === activeCharacterId) ? activeCharacterId : null,
     partyLabel: systemOrThrow(context.system).partyLabel,
     sheetDefinition: systemForRoom(roomId).characterSheet,
+    portraits: systemOrThrow(context.system).portraits,
+    classReservation: systemOrThrow(context.system).classReservation,
+    nameGenerator: systemOrThrow(context.system).nameGenerator,
     itemCatalogue: characterItemsFor(context.system, roomId),
     viceCatalogue: systemOrThrow(context.system).viceCatalog ? characterVicesFor(context.system) : [],
     // Null for a system that declares no creation, which is a system whose New
@@ -725,7 +747,8 @@ characterRouter.post("/rooms/:roomId/characters", requireAuth, (req: AuthedReque
       return res.status(400).json({ error: "Start the builder with a new character." });
     creation = newCreationDraft(context.system, definition.characterCreation);
   }
-  if (choiceTaken(context.system, roomId, 0, initialSheet)) return res.status(409).json({ error: choiceConflict });
+  if (choiceTaken(context.system, roomId, 0, initialSheet))
+    return res.status(409).json({ error: choiceConflict(context.system) });
   const gearError = initializeDccInventory(initialSheet, definition.dccAdvancement);
   if (gearError) return res.status(400).json({ error: gearError });
   const choiceError = refuseSheetChoices(definition.characterSheet, initialSheet);
@@ -1191,11 +1214,11 @@ export function updateCharacter(
   if (changes.sheetPatch !== undefined) sheet = { ...characterSheet(accessible.row), ...changes.sheetPatch };
   let updatedDraft: CreationDraft | undefined;
   const guide = packetSettings(accessible.row.system);
+  if (sheet && choiceTaken(accessible.row.system, roomId, characterId, sheet, true, characterSheet(accessible.row)))
+    return { error: choiceConflict(accessible.row.system), status: 409 };
   if (sheet && guide) {
     const previous = characterSheet(accessible.row)[guide.field];
     if (previous !== sheet[guide.field]) {
-      if (choiceTaken(accessible.row.system, roomId, characterId, sheet, true))
-        return { error: choiceConflict, status: 409 };
       updatedDraft = readCreationDraft(accessible.row.system, accessible.row.creation_json);
       if (updatedDraft) {
         if (previous) resetPacket(guide, sheet, updatedDraft);
@@ -1542,12 +1565,12 @@ function commitCreation(
       } else return { error: "Make room in Gear for your kit, then resume creation.", status: 409 };
     }
   }
+  if (choiceTaken(row.system, roomId, row.id, sheet, true, original))
+    return { error: choiceConflict(row.system), status: 409 };
   const guide = packetSettings(row.system);
   if (guide) {
     const previous = original[guide.field];
     const recorded = readCreationDraft(row.system, row.creation_json)?.steps[guide.packetStep]?.chosen;
-    if (previous !== sheet[guide.field] && choiceTaken(row.system, roomId, row.id, sheet, true))
-      return { error: choiceConflict, status: 409 };
     if (
       (previous && previous !== sheet[guide.field]) ||
       (recorded && recorded !== sheet[guide.field] && draft.stepId === guide.packetStep)
@@ -2030,7 +2053,7 @@ export function finishCreation(
   if (staleCreation(accessible.row, request.revision) || (definition?.guidedFinish && !request.revision))
     return { error: "Reopen the draft to finish its latest revision.", status: 409 };
   if (choiceTaken(accessible.row.system, roomId, characterId, target, true))
-    return { error: choiceConflict, status: 409 };
+    return { error: choiceConflict(accessible.row.system), status: 409 };
   if (definition?.guidedFinish) {
     if (!request.manual) {
       const issues = guidedCreationIssues(definition, draft, target);
@@ -2334,7 +2357,7 @@ characterRouter.post("/rooms/:roomId/characters/:characterId/claim", requireAuth
   const admission = characterAdmission(original, roomId);
   if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   if (choiceTaken(context.system, roomId, characterId, characterSheet(original)))
-    return res.status(409).json({ error: choiceConflict });
+    return res.status(409).json({ error: choiceConflict(context.system) });
   const claimIds = linkedCharacterIds(characterId);
   for (const id of claimIds) {
     const linked = one<CharacterRow>(
@@ -2428,7 +2451,7 @@ characterRouter.patch("/rooms/:roomId/active-character", requireAuth, (req: Auth
     if (!character)
       return res.status(403).json({ error: "You can only activate one of your own compatible characters." });
     if (choiceTaken(context.system, roomId, character.id, characterSheet(character)))
-      return res.status(409).json({ error: choiceConflict });
+      return res.status(409).json({ error: choiceConflict(context.system) });
     const admission = characterAdmission(character, roomId);
     if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   }

@@ -1,6 +1,8 @@
 import { randomInt } from "node:crypto";
 import { DIE_SIDES_PATTERN, limitDiceModifier } from "@devils-toys/shared";
 import type {
+  DiceResultRule,
+  ResultMode,
   CustomDie,
   DiceRules,
   DiceShape,
@@ -25,7 +27,7 @@ export interface DiceResult {
   modifier: number;
   detail: string;
   dice: PresentedDie[];
-  outcome?: SaveOutcome | ReturnType<typeof evaluateCheck> | ReturnType<typeof evaluateTieredCheck>;
+  outcome?: SaveOutcome | ReturnType<typeof evaluateCheck> | ReturnType<typeof resolveDiceResult>;
   /** Live-only replay, deliberately non-enumerable when present. */
   physics?: DicePhysicsReplay;
 }
@@ -122,13 +124,14 @@ function normalizeExpression(input: string) {
 /** Apply system limits before physics, totals and the transcript are generated.
  * A free roll of other dice is independent of the preset. */
 export function prepareCheckExpression(input: string, check?: DiceRules["skillCheck"], difficulty?: number) {
-  if (!check?.tiers) return input;
+  if (!check?.tiers && !check?.results) return input;
   const match = standardDicePattern.exec(normalizeExpression(input));
   const sum = match && !match[3] && `${Number(match[1] || 1)}d${match[2]}` === check.dice;
   if (difficulty !== undefined && (!sum || difficulty !== check.defaultDifficulty))
     throw new Error("Use the system's dice and fixed thresholds for this check.");
-  if (!sum || !check.tiers.modifierLimits) return input;
-  const modifier = limitDiceModifier(Number(match[5] ?? 0), check.tiers.modifierLimits);
+  const limits = check.modifierLimits ?? check.tiers?.modifierLimits;
+  if (!sum || !limits) return input;
+  const modifier = limitDiceModifier(Number(match[5] ?? 0), limits);
   return check.dice + (modifier > 0 ? `+${modifier}` : modifier || "");
 }
 
@@ -309,7 +312,13 @@ export function applyFreeRollResult(roll: DiceResult, mode: "separate" | "kh1" |
   roll.detail = `kept [${roll.keptRolls.join(", ")}] · dropped [${roll.droppedRolls.join(", ")}]`;
 }
 
-export function evaluateSave(roll: number, target: number, position: SavePosition, rules: DiceRules): SaveOutcome {
+export function evaluateSave(
+  roll: number,
+  target: number,
+  position: SavePosition,
+  rules: DiceRules,
+  sheet?: Record<string, unknown>
+): SaveOutcome & { style?: DiceResultRule["style"]; tier?: string } {
   if (!rules.save) throw new Error("This system does not define saving throws.");
   if (!Number.isInteger(target) || target < 1 || target > rules.save.sides)
     throw new Error(`Save targets must be between 1 and ${rules.save.sides}.`);
@@ -324,6 +333,14 @@ export function evaluateSave(roll: number, target: number, position: SavePositio
   let label = passed ? labels.success : labels.failure;
   if (automatic && roll === rules.save.automaticSuccess) label = automatic.success;
   else if (automatic && roll === rules.save.automaticFailure) label = automatic.failure;
+  const special = matchResult(
+    rules.results?.filter(
+      (r) => r.modes.includes("save") && r.sides === rules.save?.sides && (!r.count || r.count === 1)
+    ) ?? [],
+    { expression: "1d" + rules.save.sides, total: roll, keptRolls: [roll] },
+    sheet
+  );
+  if (special) return { ...special, passed: special.passed ?? passed, target, position };
   return { passed, label, target, position };
 }
 
@@ -351,15 +368,66 @@ export function opposedWinner(
   return firstWins ? "first" : "second";
 }
 
-/** Only ordinary sums use the preset's bands. Keep/drop and separate dice have other meanings. */
+type ResultInput = Pick<DiceResult, "total" | "expression" | "separateValues"> & Partial<Pick<DiceResult, "keptRolls">>;
+export function matchResult(rules: readonly DiceResultRule[], roll: ResultInput, sheet: Record<string, unknown> = {}) {
+  let winner: DiceResultRule | undefined;
+  for (const rule of rules) {
+    if (winner && (rule.priority ?? 0) <= (winner.priority ?? 0)) continue;
+    const values = rule.source === "natural" ? (roll.keptRolls ?? []) : roll.separateValues ? [] : [roll.total];
+    const raw = rule.equalsField ? sheet[rule.equalsField] : rule.equals;
+    if (rule.equalsField && typeof raw !== "number" && (typeof raw !== "string" || !raw.trim())) continue;
+    if (
+      values.some(
+        (v) => (raw === undefined || v === Number(raw)) && v >= (rule.min ?? -Infinity) && v <= (rule.max ?? Infinity)
+      )
+    )
+      winner = rule;
+  }
+  if (!winner) return;
+  return { tier: winner.id, label: winner.label, passed: winner.passed, style: winner.style };
+}
+
 export function evaluateTieredCheck(
-  roll: Pick<DiceResult, "expression" | "total" | "separateValues">,
-  check?: DiceRules["skillCheck"]
+  roll: ResultInput,
+  check?: DiceRules["skillCheck"],
+  sheet?: Record<string, unknown>
 ) {
-  if (!check?.tiers || roll.separateValues || roll.expression.replace(/[+-]\d+$/, "") !== check.dice) return;
+  if (!check || roll.separateValues || roll.expression.replace(/[+-]\d+$/, "") !== check.dice) return;
   const { defaultDifficulty: difficulty, tiers } = check;
-  const tier = roll.total < difficulty ? "miss" : roll.total < tiers.strongHitAt ? "weakHit" : "strongHit";
-  return { tier, passed: roll.total >= difficulty, label: tiers[tier], difficulty };
+  const rules: DiceResultRule[] | undefined =
+    check.results ??
+    (tiers
+      ? [
+          { id: "miss", source: "total", max: difficulty - 1, label: tiers.miss },
+          { id: "weakHit", source: "total", max: tiers.strongHitAt - 1, label: tiers.weakHit },
+          { id: "strongHit", source: "total", label: tiers.strongHit }
+        ]
+      : undefined);
+  if (!rules) return;
+  const result = matchResult(rules, roll, sheet);
+  if (result) return { ...result, passed: result.passed ?? roll.total >= difficulty, difficulty };
+}
+
+/** Explicit cross-mode rules override preset defaults. A natural is always a kept, unmodified face. */
+export function resolveDiceResult(
+  roll: ResultInput,
+  dice: DiceRules,
+  mode: ResultMode,
+  sheet?: Record<string, unknown>
+) {
+  const match = /^(\d*)d(\d+)/.exec(roll.expression);
+  if (!match) return;
+  const rules =
+    dice.results?.filter(
+      (r) => r.modes.includes(mode) && r.sides === Number(match[2]) && (!r.count || r.count === Number(match[1] || 1))
+    ) ?? [];
+  const result = matchResult(rules, roll, sheet);
+  const preset =
+    mode === "free" || mode === "skill" || mode === "sheet"
+      ? evaluateTieredCheck(roll, dice.skillCheck, sheet)
+      : undefined;
+  if (!result) return preset;
+  return { ...result, passed: result.passed ?? preset?.passed, difficulty: preset?.difficulty };
 }
 
 export function parseRollCommand(body: string): string | undefined {

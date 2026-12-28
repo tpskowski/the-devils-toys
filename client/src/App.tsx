@@ -2096,6 +2096,16 @@ function TableRoom({
           key={room.id}
           diceLook={diceAppearance(dicePreferences ?? DEFAULT_DICE_PREFERENCES, roomDiceTheme, true, diceThemes)}
           onCrewRoll={rollCrewDie}
+          sheetRolls={systemDefinition.dice.sheetRolls}
+          onSheetRoll={(characterId, id) => {
+            setPanel("chat");
+            trackSheetRoll(
+              api<{ message: ChatMessage }>("/api/rooms/" + room.id + "/rolls", {
+                method: "POST",
+                body: JSON.stringify({ sheetRoll: { characterId, id } })
+              })
+            );
+          }}
           roomId={room.id}
           system={room.system}
           role={detail.room.role}

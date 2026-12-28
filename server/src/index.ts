@@ -116,7 +116,7 @@ import { logger } from "./logger.js";
 import { invitationRouter } from "./invitations.js";
 import {
   applyFreeRollResult,
-  evaluateTieredCheck,
+  resolveDiceResult,
   prepareCheckExpression,
   evaluateCheck,
   evaluateMatchingPool,
@@ -998,13 +998,17 @@ app.post("/api/rooms/:roomId/messages", requireAuth, async (req: AuthedRequest, 
   let messageBody = body.body;
   let detail: string | undefined;
   let diceResult: DiceResult | undefined;
+  let resultStyle: ChatMessage["rollClass"];
   if (expression) {
     try {
       const room = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!;
-      const check = findSystem(room.system)?.dice.skillCheck;
+      const dice = systemOrThrow(room.system).dice;
+      const check = dice.skillCheck;
+      const sheet = resultSheet(roomId, req.account!.id, room.system, dice);
       const effective = prepareCheckExpression(expression, check);
       const rolled = await withRoomDice(roomId, req.account!.id, () => rollDice(effective));
-      const outcome = evaluateTieredCheck(rolled, check);
+      const outcome = systemResult(rolled, room.system, dice, "free", sheet);
+      resultStyle = outcome?.style;
       if (outcome) rolled.outcome = outcome;
       if (maintenanceBlocked(req, res)) return;
       diceResult = rolled;
@@ -1018,11 +1022,21 @@ app.post("/api/rooms/:roomId/messages", requireAuth, async (req: AuthedRequest, 
   const animation = diceResult && prepareDicePresentation(roomId, req.account!.id, diceResult);
   const pair = publicDicePair(animation);
   const result = db
-    .prepare("INSERT INTO messages (room_id, account_id, kind, body, detail, dice_pair_json) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(roomId, req.account!.id, kind, messageBody, detail ?? null, pair ? JSON.stringify(pair) : null);
+    .prepare(
+      "INSERT INTO messages (room_id, account_id, kind, body, detail, dice_pair_json,roll_class) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+    .run(
+      roomId,
+      req.account!.id,
+      kind,
+      messageBody,
+      detail ?? null,
+      pair ? JSON.stringify(pair) : null,
+      resultStyle ?? null
+    );
   const row = one<any>(
     `SELECT m.id, m.room_id, m.account_id, a.username, c.name AS character_name,
-            m.kind, m.body, m.detail, m.dice_pair_json, m.created_at
+            m.kind, m.body, m.detail, m.dice_pair_json,m.roll_class, m.created_at
      FROM messages m JOIN accounts a ON a.id = m.account_id
      LEFT JOIN memberships rm ON rm.room_id = m.room_id AND rm.account_id = m.account_id
      LEFT JOIN characters c ON c.id = rm.active_character_id
@@ -1035,6 +1049,64 @@ app.post("/api/rooms/:roomId/messages", requireAuth, async (req: AuthedRequest, 
 });
 
 const matchingRollNames = { reroll: "Re-roll", "free-reroll": "Free Re-roll", "all-in": "All In" } as const;
+// Field comparisons only read the caller's admitted active character.
+// A sheet roll supplies its separately authorized character instead.
+function resultSheet(roomId: number, accountId: number, system: string, dice: import("@devils-toys/shared").DiceRules) {
+  if (
+    system !== "boy-problems" &&
+    !dice.results?.some((r) => r.equalsField) &&
+    !dice.skillCheck?.results?.some((r) => r.equalsField)
+  )
+    return;
+  const row = one<{ id: number; sheet_json: string }>(
+    `SELECT c.id,c.sheet_json FROM memberships m JOIN characters c ON c.id=m.active_character_id
+ WHERE m.room_id=? AND m.account_id=? AND c.owner_account_id=m.account_id AND c.system=? AND c.creation_json IS NULL`,
+    roomId,
+    accountId,
+    system
+  );
+  if (row && characterIsAdmitted(row.id, roomId)) return JSON.parse(row.sheet_json) as Record<string, unknown>;
+}
+
+function systemResult(
+  roll: DiceResult,
+  system: string,
+  dice: import("@devils-toys/shared").DiceRules,
+  mode: import("@devils-toys/shared").ResultMode,
+  sheet?: Record<string, unknown>
+) {
+  const result = resolveDiceResult(roll, dice, mode, sheet);
+  if (result || system !== "boy-problems" || dice.results) return result;
+  // Compatibility adapter for existing crew packages without declarations.
+  const target = Number(sheet?.number);
+  if (
+    ![2, 3, 4, 5].includes(target) ||
+    roll.modifier ||
+    roll.droppedRolls.length ||
+    (mode !== "separate" && roll.rolls.length !== 1)
+  )
+    return;
+  return resolveDiceResult(
+    roll,
+    {
+      results: [
+        {
+          id: "match",
+          source: "natural",
+          sides: 6,
+          modes: ["sheet", "free", "separate"],
+          equalsField: "number",
+          label: crewRollHelp(target, target),
+          passed: true,
+          style: "crit"
+        }
+      ]
+    },
+    mode,
+    sheet
+  );
+}
+
 function activeCoreRollCharacter(roomId: number, accountId: number) {
   const row = one<{
     id: number;
@@ -2551,6 +2623,10 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   const body = parse(
     z.object({
       expression: z.string().min(1).max(24).optional(),
+      sheetRoll: z
+        .object({ id: z.string().max(40), characterId: z.number().int().positive() })
+        .strict()
+        .optional(),
       crewCharacterId: z.number().int().positive().optional(),
       crewApproach: z.enum(["emotions", "swords"]).optional(),
       resultMode: z.enum(["separate", "kh1", "kl1", "dh1", "dl1"]).optional(),
@@ -2796,7 +2872,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
       body.check)
   )
     return res.status(400).json({ error: "Choose an available roll option and, for a Re-roll, a success to risk." });
-  if (!body.expression && !body.attack && !body.customDie && !body.matchingPool && !followUp)
+  if (!body.expression && !body.sheetRoll && !body.attack && !body.customDie && !body.matchingPool && !followUp)
     return res.status(400).json({ error: "Give a dice expression to roll." });
   if (body.customDie && (body.expression || body.attack || body.save || body.check))
     return res.status(400).json({ error: "Roll a custom die separately from standard checks and attacks." });
@@ -2809,6 +2885,34 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
   if (invisible && role !== "gm") return res.status(403).json({ error: "Invisible rolls are reserved for the GM." });
   const system = one<{ system: SystemId }>("SELECT system FROM rooms WHERE id = ?", roomId)!.system;
   const diceRules = systemOrThrow(system).dice;
+  let declaredRoll: { label: string; sheet: Record<string, unknown> } | undefined;
+  if (body.sheetRoll) {
+    const button = diceRules.sheetRolls?.find((r) => r.id === body.sheetRoll?.id);
+    if (
+      !button ||
+      body.crewCharacterId ||
+      body.expression ||
+      modes.some(Boolean) ||
+      body.customDie ||
+      body.resultMode ||
+      body.count
+    )
+      return res.status(400).json({ error: "Choose a single declared sheet roll." });
+    const source = findAccessibleCharacter(callerId, roomId, body.sheetRoll.characterId)?.row;
+    if (
+      !source ||
+      source.system !== system ||
+      source.owner_account_id !== callerId ||
+      source.creation_json ||
+      !characterIsAdmitted(source.id, roomId)
+    )
+      return res.status(403).json({ error: "Choose your own finished character in this room." });
+    body.expression = button.expression;
+    declaredRoll = {
+      label: source.name + " \u00b7 " + button.label + " \u00b7 " + button.expression,
+      sheet: characterSheet(source)
+    };
+  }
   if (followUp && diceRules.matchingPool !== "directors-cut")
     return res.status(400).json({ error: "This room no longer supports matching rolls." });
   const requestedHero = body.matchingPool?.hero;
@@ -3193,6 +3297,10 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     return res.status(400).json({ error: "Choose an opposed check supported by this system." });
   if (savePool && !diceRules.save?.poolLabels)
     return res.status(400).json({ error: "This system has no extra dice for saves." });
+  let sourceSheet: Record<string, unknown> | undefined = crew
+    ? { number: crew.target }
+    : (declaredRoll?.sheet ?? resultSheet(roomId, accountId, system, diceRules));
+  let opposingSheet: Record<string, unknown> | undefined;
   let conditionLabel: string | undefined;
   let opposingCondition: string | undefined;
   let opposingCharacter: string | undefined;
@@ -3207,6 +3315,8 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     const access = findAccessibleCharacter(accountId, roomId, source.characterId);
     if (!access) return res.status(404).json({ error: "Character not found." });
     const sheet = characterSheet(access.row);
+    if (check === body.save) sourceSheet = sheet;
+    else opposingSheet = sheet;
     const fields = characterRules(access.row, roomId, sheet).sheetDefinition.sections.flatMap(
       (section) => section.fields
     );
@@ -3422,7 +3532,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         rolled.detail += ` · ${labels.favorable} ${savePool?.favorable ?? 0}, ${labels.unfavorable} ${unfavorableDice}`;
         if (conditionLabel) rolled.detail += ` (${conditionLabel})`;
       }
-      saveOutcome = evaluateSave(rolled.total, body.save.target, body.save.position, diceRules);
+      saveOutcome = evaluateSave(rolled.total, body.save.target, body.save.position, diceRules, sourceSheet);
       const push = diceRules.save?.push;
       if (
         push &&
@@ -3453,7 +3563,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
       if (opposition && diceRules.save?.opposedBest) {
         const expression = savePoolExpression(diceRules.save.success, opposingNet);
         const second = await withRoomDice(roomId, accountId, () => rollDice(expression));
-        const secondOutcome = evaluateSave(second.total, opposition.target, "normal", diceRules);
+        const secondOutcome = evaluateSave(second.total, opposition.target, "normal", diceRules, opposingSheet);
         if (recordedCheck) {
           recordedCheck.mode = opposition.mode;
           recordedCheck.second = {
@@ -3481,15 +3591,24 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
         });
         rolled.detail += ` · ${opposition.mode === "open" ? "Open" : "Active"} opposed check · ${opposingCharacter ? opposingCharacter + " · " : ""}${opposition.source?.use ?? opposition.label} ${opposition.target}: ${second.detail} = ${second.total} (${secondOutcome.label})${opposingCondition ? " · " + opposingCondition : ""} · ${label}`;
       }
-    } else if (diceRules.skillCheck?.tiers && !matching && !body.attack && !customDie) {
-      checkOutcome = evaluateTieredCheck(rolled, diceRules.skillCheck);
-      if (checkOutcome) rolled.outcome = checkOutcome;
-    } else if (body.check) {
-      checkOutcome = evaluateCheck(rolled.total, body.check.difficulty);
-      Object.assign(rolled, {
-        outcome: checkOutcome,
-        detail: `${rolled.detail} · difficulty ${body.check.difficulty} · ${checkOutcome.label}`
-      });
+    } else if (!matching && !body.attack && !customDie) {
+      const outcome = systemResult(
+        rolled,
+        system,
+        diceRules,
+        crew || declaredRoll ? "sheet" : body.check ? "skill" : rolled.separateValues ? "separate" : "free",
+        sourceSheet
+      );
+      if (outcome) {
+        checkOutcome = outcome;
+        rolled.outcome = outcome;
+      } else if (body.check) {
+        checkOutcome = evaluateCheck(rolled.total, body.check.difficulty);
+        Object.assign(rolled, {
+          outcome: checkOutcome,
+          detail: rolled.detail + " \u00b7 difficulty " + body.check.difficulty + " \u00b7 " + checkOutcome.label
+        });
+      }
     }
   } catch (error) {
     return res.status(400).json({ error: (error as Error).message });
@@ -3574,7 +3693,7 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
                   ? body.attack.label
                   : crew
                     ? crewRollLabel(crew.name, body.crewApproach)
-                    : rolled.expression;
+                    : (declaredRoll?.label ?? rolled.expression);
   const verifyAim = () => {
     if (followUp || aimWeapon || !encounterAttack || encounterReaction) return;
     const current = coreAimAction(
@@ -3725,9 +3844,9 @@ app.post("/api/rooms/:roomId/rolls", requireAuth, async (req: AuthedRequest, res
     invisible,
     dicePair:
       hidden || matching || body.attack || body.save ? undefined : publicDicePair(animation, Boolean(body.check)),
-    rollClass: crew && rolled.total === crew.target ? "crit" : undefined,
+    rollClass: rolled.outcome && "style" in rolled.outcome ? rolled.outcome.style : undefined,
     outcomeLabel: crew
-      ? crewRollHelp(rolled.total, crew.target, body.crewApproach)
+      ? (checkOutcome?.label ?? crewRollHelp(rolled.total, crew.target, body.crewApproach))
       : (opposedLabel ?? saveOutcome?.label ?? checkOutcome?.label),
     saveCheck: recordedCheck
   });

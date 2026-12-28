@@ -97,6 +97,8 @@ test that needs a system also exercises the installer.
 
 ## Character creation
 
+- See [system capabilities](docs/system-capabilities.md) for standalone reservations, names, portraits, guide appearance and dice results. Keep legacy guide declarations and three-tier presets readable.
+
 - An optional `characterCreation.packetGuide` names a manual packet step. Set `exclusive` to reserve each choice within a room. List dependent text steps and reviewed grants in `resetSteps`. Changing a draft choice clears those writes while retaining manual entries.
 - The optional `presentation` maps pages to existing step IDs. Put choice first, identity before entries and review last. Each profile names one packet option, its fixed entry titles and the number of additional entries the player chooses. Keep prompts, suggestions, name lists and portrait assignments in the system. The installer and client share `resolvePacketGuide`. Test the host using synthetic options.
 - A local client build can read numbered `NN-Name.webp` files under `client/src/assets/local-portraits/<systemId>/`. Keep private artwork out of public builds. The client bundles every file matching the glob, even when the corresponding system is absent.

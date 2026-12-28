@@ -133,3 +133,69 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
   );
   await send(other + "/creation", { discard: true, revision: current.creationRevision }, "DELETE", 204);
 });
+
+// These features can be used by a plain sheet without any creation chapter.
+await runSmoke("Independent system capabilities", async ({ setup, bytes, request }) => {
+  const gm = await setup("PlainGM", "temporary-plain-password");
+  const id = "plain-sheet";
+  const exported = await bytes("/api/admin/systems/toybox/export?as=" + id + "&name=Plain", { headers: gm.headers });
+  const files = unzipSync(exported.bytes);
+  const system = JSON.parse(strFromU8(files["system.json"]));
+  delete system.characterCreation;
+  system.characterSheet.sections.push({
+    id: "jobs",
+    label: "Jobs",
+    fields: [
+      { kind: "text", key: "job", label: "Job", options: ["Pilot", "Echo"].map((value) => ({ value, label: value })) }
+    ]
+  });
+  system.classReservation = { field: "job", label: "Job" };
+  system.portraits = {
+    field: "job",
+    title: "Faces",
+    gallery: [1],
+    portraitPrefix: "plain-",
+    profiles: [
+      { name: "Pilot", portrait: 2 },
+      { name: "Echo", mirror: true }
+    ]
+  };
+  system.nameGenerator = { templates: ["{alias}"], pools: [{ id: "alias", values: ["Iris"] }] };
+  system.dice.sheetRolls = [{ id: "test", label: "Trial", expression: "1d20+5" }];
+  system.dice.results = [
+    { id: "test", label: "Test result", source: "natural", sides: 20, min: 1, modes: ["free", "sheet"], style: "crit" }
+  ];
+  files["system.json"] = strToU8(JSON.stringify(system));
+  const form = new FormData();
+  form.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
+  await request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: form }, 201);
+  const send = (path, body, status = 201, method = "POST") =>
+    request(path, { method, headers: gm.headers, body: JSON.stringify(body) }, status);
+  const { room } = await send("/api/rooms", { system: id, name: "Hangar" });
+  const root = "/api/rooms/" + room.id;
+  const path = root + "/characters";
+  const { character } = await send(path, { name: "Iris", sheet: { job: "Pilot" } });
+  assert.equal(character.portraitPreset, 2);
+  const duplicate = await send(path, { name: "Copy", sheet: { job: "Pilot" } }, 409);
+  assert.match(duplicate.error, /Job/);
+  const { character: echo } = await send(path, { name: "Double", sheet: { job: "Echo" } });
+  assert.equal(echo.portraitPreset, "mirror");
+  await send(path + "/" + echo.id, { sheet: { job: "Pilot" } }, 409, "PATCH");
+  const roster = await request(path, { headers: gm.headers });
+  assert.equal(roster.creationDefinition, null);
+  assert.deepEqual(roster.nameGenerator, system.nameGenerator);
+  assert.deepEqual(roster.portraits, system.portraits);
+  const { message: chat } = await send(root + "/messages", { body: "/roll d20+5" });
+  const { message: tray } = await send(root + "/rolls", { expression: "1d20+5" });
+  const sheetRoll = { id: "test", characterId: character.id };
+  const { message: sheet } = await send(root + "/rolls", { sheetRoll });
+  await send(root + "/rolls", { sheetRoll, expression: "1d20+100" }, 400);
+  assert.match(sheet.body, /Iris.*Trial/);
+  for (const message of [chat, tray, sheet]) {
+    assert.match(message.body, /Test result/);
+    assert.equal(message.rollClass, "crit");
+  }
+  const history = await request(root + "/messages", { headers: gm.headers });
+  for (const message of [chat, tray])
+    assert.equal(history.messages.find((item) => item.id === message.id).rollClass, "crit");
+});
