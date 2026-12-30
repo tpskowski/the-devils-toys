@@ -9,7 +9,7 @@ type Guide = PortraitLibrary & { system: string };
 const files = import.meta.glob<string>("./assets/local-portraits/*/*.webp", {
   eager: true,
   import: "default",
-  query: "?url&no-inline"
+  query: "?url"
 });
 function galleryFor(system: string, prefix = "") {
   return Object.entries(files)

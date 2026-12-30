@@ -12,6 +12,8 @@ These format-2 declarations belong in `system.json`. Existing systems can omit t
 
 Use a text field with options. For a free-text field supply a `values` array of public strings to reserve. Only the listed values count. The label appears in conflict messages. A choice on an admitted draft or completed character occupies it in the room, including active visitors. Switching, discarding or deleting releases the previous choice. Set `exclusive` to false to allow duplicates. Omission preserves the old `packetGuide.exclusive` behavior.
 
+On update, the installer checks the incoming reservation rules against each room before committing. If two characters or drafts claim the same exclusive option, the update stops and the previous system stays installed. Change one selection in the named room and retry. Two linked sheets sharing the reserved field count as one selection.
+
 ## Portraits, names and appearance
 
 ```json

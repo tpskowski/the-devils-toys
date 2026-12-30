@@ -254,6 +254,7 @@ fn install(registry: &mut Registry, r: &Request, package: Installation) -> Resul
         )?;
         let staged = registry.staged(r, id)?;
         upgrade::apply(r, &staged.definition, changes)?;
+        crate::game::check_reservation_upgrade(r, &staged)?;
         tx.commit()?;
         Ok((staged, replaced))
     })();
@@ -289,6 +290,9 @@ fn settle<T>(r: &Request, id: &str, op: &swap::Change, result: Result<T>) -> Res
                 "System change rolled back",
                 json!({"system":id,"error":cause.to_string()}),
             );
+            if api::is_rejection(&cause) {
+                return Err(cause);
+            }
             return Err(bad(
                 "That change could not be applied. The previous installation was restored.",
             ));

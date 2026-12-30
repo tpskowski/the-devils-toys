@@ -16,7 +16,7 @@ fn read(g: &Request, def: &Value, dir: &str, name: &str) -> Result<Vec<u8>> {
     let file = format!("systems/{id}/{dir}/{name}");
     Ok(fs::read(g.config.paths.data(&file)?)?)
 }
-pub(super) fn catalogue(g: &Game, d: &Value, name: &str) -> Result<Value> {
+pub(super) fn catalogue(g: &Request, d: &Value, name: &str) -> Result<Value> {
     Ok(serde_json::from_slice(&read(g, d, "", name)?)?)
 }
 fn substitute(markdown: String, system: &str, tables: &[Table]) -> Result<String> {

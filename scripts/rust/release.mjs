@@ -20,13 +20,11 @@ if (!triple && process.env.CARGO_BUILD_TARGET)
   throw Error("Unset CARGO_BUILD_TARGET or set the package target and runner");
 const wasm = !flag("no-wasm");
 const root = process.cwd();
+const portraits = "client/src/assets/local-portraits";
 if (
   !flag("build-only") &&
-  ["client/src/assets/pasion-portraits", "client/src/assets/local-portraits"].some(
-    (dir) =>
-      fs.existsSync(dir) &&
-      fs.readdirSync(dir, { recursive: true, withFileTypes: true }).some((file) => file.name.endsWith(".webp"))
-  )
+  fs.existsSync(portraits) &&
+  fs.readdirSync(portraits, { recursive: true, withFileTypes: true }).some((file) => file.name.endsWith(".webp"))
 )
   throw Error("Build public releases in a clean checkout without local system portraits.");
 const target = path.resolve("target");

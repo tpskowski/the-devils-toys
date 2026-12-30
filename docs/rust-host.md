@@ -4,7 +4,9 @@ Use this build with a new data directory or an offline copy. Keep your original 
 
 ## Upgrading from an earlier experimental build
 
-Use the matching browser client and host. Before installing DCC 0.7.0 or Pasión, update both and reload any open tabs. Earlier hosts can display a room while failing to load its system. Check the character list and make a free roll after opening each test room. Older DCC clients may send a description for a choice that no longer accepts text.
+Use the matching browser client and host. Before installing DCC 0.7.0 or Pasión 0.2.0, update both and reload any open tabs. Earlier hosts can display a room while failing to load its system. Check the character list and make a free roll after opening each test room. Older DCC clients may send a description for a choice that no longer accepts text.
+
+Update pre-guide Pasión installations through **Systems** to 0.2.0 to enable the declared builder, portraits and playbook reservations. If an update reports a duplicate choice, resolve it in the named room and retry. The installer leaves existing sheets and the previous system in place.
 
 The host adds a nullable column to public message history on startup. Existing rolls keep their text. New public pairs use the recorded dice appearance even if the player changes their preferences. When testing a rollback, restore the offline backup and the matching system versions together.
 

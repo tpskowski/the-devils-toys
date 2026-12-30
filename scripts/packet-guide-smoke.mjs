@@ -79,16 +79,40 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
   const invalidProfile = new FormData();
   invalidProfile.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
   await request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: invalidProfile }, 400);
-  files["system.json"] = strToU8(JSON.stringify(system));
-  const form = new FormData();
-  form.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
-  await request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: form }, 201);
+  const install = async (definition, status) => {
+    const form = new FormData();
+    const payload = { ...files, "system.json": strToU8(JSON.stringify(definition)) };
+    form.append("bundle", new Blob([zipSync(payload)]), id + ".devilsystem.zip");
+    return request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: form }, status);
+  };
+  // A pre-guide release allows duplicate selections. Installing either form of
+  // exclusivity must leave the original draft usable until the conflict is resolved.
+  const old = structuredClone(system);
+  delete old.characterCreation.packetGuide;
+  await install(old, 201);
   const send = (path, body, method = "POST", status = 200) =>
     request(path, { method, headers: gm.headers, body: JSON.stringify(body) }, status);
   const { room } = await send("/api/rooms", { system: id, name: "Cast" }, "POST", 201);
   const root = "/api/rooms/" + room.id + "/characters";
   const create = async (name) => (await send(root, { name, startCreation: true }, "POST", 201)).character;
-  const first = await create("First");
+  const pending = await create("First");
+  const pendingPath = root + "/" + pending.id;
+  await send(pendingPath + "/creation/roll", { stepId: "trade", choice: "Glazier" });
+  const { character: duplicate } = await send(root, { name: "Second", sheet: { trade: "Glazier" } }, "POST", 201);
+  const standalone = { ...old, classReservation: { field: "trade", label: "Trade", values: names, exclusive: true } };
+  for (const definition of [standalone, system]) {
+    const refused = await install(definition, 400);
+    assert.match(refused.error, /Glazier.*Cast/);
+    const previous = await request(root, { headers: gm.headers });
+    assert.equal(previous.creationDefinition.packetGuide, undefined);
+    assert.equal(previous.characters.filter((c) => c.sheet.trade === "Glazier").length, 2);
+  }
+  await send(root + "/" + duplicate.id, { sheet: { trade: "" } }, "PATCH");
+  await install(standalone, 200);
+  await install(system, 200);
+  const first = (await request(root, { headers: gm.headers })).characters.find((c) => c.id === pending.id);
+  assert.equal(first.sheet.trade, "Glazier");
+  assert.ok(first.creationRevision);
   const path = root + "/" + first.id;
   const draft = path + "/creation";
   const pick = { stepId: "trade", choice: "Cooper", revision: first.creationRevision };

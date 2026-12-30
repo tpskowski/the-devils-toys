@@ -13,6 +13,14 @@ pub(super) fn book<'a>(g: &'a Game, world: &World, step: Option<&Value>) -> Resu
     let sys = g
         .registry
         .registered(world.def["id"].as_str().context("Missing system")?)?;
+    system_book(g, sys, world, step)
+}
+pub(super) fn system_book<'a>(
+    g: &Request,
+    sys: &'a System,
+    world: &World,
+    step: Option<&Value>,
+) -> Result<Book<'a>> {
     let required = |v: &Value| {
         v["kind"] == "packet"
             || v["editable"]["listSuggestions"] == true

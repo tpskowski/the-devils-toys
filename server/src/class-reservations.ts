@@ -42,11 +42,8 @@ function allowedChoices(system: string, roomId: number, guide: NonNullable<Retur
         ?.options?.map((o) => o.name)
   );
 }
-export function reservedChoices(roomId: number, self: number, system: string) {
-  const guide = reservation(system);
-  if (!guide) return new Map<string, string>();
+function* claims(roomId: number, self: number, system: string, guide: NonNullable<ReturnType<typeof reservation>>) {
   const allowed = allowedChoices(system, roomId, guide);
-  const occupied = new Map<string, string>();
   const rows = all<CharacterRow>(
     `SELECT c.* FROM characters c
      JOIN (${characterRoomLinks}) link ON link.character_id = c.id
@@ -64,6 +61,32 @@ export function reservedChoices(roomId: number, self: number, system: string) {
     if (owners.includes(row.id)) continue;
     const name = characterSheet(row)[guide.field];
     if (typeof name !== "string" || !allowed.has(name) || !characterAdmission(row, roomId).allowed) continue;
+    yield { row, name };
+  }
+}
+
+// Called inside the install transaction, after loading the incoming books and room rules.
+export function checkReservationUpgrade(system: string) {
+  const guide = reservation(system);
+  if (!guide) return;
+  for (const room of all<{ id: number; name: string }>("SELECT id, name FROM rooms WHERE system = ?", system)) {
+    const taken = new Map<string, number>();
+    for (const { row, name } of claims(room.id, 0, system, guide)) {
+      const owner = reservationOwners(row.id, guide.field)[0];
+      if (taken.has(name) && taken.get(name) !== owner)
+        throw new Error(
+          `Resolve duplicate ${guide.label} "${name}" in room "${room.name}" before installing this update.`
+        );
+      taken.set(name, owner);
+    }
+  }
+}
+
+export function reservedChoices(roomId: number, self: number, system: string) {
+  const guide = reservation(system);
+  if (!guide) return new Map<string, string>();
+  const occupied = new Map<string, string>();
+  for (const { row, name } of claims(roomId, self, system, guide)) {
     const draft = readCreationDraft(row.system, row.creation_json);
     if (!draft || !occupied.has(name)) occupied.set(name, draft ? "In progress" : "Taken");
   }

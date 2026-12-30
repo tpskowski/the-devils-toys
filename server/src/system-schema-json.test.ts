@@ -11,7 +11,7 @@ import { projectFile } from "./paths.js";
  * the original, which is what the first test is for — and only worth publishing
  * if it actually catches a mistake, which is what the rest are for.
  */
-const validator = () => new Ajv({ strict: false, allErrors: true }).compile(buildSystemJsonSchema());
+const validate = new Ajv({ strict: false, allErrors: true }).compile(buildSystemJsonSchema());
 
 describe("the published system schema", () => {
   it("is what this build would generate, so it cannot drift from the Zod it came from", () => {
@@ -20,7 +20,6 @@ describe("the published system schema", () => {
   });
 
   it("accepts the systems this repository has", () => {
-    const validate = validator();
     for (const fixture of ["toybox", "plainbox"]) {
       const system = JSON.parse(fs.readFileSync(projectFile("fixtures", fixture, "system.json"), "utf8"));
       expect(validate(system), `${fixture}: ${JSON.stringify(validate.errors?.[0])}`).toBe(true);
@@ -28,12 +27,10 @@ describe("the published system schema", () => {
   });
 
   it("refuses an id no server could install", () => {
-    const validate = validator();
     expect(validate({ ...toyboxDefinition(), id: "Toybox" })).toBe(false);
   });
 
   it("accepts legacy system defaults but rejects unknown and dice-only themes", () => {
-    const validate = validator();
     for (const defaultTheme of ["heroic", "digital"])
       expect(validate({ ...toyboxDefinition(), defaultTheme }), defaultTheme).toBe(true);
     expect(validate({ ...toyboxDefinition(), defaultTheme: "sea-glass" })).toBe(false);
@@ -41,12 +38,10 @@ describe("the published system schema", () => {
   });
 
   it("refuses a key it does not know, as the strict Zod objects do", () => {
-    const validate = validator();
     expect(validate({ ...toyboxDefinition(), somethingInvented: true })).toBe(false);
   });
 
   it("refuses a system with no source document", () => {
-    const validate = validator();
     expect(validate({ ...toyboxDefinition(), sourceDocuments: [] })).toBe(false);
   });
 });

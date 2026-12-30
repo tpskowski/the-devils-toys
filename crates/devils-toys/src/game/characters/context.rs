@@ -203,7 +203,7 @@ impl World {
             labels.join(", ")
         ))
     }
-    pub fn sheet(&self, g: &Game, row: &Value, link: &Value) -> Result<Value> {
+    pub fn sheet(&self, g: &Request, row: &Value, link: &Value) -> Result<Value> {
         let mut sheet = group::sheet(row);
         if let Some(shared) = link["shared_json"]
             .as_str()

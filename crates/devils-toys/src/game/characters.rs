@@ -9,6 +9,7 @@ mod funnel;
 mod ownership;
 pub(super) mod read;
 pub(super) mod reservations;
+pub(crate) use reservations::check_reservation_upgrade;
 mod save;
 pub(super) use context::World;
 /// A visiting character is visible to its host but can only be reassigned,

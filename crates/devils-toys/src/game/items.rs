@@ -49,7 +49,7 @@ pub(super) fn overlay(g: &Game, d: &Value, state: &Value) -> Result<Value> {
 
 // Legacy armor projection reads the installed catalogue before adding a
 // room's retirements. Never turn a retired piece of gear into an empty slot.
-pub(super) fn stock(g: &Game, d: &Value) -> Result<Value> {
+pub(super) fn stock(g: &Request, d: &Value) -> Result<Value> {
     let mut stock = library::catalogue(g, d, "items.json")?["lists"]["equipment"].take();
     if d["composition"].is_object() {
         let state = devils_rules::composition::resolve(

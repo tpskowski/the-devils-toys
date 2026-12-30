@@ -20,7 +20,7 @@ pub(in crate::game) fn field(d: &Value) -> Option<&str> {
         .map(|(_, k)| k)
         .filter(|_| d["characterCreation"]["packetGuide"]["exclusive"] == true)
 }
-fn allowed(g: &Game, world: &World, key: &str) -> Result<HashSet<String>> {
+fn allowed(g: &Request, sys: &System, world: &World, key: &str) -> Result<HashSet<String>> {
     let d = &world.def;
     if let Some(rule) = d.get("classReservation") {
         if let Some(names) = rule.get("values") {
@@ -34,7 +34,8 @@ fn allowed(g: &Game, world: &World, key: &str) -> Result<HashSet<String>> {
                 .collect(),
         );
     }
-    let definition = builder::book(g, world, None)?.definition(world.creation()?.as_ref());
+    let definition =
+        builder::system_book(g, sys, world, None)?.definition(world.creation()?.as_ref());
     Ok(list(&definition["steps"])
         .iter()
         .filter(|s| s["step"]["id"] == d["characterCreation"]["packetGuide"]["packetStep"])
@@ -42,7 +43,7 @@ fn allowed(g: &Game, world: &World, key: &str) -> Result<HashSet<String>> {
         .filter_map(|o| o["name"].as_str().map(str::to_owned))
         .collect())
 }
-fn owners(g: &Game, id: i64, key: &str) -> Result<Vec<i64>> {
+fn owners(g: &Request, id: i64, key: &str) -> Result<Vec<i64>> {
     if id > 0
         && let Some(link) = links::read(g.db, id)?
         && group_shared(&link, key)?
@@ -78,7 +79,10 @@ pub(in crate::game) fn admit(g: &Game, room: i64, account: i64) -> Result<()> {
     let Some(key) = field(&world.def) else {
         return Ok(());
     };
-    let allowed = allowed(g, &world, key)?;
+    let sys = g
+        .registry
+        .registered(world.def["id"].as_str().context("Missing system")?)?;
+    let allowed = allowed(g, sys, &world, key)?;
     let mut taken = occupied(g, &world, room, 0)?;
     let mut seen = HashSet::new();
     for row in rows {
@@ -100,18 +104,30 @@ pub(in crate::game) fn admit(g: &Game, room: i64, account: i64) -> Result<()> {
     }
     Ok(())
 }
-fn occupied(g: &Game, world: &World, room: i64, id: i64) -> Result<Vec<(String, &'static str)>> {
-    let Some(key) = field(&world.def) else {
-        return Ok(vec![]);
-    };
-    let allowed = allowed(g, world, key)?;
+struct Claim {
+    owner: i64,
+    name: String,
+    draft: bool,
+}
+
+// Read the same admitted sheets for the picker and for a staged replacement.
+// A linked pair that shares the field represents a single reservation.
+fn claims(
+    g: &Request,
+    sys: &System,
+    world: &World,
+    room: i64,
+    id: i64,
+    key: &str,
+) -> Result<Vec<Claim>> {
+    let allowed = allowed(g, sys, world, key)?;
     let skip = owners(g, id, key)?;
-    let system = world.def["id"].as_str().context("Missing system")?;
+    let system = sys.id.as_str();
     let rows=api::rows(g.db,&format!("SELECT c.* FROM characters c
         JOIN ({}) link ON link.character_id=c.id
         WHERE link.room_id=?1 AND c.system=?2 AND c.id<>?3 AND
         (c.pool_room_id=?1 OR c.owner_account_id IN (SELECT account_id FROM memberships WHERE room_id=?1))",roster::LINKS),params![room,system,id])?;
-    let mut result: Vec<(String, &'static str)> = vec![];
+    let mut result = vec![];
     for row in rows {
         let who = row["id"].as_i64().context("Missing ID")?;
         if skip.contains(&who) {
@@ -134,12 +150,70 @@ fn occupied(g: &Game, world: &World, room: i64, id: i64) -> Result<Vec<(String, 
             &row["creation_json"],
         )
         .is_some();
-        if let Some((_, status)) = result.iter_mut().find(|(key, _)| key == name) {
+        let owner = if !link.is_null() && group_shared(&link, key)? {
+            link["real_character_id"]
+                .as_i64()
+                .context("Missing owner")?
+        } else {
+            who
+        };
+        result.push(Claim {
+            owner,
+            name: name.into(),
+            draft,
+        });
+    }
+    Ok(result)
+}
+
+/// Validate against the staged books and upgraded room configuration before commit.
+pub(crate) fn check_reservation_upgrade(r: &Request, sys: &System) -> Result<()> {
+    let Some(key) = field(&sys.definition) else {
+        return Ok(());
+    };
+    let label = sys.definition["classReservation"]["label"]
+        .as_str()
+        .unwrap_or("Choice");
+    let mut rooms = r.db.prepare("SELECT id,name FROM rooms WHERE system=?")?;
+    let rows = rooms.query_map([&sys.id], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })?;
+    for row in rows {
+        let (room, name) = row?;
+        let world = World {
+            def: sys.definition.clone(),
+            state: composition::current(r.db, &sys.definition, room)?,
+        };
+        let mut taken = std::collections::HashMap::new();
+        for claim in claims(r, sys, &world, room, 0, key)? {
+            if let Some(owner) = taken.insert(claim.name.clone(), claim.owner)
+                && owner != claim.owner
+            {
+                return Err(bad(format!(
+                    r#"Resolve duplicate {label} "{}" in room "{name}" before installing this update."#,
+                    claim.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn occupied(g: &Game, world: &World, room: i64, id: i64) -> Result<Vec<(String, &'static str)>> {
+    let Some(key) = field(&world.def) else {
+        return Ok(vec![]);
+    };
+    let sys = g
+        .registry
+        .registered(world.def["id"].as_str().context("Missing system")?)?;
+    let mut result: Vec<(String, &'static str)> = vec![];
+    for Claim { name, draft, .. } in claims(g, sys, world, room, id, key)? {
+        if let Some((_, status)) = result.iter_mut().find(|(key, _)| *key == name) {
             if !draft {
                 *status = "Taken"
             }
         } else {
-            result.push((name.into(), if draft { "In progress" } else { "Taken" }));
+            result.push((name, if draft { "In progress" } else { "Taken" }));
         }
     }
     Ok(result)

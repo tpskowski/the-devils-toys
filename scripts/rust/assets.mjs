@@ -66,7 +66,7 @@ export function assets(
       if (
         !fs.existsSync(path.join(root, metadata)) ||
         json(metadata).gallery !== false ||
-        Object.keys(bundle).some((name) => name.includes("/pasion-portraits/") || name.includes("/local-portraits/"))
+        Object.keys(bundle).some((name) => name.includes("/local-portraits/"))
       )
         throw Error("Rebuild the client without locally licensed system portraits before packaging.");
     }

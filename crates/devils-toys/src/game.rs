@@ -5,6 +5,7 @@ pub(crate) mod audio;
 mod calendar;
 pub(crate) mod campaign;
 mod characters;
+pub(crate) use characters::check_reservation_upgrade;
 mod chat;
 mod dice;
 use devils_contracts::{Outgoing, ServerEvent};

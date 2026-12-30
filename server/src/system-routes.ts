@@ -7,6 +7,7 @@ import type { AuthedRequest } from "./auth.js";
 import { requireAuth } from "./auth.js";
 import { config } from "./config.js";
 import { db } from "./db.js";
+import { checkReservationUpgrade } from "./class-reservations.js";
 import { isBuiltinSystem } from "./builtin-systems.js";
 import { logger } from "./logger.js";
 import { asyncRoute } from "./session-routes.js";
@@ -148,6 +149,7 @@ function installValidated(
         recordInstalledSystem({ id: content.system.id, name: content.system.name, manifest, installedBy });
         loadInstalledSystem(content.system.id);
         applyRoomConfigurationUpgrade(roomUpgrades);
+        checkReservationUpgrade(content.system.id);
         db.exec("COMMIT");
       } catch (error) {
         rollbackInstallTransaction(error);
