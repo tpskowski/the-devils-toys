@@ -712,3 +712,14 @@
     display: none;
   }
 }
+
+.message-roll[data-roll-class="crit"] {
+  border-inline-start: 4px solid var(--accent);
+  font-weight: 700;
+}
+.message-roll[data-roll-class="success"] {
+  border-inline-start: 4px solid var(--friendly);
+}
+.message-roll[data-roll-class="failure"] {
+  border-inline-start: 4px solid var(--hostile);
+}

@@ -98,10 +98,11 @@ import { diceTexturePreviewStyle } from "./dice-texture-assets";
 import type { DiceAppearance } from "@devils-toys/shared";
 import { crewSheetLayout } from "./crew-sheet";
 import { CrewGear } from "./CrewGear";
-import { PasionInvitation, PasionPortraitPicker, StarPortrait, syncPasionPortrait } from "./PasionPortraits";
-import { pasionId, twinBook } from "./pasion";
+import { PacketInvitation, PacketPortraitPicker, StarPortrait, syncPacketPortrait } from "./PacketPortraits";
+import { generateName, type SystemCapabilities, resolvePacketGuide } from "@devils-toys/shared";
+import { mirrored } from "./PacketPortraits";
 import { CrewInvitation } from "./CrewInvitation";
-import { uploadCharacterPortrait } from "./character-portrait";
+import { portraitHeaders, uploadCharacterPortrait } from "./character-portrait";
 import { crewSteps } from "./CrewBuilder";
 import { CoreHeroBuilder } from "./CoreHeroBuilder";
 import { CoreAdvancementForm } from "./CoreAdvancementForm";
@@ -134,6 +135,7 @@ import { CharacterRuleContextEditor, type CharacterContextChoices } from "./Char
 import type { CharacterRuleContext } from "@devils-toys/shared";
 
 interface Character {
+  creationRevision?: string;
   link?: {
     side: "real" | "avatar";
     label: string;
@@ -160,7 +162,7 @@ interface Character {
   updatedAt: string;
 }
 
-interface CharacterResponse {
+interface CharacterResponse extends SystemCapabilities {
   dccAdvancement?: DccAdvancement;
   coreHeroCreation?: CoreHeroCreation;
   coreAdvancements?: CoreAdvancementGrant[];
@@ -332,6 +334,8 @@ export function CharacterModal({
   roomId,
   diceLook,
   onCrewRoll,
+  sheetRolls,
+  onSheetRoll,
   system,
   role,
   readOnly = false,
@@ -347,6 +351,8 @@ export function CharacterModal({
 }: {
   roomId: number;
   diceLook: DiceAppearance;
+  sheetRolls?: import("@devils-toys/shared").DiceRules["sheetRolls"];
+  onSheetRoll?: (characterId: number, id: string) => void;
   onCrewRoll: (characterId: number, approach: CrewApproach) => void;
   system: SystemId;
   role: "gm" | "player";
@@ -413,6 +419,8 @@ export function CharacterModal({
   const [dccCreateMenu, setDccCreateMenu] = useState<"new" | "blank">();
   const [dccStartingOpen, setDccStartingOpen] = useState<"mode" | "manual" | "random" | "instafunnel">();
   const [manualLevel, setManualLevel] = useState<0 | 1 | 2>();
+  const [capabilities, setCapabilities] = useState<SystemCapabilities>({});
+  const [reserved, setReserved] = useState(new Map<string, string>());
   const [creationDefinition, setCreationDefinition] = useState<ResolvedCreationDefinition | null>(null);
   const [coreHeroCreation, setCoreHeroCreation] = useState<CoreHeroCreation>();
   const [coreBuildOpen, setCoreBuildOpen] = useState<"entry" | "roster">();
@@ -472,8 +480,28 @@ export function CharacterModal({
   const pendingRoulette = roulettePending.find(({ characterId }) => characterId === selectedId);
   const definition = selected?.sheetDefinition ?? roomDefinition;
   const playFields = definition?.layout?.kind === "rails" ? definition.layout.playFields : undefined;
-  const pasion = system === pasionId;
-  const Invitation = pasion ? PasionInvitation : CrewInvitation;
+  const guide = useMemo(
+    () => (creationDefinition ? resolvePacketGuide(creationDefinition, system) : undefined),
+    [creationDefinition, system]
+  );
+  const portraits = capabilities.portraits ? { ...capabilities.portraits, system } : guide;
+  const reservation = capabilities.classReservation;
+  useEffect(() => {
+    let cancelled = false;
+    setReserved(new Map());
+    if (!selected?.id || !reservation || reservation.exclusive === false) return;
+    void api<{ occupied: [string, string][] }>("/api/rooms/" + roomId + "/characters?reservedFor=" + selected.id)
+      .then((result) => {
+        if (!cancelled) setReserved(new Map(result.occupied));
+      })
+      .catch(() => {
+        /* Server checks on save. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, selected?.id, reservation, revision]);
+  const Invitation = guide ? PacketInvitation : CrewInvitation;
   const crew = useMemo(
     () => system === "boy-problems" && !definition?.layout && creationDefinition && crewSteps(creationDefinition),
     [system, definition?.layout, creationDefinition]
@@ -566,6 +594,11 @@ export function CharacterModal({
       setViceCatalogue(result.viceCatalogue);
       setDccFunnel(Boolean(result.dccFunnel));
       setDccAdvancement(result.dccAdvancement);
+      setCapabilities({
+        classReservation: result.classReservation,
+        portraits: result.portraits,
+        nameGenerator: result.nameGenerator
+      });
       setCreationDefinition(result.creationDefinition);
       setCoreHeroCreation(result.coreHeroCreation);
       setCoreAdvancements(result.coreAdvancements ?? []);
@@ -1304,8 +1337,8 @@ export function CharacterModal({
           })
         });
         if (crew) result.character = await syncCrewPortrait(roomId, result.character);
-        if (pasion && character.sheet.playbook !== result.character.sheet.playbook) {
-          result.character = await syncPasionPortrait(roomId, result.character);
+        if (portraits && character.sheet[portraits.field] !== result.character.sheet[portraits.field]) {
+          result.character = await syncPacketPortrait(roomId, result.character, portraits);
         }
 
         lastSaveRef.current = { source: character, draft, saved: result.character };
@@ -1416,6 +1449,11 @@ export function CharacterModal({
     setCharacters((current) => current.map((character) => (character.id === updated.id ? updated : character)));
   }
 
+  function portraitRevision(character: Character) {
+    const save = lastSaveRef.current;
+    return (save?.source === character ? save.saved : character).creationRevision;
+  }
+
   async function uploadPortrait(file?: File) {
     if (!file || !selected || !canEdit) return;
     if (file.size > portraitUploadLimitBytes) {
@@ -1431,7 +1469,7 @@ export function CharacterModal({
     setBusy(true);
     setError("");
     try {
-      updatePortrait(await uploadCharacterPortrait<Character>(roomId, characterId, file));
+      updatePortrait(await uploadCharacterPortrait<Character>(roomId, characterId, file, portraitRevision(selected)));
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -1446,7 +1484,8 @@ export function CharacterModal({
     setError("");
     try {
       const result = await api<{ character: Character }>(`/api/rooms/${roomId}/characters/${characterId}/portrait`, {
-        method: "DELETE"
+        method: "DELETE",
+        headers: portraitHeaders(portraitRevision(selected))
       });
       setCharacters((current) =>
         current.map((character) => (character.id === result.character.id ? result.character : character))
@@ -2380,8 +2419,15 @@ export function CharacterModal({
                     >
                       <option value="">Choose {field.label.toLowerCase()}</option>
                       {field.options.map((option) => (
-                        <option key={option.value} value={option.value}>
+                        <option
+                          key={option.value}
+                          value={option.value}
+                          disabled={field.key === reservation?.field && reserved.has(option.value)}
+                        >
                           {option.label}
+                          {field.key === reservation?.field && reserved.has(option.value)
+                            ? " (" + reserved.get(option.value) + ")"
+                            : ""}
                         </option>
                       ))}
                     </select>
@@ -2915,12 +2961,12 @@ export function CharacterModal({
 
   function renderProfile() {
     if (!selected) return null;
-    const twin = pasion && sheet.playbook === twinBook;
+    const twin = portraits && mirrored(portraits, sheet[portraits.field]);
     const photo = (!twin || selected.portraitFilename?.startsWith("tdt-twin-")) && selected.portraitUrl;
     const pickPortrait = async () => {
       if (await persistCurrent()) setPortraitPickerId(selected.id);
     };
-    const pickerLabel = twin ? "Pick your twin" : "Change portrait";
+    const pickerLabel = twin ? (portraits?.mirrorLabel ?? "Mirror a portrait") : "Change portrait";
     const titleParts = dccAdvancement && dccNameParts(sheet);
     const pronouns = String(sheet.pronouns ?? "");
     const roleName = String(sheet.role ?? "").trim();
@@ -2931,7 +2977,7 @@ export function CharacterModal({
     return (
       <div className="character-profile">
         <div
-          className={`character-portrait-frame${photo || (pasion && sheet.playbook && !twin) ? " has-portrait" : ""}`}
+          className={`character-portrait-frame${photo || (portraits && sheet[portraits.field] && !twin) ? " has-portrait" : ""}`}
         >
           {photo ? (
             <PortraitImage
@@ -2941,16 +2987,17 @@ export function CharacterModal({
           ) : twin && canEdit ? (
             <button
               type="button"
-              className="pasion-twin-prompt"
+              className="packet-guide-twin-prompt"
+              data-appearance={portraits?.appearance ?? "theme"}
               disabled={busy || !!selected.creation}
               aria-haspopup="dialog"
               onClick={pickPortrait}
             >
-              <StarPortrait book={twinBook} />
-              {selected.creation ? "Pick your twin after creation" : "Pick your twin"}
+              <StarPortrait guide={portraits!} book={String(sheet[portraits!.field])} />
+              {selected.creation ? pickerLabel + " after creation" : (portraits?.mirrorLabel ?? "Mirror a portrait")}
             </button>
-          ) : pasion && sheet.playbook ? (
-            <StarPortrait book={String(sheet.playbook)} />
+          ) : portraits && sheet[portraits.field] ? (
+            <StarPortrait guide={portraits} book={String(sheet[portraits.field])} />
           ) : crew && sheet.role ? (
             <CrewPortrait role={String(sheet.role)} />
           ) : (
@@ -2958,7 +3005,7 @@ export function CharacterModal({
           )}
           {canEdit && (!twin || (photo && !selected.creation)) && (
             <div className="character-portrait-actions">
-              {(crew || pasion) && (
+              {(crew || portraits) && (
                 <button
                   type="button"
                   title={pickerLabel}
@@ -2972,7 +3019,7 @@ export function CharacterModal({
               )}
               {!twin && (
                 <label title={selected.portraitUrl ? "Replace portrait" : "Upload portrait"}>
-                  {crew || pasion ? (
+                  {crew || portraits ? (
                     <Upload aria-hidden="true" />
                   ) : (
                     <>
@@ -2982,7 +3029,7 @@ export function CharacterModal({
                   )}
                   <input
                     type="file"
-                    aria-label={crew || pasion ? "Upload portrait" : undefined}
+                    aria-label={crew || portraits ? "Upload portrait" : undefined}
                     accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
                     disabled={busy}
                     onChange={(event) => {
@@ -3131,6 +3178,33 @@ export function CharacterModal({
               />
             </label>
           )}
+          {canRoll &&
+            !selected.creation &&
+            onSheetRoll &&
+            sheetRolls?.map((button) => (
+              <button
+                key={button.id}
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  if (await persistCurrent()) {
+                    onClose();
+                    onSheetRoll(selected.id, button.id);
+                  }
+                }}
+              >
+                {button.label} ({button.expression})
+              </button>
+            ))}
+          {canEdit && capabilities.nameGenerator && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => changeName(generateName(capabilities.nameGenerator!, sheet, name))}
+            >
+              Roll name
+            </button>
+          )}
           {rails?.header && renderSection(rails.header)}
           {crewIntro && canEdit && editingSheet && renderSection(crewIntro)}
           {entranceQuestion && (
@@ -3198,8 +3272,15 @@ export function CharacterModal({
       else if (dccFunnel && dccAdvancement) setDccStartingOpen("mode");
     };
     return createPortal(
-      crew || pasion ? (
-        <Invitation label={label} busy={busy} onStart={begin} onDismiss={onClose} onChooseExisting={chooseExisting} />
+      crew || guide ? (
+        <Invitation
+          guide={guide!}
+          label={label}
+          busy={busy}
+          onStart={begin}
+          onDismiss={onClose}
+          onChooseExisting={chooseExisting}
+        />
       ) : (
         <Modal title={label} onClose={onClose}>
           <div className="stack-form hero-entry-prompt">
@@ -3344,10 +3425,10 @@ export function CharacterModal({
                 disabled={busy}
               >
                 <Plus size={15} aria-hidden="true" />
-                <span>{crew || pasion ? "Blank sheet" : "New character"}</span>
+                <span>{crew || guide ? "Blank sheet" : "New character"}</span>
               </button>
             )}
-            {showAlternateCreation && creationDefinition && ((!crew && !pasion) || selected) && (
+            {showAlternateCreation && creationDefinition && ((!crew && !guide) || selected) && (
               <button
                 type="button"
                 className="character-index-create"
@@ -3464,8 +3545,8 @@ export function CharacterModal({
                         <Dices size={16} />{" "}
                         {crew
                           ? "Resume crew file"
-                          : pasion
-                            ? "Resume your script"
+                          : guide
+                            ? guide.resumeLabel
                             : "Carry on with " + creationDefinition.label.toLocaleLowerCase()}
                       </button>
                     )}
@@ -3652,8 +3733,13 @@ export function CharacterModal({
             </SheetRuleContext.Provider>
           ) : (
             <div className="character-empty">
-              {(crew || pasion) && creationDefinition && !readOnly && showAlternateCreation ? (
-                <Invitation label={creationDefinition.label} onStart={() => void buildCharacter()} busy={busy} />
+              {(crew || guide) && creationDefinition && !readOnly && showAlternateCreation ? (
+                <Invitation
+                  guide={guide!}
+                  label={creationDefinition.label}
+                  onStart={() => void buildCharacter()}
+                  busy={busy}
+                />
               ) : (
                 <>
                   <p className="eyebrow">First join</p>
@@ -3981,17 +4067,18 @@ export function CharacterModal({
           }}
         />
       )}
-      {pasion && canEdit && selected && portraitPickerId === selected.id && (
-        <PasionPortraitPicker
+      {portraits && canEdit && selected && portraitPickerId === selected.id && (
+        <PacketPortraitPicker
+          guide={portraits}
           roomId={roomId}
-          book={String(sheet.playbook ?? "")}
+          book={String(sheet[portraits.field] ?? "")}
           cast={characters}
           character={selected}
           onCharacter={updatePortrait}
           onClose={() => setPortraitPickerId(undefined)}
         />
       )}
-      {crew && canEdit && selected && portraitPickerId === selected.id && (
+      {!portraits && crew && canEdit && selected && portraitPickerId === selected.id && (
         <CrewPortraitPicker
           roomId={roomId}
           role={String(sheet.role ?? "")}

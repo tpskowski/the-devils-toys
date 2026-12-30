@@ -29,16 +29,29 @@ export function weaponLabel(weapon: WeaponRollTarget) {
 }
 
 /** Separate weapon traits and the named critical result from the surrounding prose. */
-export function rollBodyParts(body: string, rollClass?: ChatMessage["rollClass"]) {
-  const tokens = rollClass === "crit" ? /(\[[^\]]+\]|(?<=Matched [2-5] —) Cut to the Feeling! )/ : /(\[[^\]]+\])/;
-  return body
-    .split(tokens)
-    .filter(Boolean)
-    .map((part) => {
-      if (part.startsWith("[") && part.endsWith("]")) return { traits: part.slice(1, -1) };
-      if (rollClass === "crit" && part === " Cut to the Feeling! ") return { critTitle: part.trim() };
-      return { text: part };
-    });
+export function rollBodyParts(
+  body: string,
+  rollClass?: ChatMessage["rollClass"]
+): { text?: string; traits?: string; critTitle?: string }[] {
+  // A critical title can be a short label or the exclamation before the explanation.
+  const split = body.indexOf(" \u00b7 ", body.indexOf("\u2192"));
+  const start = split < 0 ? -1 : split + 3;
+  const title =
+    rollClass === "crit" && start >= 0
+      ? /^(?:[^!\n]*? \u2014 )?([^!\n]+!(?=\s|$)|[^!\n]+$)/.exec(body.slice(start))
+      : null;
+  const plain = (text: string) =>
+    text
+      .split(/(\[[^\]]+\])/)
+      .filter(Boolean)
+      .map((part) => (part.startsWith("[") && part.endsWith("]") ? { traits: part.slice(1, -1) } : { text: part }));
+  if (!title) return plain(body);
+  const offset = start + title[0].length - title[1].length;
+  return [
+    ...plain(body.slice(0, offset).trimEnd()),
+    { critTitle: title[1] },
+    ...plain(body.slice(offset + title[1].length).trimStart())
+  ];
 }
 
 /**

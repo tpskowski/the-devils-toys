@@ -632,9 +632,7 @@ export function CrewBuilder<C extends BuilderCharacter>({
           roomId={roomId}
           character={character}
           role={role}
-          onCharacter={({ portraitFilename, portraitUrl }) =>
-            onCharacter({ ...character, portraitFilename, portraitUrl })
-          }
+          onCharacter={onCharacter}
           onClose={() => setPickingPortrait(false)}
         />
       )}

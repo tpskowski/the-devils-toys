@@ -1,0 +1,111 @@
+import { characterRoomLinks } from "./character-room-scope.js";
+import { characterLink, characterSheet } from "./character-links.js";
+import { characterAdmission } from "./character-context.js";
+import { all } from "./db.js";
+import { systemOrThrow } from "./systems.js";
+import { readCreationDraft, resolveCreationDefinition } from "./character-creation.js";
+import type { CharacterRow } from "./characters.js";
+
+export function packetSettings(system: string) {
+  const creation = systemOrThrow(system).characterCreation;
+  const guide = creation?.packetGuide;
+  if (!creation || !guide) return;
+  const packet = creation.steps.find((step) => step.id === guide.packetStep);
+  if (packet?.kind !== "packet" || !packet.into?.field) return;
+  return { ...guide, field: packet.into.field, steps: creation.steps };
+}
+function reservation(system: string) {
+  const definition = systemOrThrow(system);
+  const rule = definition.classReservation;
+  if (rule) {
+    if (rule.exclusive === false) return;
+    const field = definition.characterSheet.sections.flatMap((s) => s.fields).find((f) => f.key === rule.field);
+    return { field: rule.field, values: rule.values ?? field?.options?.map((o) => o.value) ?? [], label: rule.label };
+  }
+  const guide = packetSettings(system);
+  if (guide?.exclusive) return { field: guide.field, packetStep: guide.packetStep, label: "Choice" };
+}
+
+function reservationOwners(self: number, field: string) {
+  const link = self && characterLink(self);
+  return link && (JSON.parse(link.shared_fields_json) as string[]).includes(field)
+    ? [link.real_character_id, link.avatar_character_id]
+    : [self];
+}
+
+// Only expose declared public options, even for sheets the player cannot open.
+export function reservedChoices(roomId: number, self: number, system: string) {
+  const guide = reservation(system);
+  if (!guide) return new Map<string, string>();
+  const allowed = new Set(
+    guide.values ??
+      resolveCreationDefinition(system, roomId)
+        ?.steps.find(({ step }) => step.id === guide.packetStep)
+        ?.options?.map((o) => o.name)
+  );
+  const occupied = new Map<string, string>();
+  const rows = all<CharacterRow>(
+    `SELECT c.* FROM characters c
+     JOIN (${characterRoomLinks}) link ON link.character_id = c.id
+     WHERE link.room_id = ? AND c.system = ? AND c.id <> ?
+       AND (c.pool_room_id = ? OR c.owner_account_id IN
+         (SELECT account_id FROM memberships WHERE room_id = ?))`,
+    roomId,
+    system,
+    self,
+    roomId,
+    roomId
+  );
+  const owners = reservationOwners(self, guide.field);
+  for (const row of rows) {
+    if (owners.includes(row.id)) continue;
+    const name = characterSheet(row)[guide.field];
+    if (typeof name !== "string" || !allowed.has(name) || !characterAdmission(row, roomId).allowed) continue;
+    const draft = readCreationDraft(row.system, row.creation_json);
+    if (!draft || !occupied.has(name)) occupied.set(name, draft ? "In progress" : "Taken");
+  }
+  return occupied;
+}
+
+export function choiceConflict(system: string) {
+  const label = reservation(system)?.label ?? "Choice";
+  return label + " already taken in this room.";
+}
+
+export function choiceTaken(
+  system: string,
+  roomId: number,
+  self: number,
+  sheet: Record<string, unknown>,
+  includeLinkedRooms = false,
+  previous?: Record<string, unknown>
+) {
+  const guide = reservation(system);
+  if (!guide || (previous && previous[guide.field] === sheet[guide.field])) return false;
+  const name = sheet[guide.field];
+  if (typeof name !== "string" || !name) return false;
+  const rooms = new Set([roomId]);
+  if (includeLinkedRooms) {
+    for (const owner of reservationOwners(self, guide.field))
+      for (const link of all<{ room_id: number }>(
+        `SELECT room_id FROM (${characterRoomLinks}) WHERE character_id = ?`,
+        owner
+      ))
+        rooms.add(link.room_id);
+  }
+  return [...rooms].some((id) => reservedChoices(id, self, system).has(name));
+}
+
+// A default must never prevent the player from opening a new sheet.
+// An explicit selection, including an imported value, must still be checked.
+export function initialChoiceConflict(
+  system: string,
+  roomId: number,
+  sheet: Record<string, unknown>,
+  provided: Record<string, unknown> = {}
+) {
+  const rule = reservation(system);
+  if (!rule || !choiceTaken(system, roomId, 0, sheet)) return;
+  if (Object.hasOwn(provided, rule.field)) return choiceConflict(system);
+  sheet[rule.field] = "";
+}

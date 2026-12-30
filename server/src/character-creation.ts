@@ -641,6 +641,18 @@ function packetTables(system: SystemId, markdown: string, step: CreationPacketSt
   return [...compactTables(system, step.under), ...additionalPacketTables(markdown, step)];
 }
 
+export function resolvePacketStep(
+  step: CreationPacketStep,
+  markdown: string,
+  primaryTables: readonly CompactRollTable[]
+): ResolvedCreationStep {
+  const draw = packetDraw(markdown, step);
+  return {
+    step: draw ? { ...step, dice: draw.dice } : step,
+    options: creationPacketOptions(markdown, [...primaryTables, ...additionalPacketTables(markdown, step)], step)
+  };
+}
+
 function packetDraw(markdown: string, step: CreationPacketStep) {
   if (!step.drawTables) return undefined;
   const tables = parseRollTables(markdown);
@@ -874,7 +886,7 @@ function performSave(run: Run, step: CreationSaveStep): PartialOutcome {
   if (!Number.isInteger(target) || target < 1 || target > rules.save.sides)
     throw new Error(`This save is rolled against "${step.key}", which the sheet has no score in yet.`);
   const roll = rollForCreation(run, `d${rules.save.sides}`);
-  const outcome = evaluateSave(roll.total, target, "normal", rules);
+  const outcome = evaluateSave(roll.total, target, "normal", rules, run.context.sheet);
   run.rolled.push({
     label: step.label,
     expression: roll.expression,
@@ -1459,7 +1471,12 @@ export function guidedCreationIssues(
 }
 
 export function resolveCreationDefinition(system: SystemId, roomId?: number): ResolvedCreationDefinition | null {
-  const creation = (roomId === undefined ? systemOrThrow(system) : systemForRoom(roomId)).characterCreation;
+  const {
+    characterCreation: creation,
+    portraits,
+    classReservation,
+    nameGenerator
+  } = roomId === undefined ? systemOrThrow(system) : systemForRoom(roomId);
   if (!creation) return null;
   const markdown = packetMarkdown(system, roomId);
   const resolve = (step: CreationStep): ResolvedCreationStep => {
@@ -1475,11 +1492,7 @@ export function resolveCreationDefinition(system: SystemId, roomId?: number): Re
       };
     }
     if (step.kind === "packet") {
-      const draw = packetDraw(markdown, step);
-      return {
-        step: draw ? { ...step, dice: draw.dice } : step,
-        options: creationPacketOptions(markdown, packetTables(system, markdown, step), step)
-      };
+      return resolvePacketStep(step, markdown, compactTables(system, step.under));
     }
     if (step.kind === "save") return { step, then: step.then.map(resolve) };
     return { step };
@@ -1522,8 +1535,12 @@ export function resolveCreationDefinition(system: SystemId, roomId?: number): Re
   );
   return {
     label: creation.label,
+    portraits,
+    classReservation,
+    nameGenerator,
     ...(specialties.size && { specialtyLabels }),
     ...(Object.keys(suggestionTables).length && { suggestionTables }),
+    ...(creation.packetGuide && { packetGuide: creation.packetGuide }),
     ...(creation.guidedFinish && { guidedFinish: true }),
     ...(creation.rulesQuery ? { rulesQuery: creation.rulesQuery } : {}),
     steps

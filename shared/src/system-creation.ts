@@ -1,3 +1,4 @@
+import type { SystemCapabilities, GuideAppearance } from "./capabilities.js";
 /**
  * Character creation: the book's own creation chapter, declared as steps a
  * system lists and the application performs.
@@ -587,7 +588,72 @@ export interface CreationRulesStep extends CreationStepBase {
 
 export type CreationStep = CreationNestedStep | CreationSaveStep;
 
+export interface GuideInput {
+  step: string;
+  label: string;
+  placeholder: string;
+  rows?: number;
+  notes?: boolean;
+  suggestions?: string;
+  pick?: boolean;
+}
+export interface GuidePage {
+  kind: "choice" | "portrait" | "identity" | "fields" | "entries" | "review";
+  step: string;
+  label: string;
+  title: string;
+  hint?: string;
+  inputs?: GuideInput[];
+}
+export interface GuideProfile {
+  name: string;
+  count: number;
+  fixed: string[];
+  summary?: string;
+  noteCard?: string;
+  noteLabel?: string;
+  prompt?: string;
+  identityHint?: string;
+  entryHint?: string;
+  portrait?: number;
+  mirror?: boolean;
+}
+export interface GivenNames {
+  match: string;
+  names: string[];
+}
+export interface GuideNames {
+  given: GivenNames[];
+  surnames: string[];
+}
+export interface GuidePresentation {
+  appearance?: GuideAppearance;
+  title: string;
+  subtitle: string;
+  invitation: string;
+  resumeLabel: string;
+  changeWarning: string;
+  entriesLabel: string;
+  namePlaceholder: string;
+  pronounStep: string;
+  mirrorLabel?: string;
+  mirrorHint?: string;
+  lineup: string[];
+  gallery?: number[];
+  portraitPrefix?: string;
+  names?: GuideNames;
+  profiles: GuideProfile[];
+  pages: GuidePage[];
+}
+export interface PacketGuide {
+  packetStep: string;
+  exclusive?: boolean;
+  resetSteps: string[];
+  presentation?: GuidePresentation;
+}
+
 export interface CharacterCreationDefinition {
+  packetGuide?: PacketGuide;
   guidedFinish?: boolean;
   /** What the button says, in the system's own words: "Build a freelancer". */
   label: string;
@@ -769,9 +835,10 @@ export interface ResolvedCreationStep {
   then?: ResolvedCreationStep[];
 }
 
-export interface ResolvedCreationDefinition {
+export interface ResolvedCreationDefinition extends SystemCapabilities {
   specialtyLabels?: Record<string, string>;
   suggestionTables?: Record<string, string[]>;
+  packetGuide?: PacketGuide;
   guidedFinish?: boolean;
   label: string;
   rulesQuery?: string;
@@ -975,3 +1042,132 @@ export function creationStepRollSources(step: CreationStep): string[] {
   if (step.kind === "packet") return (step.reuse ?? []).flatMap((reuse) => (reuse.fromStep ? [reuse.fromStep] : []));
   return [];
 }
+
+export const CREATION_CHOICE_MAX = 200;
+export const CREATION_ENTRY_MAX = 400;
+export const CREATION_SELECTION_MAX = 50;
+
+/** Resolve the guide against the same choices and raw entries used by the grant. */
+export function resolvePacketGuide(definition: ResolvedCreationDefinition, system: string) {
+  const guide = definition.packetGuide;
+  const view = guide?.presentation;
+  if (!guide || !view) return;
+  const steps = new Map(definition.steps.map((item) => [item.step.id, item]));
+  const packet = steps.get(guide.packetStep);
+  const page = (kind: GuidePage["kind"]) => view.pages.find((p) => p.kind === kind);
+  const nameStep = page("identity")?.step;
+  const entriesStep = page("entries")?.step;
+  const grant = entriesStep && steps.get(entriesStep)?.step;
+  if (
+    packet?.step.kind !== "packet" ||
+    !packet.step.into?.field ||
+    packet.step.dice ||
+    !packet.options ||
+    packet.options.length !== view.profiles.length ||
+    !nameStep ||
+    !entriesStep ||
+    !grant ||
+    grant.kind !== "grant" ||
+    !grant.entryInto ||
+    grant.reviewFrom?.length !== 1 ||
+    grant.reviewFrom[0] !== guide.packetStep ||
+    grant.items?.length ||
+    grant.roll?.length ||
+    !guide.resetSteps.includes(entriesStep) ||
+    view.pages[0]?.step !== guide.packetStep ||
+    view.pages[0]?.kind !== "choice" ||
+    view.pages.at(-1)?.kind !== "review" ||
+    ["choice", "identity", "entries", "review"].some(
+      (kind) => view.pages.filter((p) => p.kind === kind).length !== 1
+    ) ||
+    view.pages.filter((p) => p.kind === "portrait").length > 1 ||
+    view.pages.indexOf(page("identity")!) > view.pages.indexOf(page("entries")!)
+  )
+    return;
+  const covered = new Set([view.pronounStep]);
+  const fields: Record<string, string> = Object.create(null);
+  for (const p of view.pages) {
+    const step = steps.get(p.step)?.step;
+    if (!step || covered.has(p.step)) return;
+    if (p.kind === "fields") {
+      if (!p.inputs?.some((i) => i.step === p.step)) return;
+      for (const input of p.inputs) {
+        if (covered.has(input.step)) return;
+        covered.add(input.step);
+      }
+    } else {
+      if (p.inputs || ((p.kind === "portrait" || p.kind === "review") && step.kind !== "rules")) return;
+      covered.add(p.step);
+    }
+  }
+  for (const id of covered) {
+    const step = steps.get(id)?.step;
+    if (!step) return;
+    if (step.kind === "text") fields[id] = step.field;
+  }
+  if (
+    fields[nameStep] !== "$name" ||
+    !fields[view.pronounStep] ||
+    view.pages.some((p) => p.inputs?.some((i) => !fields[i.step])) ||
+    definition.steps.some(({ step }) => !step.optional && !covered.has(step.id))
+  )
+    return;
+  const books = [];
+  for (const option of packet.options) {
+    const declared = view.profiles.find((p) => p.name === option.name);
+    const mapping = definition.portraits?.profiles.find((p) => p.name === option.name);
+    const profile = declared && { ...declared, ...mapping };
+    if (
+      !profile ||
+      option.tables.length ||
+      (profile.mirror && profile.portrait) ||
+      option.name.length > CREATION_CHOICE_MAX ||
+      option.gear.some((raw) => raw.length > CREATION_ENTRY_MAX) ||
+      profile.fixed.length + profile.count > CREATION_SELECTION_MAX
+    )
+      return;
+    const entries = option.gear.map((raw) => ({ raw, ...creationEntryFrom(raw) }));
+    const fixed = entries.filter((e) => profile.fixed.includes(e.title));
+    const moves = entries.filter((e) => !profile.fixed.includes(e.title));
+    if (
+      new Set(entries.map((e) => e.title)).size !== entries.length ||
+      fixed.length !== profile.fixed.length ||
+      moves.length < profile.count ||
+      (profile.noteCard && !profile.fixed.includes(profile.noteCard)) ||
+      (profile.summary && !profile.fixed.includes(profile.summary))
+    )
+      return;
+    const summary = fixed.find((e) => e.title === profile.summary)?.text ?? "";
+    books.push({
+      name: option.name,
+      profile,
+      fixed,
+      moves,
+      question: summary.match(/^[^?]*\?/)?.[0] ?? summary,
+      intro: option.prose ?? ""
+    });
+  }
+  if (view.lineup.some((name) => !view.profiles.some((book) => book.name === name))) return;
+  return {
+    ...view,
+    appearance: view.appearance ?? (view.portraitPrefix ? "floral" : "theme"),
+    gallery: definition.portraits?.gallery ?? view.gallery ?? [],
+    portraitPrefix: definition.portraits?.portraitPrefix ?? view.portraitPrefix ?? "tdt-" + system + "-",
+    mirrorLabel: definition.portraits?.mirrorLabel ?? view.mirrorLabel,
+    profiles: books.map((b) => b.profile),
+    generator: definition.nameGenerator,
+    system,
+    books,
+    fields,
+    nameStep,
+    entriesStep,
+    entriesField: grant.entryInto.field,
+    field: packet.step.into.field,
+    packetStep: guide.packetStep,
+    exclusive: definition.classReservation
+      ? definition.classReservation.field === packet.step.into.field && definition.classReservation.exclusive !== false
+      : guide.exclusive,
+    resetSteps: guide.resetSteps
+  };
+}
+export type ResolvedPacketGuide = NonNullable<ReturnType<typeof resolvePacketGuide>>;

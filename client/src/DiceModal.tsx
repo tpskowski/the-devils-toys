@@ -266,6 +266,8 @@ export function DiceModal({
   presentation?: DicePresentationPolicy;
 }) {
   const check = diceRules.skillCheck;
+  const fixed = check?.tiers ?? check?.results;
+  const [presetCount, presetSides] = (check?.dice ?? "2d6").split("d").map(Number);
   const [mode, setMode] = useState<RollMode>(
     supporting
       ? "matching"
@@ -273,7 +275,7 @@ export function DiceModal({
         ? "save"
         : diceRules.matchingPool
           ? "matching"
-          : check?.tiers
+          : fixed
             ? "skill"
             : "dice"
   );
@@ -559,12 +561,12 @@ export function DiceModal({
   );
   const [error, setError] = useState("");
 
-  const rollCount = mode === "save" ? 1 : mode === "skill" ? 2 : count;
+  const rollCount = mode === "save" ? 1 : mode === "skill" ? presetCount : count;
   const rollSides =
     mode === "save"
       ? 20
       : mode === "skill"
-        ? 6
+        ? presetSides
         : mode === "damage" && damagePosition !== "normal"
           ? damagePosition === "impaired"
             ? (diceRules.damage?.impairedSides ?? 4)
@@ -575,7 +577,7 @@ export function DiceModal({
   const showTiers =
     mode === "skill" ||
     (mode === "dice" && !selectedCustom && !rollSelection && `${rollCount}d${rollSides}` === check?.dice);
-  const limits = showTiers ? check?.tiers?.modifierLimits : undefined;
+  const limits = showTiers ? (check?.modifierLimits ?? check?.tiers?.modifierLimits) : undefined;
   // Switching from an unrestricted free roll can bring an out-of-range value.
   const rollModifier = mode === "save" ? 0 : limitDiceModifier(modifier, limits);
   const expression =
@@ -955,7 +957,7 @@ export function DiceModal({
           check:
             mode === "skill"
               ? {
-                  difficulty: check?.tiers ? check.defaultDifficulty : difficulty,
+                  difficulty: fixed && check ? check.defaultDifficulty : difficulty,
                   label: check?.label ?? "Skill check"
                 }
               : undefined
@@ -1493,10 +1495,10 @@ export function DiceModal({
   }
 
   const alternateModes: RollMode[] = [
-    ...(check?.tiers ? ["skill" as const] : []),
+    ...(fixed ? ["skill" as const] : []),
     ...(!diceRules.matchingPool ? ["dice" as const] : []),
     ...(diceRules.save ? ["save" as const] : []),
-    ...(check && !check.tiers ? ["skill" as const] : []),
+    ...(check && !fixed ? ["skill" as const] : []),
     ...(diceRules.damage ? ["damage" as const] : [])
   ];
   const currentTurn = timeOutRoll ? "action" : (chase?.turn ?? turn);
@@ -1590,7 +1592,7 @@ export function DiceModal({
                     : item === "save"
                       ? "Save"
                       : item === "skill"
-                        ? check?.tiers
+                        ? fixed && check
                           ? check.label
                           : "Skill check"
                         : "Damage"}
@@ -1604,6 +1606,27 @@ export function DiceModal({
 
         {!supporting && !diceRules.matchingPool && diceRules.rollHint && (
           <p className="system-dice-note">{diceRules.rollHint}</p>
+        )}
+        {showTiers && check?.results && (
+          <dl className="dice-tiers" aria-label="Roll outcomes">
+            {check.results.map((r, i) => (
+              <div key={i}>
+                <dt>
+                  {r.source === "natural" ? "Natural " : ""}
+                  {r.equalsField ??
+                    r.equals ??
+                    (r.min != null && r.max != null
+                      ? r.min + "\u2013" + r.max
+                      : r.min != null
+                        ? r.min + "+"
+                        : r.max != null
+                          ? r.max + "\u2212"
+                          : "Otherwise")}
+                </dt>
+                <dd>{r.label}</dd>
+              </div>
+            ))}
+          </dl>
         )}
         {showTiers && check?.tiers && (
           <dl className="dice-tiers" aria-label="Roll outcomes">
@@ -2380,7 +2403,7 @@ export function DiceModal({
               fails.
             </p>
           </>
-        ) : mode === "skill" && !check?.tiers ? (
+        ) : mode === "skill" && !fixed ? (
           <>
             <div className="dice-field-row">
               <label>
@@ -2404,7 +2427,9 @@ export function DiceModal({
                 />
               </label>
             </div>
-            <p className="system-dice-note">Roll 2d6 plus skill and attribute modifiers against the difficulty.</p>
+            <p className="system-dice-note">
+              Roll {check?.dice ?? "2d6"} plus skill and attribute modifiers against the difficulty.
+            </p>
           </>
         ) : (
           <>

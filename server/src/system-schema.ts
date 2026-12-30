@@ -2,6 +2,8 @@ import { z } from "zod";
 import { retiredThemes } from "./retired-themes.js";
 import { dccAdvancementSchema } from "./dcc-advancement-schema.js";
 import {
+  CREATION_CHOICE_MAX,
+  CREATION_SELECTION_MAX,
   DICE_SHAPES,
   SUPPORTED_DIE_SIDES,
   NPC_STATBLOCK_PARSERS,
@@ -356,8 +358,72 @@ const freeRoll = z
   })
   .strict();
 
+const resultRule = z
+  .object({
+    id: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,39}$/),
+    label: z.string().trim().min(1).max(200),
+    source: z.enum(["total", "natural"]),
+    equals: z.number().int().optional(),
+    equalsField: nonEmpty.optional(),
+    min: z.number().int().optional(),
+    max: z.number().int().optional(),
+    priority: z.number().int().min(-1000).max(1000).optional(),
+    passed: z.boolean().optional(),
+    style: z.enum(["crit", "success", "failure"]).optional()
+  })
+  .strict();
+const validResult = (rule: z.infer<typeof resultRule>) =>
+  (rule.min === undefined || rule.max === undefined || rule.min <= rule.max) &&
+  (rule.equals === undefined || rule.equalsField === undefined) &&
+  (rule.equals === undefined || ((rule.min ?? -Infinity) <= rule.equals && (rule.max ?? Infinity) >= rule.equals));
+// A fixed preset must resolve every integer total without relying on a sheet or a face.
+function coversTotals(rules: z.infer<typeof resultRule>[]) {
+  const ranges = rules
+    .filter((r) => r.source === "total" && !r.equalsField)
+    .map((r) => ({ start: r.equals ?? r.min ?? -Infinity, end: r.equals ?? r.max ?? Infinity }))
+    .sort((a, b) => a.start - b.start);
+  let end = -Infinity;
+  for (const range of ranges) {
+    if (range.start > end + 1) return false;
+    end = Math.max(end, range.end);
+  }
+  return end === Infinity;
+}
+const modifiers = z
+  .object({ min: modifierLimit, max: modifierLimit })
+  .strict()
+  .refine(({ min, max }) => min <= max, "The minimum modifier cannot exceed the maximum.");
 const dice = z
   .object({
+    sheetRolls: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+            label: checkLabelSchema,
+            expression: z.string().regex(/^(?:[1-9]|1[0-9]|20)d(?:4|6|8|10|12|20|100)(?:[+-][0-9]{1,3})?$/)
+          })
+          .strict()
+      )
+      .max(20)
+      .refine((buttons) => new Set(buttons.map((b) => b.id)).size === buttons.length, "Sheet roll IDs must be unique.")
+      .optional(),
+    results: z
+      .array(
+        resultRule
+          .extend({
+            sides: z.number().int().min(2).max(100),
+            count: z.number().int().min(1).max(20).optional(),
+            modes: z
+              .array(z.enum(["free", "skill", "save", "sheet", "separate"]))
+              .min(1)
+              .max(5)
+          })
+          .refine(validResult, "Invalid dice result bounds.")
+      )
+      .max(64)
+      .optional(),
+
     freeRoll: freeRoll.optional(),
     defaultSides: z
       .union([z.literal(4), z.literal(6), z.literal(8), z.literal(10), z.literal(12), z.literal(20)])
@@ -402,7 +468,9 @@ const dice = z
       .optional(),
     skillCheck: z
       .object({
-        dice: z.literal("2d6"),
+        dice: z.string().regex(/^(?:[1-9]|1[0-9]|20)d(?:4|6|8|10|12|20|100)$/),
+        results: z.array(resultRule.refine(validResult, "Invalid dice result bounds.")).min(1).max(64).optional(),
+        modifierLimits: modifiers.optional(),
         success: z.literal("equal-or-over"),
         defaultDifficulty: z.number().int(),
         label: checkLabelSchema,
@@ -422,6 +490,11 @@ const dice = z
           .optional()
       })
       .strict()
+      .refine(
+        ({ tiers, results, modifierLimits }) =>
+          !(tiers && results) && (!modifierLimits || !!results) && (!results || coversTotals(results)),
+        "Use one outcome format and cover every integer total for configurable presets."
+      )
       .refine(
         ({ tiers, defaultDifficulty }) => !tiers || (defaultDifficulty >= 1 && defaultDifficulty < tiers.strongHitAt),
         {
@@ -935,11 +1008,140 @@ const creationStep = z.discriminatedUnion("kind", [
 /** A kind added to the shared list without a member above does not compile. */
 const _everyKindDeclared: Record<SystemCreationStepKind, z.infer<typeof creationStep>["kind"]> = kind;
 
+const guideInput = z
+  .object({
+    step: z.string().trim().min(1).max(800),
+    label: z.string().trim().min(1).max(800),
+    placeholder: z.string().trim().min(1).max(800),
+    rows: z.number().int().min(1).max(99).optional(),
+    notes: z.boolean().optional(),
+    suggestions: z.string().trim().min(1).max(800).optional(),
+    pick: z.boolean().optional()
+  })
+  .strict();
+const guidePage = z
+  .object({
+    kind: z.enum(["choice", "portrait", "identity", "fields", "entries", "review"]),
+    step: z.string().trim().min(1).max(800),
+    label: z.string().trim().min(1).max(800),
+    title: z.string().trim().min(1).max(800),
+    hint: z.string().trim().min(1).max(800).optional(),
+    inputs: z.array(guideInput).max(16).min(1).optional()
+  })
+  .strict();
+const guideProfile = z
+  .object({
+    name: z.string().trim().min(1).max(CREATION_CHOICE_MAX),
+    count: z.number().int().min(1).max(CREATION_SELECTION_MAX),
+    fixed: z.array(z.string().trim().min(1).max(800)).max(CREATION_SELECTION_MAX),
+    summary: z.string().trim().min(1).max(800).optional(),
+    noteCard: z.string().trim().min(1).max(800).optional(),
+    noteLabel: z.string().trim().min(1).max(800).optional(),
+    prompt: z.string().trim().min(1).max(800).optional(),
+    identityHint: z.string().trim().min(1).max(800).optional(),
+    entryHint: z.string().trim().min(1).max(800).optional(),
+    portrait: z.number().int().min(1).max(99).optional(),
+    mirror: z.boolean().optional()
+  })
+  .strict();
+const givenNames = z
+  .object({
+    match: z.string().trim().min(1).max(800),
+    names: z.array(z.string().trim().min(1).max(800)).max(100).min(1)
+  })
+  .strict();
+const guideNames = z
+  .object({
+    given: z.array(givenNames).max(8).min(1),
+    surnames: z.array(z.string().trim().min(1).max(800)).max(100).min(1)
+  })
+  .strict();
+const appearance = z.enum(["theme", "floral"]).optional();
+const classReservation = z
+  .object({
+    field: nonEmpty,
+    label: checkLabelSchema,
+    exclusive: z.boolean().optional(),
+    values: z.array(z.string().trim().min(1).max(200)).min(1).max(300).optional()
+  })
+  .strict();
+const portraits = z
+  .object({
+    field: nonEmpty,
+    title: nonEmpty,
+    appearance,
+    gallery: z.array(z.number().int().min(1).max(99)).max(99),
+    portraitPrefix: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    profiles: z
+      .array(
+        z
+          .object({
+            name: nonEmpty,
+            portrait: z.number().int().min(1).max(99).optional(),
+            mirror: z.boolean().optional()
+          })
+          .strict()
+      )
+      .max(300),
+    mirrorLabel: nonEmpty.optional()
+  })
+  .strict();
+const nameGenerator = z
+  .object({
+    templates: z.array(z.string().trim().min(1).max(80)).min(1).max(64),
+    pools: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+            values: z.array(z.string().trim().min(1).max(80)).min(1).max(500),
+            when: z.object({ field: nonEmpty, equals: nonEmpty }).strict().optional()
+          })
+          .strict()
+      )
+      .min(1)
+      .max(64)
+  })
+  .strict();
+const guidePresentation = z
+  .object({
+    appearance,
+    title: z.string().trim().min(1).max(800),
+    subtitle: z.string().trim().min(1).max(800),
+    invitation: z.string().trim().min(1).max(800),
+    resumeLabel: z.string().trim().min(1).max(800),
+    changeWarning: z.string().trim().min(1).max(800),
+    entriesLabel: z.string().trim().min(1).max(800),
+    namePlaceholder: z.string().trim().min(1).max(800),
+    pronounStep: z.string().trim().min(1).max(800),
+    mirrorLabel: z.string().trim().min(1).max(800).optional(),
+    mirrorHint: z.string().trim().min(1).max(800).optional(),
+    lineup: z.array(z.string().trim().min(1).max(800)).max(100),
+    gallery: z.array(z.number().int().min(1).max(99)).max(100).optional(),
+    portraitPrefix: z
+      .string()
+      .regex(/^[a-z0-9-]{1,40}$/)
+      .optional(),
+    names: guideNames.optional(),
+    profiles: z.array(guideProfile).max(100).min(1),
+    pages: z.array(guidePage).max(40)
+  })
+  .strict();
+const packetGuide = z
+  .object({
+    packetStep: z.string().trim().min(1).max(800),
+    exclusive: z.boolean().optional(),
+    resetSteps: z.array(z.string().trim().min(1).max(800)).max(100),
+    presentation: guidePresentation.optional()
+  })
+  .strict();
+
 const characterCreation = z
   .object({
     label: nonEmpty,
     rulesQuery: z.string().optional(),
     guidedFinish: z.boolean().optional(),
+    packetGuide: packetGuide.optional(),
     steps: z.array(creationStep).min(1)
   })
   .strict()
@@ -1377,6 +1579,9 @@ export const gameSystemSchema = z
         message: "Two optional rules share an id; a room records its settings against those ids."
       })
       .optional(),
+    classReservation: classReservation.optional(),
+    portraits: portraits.optional(),
+    nameGenerator: nameGenerator.optional(),
     characterCreation: characterCreation.optional(),
     dice3d: z
       .object({
