@@ -315,6 +315,24 @@ describe("performing each kind of creation step", () => {
     expect(passed.save).toMatchObject({ passed: true, matched: false });
   });
 
+  it("resolves save matches against the draft sheet", () => {
+    const fixture = structuredClone(systemOrThrow("toybox"));
+    fixture.id = "creation-match";
+    fixture.dice.results = [
+      {
+        id: "match",
+        label: "Match",
+        source: "natural",
+        modes: ["save"],
+        sides: 20,
+        equalsField: "nerveCurrent",
+        passed: false
+      }
+    ];
+    registerSystem(fixture);
+    const outcome = run("vice", { system: fixture.id, sheet: { nerveCurrent: 10 }, random: faces([10, 20]) });
+    expect(outcome.save).toMatchObject({ label: "Match", passed: false, matched: true });
+  });
   it("refuses a save the sheet has no score for yet", () => {
     expect(() => run("vice", { sheet: {} })).toThrow(/has no score in yet/);
   });

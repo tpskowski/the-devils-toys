@@ -148,6 +148,8 @@ pub enum Constraint {
     Dialog,
     ManeuverTable,
     TierThreshold,
+    ResultCoverage,
+    ResultBounds,
     ModifierLimits,
     Ascending,
     Agility,

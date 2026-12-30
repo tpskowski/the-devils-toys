@@ -7,8 +7,8 @@ mod builder;
 mod context;
 mod funnel;
 mod ownership;
-pub(super) mod pasion;
-mod read;
+pub(super) mod read;
+pub(super) mod reservations;
 mod save;
 pub(super) use context::World;
 /// A visiting character is visible to its host but can only be reassigned,

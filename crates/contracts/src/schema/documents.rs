@@ -100,6 +100,9 @@ fn system() -> Shape {
                 ),
             )),
         ),
+        ("classReservation", optional(class_reservation())),
+        ("portraits", optional(portraits())),
+        ("nameGenerator", optional(name_generator())),
         (
             "characterCreation",
             optional(constrain(Constraint::Creation, character_creation())),
@@ -1590,6 +1593,8 @@ fn profiles() -> Shape {
 
 fn dice_rules() -> Shape {
     strict(vec![
+        ("sheetRolls", optional(sheet_rolls())),
+        ("results", optional(results())),
         ("freeRoll", optional(free_roll())),
         (
             "defaultSides",
@@ -1696,30 +1701,93 @@ fn damage() -> Shape {
 }
 
 fn skill_check() -> Shape {
-    let check_label = || string(vec![Check::Trim, min(1), max(40)]);
-    let limits = strict(vec![
-        ("min", integer(-100, 100)),
-        ("max", integer(-100, 100)),
-    ]);
-    let tiers = strict(vec![
-        ("miss", check_label()),
-        ("weakHit", check_label()),
-        ("strongHit", check_label()),
-        ("strongHitAt", integer(2, 30)),
-        (
-            "modifierLimits",
-            optional(constrain(Constraint::ModifierLimits, limits)),
-        ),
-    ]);
-    strict(vec![
-        ("dice", literal("2d6")),
-        ("success", literal("equal-or-over")),
-        ("defaultDifficulty", number(vec![Check::Int])),
-        ("label", check_label()),
-        ("tiers", optional(tiers)),
-    ])
+    constrain(
+        Constraint::ResultCoverage,
+        strict(vec![
+            (
+                "dice",
+                string(vec![matches(
+                    r"^(?:[1-9]|1[0-9]|20)d(?:4|6|8|10|12|20|100)$",
+                )]),
+            ),
+            (
+                "results",
+                optional(array(
+                    constrain(
+                        Constraint::ResultBounds,
+                        strict(vec![
+                            (
+                                "id",
+                                string(vec![matches(r"^[a-zA-Z][a-zA-Z0-9_-]{0,39}$")]),
+                            ),
+                            ("label", string(vec![Check::Trim, min(1), max(200)])),
+                            ("source", choices(&["total", "natural"])),
+                            ("equals", optional(number(vec![Check::Int]))),
+                            ("equalsField", optional(string(vec![min(1)]))),
+                            ("min", optional(number(vec![Check::Int]))),
+                            ("max", optional(number(vec![Check::Int]))),
+                            (
+                                "priority",
+                                optional(number(vec![Check::Int, at_least(-1000), at_most(1000)])),
+                            ),
+                            ("passed", optional(Shape::Boolean)),
+                            ("style", optional(choices(&["crit", "success", "failure"]))),
+                        ]),
+                    ),
+                    Some(1),
+                    Some(64),
+                )),
+            ),
+            (
+                "modifierLimits",
+                optional(constrain(
+                    Constraint::ModifierLimits,
+                    strict(vec![
+                        (
+                            "min",
+                            number(vec![Check::Int, at_least(-100), at_most(100)]),
+                        ),
+                        (
+                            "max",
+                            number(vec![Check::Int, at_least(-100), at_most(100)]),
+                        ),
+                    ]),
+                )),
+            ),
+            ("success", literal("equal-or-over")),
+            ("defaultDifficulty", number(vec![Check::Int])),
+            ("label", string(vec![Check::Trim, min(1), max(40)])),
+            (
+                "tiers",
+                optional(strict(vec![
+                    ("miss", string(vec![Check::Trim, min(1), max(40)])),
+                    ("weakHit", string(vec![Check::Trim, min(1), max(40)])),
+                    ("strongHit", string(vec![Check::Trim, min(1), max(40)])),
+                    (
+                        "strongHitAt",
+                        number(vec![Check::Int, at_least(2), at_most(30)]),
+                    ),
+                    (
+                        "modifierLimits",
+                        optional(constrain(
+                            Constraint::ModifierLimits,
+                            strict(vec![
+                                (
+                                    "min",
+                                    number(vec![Check::Int, at_least(-100), at_most(100)]),
+                                ),
+                                (
+                                    "max",
+                                    number(vec![Check::Int, at_least(-100), at_most(100)]),
+                                ),
+                            ]),
+                        )),
+                    ),
+                ])),
+            ),
+        ]),
+    )
 }
-
 fn modules() -> Shape {
     strict(vec![
         ("id", nonempty()),
@@ -2243,6 +2311,7 @@ fn character_creation() -> Shape {
         ("label", nonempty()),
         ("rulesQuery", optional(text())),
         ("guidedFinish", optional(Shape::Boolean)),
+        ("packetGuide", optional(packet_guide())),
         (
             "steps",
             array(
@@ -3215,4 +3284,333 @@ fn heading() -> Shape {
         ("level", integer(1, 6)),
         ("text", text()),
     ])
+}
+
+fn class_reservation() -> Shape {
+    strict(vec![
+        ("field", string(vec![min(1)])),
+        ("label", string(vec![Check::Trim, min(1), max(40)])),
+        ("exclusive", optional(Shape::Boolean)),
+        (
+            "values",
+            optional(array(
+                string(vec![Check::Trim, min(1), max(200)]),
+                Some(1),
+                Some(300),
+            )),
+        ),
+    ])
+}
+
+fn portraits() -> Shape {
+    strict(vec![
+        ("field", string(vec![min(1)])),
+        ("title", string(vec![min(1)])),
+        ("appearance", optional(choices(&["theme", "floral"]))),
+        (
+            "gallery",
+            array(
+                number(vec![Check::Int, at_least(1), at_most(99)]),
+                None,
+                Some(99),
+            ),
+        ),
+        (
+            "portraitPrefix",
+            string(vec![matches(r"^[a-z0-9-]{1,40}$")]),
+        ),
+        (
+            "profiles",
+            array(
+                strict(vec![
+                    ("name", string(vec![min(1)])),
+                    (
+                        "portrait",
+                        optional(number(vec![Check::Int, at_least(1), at_most(99)])),
+                    ),
+                    ("mirror", optional(Shape::Boolean)),
+                ]),
+                None,
+                Some(300),
+            ),
+        ),
+        ("mirrorLabel", optional(string(vec![min(1)]))),
+    ])
+}
+
+fn name_generator() -> Shape {
+    strict(vec![
+        (
+            "templates",
+            array(
+                string(vec![Check::Trim, min(1), max(80)]),
+                Some(1),
+                Some(64),
+            ),
+        ),
+        (
+            "pools",
+            array(
+                strict(vec![
+                    ("id", string(vec![matches(r"^[a-z][a-z0-9-]{0,39}$")])),
+                    (
+                        "values",
+                        array(
+                            string(vec![Check::Trim, min(1), max(80)]),
+                            Some(1),
+                            Some(500),
+                        ),
+                    ),
+                    (
+                        "when",
+                        optional(strict(vec![
+                            ("field", string(vec![min(1)])),
+                            ("equals", string(vec![min(1)])),
+                        ])),
+                    ),
+                ]),
+                Some(1),
+                Some(64),
+            ),
+        ),
+    ])
+}
+
+fn packet_guide() -> Shape {
+    strict(vec![
+        ("packetStep", string(vec![Check::Trim, min(1), max(800)])),
+        ("exclusive", optional(Shape::Boolean)),
+        (
+            "resetSteps",
+            array(string(vec![Check::Trim, min(1), max(800)]), None, Some(100)),
+        ),
+        (
+            "presentation",
+            optional(strict(vec![
+                ("appearance", optional(choices(&["theme", "floral"]))),
+                ("title", string(vec![Check::Trim, min(1), max(800)])),
+                ("subtitle", string(vec![Check::Trim, min(1), max(800)])),
+                ("invitation", string(vec![Check::Trim, min(1), max(800)])),
+                ("resumeLabel", string(vec![Check::Trim, min(1), max(800)])),
+                ("changeWarning", string(vec![Check::Trim, min(1), max(800)])),
+                ("entriesLabel", string(vec![Check::Trim, min(1), max(800)])),
+                (
+                    "namePlaceholder",
+                    string(vec![Check::Trim, min(1), max(800)]),
+                ),
+                ("pronounStep", string(vec![Check::Trim, min(1), max(800)])),
+                (
+                    "mirrorLabel",
+                    optional(string(vec![Check::Trim, min(1), max(800)])),
+                ),
+                (
+                    "mirrorHint",
+                    optional(string(vec![Check::Trim, min(1), max(800)])),
+                ),
+                (
+                    "lineup",
+                    array(string(vec![Check::Trim, min(1), max(800)]), None, Some(100)),
+                ),
+                (
+                    "gallery",
+                    optional(array(
+                        number(vec![Check::Int, at_least(1), at_most(99)]),
+                        None,
+                        Some(100),
+                    )),
+                ),
+                (
+                    "portraitPrefix",
+                    optional(string(vec![matches(r"^[a-z0-9-]{1,40}$")])),
+                ),
+                (
+                    "names",
+                    optional(strict(vec![
+                        (
+                            "given",
+                            array(
+                                strict(vec![
+                                    ("match", string(vec![Check::Trim, min(1), max(800)])),
+                                    (
+                                        "names",
+                                        array(
+                                            string(vec![Check::Trim, min(1), max(800)]),
+                                            Some(1),
+                                            Some(100),
+                                        ),
+                                    ),
+                                ]),
+                                Some(1),
+                                Some(8),
+                            ),
+                        ),
+                        (
+                            "surnames",
+                            array(
+                                string(vec![Check::Trim, min(1), max(800)]),
+                                Some(1),
+                                Some(100),
+                            ),
+                        ),
+                    ])),
+                ),
+                (
+                    "profiles",
+                    array(
+                        strict(vec![
+                            ("name", string(vec![Check::Trim, min(1), max(200)])),
+                            ("count", number(vec![Check::Int, at_least(1), at_most(50)])),
+                            (
+                                "fixed",
+                                array(string(vec![Check::Trim, min(1), max(800)]), None, Some(50)),
+                            ),
+                            (
+                                "summary",
+                                optional(string(vec![Check::Trim, min(1), max(800)])),
+                            ),
+                            (
+                                "noteCard",
+                                optional(string(vec![Check::Trim, min(1), max(800)])),
+                            ),
+                            (
+                                "noteLabel",
+                                optional(string(vec![Check::Trim, min(1), max(800)])),
+                            ),
+                            (
+                                "prompt",
+                                optional(string(vec![Check::Trim, min(1), max(800)])),
+                            ),
+                            (
+                                "identityHint",
+                                optional(string(vec![Check::Trim, min(1), max(800)])),
+                            ),
+                            (
+                                "entryHint",
+                                optional(string(vec![Check::Trim, min(1), max(800)])),
+                            ),
+                            (
+                                "portrait",
+                                optional(number(vec![Check::Int, at_least(1), at_most(99)])),
+                            ),
+                            ("mirror", optional(Shape::Boolean)),
+                        ]),
+                        Some(1),
+                        Some(100),
+                    ),
+                ),
+                (
+                    "pages",
+                    array(
+                        strict(vec![
+                            (
+                                "kind",
+                                choices(&[
+                                    "choice", "portrait", "identity", "fields", "entries", "review",
+                                ]),
+                            ),
+                            ("step", string(vec![Check::Trim, min(1), max(800)])),
+                            ("label", string(vec![Check::Trim, min(1), max(800)])),
+                            ("title", string(vec![Check::Trim, min(1), max(800)])),
+                            (
+                                "hint",
+                                optional(string(vec![Check::Trim, min(1), max(800)])),
+                            ),
+                            (
+                                "inputs",
+                                optional(array(
+                                    strict(vec![
+                                        ("step", string(vec![Check::Trim, min(1), max(800)])),
+                                        ("label", string(vec![Check::Trim, min(1), max(800)])),
+                                        (
+                                            "placeholder",
+                                            string(vec![Check::Trim, min(1), max(800)]),
+                                        ),
+                                        (
+                                            "rows",
+                                            optional(number(vec![
+                                                Check::Int,
+                                                at_least(1),
+                                                at_most(99),
+                                            ])),
+                                        ),
+                                        ("notes", optional(Shape::Boolean)),
+                                        (
+                                            "suggestions",
+                                            optional(string(vec![Check::Trim, min(1), max(800)])),
+                                        ),
+                                        ("pick", optional(Shape::Boolean)),
+                                    ]),
+                                    Some(1),
+                                    Some(16),
+                                )),
+                            ),
+                        ]),
+                        None,
+                        Some(40),
+                    ),
+                ),
+            ])),
+        ),
+    ])
+}
+
+fn sheet_rolls() -> Shape {
+    constrain(
+        Constraint::UniqueIds,
+        array(
+            strict(vec![
+                ("id", string(vec![matches(r"^[a-z][a-z0-9-]{0,39}$")])),
+                ("label", string(vec![Check::Trim, min(1), max(40)])),
+                (
+                    "expression",
+                    string(vec![matches(
+                        r"^(?:[1-9]|1[0-9]|20)d(?:4|6|8|10|12|20|100)(?:[+-][0-9]{1,3})?$",
+                    )]),
+                ),
+            ]),
+            None,
+            Some(20),
+        ),
+    )
+}
+
+fn results() -> Shape {
+    array(
+        constrain(
+            Constraint::ResultBounds,
+            strict(vec![
+                (
+                    "id",
+                    string(vec![matches(r"^[a-zA-Z][a-zA-Z0-9_-]{0,39}$")]),
+                ),
+                ("label", string(vec![Check::Trim, min(1), max(200)])),
+                ("source", choices(&["total", "natural"])),
+                ("equals", optional(number(vec![Check::Int]))),
+                ("equalsField", optional(string(vec![min(1)]))),
+                ("min", optional(number(vec![Check::Int]))),
+                ("max", optional(number(vec![Check::Int]))),
+                (
+                    "priority",
+                    optional(number(vec![Check::Int, at_least(-1000), at_most(1000)])),
+                ),
+                ("passed", optional(Shape::Boolean)),
+                ("style", optional(choices(&["crit", "success", "failure"]))),
+                ("sides", number(vec![Check::Int, at_least(2), at_most(100)])),
+                (
+                    "count",
+                    optional(number(vec![Check::Int, at_least(1), at_most(20)])),
+                ),
+                (
+                    "modes",
+                    array(
+                        choices(&["free", "skill", "save", "sheet", "separate"]),
+                        Some(1),
+                        Some(5),
+                    ),
+                ),
+            ]),
+        ),
+        None,
+        Some(64),
+    )
 }

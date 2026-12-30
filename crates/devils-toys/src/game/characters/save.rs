@@ -187,7 +187,7 @@ pub(in crate::game) fn update(
         return Err(missing("Character not found."));
     }
     let original = row(g, id)?;
-    if original["system"] == pasion::SYSTEM
+    if reservations::packet(&world.def).is_some()
         && changes.get("sheet").is_some()
         && changes.get("expectedSheetJson").is_none()
         && (original["creation_json"].is_string() || changes.get("revision").is_some())
@@ -230,27 +230,33 @@ pub(in crate::game) fn update(
     if let Some(v) = &mut sheet {
         gear(g, world, &changes, &saved, v)?
     }
-    if original["system"] == pasion::SYSTEM
-        && let Some(next) = &mut sheet
-        && next["playbook"] != saved["playbook"]
+    if let Some(next) = &sheet
+        && let Some(key) = reservations::field(&world.def)
+        && next[key] != saved[key]
     {
-        pasion::check(g, world, id, next, true)?;
-        if let Some(mut draft) = devils_rules::creation::ledger::read(
+        reservations::check_linked(g, world, id, next)?;
+    }
+    if let Some((step, key)) = reservations::packet(&world.def)
+        && let Some(next) = &mut sheet
+        && next[key] != saved[key]
+        && let Some(mut draft) = devils_rules::creation::ledger::read(
             &world.def["characterCreation"],
-            pasion::SYSTEM,
+            original["system"].as_str().unwrap_or_default(),
             &original["creation_json"],
-        ) {
-            pasion::reset(next, &mut draft, truthy(&saved["playbook"]))?;
-            draft["steps"]
-                .as_object_mut()
-                .context("Invalid creation draft")?
-                .remove("playbook");
-            draft["stepId"] = json!("playbook");
-            db.execute(
-                "UPDATE characters SET creation_json=? WHERE id=?",
-                params![draft.to_string(), id],
-            )?;
+        )
+    {
+        if truthy(&saved[key]) {
+            reservations::reset(&world.def["characterCreation"], next, &mut draft)?;
         }
+        draft["steps"]
+            .as_object_mut()
+            .context("Invalid creation draft")?
+            .remove(step);
+        draft["stepId"] = json!(step);
+        db.execute(
+            "UPDATE characters SET creation_json=? WHERE id=?",
+            params![draft.to_string(), id],
+        )?;
     }
     let current = world.rules(&original, &raw, &link, None).map_err(invalid)?;
     let requested = changes.get("ruleContext");

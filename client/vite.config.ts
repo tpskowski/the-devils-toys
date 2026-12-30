@@ -8,7 +8,9 @@ export default defineConfig({
       name: "record-local-portraits",
       generateBundle() {
         // Inspect source modules before inlining or deduplication can hide an asset.
-        const gallery = [...this.getModuleIds()].some((id) => id.includes("/pasion-portraits/"));
+        const gallery = [...this.getModuleIds()].some(
+          (id) => id.includes("/local-portraits/") || id.includes("/pasion-portraits/")
+        );
         this.emitFile({ type: "asset", fileName: ".vite/portraits.json", source: JSON.stringify({ gallery }) });
       }
     }

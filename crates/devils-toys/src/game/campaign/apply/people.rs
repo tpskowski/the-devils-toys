@@ -118,8 +118,15 @@ impl Writer {
                 }
                 continue;
             }
-            let (rules, sheet) =
+            let (rules, mut sheet) =
                 prepare(world, pc, &context).map_err(|e| bad(format!("{path}: {e}")))?;
+            crate::game::characters::reservations::initial(
+                g,
+                world,
+                g.room(),
+                &mut sheet,
+                &pc["sheet"],
+            )?;
             g.db.execute("INSERT INTO characters(system,pool_room_id,origin_room_id,created_by,name,sheet_json,rule_context_json) VALUES(?,?,?,?,?,?,?)",
  params![text(&world.def["id"]),g.room(),g.room(),g.user.id,name,wire::compact(&sheet),rules.get("context").filter(|v|!v.is_null()).map(wire::compact)])?;
             self.ledger.record(

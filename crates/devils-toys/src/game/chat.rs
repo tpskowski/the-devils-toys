@@ -42,8 +42,8 @@ fn public(row: &Value, seats: &Value) -> Result<Value> {
             m[k] = serde_json::from_str(v)?
         }
     }
-    if row["rollClass"] == "crit" {
-        m["rollClass"] = json!("crit");
+    if let Some(style) = row["rollClass"].as_str() {
+        m["rollClass"] = json!(style);
     }
     if row["review"] == 1 {
         m["pushReview"] = json!(true)
@@ -85,6 +85,9 @@ fn private(row: &Value, seats: &Value) -> Result<Value> {
     };
     m["kind"] = json!("roll");
     m["private"] = json!(true);
+    if let Some(style) = r["outcome"].get("style") {
+        m["rollClass"] = style.clone();
+    }
     let suffix = tier_suffix(&r);
     m["body"] = json!(format!("{expression} → {result}{suffix}"));
     for k in ["detail", "keptMatchingResult", "pushSourceId"] {
@@ -108,7 +111,7 @@ fn tier_suffix(roll: &Value) -> String {
     String::new()
 }
 pub(super) fn insert(g: &Game, kind: &str, body: &str, detail: Option<&str>) -> Result<Value> {
-    insert_with_pair(g, kind, body, detail, None)
+    insert_with_pair(g, kind, body, detail, None, None)
 }
 fn insert_with_pair(
     g: &Game,
@@ -116,10 +119,11 @@ fn insert_with_pair(
     body: &str,
     detail: Option<&str>,
     pair: Option<Value>,
+    style: Option<String>,
 ) -> Result<Value> {
     g.db.execute(
-        "INSERT INTO messages(room_id,account_id,kind,body,detail,dice_pair_json) VALUES(?,?,?,?,?,?)",
-        params![g.room(), g.user.id, kind, body, detail,pair.map(|v|v.to_string())],
+        "INSERT INTO messages(room_id,account_id,kind,body,detail,dice_pair_json,roll_class) VALUES(?,?,?,?,?,?,?)",
+        params![g.room(), g.user.id, kind, body, detail,pair.map(|v|v.to_string()),style],
     )?;
     by_id(g, g.db.last_insert_rowid())
 }
@@ -208,7 +212,8 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         }
         _ => {}
     }
-    g.member()?;
+    let role = g.member()?;
+    let mut style = None;
     if let Some(v) = g.body().get("body")
         && !v.is_string()
     {
@@ -219,17 +224,26 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     let (kind, text, detail) = if let Some(expr) = devils_rules::dice::command(&body) {
         let system: String =
             g.db.query_row("SELECT system FROM rooms WHERE id=?", [room], |r| r.get(0))?;
-        let check = g
+        let rules = g
             .systems()?
             .iter()
             .find(|s| s.id == system)
-            .map(|s| s.definition["dice"]["skillCheck"].clone())
+            .map(|s| s.definition["dice"].clone())
             .unwrap_or_default();
-        let effective = devils_rules::dice::prepare_check(expr, &check, None)
-            .map_err(|e| bad(e.to_string()))?;
-        let mut roller = dice::Roller::new(g, &json!([effective, check]))?;
+        let check = &rules["skillCheck"];
+        let sheet = rolls::active_sheet(g, &role, &rules, system == "boy-problems")?;
+        let effective =
+            devils_rules::dice::prepare_check(expr, check, None).map_err(|e| bad(e.to_string()))?;
+        let mut roller = dice::Roller::new(g, &json!([effective, rules, sheet]))?;
         let mut roll = roller.standard(g, &effective)?;
-        if let Some(outcome) = devils_rules::dice::tiered_check(&roll.value, &check) {
+        if let Some(outcome) = devils_rules::dice::resolve_result(
+            &roll.value,
+            &rules,
+            "free",
+            &sheet,
+            system == "boy-problems",
+        ) {
+            style = outcome["style"].as_str().map(str::to_owned);
             roll.value["outcome"] = outcome;
         }
         roller.finish(g)?;
@@ -254,6 +268,7 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         &text,
         detail.as_deref(),
         dice::public_pair(animations.first(), false),
+        style,
     )?;
     tx.commit()?;
     g.send("room", room, chat_frame(&message));

@@ -83,19 +83,24 @@ fn numbers(v: &Value) -> Result<Vec<i64>> {
 /// Apply limits before asking the physics service for a throw. An explicit
 /// check must use the preset, while an unrelated free roll stays independent.
 pub fn prepare_check(input: &str, check: &Value, difficulty: Option<&Value>) -> Result<String> {
-    let Some(tiers) = check.get("tiers") else {
+    if check.get("tiers").is_none() && check.get("results").is_none() {
         return Ok(input.into());
     };
-    let parsed = parse(input)
-        .ok()
-        .filter(|p| p.selector.is_none() && p.count == 2 && p.sides == 6);
+    let parsed = parse(input).ok().filter(|p| {
+        p.selector.is_none() && !p.tens && check["dice"] == format!("{}d{}", p.count, p.sides)
+    });
     if let Some(difficulty) = difficulty {
         ensure!(
             parsed.is_some() && *difficulty == check["defaultDifficulty"],
             "Use the system's dice and fixed thresholds for this check."
         );
     }
-    let (Some(expr), Some(limits)) = (parsed, tiers.get("modifierLimits")) else {
+    let (Some(expr), Some(limits)) = (
+        parsed,
+        check
+            .get("modifierLimits")
+            .or_else(|| check["tiers"].get("modifierLimits")),
+    ) else {
         return Ok(input.into());
     };
     let min = limits["min"].as_i64().context("Missing minimum modifier")?;
@@ -105,13 +110,16 @@ pub fn prepare_check(input: &str, check: &Value, difficulty: Option<&Value>) -> 
         "The minimum modifier cannot exceed the maximum."
     );
     let modifier = expr.modifier.clamp(min, max);
+    let dice = check["dice"].as_str().context("Missing dice")?;
     Ok(if modifier == 0 {
-        "2d6".into()
+        dice.into()
     } else {
-        format!("2d6{modifier:+}")
+        format!("{dice}{modifier:+}")
     })
 }
 
+mod results;
+pub use results::resolve_result;
 pub fn tiered_check(roll: &Value, check: &Value) -> Option<Value> {
     let tiers = check.get("tiers")?;
     let expr = roll["expression"].as_str()?.split(['+', '-']).next()?;
@@ -141,6 +149,15 @@ pub fn check(total: f64, difficulty: &Value) -> Result<Value> {
     Ok(json!({"passed":passed,"label":if passed{"Success"}else{"Failure"},"difficulty":d}))
 }
 pub fn save(face: &Value, target: &Value, position: &str, rules: &Value) -> Result<Value> {
+    save_with_sheet(face, target, position, rules, &Value::Null)
+}
+pub fn save_with_sheet(
+    face: &Value,
+    target: &Value,
+    position: &str,
+    rules: &Value,
+    sheet: &Value,
+) -> Result<Value> {
     let save = &rules["save"];
     let sides = save["sides"]
         .as_i64()
@@ -162,6 +179,20 @@ pub fn save(face: &Value, target: &Value, position: &str, rules: &Value) -> Resu
             } else {
                 n >= difficulty
             };
+    if let Some(mut result) = resolve_result(
+        &json!({"expression":format!("1d{sides}"),"total":face,"keptRolls":[face]}),
+        rules,
+        "save",
+        sheet,
+        false,
+    ) {
+        if result.get("passed").is_none() {
+            result["passed"] = json!(passed)
+        }
+        result["position"] = json!(position);
+        result["target"] = target.clone();
+        return Ok(result);
+    }
     let labels = if (automatic || failure) && save["automaticLabels"].is_object() {
         &save["automaticLabels"]
     } else {

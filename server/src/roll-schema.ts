@@ -19,6 +19,10 @@ const sheetRollSource = z
 
 export const rollSchema = z.object({
   expression: z.string().min(1).max(24).optional(),
+  sheetRoll: z
+    .object({ id: z.string().max(40), characterId: z.number().int().positive() })
+    .strict()
+    .optional(),
   crewCharacterId: z.number().int().positive().optional(),
   crewApproach: z.enum(["emotions", "swords"]).optional(),
   resultMode: z.enum(["separate", "kh1", "kl1", "dh1", "dl1"]).optional(),
@@ -178,7 +182,7 @@ export const rollSchema = z.object({
     .optional(),
   check: z
     .object({
-      difficulty: z.number().int().min(1).max(30),
+      difficulty: z.number().int(),
       label: checkLabelSchema
     })
     .optional(),

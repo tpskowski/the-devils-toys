@@ -31,8 +31,8 @@ import {
   creationMarkLimit
 } from "@devils-toys/shared";
 import { api } from "./api";
-import { PasionBuilder } from "./PasionBuilder";
-import { pasionBooks, pasionId } from "./pasion";
+import { PacketBuilder } from "./PacketBuilder";
+import { resolvePacketGuide } from "@devils-toys/shared";
 import { CrewBuilder, crewSteps } from "./CrewBuilder";
 import { clearWizardDraft, forgetWizardFields, useWizardExit, useWizardField } from "./WizardExit";
 import { syncCrewPortrait } from "./CrewPortraitPicker";
@@ -310,7 +310,7 @@ export function CharacterBuilder<C extends BuilderCharacter>(props: BuilderProps
   // Roster refreshes can carry edits from another tab. Only advance the
   // open builder's revision after its own writes succeed.
   const [snapshot, setSnapshot] = useState(props.character);
-  if (props.system === "boy-problems" || props.system === pasionId) {
+  if (props.system === "boy-problems" || props.definition.packetGuide) {
     const { onCharacter, onDiscard } = props;
     props = {
       ...props,
@@ -322,8 +322,8 @@ export function CharacterBuilder<C extends BuilderCharacter>(props: BuilderProps
       onDiscard: onDiscard && (() => onDiscard(snapshot.creationRevision))
     };
   }
-  const books = !standard && props.system === pasionId && pasionBooks(props.definition);
-  if (books) return <PasionBuilder {...props} books={books} onStandard={() => setStandard(true)} />;
+  const guide = !standard && resolvePacketGuide(props.definition, props.system);
+  if (guide) return <PacketBuilder {...props} guide={guide} onStandard={() => setStandard(true)} />;
   const crew = !standard && props.system === "boy-problems" && crewSteps(props.definition);
   return crew ? (
     <CrewBuilder {...props} steps={crew} onStandard={() => setStandard(true)} />

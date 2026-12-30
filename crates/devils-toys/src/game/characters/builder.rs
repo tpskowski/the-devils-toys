@@ -92,11 +92,14 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     });
     let mut sheet = group::sheet(&row);
     sheet["$name"] = row["name"].clone();
-    let previous = sheet["playbook"].clone();
-    let recorded = draft["steps"]["playbook"]["chosen"].clone();
+    let (packet, key) = reservations::packet(&world.def).unwrap_or_default();
+    let reserved = reservations::field(&world.def).unwrap_or_default();
+    let old = sheet[reserved].clone();
+    let previous = sheet[key].clone();
+    let recorded = draft["steps"][packet]["chosen"].clone();
     let mut animations = vec![];
     let revision = read::revision(&row);
-    let stale = read::stale(&row, &input, &revision);
+    let stale = read::stale(&world.def, &row, &input, &revision);
     if finish {
         if stale || (d["guidedFinish"] == true && input.get("revision").is_none()) {
             return Err(reject(
@@ -212,15 +215,13 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
             )?;
         }
     }
-    let changed_book = previous != sheet["playbook"];
-    if system == pasion::SYSTEM
+    let changed_book = previous != sheet[key];
+    if !packet.is_empty()
         && !finish
         && ((save::truthy(&previous) && changed_book)
-            || (save::truthy(&recorded)
-                && recorded != sheet["playbook"]
-                && draft["stepId"] == "playbook"))
+            || (save::truthy(&recorded) && recorded != sheet[key] && draft["stepId"] == packet))
     {
-        pasion::reset(&mut sheet, &mut draft, true)?;
+        reservations::reset(d, &mut sheet, &mut draft)?;
     }
     let name = sheet
         .as_object_mut()
@@ -237,8 +238,8 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         return Err(bad("Invalid character data."));
     }
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
-    if system == pasion::SYSTEM && (finish || changed_book) {
-        pasion::check(g, &world, id, &sheet, true)?;
+    if finish || old != sheet[reserved] {
+        reservations::check_linked(g, &world, id, &sheet)?;
     }
     if tx.execute("UPDATE characters SET name=COALESCE(?,name),sheet_json=?,creation_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND name=? AND sheet_json=? AND creation_json IS ?",params![name,encoded,(!finish).then(||draft.to_string()),id,row["name"].as_str(),row["sheet_json"].as_str(),row["creation_json"].as_str()])?!=1{
         return Err(reject(409,"The draft changed. Reopen it to continue."))

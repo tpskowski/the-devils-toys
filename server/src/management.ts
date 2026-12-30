@@ -1,4 +1,4 @@
-import { returningPlaybookConflict, returningPlaybookError } from "./characters.js";
+import { returningChoiceConflict, returningChoiceError } from "./class-reservations.js";
 import { roomThemeSchema } from "./themes.js";
 import { themeRouter } from "./theme-routes.js";
 import { accountInputs } from "./account-schema.js";
@@ -23,12 +23,14 @@ import {
   canDeleteRoom,
   canHoldRoomGm
 } from "./room-management-permissions.js";
-import { characterHomeRoom, hasActiveCharacterRoom, roomCharacterImpact } from "./character-rooms.js";
+import { hasActiveCharacterRoom } from "./character-room-scope.js";
+import { characterHomeRoom, roomCharacterImpact } from "./character-rooms.js";
 import { assignRoomGm, createRoom, deleteRoom } from "./rooms.js";
 import { characterSheetDefaults } from "./sheet-choices.js";
 import { characterAdmission, characterRules, newRoomCharacterRules } from "./character-context.js";
 import { characterRuleContextSchema } from "./system-schema.js";
-import { linkedCharacterIds, detachCharacterForDeletion } from "./character-links.js";
+import { choiceTaken, choiceConflict, initialChoiceConflict } from "./class-reservations.js";
+import { characterSheet, linkedCharacterIds, detachCharacterForDeletion } from "./character-links.js";
 
 export const managementRouter = express.Router();
 
@@ -394,7 +396,7 @@ managementRouter.patch("/management/rooms/:roomId", requireAuth, (req: AuthedReq
   if (!parsed.success) return res.status(400).json({ error: "Choose the account that will run this room." });
   const gm = gmToSeat(parsed.data.gmAccountId, res);
   if (!gm) return;
-  if (returningPlaybookConflict(roomId, gm.id)) return res.status(409).json({ error: returningPlaybookError });
+  if (returningChoiceConflict(roomId, gm.id)) return res.status(409).json({ error: returningChoiceError });
   assignRoomGm(roomId, gm.id);
   // Whoever was running it a moment ago is sitting in it as a player now, and
   // is told so where they sit rather than being signed out: the session is
@@ -515,9 +517,9 @@ managementRouter.patch("/management/players/:playerId/role", requireAuth, (req: 
 
   if (
     parsed.data.role === "player" &&
-    roomsToTransfer.some((room) => returningPlaybookConflict(room.id, req.account!.id))
+    roomsToTransfer.some((room) => returningChoiceConflict(room.id, req.account!.id))
   )
-    return res.status(409).json({ error: returningPlaybookError });
+    return res.status(409).json({ error: returningChoiceError });
   db.exec("BEGIN");
   try {
     db.prepare("UPDATE accounts SET account_role = ?, is_admin = ? WHERE id = ?").run(
@@ -558,7 +560,7 @@ managementRouter.put("/management/players/:playerId/rooms/:roomId", requireAuth,
   if (!context.playerCandidates.some((candidate) => candidate.id === playerId))
     return res.status(404).json({ error: "Player not found." });
   if (!context.roomIds.has(roomId)) return res.status(403).json({ error: "You cannot manage that room." });
-  if (returningPlaybookConflict(roomId, playerId)) return res.status(409).json({ error: returningPlaybookError });
+  if (returningChoiceConflict(roomId, playerId)) return res.status(409).json({ error: returningChoiceError });
   try {
     db.prepare("INSERT INTO memberships (room_id, account_id, role) VALUES (?, ?, 'player')").run(roomId, playerId);
   } catch (error) {
@@ -644,6 +646,7 @@ managementRouter.post("/management/characters", requireAuth, (req: AuthedRequest
     if (targetRoom !== undefined && rules.missingModules.length)
       return res.status(409).json({ error: "Enable this character’s required rules in the target room first." });
     initial = characterSheetDefaults(rules.sheetDefinition);
+    initialChoiceConflict(parsed.data.system, targetRoom, initial);
     ruleContext = rules.context;
   } catch (error) {
     return res.status(400).json({ error: (error as Error).message });
@@ -709,6 +712,11 @@ function editCharacter(req: AuthedRequest, res: express.Response, scope?: number
     const linked = manageable.find((character) => character.id === id);
     if (!linked || (scope !== undefined && linked.home_room_id !== scope))
       return res.status(403).json({ error: "You must be able to manage both linked sheets." });
+    if (
+      (roomId !== linked.home_room_id || ownerAccountId !== linked.owner_account_id) &&
+      choiceTaken(original.system, roomId, id, characterSheet(linked))
+    )
+      return res.status(409).json({ error: choiceConflict(original.system) });
     const admission = characterAdmission(linked, roomId);
     if (!admission.allowed) return res.status(409).json({ error: admission.reason });
   }

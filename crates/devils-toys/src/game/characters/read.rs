@@ -7,18 +7,19 @@ use devils_rules::{
 use percent_encoding::utf8_percent_encode;
 use sha2::{Digest, Sha256};
 
-pub(super) fn stale(row: &Value, input: &Value, revision: &str) -> bool {
-    ((row["system"] == "boy-problems" || row["system"] == pasion::SYSTEM)
+pub(super) fn stale(d: &Value, row: &Value, input: &Value, revision: &str) -> bool {
+    ((row["system"] == "boy-problems" || reservations::packet(d).is_some())
         && (row["creation_json"].as_str().is_none_or(str::is_empty)
             || input["revision"].as_str().is_none_or(str::is_empty)))
         || input.get("revision").is_some_and(|v| v != revision)
 }
-pub(super) fn revision(row: &Value) -> String {
+pub(in crate::game) fn revision(row: &Value) -> String {
     let key = json!([
         row["id"],
         row["name"],
         row["sheet_json"],
-        row["creation_json"]
+        row["creation_json"],
+        row["portrait_stored_name"]
     ]);
     format!("{:x}", Sha256::digest(key.to_string().as_bytes()))
 }
@@ -59,6 +60,25 @@ pub(in crate::game) fn describe(g: &Game, world: &World, row: &Value) -> Result<
         out["link"] = json!({"side":if real{"real"}else{"avatar"},"label":link["label"],"counterpartId":if real{&link["avatar_character_id"]}else{&link["real_character_id"]},"sharedFields":keys,"sharedRevision":link["revision"]})
     }
     let d = &world.def;
+    let library = &d["portraits"];
+    let presentation = &d["characterCreation"]["packetGuide"]["presentation"];
+    let (profiles, key) = if library.is_object() {
+        (&library["profiles"], library["field"].as_str())
+    } else {
+        (
+            &presentation["profiles"],
+            reservations::packet(d).map(|(_, key)| key),
+        )
+    };
+    if let Some(key) = key
+        && let Some(profile) = list(profiles).iter().find(|p| p["name"] == sheet[key])
+    {
+        if profile["mirror"] == true {
+            out["portraitPreset"] = json!("mirror");
+        } else if let Some(v) = profile.get("portrait") {
+            out["portraitPreset"] = v.clone();
+        }
+    }
     let advancement = &d["dccAdvancement"];
     if !advancement.is_null() {
         let creation = &advancement["creation"];
@@ -100,7 +120,7 @@ pub(in crate::game) fn describe(g: &Game, world: &World, row: &Value) -> Result<
         }
         if creation["guidedFinish"] == true
             || row["system"] == "boy-problems"
-            || row["system"] == pasion::SYSTEM
+            || reservations::packet(d).is_some()
         {
             out["creationRevision"] = json!(revision(row));
         }
@@ -135,10 +155,8 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
     let room = g.room();
     let user = g.user.id;
     let d = &world.def;
-    if d["id"] == pasion::SYSTEM
-        && let Some(raw) = g.data["query"].get("playbooksFor")
-    {
-        return pasion::query(g, world, role, raw);
+    if let Some(raw) = g.data["query"].get("reservedFor") {
+        return reservations::query(g, world, role, raw);
     }
     let gm = role == "gm";
     let rows=api::rows(g.db,&format!("WITH links AS ({}), scoped AS (
@@ -218,6 +236,17 @@ pub(super) fn roster(g: &mut Game, world: &World, role: &str) -> Result<Output> 
     } else {
         Value::Null
     };
+    for key in ["nameGenerator", "portraits", "classReservation"] {
+        if let Some(v) = d.get(key) {
+            out[key] = v.clone();
+            if out["creationDefinition"].is_object() {
+                out["creationDefinition"][key] = v.clone();
+            }
+        }
+    }
+    if let Some(guide) = d["characterCreation"].get("packetGuide") {
+        out["creationDefinition"]["packetGuide"] = guide.clone();
+    }
     Ok(Output::ok(out))
 }
 

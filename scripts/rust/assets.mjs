@@ -66,9 +66,9 @@ export function assets(
       if (
         !fs.existsSync(path.join(root, metadata)) ||
         json(metadata).gallery !== false ||
-        Object.keys(bundle).some((name) => name.includes("/pasion-portraits/"))
+        Object.keys(bundle).some((name) => name.includes("/pasion-portraits/") || name.includes("/local-portraits/"))
       )
-        throw Error("Rebuild the client without locally licensed Pasión portraits before packaging.");
+        throw Error("Rebuild the client without locally licensed system portraits before packaging.");
     }
     const entries = Object.values(bundle);
     if (!entries.some((entry) => entry.isEntry && entry.src === "index.html"))

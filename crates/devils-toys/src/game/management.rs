@@ -234,7 +234,7 @@ fn manage_room(g: &mut Game) -> Result<Output> {
         .query_map([id], |r| r.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if previous != [gm] {
-        characters::pasion::admit(g, id, gm)?;
+        characters::reservations::admit(g, id, gm)?;
         tx.execute(
             "UPDATE memberships SET role='player' WHERE room_id=? AND role='gm' AND account_id<>?",
             [id, gm],
@@ -294,7 +294,7 @@ fn change_role(g: &Game) -> Result<Output> {
     if role == "player" {
         for room in &rooms {
             let id = number(room, "id")?;
-            characters::pasion::admit(g, id, g.user.id)?;
+            characters::reservations::admit(g, id, g.user.id)?;
             tx.execute(
                 "UPDATE memberships SET role='player' WHERE room_id=? AND account_id=?",
                 [id, account],
@@ -325,7 +325,7 @@ fn seat(g: &Game) -> Result<Output> {
     }
     if g.method() == "PUT" {
         let tx = Transaction::new_unchecked(g.db, Immediate)?;
-        characters::pasion::admit(g, id, account)?;
+        characters::reservations::admit(g, id, account)?;
         if g.db.execute("INSERT INTO memberships(room_id,account_id,role) VALUES(?,?,'player') ON CONFLICT DO NOTHING",[id,account])?==0{
             return Err(reject(409,"That account already has room access."));
         }
@@ -496,7 +496,8 @@ fn characters(g: &mut Game) -> Result<Output> {
                 "Enable this character’s required rules in the target room first.",
             ));
         }
-        let sheet = devils_rules::composition::sheets::defaults(&rules["sheetDefinition"]);
+        let mut sheet = devils_rules::composition::sheets::defaults(&rules["sheetDefinition"]);
+        characters::reservations::initial(g, &world, room, &mut sheet, &Value::Null)?;
         tx.execute("INSERT INTO characters(system,owner_account_id,pool_room_id,created_by,name,sheet_json,rule_context_json)
             VALUES(?,?,?,?,?,?,?)",params![system,player,room,g.user.id,name,sheet.to_string(),rules.get("context").map(Value::to_string)])?;
         let id = tx.last_insert_rowid();
@@ -545,6 +546,15 @@ fn characters(g: &mut Game) -> Result<Output> {
                 .filter(in_scope)
                 .ok_or_else(|| reject(403, "You must be able to manage both linked sheets."))?;
             let link = links::read(db, linked)?.unwrap_or_default();
+            if old["roomId"] != room || player != old["ownerAccountId"].as_i64() {
+                characters::reservations::verify(
+                    g,
+                    &world,
+                    room,
+                    linked,
+                    &world.sheet(g, &row, &link)?,
+                )?;
+            }
             if let Some(reason) = world.admission(&row, &link) {
                 return Err(reject(409, reason));
             }

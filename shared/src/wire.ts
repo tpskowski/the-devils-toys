@@ -87,7 +87,6 @@ type MatchingPool = "directors-cut";
 type SaveDirection = "equal-or-under" | "equal-or-over";
 type OpposedBest = "lower" | "higher";
 type DamageChoice = "keep-highest";
-type SkillDice = "2d6";
 type SkillDirection = "equal-or-over";
 type InitiativeOrder = "fixed" | "roll";
 type InitiativeModifier = "best-dex" | "dex";
@@ -244,7 +243,9 @@ type CheckTiers = {
 };
 type SkillCheckRules = {
   tiers?: CheckTiers;
-  dice: SkillDice;
+  dice: string;
+  modifierLimits?: ModifierLimits;
+  results?: import("./index.js").DiceResultRule[];
   success: SkillDirection;
   defaultDifficulty: number;
   label: string;
@@ -655,6 +656,12 @@ export type GroupPageDefinition = {
 export type SaveOutcomeLabels = { success: string; failure: string };
 export type FreeRollRules = { allDiceByDefault?: boolean; sides?: Record<string, boolean> };
 export type DiceRules = {
+  sheetRolls?: { id: string; label: string; expression: string }[];
+  results?: (import("./index.js").DiceResultRule & {
+    sides: number;
+    count?: number;
+    modes: import("./index.js").ResultMode[];
+  })[];
   freeRoll?: FreeRollRules;
   /**
    * Default free-roll die and guidance, without interpreting a game's results.
@@ -786,6 +793,9 @@ export type AttributeDamageDefinition = {
   attributes: readonly DamageAttribute[];
 };
 export type GameSystem = {
+  classReservation?: NonNullable<import("./capabilities.js").SystemCapabilities["classReservation"]>;
+  portraits?: NonNullable<import("./capabilities.js").SystemCapabilities["portraits"]>;
+  nameGenerator?: NonNullable<import("./capabilities.js").SystemCapabilities["nameGenerator"]>;
   dccAdvancement?: import("./dcc-advancement.js").DccAdvancement;
   coreHeroCreation?: import("./core-hero-creation.js").CoreHeroCreation;
   /**
@@ -1335,7 +1345,7 @@ export type ChatMessage = {
   dicePair?: ChatDicePair;
   pushReview?: boolean;
   pushSourceId?: number;
-  rollClass?: "crit";
+  rollClass?: "crit" | "success" | "failure";
   id: number;
   roomId: number;
   accountId: number;

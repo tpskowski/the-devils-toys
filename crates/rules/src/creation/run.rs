@@ -82,7 +82,13 @@ impl Step<'_> {
                 let k = text(&s["key"]);
                 let target=number(&self.sheet[k]).filter(|v|v.fract()==0.&&*v>=1.&&*v<=sides as f64).with_context(||format!("This save is rolled against \"{k}\", which the sheet has no score in yet."))? as i64;
                 let roll = out.record(text(&s["label"]), &format!("d{sides}"), draws)?;
-                let result = crate::dice::save(&json!(roll), &json!(target), "normal", dice)?;
+                let result = crate::dice::save_with_sheet(
+                    &json!(roll),
+                    &json!(target),
+                    "normal",
+                    dice,
+                    self.sheet,
+                )?;
                 out.rolled[0]["result"] = result["label"].clone();
                 out.extra.insert("save".into(),json!({"type":s["type"],"roll":roll,"target":target,"passed":result["passed"],"label":result["label"],"matched":result["passed"]==(s["on"]=="success")}));
             }

@@ -143,6 +143,13 @@ fn account_reset() -> Shape {
 fn roll() -> Shape {
     strip(vec![
         ("expression", optional(string(vec![min(1), max(24)]))),
+        (
+            "sheetRoll",
+            optional(strict(vec![
+                ("id", string(vec![max(40)])),
+                ("characterId", positive_integer()),
+            ])),
+        ),
         ("crewCharacterId", optional(positive_integer())),
         ("crewApproach", optional(choices(&["emotions", "swords"]))),
         (
@@ -373,7 +380,7 @@ fn roll() -> Shape {
         (
             "check",
             optional(strip(vec![
-                ("difficulty", integer(1, 30)),
+                ("difficulty", number(vec![Check::Int])),
                 ("label", trimmed(40)),
             ])),
         ),

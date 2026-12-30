@@ -65,6 +65,22 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
             })?;
         (table, id, row)
     };
+    if character && !read {
+        let def = g.room_definition()?;
+        let creation = &def["characterCreation"];
+        let required = row["creation_json"].is_string()
+            && (creation["guidedFinish"] == true
+                || creation["packetGuide"].is_object()
+                || row["system"] == "boy-problems");
+        if (required || g.data.get("creationRevision").is_some())
+            && g.data["creationRevision"] != characters::read::revision(&row)
+        {
+            return Err(reject(
+                409,
+                "This character changed. Reopen it before changing the portrait.",
+            ));
+        }
+    }
     let prev = row["portrait_stored_name"]
         .as_str()
         .filter(|s| !s.is_empty());

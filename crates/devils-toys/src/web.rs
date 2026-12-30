@@ -486,6 +486,9 @@ impl Server {
         if route.path.starts_with(cli_keys::PATH) {
             data["cliBrowser"] = cli_keys::browser(&headers);
         }
+        if let Some(value) = headers.get("x-creation-revision") {
+            data["creationRevision"] = json!(value.to_str().unwrap_or_default());
+        }
         let mut file = None;
         let _stream;
         if content.starts_with("multipart/form-data")

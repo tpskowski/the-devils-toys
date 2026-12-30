@@ -134,6 +134,26 @@ pub(super) fn check(rule: &Constraint, v: &mut Value) -> Result {
         ModifierLimits if n(&v["min"]) > n(&v["max"]) => {
             "The minimum modifier cannot exceed the maximum."
         }
+        ResultBounds
+            if v["min"]
+                .as_i64()
+                .zip(v["max"].as_i64())
+                .is_some_and(|(a, b)| a > b)
+                || v["equals"].as_i64().is_some_and(|x| {
+                    has("equalsField")
+                        || v["min"].as_i64().is_some_and(|a| a > x)
+                        || v["max"].as_i64().is_some_and(|b| b < x)
+                }) =>
+        {
+            "Invalid dice result bounds."
+        }
+        ResultCoverage
+            if (has("tiers") && has("results"))
+                || (has("modifierLimits") && !has("results"))
+                || (has("results") && !covers(list(&v["results"]))) =>
+        {
+            "Use one outcome format and cover every integer total for configurable presets."
+        }
         TierThreshold
             if has("tiers")
                 && !(1..n(&v["tiers"]["strongHitAt"])).contains(&n(&v["defaultDifficulty"])) =>
@@ -348,4 +368,30 @@ fn retired() -> &'static serde_json::Value {
         serde_json::from_slice(include_bytes!(concat!(env!("OUT_DIR"), "/RETIRED_THEMES"))).unwrap()
     });
     &THEMES
+}
+
+fn covers(rules: &[Value]) -> bool {
+    let mut ranges = rules
+        .iter()
+        .filter(|r| r["source"] == "total" && r.get("equalsField").is_none())
+        .map(|r| {
+            let value = r["equals"].as_i64();
+            (
+                value.or(r["min"].as_i64()).unwrap_or(i64::MIN),
+                value.or(r["max"].as_i64()).unwrap_or(i64::MAX),
+            )
+        })
+        .collect::<Vec<_>>();
+    ranges.sort_unstable();
+    let mut next = i64::MIN;
+    for (start, end) in ranges {
+        if start > next {
+            return false;
+        }
+        if end == i64::MAX {
+            return true;
+        }
+        next = next.max(end + 1);
+    }
+    false
 }

@@ -147,6 +147,25 @@ pub struct TableCatalog {
 #[ts(optional_fields)]
 pub struct GameSystem {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = r#"NonNullable<import("./capabilities.js").SystemCapabilities["classReservation"]>"#
+    )]
+    pub class_reservation: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = r#"NonNullable<import("./capabilities.js").SystemCapabilities["portraits"]>"#
+    )]
+    pub portraits: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = r#"NonNullable<import("./capabilities.js").SystemCapabilities["nameGenerator"]>"#
+    )]
+    pub name_generator: Option<serde_json::Value>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = r#"import("./dcc-advancement.js").DccAdvancement"#)]
     pub dcc_advancement: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]

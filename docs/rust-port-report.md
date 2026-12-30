@@ -2,13 +2,19 @@
 
 > **Version note** — This report records the original trial at `af51a93`. The Rust host has since removed the optional QuickJS dice engine. New builds always use native physics. Rust now owns request and document validation and generates the public v2 system, theme and listing schemas. The [Rust build instructions](../README.md) skip Zod. The archived measurements below still include the original comparison. See the [host guide](rust-host.md) for current settings.
 
+## Compatibility with main at a820c66
+
+The native host supports the [optional system capabilities](system-capabilities.md) introduced by #115. Systems declare their guide pages, names, portrait profiles, reservation field, sheet rolls and result rules. Existing three-tier checks remain supported. A system that relied on the earlier Pasión-specific builder must now declare its packet guide. Move private gallery files to `client/src/assets/local-portraits/<systemId>/` and rebuild the client.
+
+The [packet guide tests](../scripts/packet-guide-smoke.mjs) exercise competing selections, stale saves and portraits, membership changes, standalone class reservations and sheet rolls. The [legacy dice tests](../scripts/legacy-tiers-smoke.mjs) cover modifier limits and saved history.
+
 ## Compatibility with main at 5396c78
 
 The integration brings the room rail, API key screens, Pasión character builder and Jacaranda theme into the Rust package. The native server orders rooms by public activity, checks playbook reservations when writing a character or activating it in another room, and applies tiered modifiers before rolling. Public 2d6 messages can retain the original pair and appearance across restarts. Old messages keep their original text without an invented pair. Private rolls keep their own history.
 
 System definitions remain at version 2. DCC maneuver dialogs can specify required, optional or unavailable description fields. The original declaration rules still apply to systems without a dialog. The two hosts also accept a Custom-only dialog with an empty standard table, and the published schema accepts uppercase hexadecimal digits just as the validators do.
 
-The compatibility run compared six installed systems with the Node host. In a separate rehearsal, all six rooms retained character access and free-roll settings when switching a disposable installation from main to Rust and back. DCC upgraded from 0.6.0 to 0.7.0 and kept its dialog after restart. The [Pasión smoke test](../scripts/pasion-smoke.mjs) uses generated fixture data and covers competing selections, stale drafts, tier limits and saved history. These checks do not validate a production installation.
+The compatibility run compared six installed systems with the Node host. In a separate rehearsal, all six rooms retained character access and free-roll settings when switching a disposable installation from main to Rust and back. DCC upgraded from 0.6.0 to 0.7.0 and kept its dialog after restart. These checks do not validate a production installation.
 
 ## Original trial
 

@@ -1,5 +1,6 @@
 //! Character builders can only refer to the fields, lists and books that
 //! will exist at runtime. Keep conditional save branches in declaration order.
+mod capabilities;
 mod packets;
 mod step;
 use super::*;
@@ -183,6 +184,7 @@ fn dice_and_reviews(d: &Value, steps: &[Step]) -> Result<()> {
 }
 
 pub(super) fn check(d: &Value, rules: &Files, books: &Books) -> Result<()> {
+    capabilities::check(d, rules, books)?;
     let sheet = &d["characterSheet"];
     let fields = fields(sheet)
         .map(|f| (key(f), kind(f)))

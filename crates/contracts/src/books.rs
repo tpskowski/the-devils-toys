@@ -73,7 +73,6 @@ symbols!(MatchingPool{DirectorsCut="directors-cut"});
 symbols!(SaveDirection{EqualOrUnder="equal-or-under",EqualOrOver="equal-or-over"});
 symbols!(OpposedBest{Lower="lower",Higher="higher"});
 symbols!(DamageChoice{KeepHighest="keep-highest"});
-symbols!(SkillDice{TwoD6="2d6"});
 symbols!(SkillDirection{EqualOrOver="equal-or-over"});
 symbols!(InitiativeOrder{Fixed="fixed",Roll="roll"});
 symbols!(InitiativeModifier{BestDex="best-dex",Dex="dex"});

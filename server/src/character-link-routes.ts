@@ -9,6 +9,7 @@ import { broadcastCharacterChange, findAccessibleCharacter, publicCharacter, typ
 import { characterRules, newRoomCharacterRules } from "./character-context.js";
 import { roomSystemConfiguration } from "./system-composition.js";
 
+import { initialChoiceConflict } from "./class-reservations.js";
 import { characterSheetDefaults, refuseSheetChoices } from "./sheet-choices.js";
 import { systemOrThrow } from "./systems.js";
 
@@ -62,6 +63,8 @@ characterLinkRouter.post(
       delete realSheet[key];
       delete avatarSheet[key];
     }
+    const conflict = initialChoiceConflict(source.row.system, roomId, avatarSheet, parsed.data.sheet);
+    if (conflict) return res.status(409).json({ error: conflict });
     db.exec("BEGIN IMMEDIATE");
     let avatarId: number;
     try {

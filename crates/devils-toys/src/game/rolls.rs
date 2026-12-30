@@ -69,6 +69,7 @@ fn sheet(g: &mut Game, role: &str, id: i64) -> Result<Option<Sheet>> {
 }
 #[derive(Default)]
 struct Side {
+    sheet: Value,
     penalty: Option<String>,
     name: Option<String>,
 }
@@ -115,17 +116,57 @@ fn source(g: &mut Game, role: &str, b: &Value, rules: &Value, side: &Value) -> R
     let penalty =
         (actor.sheet[text(condition, "key")] == true).then(|| text(condition, "label").to_owned());
     Ok(Side {
+        sheet: actor.sheet,
         penalty,
         name: Some(text(&actor.row, "name").to_owned()),
     })
 }
 
+pub(super) fn active_sheet(g: &mut Game, role: &str, dice: &Value, crew: bool) -> Result<Value> {
+    if !crew
+        && ![&dice["results"], &dice["skillCheck"]["results"]]
+            .into_iter()
+            .any(|items| {
+                items
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|v| v.get("equalsField").is_some())
+            })
+    {
+        return Ok(Value::Null);
+    }
+    let id: Option<i64> = g.db.query_row(
+        "SELECT active_character_id FROM memberships WHERE room_id=? AND account_id=?",
+        [g.room(), g.user.id],
+        |r| r.get(0),
+    )?;
+    if let Some(id) = id
+        && let Some(actor) = owned(g, role, id)?
+    {
+        return Ok(actor.sheet);
+    }
+    Ok(Value::Null)
+}
+fn owned(g: &mut Game, role: &str, id: i64) -> Result<Option<Sheet>> {
+    let Some(actor) = sheet(g, role, id)? else {
+        return Ok(None);
+    };
+    let world = characters::World::new(g)?;
+    Ok((actor.row["owner_account_id"] == g.user.id
+        && actor.row["system"] == world.def["id"]
+        && actor.row["creation_json"].is_null()
+        && world
+            .admission(&actor.row, &links::read(g.db, id)?.unwrap_or_default())
+            .is_none())
+    .then_some(actor))
+}
 pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if g.resource().ends_with("/push") {
         return push(g);
     }
     let role = g.member()?;
-    let body = input::parse("roll", g.body())?;
+    let mut body = input::parse("roll", g.body())?;
     let crew = crew::read(g, &role, &body)?;
     let modes = [
         "check",
@@ -137,6 +178,35 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     .iter()
     .filter(|k| body[**k].is_object())
     .count();
+    let mut declared = None;
+    if let Some(button) = body.get("sheetRoll") {
+        let def = g.room_definition()?;
+        let entry = def["dice"]["sheetRolls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["id"] == button["id"])
+            .filter(|_| {
+                modes == 0
+                    && [
+                        "expression",
+                        "crewCharacterId",
+                        "resultMode",
+                        "count",
+                        "customDie",
+                    ]
+                    .iter()
+                    .all(|k| body.get(k).is_none())
+            })
+            .ok_or_else(|| bad("Choose a single declared sheet roll."))?;
+        let actor = owned(g, &role, button["characterId"].as_i64().unwrap_or_default())?
+            .ok_or_else(|| reject(403, "Choose your own finished character in this room."))?;
+        declared = Some((
+            format!("{} · {}", text(&actor.row, "name"), text(entry, "label")),
+            actor.sheet,
+        ));
+        body["expression"] = entry["expression"].clone();
+    }
     let result_mode = body["resultMode"].as_str();
     if modes > 1 || (modes != 0 && result_mode.is_some()) {
         return Err(bad(
@@ -188,8 +258,25 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
     if pool.is_object() && sr["poolLabels"].is_null() {
         return Err(bad("This system has no extra dice for saves."));
     }
-    let first = source(g, &role, &body, &rules, save)?;
+    let crew_system = g.room_definition()?["id"] == "boy-problems";
+    if check.is_object()
+        && rules["skillCheck"]["tiers"].is_null()
+        && rules["skillCheck"]["results"].is_null()
+        && !(1..=30).contains(&check["difficulty"].as_i64().unwrap_or_default())
+    {
+        return Err(bad("Check difficulties must be between 1 and 30."));
+    }
+    let mut first = source(g, &role, &body, &rules, save)?;
     let second = source(g, &role, &body, &rules, opp)?;
+    if first.sheet.is_null() {
+        first.sheet = if let Some(c) = &crew {
+            json!({"number":c.target})
+        } else if let Some((_, v)) = &declared {
+            v.clone()
+        } else {
+            active_sheet(g, &role, &rules, crew_system)?
+        };
+    }
     let oppose_net =
         opp["netDice"].as_i64().unwrap_or_default() - i64::from(second.penalty.is_some());
     if oppose_net.abs() > 19 {
@@ -234,6 +321,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         &second.penalty,
         &second.name,
         &crew,
+        &declared,
+        &first.sheet,
+        &second.sheet,
     ))?);
     let mut roller = dice::Roller::new(g, &json!(digest[..]))?;
     let mut roll = if die.is_object() {
@@ -269,7 +359,9 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
                 detail += &format!(" ({p})")
             }
         }
-        v["outcome"] = rules::save(&v["total"], &save["target"], pos, &rules).map_err(invalid)?;
+        v["outcome"] =
+            rules::save_with_sheet(&v["total"], &save["target"], pos, &rules, &first.sheet)
+                .map_err(invalid)?;
         let result = text(&v["outcome"], "label").to_owned();
         detail += &format!(
             " · {} {} · {result}",
@@ -291,8 +383,14 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         if opp.is_object() {
             let second_expr = rules::save_pool(text(sr, "success"), oppose_net);
             let opposing = roller.standard(g, &second_expr)?.value;
-            let other = rules::save(&opposing["total"], &opp["target"], "normal", &rules)
-                .map_err(invalid)?;
+            let other = rules::save_with_sheet(
+                &opposing["total"],
+                &opp["target"],
+                "normal",
+                &rules,
+                &second.sheet,
+            )
+            .map_err(invalid)?;
             if record {
                 state["mode"] = opp["mode"].clone();
                 state["second"] = snapshot(opp, &opposing, "normal");
@@ -348,11 +446,29 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         )
     } else if attack.is_null()
         && die.is_null()
-        && let Some(result) = rules::tiered_check(v, &rules["skillCheck"])
+        && let Some(result) = rules::resolve_result(
+            v,
+            &rules,
+            if declared.is_some() || crew.is_some() {
+                "sheet"
+            } else if check.is_object() {
+                "skill"
+            } else if v.get("separateValues").is_some() {
+                "separate"
+            } else {
+                "free"
+            },
+            &first.sheet,
+            crew_system,
+        )
     {
         outcome = Some(text(&result, "label").to_owned());
         v["outcome"] = result;
-        if check.is_object() {
+        if let Some((name, _)) = &declared {
+            format!("{name} · {}", text(v, "expression"))
+        } else if let Some(c) = &crew {
+            c.label.clone()
+        } else if check.is_object() {
             text(check, "label").to_owned()
         } else {
             text(v, "expression").to_owned()
@@ -373,6 +489,8 @@ pub(super) fn handle(g: &mut Game) -> Result<Output> {
         text(check, "label").to_owned()
     } else if attack.is_object() {
         text(attack, "label").to_owned()
+    } else if let Some((name, _)) = &declared {
+        format!("{name} · {}", text(v, "expression"))
     } else if let Some(crew) = crew {
         let (help, matched) = crew.result(v["total"].as_i64().context("Missing crew roll total")?);
         outcome = Some(help);
@@ -519,7 +637,7 @@ impl Visibility {
         if let Some(result) = outcome {
             message += &format!(" · {result}")
         }
-        g.db.execute("INSERT INTO messages(room_id,account_id,kind,body,detail,save_check_json,push_source_id,roll_class,dice_pair_json) VALUES(?,?,'roll',?,?,?,?,?,?)",params![g.room(),g.user.id,message,text(value,"detail"),record.map(Value::to_string),source,critical.then_some("crit"),pair.map(|v|v.to_string())])?;
+        g.db.execute("INSERT INTO messages(room_id,account_id,kind,body,detail,save_check_json,push_source_id,roll_class,dice_pair_json) VALUES(?,?,'roll',?,?,?,?,?,?)",params![g.room(),g.user.id,message,text(value,"detail"),record.map(Value::to_string),source,value["outcome"]["style"].as_str().or(critical.then_some("crit")),pair.map(|v|v.to_string())])?;
         chat::by_id(g, g.db.last_insert_rowid())
     }
 }
@@ -657,12 +775,14 @@ fn push(g: &mut Game) -> Result<Output> {
     let side = &p.original[choice.key];
     let mut roll =
         rules::parse(text(side, "expression"))?.roll(|n| Ok(random::random(n as u64)? as i64))?;
-    let outcome = rules::save(
+    let outcome = rules::save_with_sheet(
         &roll["total"],
         &side["target"],
         text(side, "position"),
         &p.rules,
+        &actor.sheet,
     )?;
+    roll["outcome"] = outcome.clone();
     let mut label = text(&outcome, "label");
     let save = &p.rules["save"];
     if p.original["second"].is_object()

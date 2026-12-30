@@ -110,7 +110,13 @@ pub struct CheckTiers {
 pub struct SkillCheckRules {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiers: Option<CheckTiers>,
-    pub dice: SkillDice,
+    pub dice: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modifier_limits: Option<ModifierLimits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = r#"import("./index.js").DiceResultRule[]"#)]
+    pub results: Option<serde_json::Value>,
+
     pub success: SkillDirection,
     pub default_difficulty: f64,
     pub label: String,
@@ -120,6 +126,16 @@ pub struct SkillCheckRules {
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields)]
 pub struct DiceRules {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = r#"{id:string; label:string;expression:string}[]"#)]
+    pub sheet_rolls: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(
+        optional,
+        type = r#"(import("./index.js").DiceResultRule & {sides:number;count?:number;modes:import("./index.js").ResultMode[]})[]"#
+    )]
+    pub results: Option<serde_json::Value>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub free_roll: Option<FreeRollRules>,
     /// Default free-roll die and guidance, without interpreting a game's results.

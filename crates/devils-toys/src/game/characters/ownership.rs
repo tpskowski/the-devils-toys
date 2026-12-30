@@ -44,7 +44,7 @@ pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> 
     } else {
         data["sheet"].clone()
     };
-    let (sheet, rules) = world.initial(&initial, &data["ruleContext"])?;
+    let (mut sheet, rules) = world.initial(&initial, &data["ruleContext"])?;
     if sheet.is_null() {
         return Ok(Output::json(
             409,
@@ -67,7 +67,7 @@ pub(super) fn create(g: &mut Game, world: &World, role: &str) -> Result<Output> 
         None
     };
     let tx = Transaction::new_unchecked(g.db, Immediate)?;
-    pasion::check(g, world, 0, &sheet, false)?;
+    reservations::initial(g, world, g.room(), &mut sheet, &initial)?;
     let id = insert(
         g,
         world,
@@ -130,17 +130,22 @@ pub(super) fn transfer(g: &Game, world: &World, role: &str, claim: bool) -> Resu
         if let Some(reason) = world.admission(&original, &link) {
             return Err(reject(409, reason));
         }
-        pasion::check(g, world, id, &group::sheet(&original), false)?;
+        if reservations::field(&world.def).is_some() {
+            reservations::verify(g, world, room, id, &world.sheet(g, &original, &link)?)?;
+        }
         for &other in &ids {
             if other == id {
                 continue;
             }
             let linked=api::rows(&tx,"SELECT * FROM characters WHERE id=? AND owner_account_id IS NULL AND pool_room_id=?",[other,room])?.pop();
-            if linked.is_none_or(|v| world.admission(&v, &link).is_some()) {
+            let Some(linked) = linked.filter(|v| world.admission(v, &link).is_none()) else {
                 return Err(reject(
                     409,
                     "Both linked sheets must be available and compatible before claiming them.",
                 ));
+            };
+            if reservations::field(&world.def).is_some() {
+                reservations::verify(g, world, room, other, &world.sheet(g, &linked, &link)?)?;
             }
         }
         for other in ids {
@@ -219,7 +224,12 @@ pub(super) fn discard(g: &mut Game) -> Result<Output> {
     if g.body()["discard"] != true {
         return Err(bad("Confirm that you want to discard this draft."));
     }
-    if read::stale(&current, g.body(), &read::revision(&current)) {
+    if read::stale(
+        &World::new(g)?.def,
+        &current,
+        g.body(),
+        &read::revision(&current),
+    ) {
         return Err(reject(
             409,
             "The draft changed. Reopen it before discarding.",
@@ -364,6 +374,7 @@ pub(super) fn attach(g: &Game, world: &World, role: &str) -> Result<Output> {
             .context("Expected an avatar")?
             .remove(&key);
     }
+    reservations::initial(g, world, g.room(), &mut avatar, &data["sheet"])?;
     let next = insert(
         g,
         world,

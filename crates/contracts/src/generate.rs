@@ -55,7 +55,6 @@ fn main() {
         SaveDirection,
         OpposedBest,
         DamageChoice,
-        SkillDice,
         SkillDirection,
         InitiativeOrder,
         InitiativeModifier,

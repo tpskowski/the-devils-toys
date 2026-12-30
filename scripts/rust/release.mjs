@@ -22,10 +22,13 @@ const wasm = !flag("no-wasm");
 const root = process.cwd();
 if (
   !flag("build-only") &&
-  fs.existsSync("client/src/assets/pasion-portraits") &&
-  fs.readdirSync("client/src/assets/pasion-portraits").some((file) => file.endsWith(".webp"))
+  ["client/src/assets/pasion-portraits", "client/src/assets/local-portraits"].some(
+    (dir) =>
+      fs.existsSync(dir) &&
+      fs.readdirSync(dir, { recursive: true, withFileTypes: true }).some((file) => file.name.endsWith(".webp"))
+  )
 )
-  throw Error("Build public releases in a clean checkout without local Pasión portraits.");
+  throw Error("Build public releases in a clean checkout without local system portraits.");
 const target = path.resolve("target");
 const env = {
   ...process.env,

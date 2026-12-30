@@ -174,6 +174,29 @@ async function checkDcc(seed) {
   );
 }
 async function fixtures(d) {
+  const configurable = structuredClone(d);
+  configurable.dice.skillCheck = {
+    dice: "1d100",
+    success: "equal-or-over",
+    label: "Percent",
+    defaultDifficulty: 50,
+    results: [
+      { id: "low", label: "Low", source: "total", max: 49 },
+      { id: "high", label: "High", source: "total", min: 50 }
+    ]
+  };
+  configurable.dice.sheetRolls = [{ id: "test", expression: "1d20+1", label: "Test" }];
+  configurable.dice.results = [
+    { id: "hit", source: "natural", sides: 20, equals: 20, modes: ["free"], label: "Hit", style: "success" }
+  ];
+  await compare("system", configurable, true);
+  await vary("system", configurable, [
+    (o) => (o.dice.skillCheck.results[1].min = 51),
+    (o) => (o.dice.results[0].equalsField = "job"),
+    (o) => (o.dice.results[0].max = 18),
+    (o) => o.dice.sheetRolls.push(o.dice.sheetRolls[0]),
+    (o) => (o.dice.skillCheck.modifierLimits = { min: 2, max: 1 })
+  ]);
   const tiered = structuredClone(d);
   tiered.defaultTheme = "jacaranda";
   tiered.dice.skillCheck = {

@@ -20,7 +20,7 @@ try {
     "tables-client/dist"
   ])
     fs.cpSync(file, path.join(root, file), { recursive: true });
-  const gallery = path.join(client, "src/assets/pasion-portraits");
+  const gallery = path.join(client, "src/assets/local-portraits/test-cast");
   fs.mkdirSync(gallery, { recursive: true });
   fs.mkdirSync(path.join(client, "public"));
   fs.writeFileSync(path.join(client, "public/favicon.svg"), "<svg/>");
@@ -28,14 +28,14 @@ try {
   const compile = async (query) => {
     fs.writeFileSync(
       path.join(client, "src/main.js"),
-      `console.log(import.meta.glob("./assets/pasion-portraits/*.webp",{eager:true,import:"default",query:"${query}"}))`
+      `console.log(import.meta.glob("./assets/local-portraits/*/*.webp",{eager:true,import:"default",query:"${query}"}))`
     );
     await build({ root: client, configFile: path.resolve("client/vite.config.ts"), logLevel: "error" });
   };
   await compile("?url");
   assets(root, true);
   fs.unlinkSync(path.join(client, "dist/.vite/portraits.json"));
-  assert.throws(() => assets(root, true), /Pasión/);
+  assert.throws(() => assets(root, true), /portraits/);
   fs.writeFileSync(path.join(gallery, "01-test.webp"), "synthetic");
   for (const query of ["?url", "?url&no-inline"]) {
     await compile(query);
@@ -44,7 +44,7 @@ try {
       local.some((file) => file.startsWith("client/") && file.endsWith(".webp")),
       query.includes("no-inline")
     );
-    assert.throws(() => assets(root, true), /Pasión/);
+    assert.throws(() => assets(root, true), /portraits/);
   }
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

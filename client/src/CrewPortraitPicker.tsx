@@ -40,11 +40,15 @@ export function crewPortraitChoices(role: string) {
   return original ? [original, ...alternatives] : alternatives;
 }
 
-export async function selectCrewPortrait<C>(roomId: number, characterId: number, portrait: Portrait) {
+export async function selectCrewPortrait<C>(
+  roomId: number,
+  character: { id: number; creationRevision?: string },
+  portrait: Portrait
+) {
   const response = await fetch(portrait.src);
   if (!response.ok) throw new Error("Couldn't load that portrait. Try again.");
   const file = new File([await response.blob()], portrait.filename, { type: "image/webp" });
-  return uploadCharacterPortrait<C>(roomId, characterId, file);
+  return uploadCharacterPortrait<C>(roomId, character.id, file, character.creationRevision);
 }
 
 // Only the gallery's role portraits follow the role. Leave other artwork and uploads alone.
@@ -55,7 +59,7 @@ export async function syncCrewPortrait<
   if (!filename?.startsWith("tdt-crew-role-") || !catalogue.some((entry) => entry.filename === filename))
     return character;
   const next = crewRolePortrait(String(character.sheet.role ?? ""));
-  return next && next.filename !== filename ? selectCrewPortrait<C>(roomId, character.id, next) : character;
+  return next && next.filename !== filename ? selectCrewPortrait<C>(roomId, character, next) : character;
 }
 
 export function CrewPortraitPicker<C extends { id: number; portraitFilename?: string | null }>({
@@ -87,7 +91,7 @@ export function CrewPortraitPicker<C extends { id: number; portraitFilename?: st
     setSaving(portrait.name);
     setError("");
     try {
-      onCharacter(await selectCrewPortrait<C>(roomId, character.id, portrait));
+      onCharacter(await selectCrewPortrait<C>(roomId, character, portrait));
       onClose();
     } catch (cause) {
       setSaving("");

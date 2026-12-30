@@ -148,7 +148,7 @@ pub(super) fn change(g: &mut Game) -> Result<Output> {
                 g.db,
                 rusqlite::TransactionBehavior::Immediate,
             )?;
-            characters::pasion::admit(g, room, account)?;
+            characters::reservations::admit(g, room, account)?;
             if g.db.execute("INSERT INTO memberships(room_id,account_id,role) VALUES(?,?,'player') ON CONFLICT DO NOTHING",[room,account])?==0{
                 return Err(reject(409,"That account is already a member."));
             }
@@ -192,8 +192,11 @@ fn active(g: &mut Game) -> Result<Output> {
              [room,id,g.user.id],|r|Ok(json!({"id":id,"system":r.get::<_,String>(0)?,"sheet_json":r.get::<_,String>(1)?,"rule_context_json":r.get::<_,Option<String>>(2)?,"creation_json":r.get::<_,Option<String>>(3)?})))
              .optional()?.ok_or_else(||reject(403,"You can only activate one of your own compatible characters."))?;
         let world = characters::World::new(g)?;
-        characters::pasion::check(g, &world, id, &group::sheet(&row), false)?;
-        if let Some(reason) = world.admission(&row, &links::read(g.db, id)?.unwrap_or_default()) {
+        let link = links::read(g.db, id)?.unwrap_or_default();
+        if characters::reservations::field(&world.def).is_some() {
+            characters::reservations::verify(g, &world, room, id, &world.sheet(g, &row, &link)?)?;
+        }
+        if let Some(reason) = world.admission(&row, &link) {
             return Err(reject(409, reason));
         }
     }

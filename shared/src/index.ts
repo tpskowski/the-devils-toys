@@ -14,6 +14,30 @@ import {
   type ServerEvent
 } from "./wire.js";
 export * from "./wire.js";
+import type { DiceRules } from "./wire.js";
+export * from "./capabilities.js";
+export type ResultMode = "free" | "skill" | "save" | "sheet" | "separate";
+export interface DiceResultRule {
+  id: string;
+  label: string;
+  source: "total" | "natural";
+  equals?: number;
+  equalsField?: string;
+  min?: number;
+  max?: number;
+  priority?: number;
+  passed?: boolean;
+  style?: "crit" | "success" | "failure";
+}
+/** Sheet buttons use canonical sums. Keep their displayed expression in sync with rolled limits. */
+export function sheetRollExpression(expression: string, check?: DiceRules["skillCheck"]) {
+  const limits = check?.modifierLimits ?? check?.tiers?.modifierLimits;
+  const parts = /^(\d+d\d+)([+-]\d+)?$/.exec(expression);
+  if (!limits || !check || !parts || parts[1] !== check.dice) return expression;
+  const modifier = limitDiceModifier(Number(parts[2] ?? 0), limits);
+  return check.dice + (modifier > 0 ? "+" + modifier : modifier || "");
+}
+
 import { groupAssetDefinitions } from "./group-assets.js";
 
 export function refreshMaintenance() {

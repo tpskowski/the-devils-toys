@@ -5,7 +5,7 @@ use super::*;
 #[derive(serde::Serialize)]
 pub(super) struct Crew {
     pub label: String,
-    target: i64,
+    pub(super) target: i64,
     approach: Option<&'static str>,
 }
 

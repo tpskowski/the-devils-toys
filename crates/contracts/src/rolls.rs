@@ -84,7 +84,7 @@ pub struct ChatMessage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub push_source_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional, type = r#""crit""#)]
+    #[ts(optional, type = r#""crit" | "success" | "failure""#)]
     pub roll_class: Option<String>,
     pub id: i64,
     pub room_id: i64,
