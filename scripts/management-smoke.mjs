@@ -38,6 +38,7 @@ await runSmoke("Management planning smoke test", async ({ request, setup, login 
   );
 
   const gmLedger = await request("/api/management", { headers: gmHeaders });
+  assert.equal(gmLedger.build, undefined);
   assert.deepEqual(
     gmLedger.rooms.map((room) => room.id),
     [gmRoom.room.id],

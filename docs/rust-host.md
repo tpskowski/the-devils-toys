@@ -2,6 +2,12 @@
 
 Use this build with a new data directory or an offline copy. Keep your original server, matching clients, full data backup and configuration available. No rulebook, accounts or example game system are bundled.
 
+## Identifying a build
+
+Run `devils-toys --version` or open **Management** as an administrator. The Rust host reports the application version and source revision. Match these against `version` and `commit` in the extracted `release.json`. A `.dirty` suffix indicates local changes. A direct Cargo build displays `development`. Packaging from a source export without Git displays `unknown` unless the builder supplies the full Git SHA in `DEVILS_TOYS_BUILD_COMMIT`. Use a clean checkout for a release.
+
+On Linux, run `sha256sum --check <archive>.zip.sha256` beside the downloaded ZIP before extracting it. With the complete set of ZIPs for that revision, run `sha256sum --check package-checksums.txt`. The `sha256` field inside `release.json` covers the extracted executable. Get the checksums from a trusted source.
+
 ## Upgrading from an earlier experimental build
 
 Use the matching browser client and host. Before installing DCC 0.7.0 or Pasión 0.2.0, update both and reload any open tabs. Earlier hosts can display a room while failing to load its system. Check the character list and make a free roll after opening each test room. Older DCC clients may send a description for a choice that no longer accepts text.

@@ -24,6 +24,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join(source).display());
     }
     println!("cargo:rerun-if-env-changed=DEVILS_TOYS_PACKAGE");
+    println!("cargo:rerun-if-env-changed=DEVILS_TOYS_BUILD_REVISION");
+    let revision = env::var("DEVILS_TOYS_BUILD_REVISION").unwrap_or_else(|_| "development".into());
+    println!("cargo:rustc-env=DEVILS_TOYS_BUILD_REVISION={revision}");
     let status = Command::new("node")
         .arg("scripts/rust/build.mjs")
         .arg(&out)

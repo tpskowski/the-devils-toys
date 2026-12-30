@@ -9,6 +9,7 @@ For recovery, stop both services and other writers and back up the **entire data
 The optional Compose file builds a separate Debian-based image with the two clients and a single executable. BuildKit and a current Docker Compose plugin are required. From a clean checkout, with ports 4000 and 4100 available and access restricted to the local host by your firewall, run
 
 ```sh
+export DEVILS_TOYS_BUILD_COMMIT="$(git rev-parse HEAD)"
 docker compose -p devils-rust-trial -f docker-compose.yml -f docker-compose.rust.yml config -q
 docker compose -p devils-rust-trial -f docker-compose.yml -f docker-compose.rust.yml up --build -d
 docker compose -p devils-rust-trial -f docker-compose.yml -f docker-compose.rust.yml logs --tail 40

@@ -1,7 +1,7 @@
 // Validate the shipped archive, then execute the extracted binary from a new
 // directory with an empty PATH. Use two separate restores to test rollback.
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile, chmod } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,18 +14,20 @@ import { assets } from "./assets.mjs";
 import { host } from "./restart.mjs";
 import { call, login, trial, verifySession, digest } from "./host-cases.mjs";
 
-import { triple, runner, platform, architecture, execute } from "./platform.mjs";
+import { triple, runner, platform, architecture, execute, releaseIdentity } from "./platform.mjs";
 const win = platform === "windows";
 const bin = win ? "devils-toys.exe" : "devils-toys";
 const launcher = win ? "run-rust.ps1" : "run-rust.sh";
-const suffix = "-experimental-" + platform + "-" + architecture + ".zip";
-const found = (await readdir("target/package")).filter((f) => f.endsWith(suffix));
-assert.equal(found.length, 1, "Build a single experimental package for this platform.");
-const archive = path.join("target/package", found[0]);
-const name = found[0].slice(0, -4);
-assert.match(name, /^devils-toys-[a-zA-Z0-9_.-]+$/);
+const { version, commit, dirty, revision, title: name, out } = releaseIdentity();
+const archive = path.join(out, name + ".zip");
 const zip = await readFile(archive);
-assert.equal((await readFile(archive + ".sha256", "utf8")).trim(), digest(zip) + "  " + found[0]);
+const checksum = digest(zip) + "  " + name + ".zip";
+assert.equal((await readFile(archive + ".sha256", "utf8")).trim(), checksum);
+const summary = await readFile(path.join(out, "package-checksums.txt"), "utf8");
+assert.deepEqual(
+  summary.split("\n").filter((line) => line.endsWith("  " + name + ".zip")),
+  [checksum]
+);
 const contents = unzipSync(zip);
 const expected = [
   bin,
@@ -59,6 +61,9 @@ assert.deepEqual([...files.keys()].sort(), expected);
 const release = JSON.parse(Buffer.from(contents[name + "/release.json"]));
 assert.equal(digest(contents[name + "/" + bin]), release.sha256);
 assert.equal(release.name, name);
+assert.equal(release.version, version);
+assert.equal(release.commit, commit);
+assert.equal(release.dirty, dirty);
 assert.equal(release.platform, platform);
 assert.equal(release.architecture, architecture);
 assert.equal(release.crossTarget, triple);
@@ -149,6 +154,8 @@ try {
       input,
       env: { ...env, PATH: path.join(directory, "empty"), DEVILS_TOYS_DATA_DIR: dataDir }
     });
+  const expectedVersion = `devils-toys ${version}+${revision}`;
+  assert.equal(cli(["--version"]).trim(), expectedVersion);
   assert.deepEqual(JSON.parse(cli(["assets"])), release.assets);
   // Inspection must work in the packaged executable with no development tools.
   const shapes = JSON.parse(cli(["rules", "--shapes"]));
@@ -208,7 +215,7 @@ try {
       encoding: "utf8",
       cwd: directory
     });
-    assert.equal(output.trim(), "devils-toys " + release.version);
+    assert.equal(output.trim(), expectedVersion);
   }
   async function run(dir, binary, callback) {
     const editor = await address(dir);
@@ -228,6 +235,8 @@ try {
   }
   const state = await run(dataDir, executable, async (base, editor) => {
     const state = await trial(base, editor);
+    const management = await call(base, "/api/management", { headers: { cookie: state.cookie } });
+    assert.deepEqual((await management.json()).build, { version, revision });
     assert.equal(state.link.command, "devils-toys tables");
     for (const asset of release.assets) {
       const m = asset.path.match(/^(client|tables-client)\/dist\/(.*)$/);

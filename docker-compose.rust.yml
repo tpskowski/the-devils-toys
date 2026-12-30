@@ -5,6 +5,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.rust
+      args:
+        DEVILS_TOYS_BUILD_COMMIT: ${DEVILS_TOYS_BUILD_COMMIT-}
     command: ["serve"]
     environment:
       DEVILS_TABLES_COMPOSE: "1"
@@ -15,4 +17,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.rust
+      args:
+        DEVILS_TOYS_BUILD_COMMIT: ${DEVILS_TOYS_BUILD_COMMIT-}
     command: ["tables"]

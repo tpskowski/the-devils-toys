@@ -5,6 +5,7 @@ FROM rust:1.100-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a
 # distribution and the restricted context for a single layer so builders
 # without copy-on-write do not clone a full Rust toolchain at each step.
 ARG npm_config_loglevel=notice
+ARG DEVILS_TOYS_BUILD_COMMIT
 RUN --mount=type=bind,from=js,source=/usr/local,target=/opt/node \
     --mount=type=bind,target=/source \
     --mount=type=secret,id=build-ca \

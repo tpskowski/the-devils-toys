@@ -104,8 +104,9 @@ jobs:
         with:
           name: experimental-${{ matrix.os }}
           path: |
-            target/package/*.zip
-            target/package/*.zip.sha256
+            target/package/*/*.zip
+            target/package/*/*.zip.sha256
+            target/package/*/package-checksums.txt
             target/physics-quick.json
           if-no-files-found: error
           retention-days: 7
@@ -129,5 +130,5 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: docker build -f Dockerfile.rust -t devils-toys-rust:trial .
+      - run: docker build --build-arg DEVILS_TOYS_BUILD_COMMIT="$GITHUB_SHA" -f Dockerfile.rust -t devils-toys-rust:trial .
       - run: node scripts/rust/docker-contract.mjs devils-toys-rust:trial

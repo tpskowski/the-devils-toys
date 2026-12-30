@@ -397,7 +397,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "devils-archives"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "devils-contracts"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "devils-rules",
  "devils-tables",
@@ -425,7 +425,7 @@ dependencies = [
 
 [[package]]
 name = "devils-rules"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "anyhow",
  "devils-tables",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "devils-tables"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "devils-toys"
-version = "0.1.0"
+version = "0.2.0-rc.1"
 dependencies = [
  "anyhow",
  "axum",

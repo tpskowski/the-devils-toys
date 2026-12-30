@@ -62,6 +62,7 @@ interface ManagedCharacter {
 }
 
 interface ManagementData {
+  build?: { version: string; revision: string };
   viewerRole: AccountRole;
   viewerAccountId: number;
   systems: { id: SystemId; name: string; glyph: string; defaultCharacterWizardOnEntry?: boolean }[];
@@ -141,6 +142,11 @@ export function ManagementWorkspace({
           <h1>Prepare the company.</h1>
           <p>
             Open a table, create the accounts and characters it will need, then place them when the campaign is ready.
+            {data?.viewerRole === "admin" && data.build && (
+              <small className="management-build">
+                Rust host {data.build.version} · <code>{data.build.revision}</code>
+              </small>
+            )}
           </p>
         </div>
         <div className="management-stat">

@@ -1,5 +1,7 @@
 # Changelog
 
+- Rust host builds show the version and source revision in Management and `--version`. Release packages include a checksum list for each build.
+
 - System updates now flag duplicate exclusive choices in existing rooms before applying the update. Resolve the choice in the named room and retry.
 
 - Systems can reserve classes, offer portrait galleries and generate names on ordinary sheets. Guided builders can follow the current theme. Configurable dice results recognize natural faces, character values and total ranges across sheet rolls, the tray and chat.

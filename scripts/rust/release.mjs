@@ -9,7 +9,7 @@ import { zipSync } from "fflate";
 import assert from "node:assert/strict";
 import { assets } from "./assets.mjs";
 import { notices } from "./notices.mjs";
-import { triple, platform, architecture, execute } from "./platform.mjs";
+import { triple, platform, architecture, execute, releaseIdentity } from "./platform.mjs";
 
 const flag = (name) => process.argv.includes("--" + name);
 const options = ["--no-wasm", "--reuse-clients", "--build-only", "--stage-only"];
@@ -28,9 +28,11 @@ if (
 )
   throw Error("Build public releases in a clean checkout without local system portraits.");
 const target = path.resolve("target");
+const { version, commit, dirty, revision, title, out } = releaseIdentity();
 const env = {
   ...process.env,
   CARGO_TARGET_DIR: target,
+  DEVILS_TOYS_BUILD_REVISION: revision,
   DEVILS_TOYS_PACKAGE: flag("build-only") ? "local" : "1",
   VITE_TABLES_WASM: wasm ? "1" : "0"
 };
@@ -75,10 +77,7 @@ const compiled = messages.find((m) => m.reason === "build-script-executed" && m.
 assert(compiled?.out_dir && artifact?.executable, "Missing native build outputs");
 const binary = artifact.executable;
 const bin = path.basename(binary);
-const version = run(...execute(binary, ["--version"]))
-  .trim()
-  .split(" ")
-  .at(-1);
+assert.equal(run(...execute(binary, ["--version"])).trim(), `devils-toys ${version}+${revision}`);
 const inventory = JSON.parse(run(...execute(binary, ["assets"])));
 assert.deepEqual(
   inventory.map((item) => item.path),
@@ -89,13 +88,13 @@ for (const item of inventory) assert.equal(digest(fs.readFileSync(item.path)), i
 console.log("Verified " + inventory.length + " embedded files in " + binary);
 if (!flag("build-only")) {
   const adapters = JSON.parse(read(path.join(compiled.out_dir, "packages.json")));
-  const title = "devils-toys-" + version + "-experimental-" + platform + "-" + architecture;
-  const out = path.join(target, "package");
   const launcher = platform === "windows" ? "run-rust.ps1" : "run-rust.sh";
   const bytes = fs.readFileSync(binary);
   const release = {
     name: title,
     version,
+    commit,
+    dirty,
     platform,
     architecture,
     crossTarget: triple,
@@ -145,6 +144,19 @@ if (!flag("build-only")) {
       fs.writeFileSync(path.join(staging, file), bundle);
       fs.writeFileSync(path.join(staging, file + ".sha256"), digest(bundle) + "  " + file + "\n");
       for (const name of [file, file + ".sha256"]) fs.renameSync(path.join(staging, name), path.join(out, name));
+      // Only include this revision's artifacts, and never bless a modified sibling ZIP.
+      const checksums = fs
+        .readdirSync(out)
+        .filter((entry) => entry.endsWith(".zip"))
+        .sort()
+        .map((entry) => {
+          const line = digest(fs.readFileSync(path.join(out, entry))) + "  " + entry + "\n";
+          assert.equal(read(path.join(out, entry + ".sha256")), line, "Checksum mismatch for " + entry);
+          return line;
+        });
+      const summary = "package-checksums.txt";
+      fs.writeFileSync(path.join(staging, summary), checksums.join(""));
+      fs.renameSync(path.join(staging, summary), path.join(out, summary));
     } finally {
       fs.rmSync(staging, { recursive: true, force: true });
     }

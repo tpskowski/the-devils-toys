@@ -161,10 +161,15 @@ fn overview(g: &mut Game) -> Result<Output> {
             item
         })
         .collect::<Vec<_>>();
-    Ok(Output::ok(
-        json!({"viewerRole":g.user.role,"viewerAccountId":g.user.id,"rooms":managed,
-       "playerCandidates":candidates,"characterRoomIds":character_rooms,"gmCandidates":gms,"players":players,"characters":characters,"systems":systems}),
-    ))
+    let mut overview = json!({"viewerRole":g.user.role,"viewerAccountId":g.user.id,"rooms":managed,
+       "playerCandidates":candidates,"characterRoomIds":character_rooms,"gmCandidates":gms,"players":players,"characters":characters,"systems":systems});
+    if admin {
+        overview["build"] = json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "revision": env!("DEVILS_TOYS_BUILD_REVISION"),
+        });
+    }
+    Ok(Output::ok(overview))
 }
 fn gm_seat(db: &Connection, id: i64) -> Result<()> {
     let (name, role): (String, String) = db

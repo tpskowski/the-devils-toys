@@ -36,7 +36,7 @@ use clap::{Parser, Subcommand};
 use config::{Config, Mode};
 use std::path::PathBuf;
 #[derive(Parser)]
-#[command(name = "devils-toys", version)]
+#[command(name = "devils-toys", version = concat!(env!("CARGO_PKG_VERSION"), "+", env!("DEVILS_TOYS_BUILD_REVISION")))]
 struct Options {
     #[command(subcommand)]
     command: Command,
