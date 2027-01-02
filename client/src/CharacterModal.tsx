@@ -1320,6 +1320,7 @@ export function CharacterModal({
           method: "PATCH",
           body: JSON.stringify({
             ...write,
+            revision: creationDefinition?.packetGuide ? baseline.creationRevision : undefined,
             dccArmorTotalsApplied: write.sheet.dccInventory !== undefined || undefined,
             expectedRuleContext: baseline.ruleContext,
             expectedMeterCounts: definition ? meterCheckCounts(definition, baseline.sheet) : undefined,

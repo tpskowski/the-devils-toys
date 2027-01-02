@@ -119,7 +119,7 @@ Verify redistribution permission for every font, texture, sprite and image separ
 
 ## Styling API
 
-Write one selector per rule. Use exactly `[data-ui="name"]` with optional single state then optional pseudo-class. The double quotes matter. No selector lists, nesting, descendants, attributes of your own, arbitrary classes or IDs. An adapter maps these public names to existing markup, so a browser inspector may show a class instead of a literal data attribute. Use the names below when authoring. The [adapter](../server/src/theme-hooks.ts) and [compiler](../server/src/theme-css.ts) define the runtime contract. New hooks are additive within API 1.
+Write one selector per rule. Use exactly `[data-ui="name"]` with optional single state then optional pseudo-class. The double quotes matter. No selector lists, nesting, descendants, attributes of your own, arbitrary classes or IDs. An adapter maps these public names to existing markup, so a browser inspector may show a class instead of a literal data attribute. Use the names below when authoring. The [adapter](../scripts/rust/theme-hooks.ts) and [compiler](../crates/devils-toys/src/theme/compiler.rs) define the runtime contract. New hooks are additive within API 1.
 
 ```css
 [data-ui="application"] {

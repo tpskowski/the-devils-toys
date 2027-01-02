@@ -60,7 +60,9 @@ await runSmoke(
     const link = await json("/api/tables-app", { headers: admin.headers });
     assert.equal(link.body.running, true, "the editor is running, and the game should be able to see it");
     assert.equal(link.body.port, tablesPort, "the game must point at this editor, not whatever is on the default port");
-    assert.match(link.body.command, /^npm run (dev|start):tables$/);
+    assert.equal(link.body.command, "npm run start:tables");
+    assert.equal(link.body.explicitDataDir, false);
+
     await json("/api/tables-app", { headers: { cookie: player.cookie } }, 403);
 
     // Everything from here on is against The Devil's Tables, with the game
@@ -288,5 +290,5 @@ await runSmoke(
     await tablesJson("/api/logout", { method: "POST", headers: { cookie: player.cookie } }, 204);
     await tablesJson("/api/me", { headers: { cookie: player.cookie } }, 401);
   },
-  { withTablesServer: true }
+  { withTablesServer: true, env: { DEVILS_TABLES_LAUNCHER: "npm" } }
 );

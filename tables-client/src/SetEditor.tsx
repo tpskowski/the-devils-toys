@@ -14,7 +14,8 @@ import { api, download } from "./api";
 import { CsvImport } from "./CsvImport";
 import { TableGrid } from "./TableGrid";
 import { TagPicker } from "./TagPicker";
-import { applyTableEdit, blankTable, tablesWithTag, tagTallies } from "./tables";
+import { editor } from "./editor-engine";
+import { blankTable, tablesWithTag, tagTallies } from "./tables";
 import type { Permissions } from "./session";
 
 interface StoredSet {
@@ -104,6 +105,7 @@ export function SetEditor({
   }, [reload, readKey, loadedId, setId]);
 
   function openTable(table: RollTable) {
+    if (!readOnly && markdown !== undefined) void editor.warm(tables.length);
     setEditingId(table.id);
     setEditing(table);
   }
@@ -117,7 +119,7 @@ export function SetEditor({
     if (markdown === undefined) return;
     let revised: string;
     try {
-      revised = applyTableEdit(markdown, editingId, editing);
+      revised = editor.apply(tables.length, markdown, editingId, editing);
     } catch (cause) {
       setError((cause as Error).message);
       return;

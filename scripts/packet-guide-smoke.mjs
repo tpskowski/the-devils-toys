@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { runSmoke } from "./harness.mjs";
 
 // Exercise reservations and dependent writes with a synthetic system.
-await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, request }) => {
+await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, request, login, base }) => {
   const gm = await setup("CastGM", "temporary-cast-password");
   const id = "test-cast";
   const exported = await bytes("/api/admin/systems/toybox/export?as=" + id + "&name=Cast", { headers: gm.headers });
@@ -24,7 +24,7 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
       id: "trade",
       kind: "packet",
       label: "Trade",
-      under: "Trades",
+      under: "Guided Trades",
       grantFrom: "Kit",
       rollTablesUnder: false,
       into: { field: "trade" }
@@ -33,22 +33,86 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
     { id: "specialty", kind: "text", label: "Feature", field: "specialty" },
     { id: "history", kind: "text", label: "Recap", field: "career" }
   ];
+  system.characterCreation.steps.push(
+    { kind: "text", id: "alias", label: "Name", field: "$name" },
+    { kind: "rules", id: "finish", label: "Finish", rulesQuery: "Trades" }
+  );
+  const names = ["Cooper", "Drayman", "Fletcher", "Glazier"];
+  // Guided choices have entries but no attached roll tables.
+  const markdown = "rules/" + system.sourceDocuments[0].markdownFile;
+  const trades = names.map((name) => "### " + name + "\n\n#### Kit\n\n- Lantern\n- Crowbar").join("\n\n");
+  files[markdown] = strToU8(strFromU8(files[markdown]) + "\n\n## Guided Trades\n\n" + trades + "\n");
+  system.characterCreation.packetGuide.presentation = {
+    title: "Trades",
+    subtitle: "Choose",
+    invitation: "Join",
+    resumeLabel: "Continue",
+    changeWarning: "Reset kit",
+    entriesLabel: "Kit",
+    namePlaceholder: "Name",
+    pronounStep: "specialty",
+    lineup: names,
+    profiles: names.map((name) => ({ name, count: 1, fixed: [] })),
+    pages: [
+      { kind: "choice", step: "trade", label: "Trade", title: "Trade" },
+      { kind: "identity", step: "alias", label: "Name", title: "Name" },
+      {
+        kind: "fields",
+        step: "history",
+        label: "History",
+        title: "History",
+        inputs: [{ step: "history", label: "Recap", placeholder: "History" }]
+      },
+      { kind: "entries", step: "kit", label: "Kit", title: "Kit" },
+      { kind: "review", step: "finish", label: "Finish", title: "Finish" }
+    ]
+  };
   const invalid = structuredClone(system);
   invalid.characterCreation.packetGuide.resetSteps.push("trade");
   const bad = new FormData();
   files["system.json"] = strToU8(JSON.stringify(invalid));
   bad.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
   await request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: bad }, 400);
-  files["system.json"] = strToU8(JSON.stringify(system));
-  const form = new FormData();
-  form.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
-  await request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: form }, 201);
+  const wrongProfile = structuredClone(system);
+  wrongProfile.characterCreation.packetGuide.presentation.profiles[0].fixed = ["Nonexistent"];
+  files["system.json"] = strToU8(JSON.stringify(wrongProfile));
+  const invalidProfile = new FormData();
+  invalidProfile.append("bundle", new Blob([zipSync(files)]), id + ".devilsystem.zip");
+  await request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: invalidProfile }, 400);
+  const install = async (definition, status) => {
+    const form = new FormData();
+    const payload = { ...files, "system.json": strToU8(JSON.stringify(definition)) };
+    form.append("bundle", new Blob([zipSync(payload)]), id + ".devilsystem.zip");
+    return request("/api/admin/systems", { method: "POST", headers: { cookie: gm.cookie }, body: form }, status);
+  };
+  // A pre-guide release allows duplicate selections. Installing either form of
+  // exclusivity must leave the original draft usable until the conflict is resolved.
+  const old = structuredClone(system);
+  delete old.characterCreation.packetGuide;
+  await install(old, 201);
   const send = (path, body, method = "POST", status = 200) =>
     request(path, { method, headers: gm.headers, body: JSON.stringify(body) }, status);
   const { room } = await send("/api/rooms", { system: id, name: "Cast" }, "POST", 201);
   const root = "/api/rooms/" + room.id + "/characters";
   const create = async (name) => (await send(root, { name, startCreation: true }, "POST", 201)).character;
-  const first = await create("First");
+  const pending = await create("First");
+  const pendingPath = root + "/" + pending.id;
+  await send(pendingPath + "/creation/roll", { stepId: "trade", choice: "Glazier" });
+  const { character: duplicate } = await send(root, { name: "Second", sheet: { trade: "Glazier" } }, "POST", 201);
+  const standalone = { ...old, classReservation: { field: "trade", label: "Trade", values: names, exclusive: true } };
+  for (const definition of [standalone, system]) {
+    const refused = await install(definition, 400);
+    assert.match(refused.error, /Glazier.*Cast/);
+    const previous = await request(root, { headers: gm.headers });
+    assert.equal(previous.creationDefinition.packetGuide, undefined);
+    assert.equal(previous.characters.filter((c) => c.sheet.trade === "Glazier").length, 2);
+  }
+  await send(root + "/" + duplicate.id, { sheet: { trade: "" } }, "PATCH");
+  await install(standalone, 200);
+  await install(system, 200);
+  const first = (await request(root, { headers: gm.headers })).characters.find((c) => c.id === pending.id);
+  assert.equal(first.sheet.trade, "Glazier");
+  assert.ok(first.creationRevision);
   const path = root + "/" + first.id;
   const draft = path + "/creation";
   const pick = { stepId: "trade", choice: "Cooper", revision: first.creationRevision };
@@ -77,6 +141,7 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
   for (const revision of [undefined, first.creationRevision, chosen.creationRevision])
     await changePortrait("DELETE", revision, 409);
   const roster = await request(root, { headers: gm.headers });
+  assert.deepEqual(roster.creationDefinition.packetGuide, system.characterCreation.packetGuide);
   assert.equal(roster.characters.find((c) => c.id === first.id).portraitUrl, photo.portraitUrl);
   const { character: removed } = await changePortrait("DELETE", photo.creationRevision, 200);
   assert.equal(removed.portraitUrl, null);
@@ -94,7 +159,7 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
   const other = root + "/" + second.id;
   const availability = await request(root + "?reservedFor=" + second.id, { headers: gm.headers });
   assert.deepEqual(availability.occupied, [["Cooper", "Taken"]]);
-  await send(other, { sheet: { trade: "Cooper" } }, "PATCH", 409);
+  await send(other, { revision: second.creationRevision, sheet: { trade: "Cooper" } }, "PATCH", 409);
   await send(other + "/creation/roll", { ...pick, revision: second.creationRevision }, "POST", 409);
   let current = second;
   async function step(body, suffix = "") {
@@ -112,10 +177,16 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
   assert.equal(current.sheet.knacks.length, 1);
   await step({ stepId: "specialty", text: "Old specialty" });
   await step({ stepId: "history", text: "Old recap" });
+  for (const revision of [undefined, second.creationRevision]) {
+    await send(other, { revision, sheet: { ...second.sheet, notes: "Stale tab" } }, "PATCH", 409);
+  }
   const manual = { title: "Journal", text: "Keep me" };
   const { character: changed } = await send(
     other,
-    { sheet: { ...current.sheet, trade: "Glazier", notes: "Retained", knacks: [...current.sheet.knacks, manual] } },
+    {
+      revision: current.creationRevision,
+      sheet: { ...current.sheet, trade: "Glazier", notes: "Retained", knacks: [...current.sheet.knacks, manual] }
+    },
     "PATCH"
   );
   assert.equal(changed.sheet.specialty, "");
@@ -132,6 +203,48 @@ await runSmoke("Trade reservations and stale drafts", async ({ setup, bytes, req
     ["Lantern", "Crowbar"]
   );
   await send(other + "/creation", { discard: true, revision: current.creationRevision }, "DELETE", 204);
+  const user = { username: "FirstPlayer", password: "temporary-player-password" };
+  const { account } = await send("/api/accounts", user, "POST", 201);
+  const members = "/api/rooms/" + room.id + "/members";
+  const join = (status) => send(members, { accountId: account.id }, "POST", status);
+  await join(201);
+  const player = await login(user.username, user.password);
+  await request(
+    root,
+    {
+      headers: player.headers,
+      method: "POST",
+      body: JSON.stringify({ name: "Player sheet", sheet: { trade: "Drayman" } })
+    },
+    201
+  );
+  await send(members + "/" + account.id, {}, "DELETE", 204);
+  const { character: replacement } = await send(
+    root,
+    { name: "Replacement", sheet: { trade: "Drayman" } },
+    "POST",
+    201
+  );
+  await join(409);
+  await send("/api/management/players/" + account.id + "/rooms/" + room.id, {}, "PUT", 409);
+  await send(root + "/" + replacement.id, { sheet: { trade: "" } }, "PATCH");
+  await join(201);
+  assert.deepEqual(await request(root + "?reservedFor=" + first.id, { headers: gm.headers }), {
+    occupied: [["Drayman", "Taken"]]
+  });
+  const contenders = await Promise.all([create("Left"), create("Right")]);
+  const picks = await Promise.all(
+    contenders.map(async (c) => {
+      const response = await fetch(base + root + "/" + c.id + "/creation/roll", {
+        method: "POST",
+        headers: gm.headers,
+        body: JSON.stringify({ ...pick, choice: "Glazier", revision: c.creationRevision })
+      });
+      await response.text();
+      return response.status;
+    })
+  );
+  assert.deepEqual(picks.sort(), [200, 409]);
 });
 
 // These features can be used by a plain sheet without any creation chapter.

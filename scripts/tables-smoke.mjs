@@ -33,7 +33,7 @@ ${customTable.rows.map((row) => `| ${row.label} | ${row.cells[0]} |`).join("\n")
 
 await runSmoke(
   "Random table catalogue, visibility, and custom table set smoke test",
-  async ({ json, setup, redeem, connect, sleep }) => {
+  async ({ json, setup, redeem, connect, sleep, waitFor }) => {
     const gm = await setup("TableGM", "tables-test-password");
     const gmCookie = gm.cookie;
     const gmJson = gm.headers;
@@ -144,6 +144,8 @@ await runSmoke(
     assert.ok(!gmHistory.body.messages.some((message) => message.body === "Rolled on a random table"));
     // A heading that already carries its die must not be labelled twice.
     const named = toyboxSet.tables.find((entry) => entry.name === "Weather (d6)");
+    playerEvents.length = 0;
+    gmEvents.length = 0;
     const namedRoll = await json(
       `/api/rooms/${roomId}/tables/roll`,
       {
@@ -154,6 +156,18 @@ await runSmoke(
       201
     );
     assert.match(namedRoll.body.message.body, /^Weather \(d6\) → \d+$/);
+    // HTTP and the two sockets are independent transports. Wait for this
+    // throw to reach both recipients before clearing the next throw's inbox.
+    await waitFor(
+      gmEvents,
+      (event) => event.type === "message" && event.message.body === namedRoll.body.message.body,
+      "GM weather roll"
+    );
+    await waitFor(
+      playerEvents,
+      (event) => event.type === "message" && event.message.body === "Rolled on a random table",
+      "player weather notice"
+    );
     // Reveal: everyone is given the text that was rolled.
     const revealed = await roll("reveal");
     assert.equal(revealed.broadcasts.length, 1);

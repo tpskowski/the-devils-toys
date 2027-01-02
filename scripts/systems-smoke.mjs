@@ -70,6 +70,15 @@ await runSmoke("Installable system smoke test", async ({ request, json, bytes, s
   // That is the update path, and it reports the replacement rather than a new
   // system — the only thing it may not do is silently become a second copy.
   const ownId = await bytes("/api/admin/systems/toybox/export", { headers: admin.headers });
+  const malformed = unzipSync(ownId.bytes);
+  const tableFile = Object.keys(malformed).find((file) => file.endsWith("/toybox.json") && file.includes("tables/"));
+  assert.ok(tableFile);
+  const doc = JSON.parse(strFromU8(malformed[tableFile]));
+  delete doc.tables[0].tags;
+  malformed[tableFile] = strToU8(JSON.stringify(doc));
+  const refused = await install(zipSync(malformed), 400);
+  assert.equal(refused.body.error, "Invalid table JSON: toybox.json: Required");
+
   const reinstalled = await install(ownId.bytes, 200, "toybox.devilsystem.zip");
   assert.equal(reinstalled.body.replaced, true, "Re-installing an id replaces what was there.");
   assert.equal(reinstalled.body.system.id, "toybox");

@@ -1,8 +1,46 @@
 # Deployment
 
-## Local Node.js
+## Rust host
 
-Install Node.js 22.5 or later, run `npm ci`, then `npm run build` and `npm start`. Put the process behind a reverse proxy for TLS when exposing it beyond a trusted local network. Persist and back up the directory configured by `DEVILS_TOYS_DATA_DIR`.
+Use the [Rust host guide](rust-host.md) for the packaged executable, settings, account recovery, maintenance, backups and rollback. Trial the native services on a separate volume. The Rust game and editor share a SQLite database. Run one of each at most. Keep the existing Node distribution and a verified offline backup from the same point in time. Review the [tested configurations, performance and remaining differences](rust-port-report.md) before trying the switch.
+
+For recovery, stop both services and other writers and back up the **entire data directory**. Restore it to a different location and verify that both services can reopen it. A room campaign ZIP leaves out accounts and character sheets. In both hosts, it can also omit a server-wide set of tables that was imported without a room ledger entry. Keep the original table source and export any required sets separately if transferring just a room.
+
+The default Compose file builds a Debian-based image with the two clients and a single executable. BuildKit and a current Docker Compose plugin are required. From a clean checkout, with ports 4000 and 4100 available and access restricted to the local host by your firewall, run
+
+```sh
+export DEVILS_TOYS_BUILD_COMMIT="$(git rev-parse HEAD)"
+docker compose -p devils-rust-trial config -q
+docker compose -p devils-rust-trial up --build -d
+docker compose -p devils-rust-trial logs --tail 40
+docker compose -p devils-rust-trial stop
+```
+
+The base file publishes both ports on all interfaces. To restrict them to loopback, bind the port mappings to `127.0.0.1` in a trial copy of the base file before starting. Keep the same project name across commands. A distinct project name isolates volumes and networks, while published ports must be unique across projects. The container runs as UID and GID 10001. The named volume initializes from `/data`. A restored copy needs matching write access and hard links on the same local filesystem. Never remove a volume to fix permissions. Test your restore on another copy.
+
+Set `DEVILS_TABLES_URL` if the public editor URL differs from the default address. Proxy both HTTP and the game WebSocket upgrade. Expose the editor only to trusted users. Configure additional limits and private-source credentials through the service environment or a protected deployment override. Keep credentials out of image builds and version control.
+
+## Upgrading a Node Compose volume
+
+The old image created files as root. Mounting that volume hides the Rust image’s ownership settings. Changing the image alone can leave both services unable to write. Do this once per affected volume, before starting Rust.
+
+1. Stop the old game, editor and other writers. Take a full offline backup. Keep the original volume and the previous Node image for rollback.
+2. Restore the **entire** volume to a separate Compose project. Verify its name and mounts with `docker compose config`. Use the same project selection and Compose files throughout. Keep both services stopped.
+3. From the Rust checkout on a POSIX shell, run the following commands against that restored project. Set `COMPOSE_PROJECT_NAME` to its actual name first.
+
+```sh
+set -e
+docker compose build table tables
+docker compose run --rm --no-deps -T --user 0:0 --entrypoint sh table -s < utils/prepare-node-volume.sh
+docker compose run --rm --no-deps -T table migrate --data-dir /data
+docker compose up -d
+```
+
+Only the ownership step runs as root. It changes root-owned entries under the mounted `/data` to UID and GID 10001, including nested uploads. It preserves file modes and other owners. Check custom ownership or ACLs separately. The migration runs as the normal service user. Stop if any command fails. Verify existing accounts, uploads and Tables before scheduling the switch. For rollback, start the old image against its untouched copy.
+
+## Local source build
+
+Install Rust, a C toolchain and Node.js 22.5 or later, run `npm ci`, then `npm run build` and `npm start`. Put the process behind a reverse proxy for TLS when exposing it beyond a trusted local network. Persist and back up the directory configured by `DEVILS_TOYS_DATA_DIR`.
 
 Startup schema checks and migrations are serialized between the game and table
 servers using `migration-lock.sqlite` in the data directory. A second startup
@@ -81,15 +119,9 @@ The game's left rail links to the editor for admins and GMs. It works that addre
 
 Because it is a second door onto the same data, restrict it at the network layer as you would the game server. A signed-in player can read every custom table's full text there, which the roller in a game deliberately does not show them.
 
-## WSL Containers on Windows
-
-WSLC is the preferred container path on supported Windows systems and does not require Docker Desktop. With WSL 2.9.3 or newer, run the tested commands in the README to build `devils-toys:local`, create the `devils-toys-data` volume, and publish the application on port 4000.
-
-The application container mounts the named volume at `/data`. Stop the container before backing up or restoring that volume. Removing and recreating the container does not remove the named volume.
-
 ## Docker
 
-Docker remains supported as an alternative. Run `docker compose up --build -d`. The included compose file publishes port 4000 for the game and 4100 for the table editor, both backed by the same `devils-toys-data` volume. Back up that volume while the containers are stopped. Run `docker compose up -d table` alone if the editor is not wanted.
+Run `docker compose up --build -d`. The included compose file publishes port 4000 for the game and 4100 for the table editor, both backed by the same `devils-toys-data` volume. Back up that volume while the containers are stopped. Run `docker compose up -d table` alone if the editor is not wanted.
 
 ## Cloud-ready operation
 

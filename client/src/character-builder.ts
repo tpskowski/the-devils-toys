@@ -18,7 +18,7 @@ import { singularLabel } from "./character-entries";
  * What the wizard reads, and the small amount of arithmetic it does before it
  * asks the server.
  *
- * The engine is `server/src/character-creation.ts` and it stays the authority:
+ * The Rust character creation engine remains the authority:
  * every die is thrown there, and every arrangement of what the dice said is
  * checked there. What is here is the part a screen needs and a route does not —
  * which step a player is on, what each finished step should say in a summary,

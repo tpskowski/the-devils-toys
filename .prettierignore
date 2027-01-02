@@ -10,7 +10,7 @@ PLAN.md
 PLAN.md.orig
 package-lock.json
 
-# Generated from the Zod in `server/src/system-schema.ts` by `npm run systems:schema`
+# Generated from Rust contracts by `npm run rust:contracts -- --write`
 # and compared against it byte for byte. Reformatting it breaks that comparison.
 schema
 
@@ -22,3 +22,6 @@ fixtures/*/rules
 fixtures/*/tables
 fixtures/*/items.json
 fixtures/*/traits.json
+
+# Cargo build output
+target

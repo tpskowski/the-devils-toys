@@ -10,6 +10,7 @@ import {
   type Account,
   type TableTag,
   type TableTagDefinition,
+  type TagWithUsage,
   type ThemeId
 } from "@devils-toys/shared";
 import { api } from "./api";
@@ -23,7 +24,7 @@ import { permissionsFor, roleNotice, storedTheme, storeTheme } from "./session";
 type View = "sets" | "tags" | "guide";
 
 /** A tag with how widely it is used, which the vocabulary page needs. */
-export type TagWithUsage = TableTagDefinition & { usage: { sets: number; tables: number } };
+export type { TagWithUsage } from "@devils-toys/shared";
 
 export function App() {
   const readKey = useMaintenanceReadKey();

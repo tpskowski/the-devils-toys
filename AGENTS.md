@@ -7,6 +7,12 @@
 - Repeat these checks in the final worktree after cherry-picking, resolving conflicts or assembling a branch. Check the whole repository even when only a few files changed.
 - Enable the pre-push hook as described in the README. It checks formatting on the commits being pushed, so commit any formatting fixes before retrying.
 
+## Native host
+
+- The active backend is the Rust workspace. Run `cargo test --workspace --all-features --locked` alongside the client tests. Build with `npm run build` before `npm run smoke`. The game and editor use the same executable.
+- References below to `server/src` and Node functions describe the legacy implementation in `archive/rust-parity`. The comparison workflow pins that checkout. Keep new runtime behavior and tests in the active tree.
+- For Rust request and document validation see `crates/contracts/src/schema`. Check the generated schemas and browser types with `npm run rust:contracts`. Run it with `-- --write` to regenerate after intentional contract changes.
+
 ## Game systems
 
 This repository is the tabletop and ships no game system. Each one lives in a
@@ -175,11 +181,14 @@ _Cairn, Monolith, and Cities Without Number are named below as worked examples. 
 
 ## Database schema changes
 
-- The schema in `server/src/db.ts` runs on every start with `CREATE TABLE IF NOT EXISTS`, so it never alters a table that already exists. Changes to a table in the field need an explicit migration below the schema block.
-- Added columns use the `hasColumn` guard. Changing a constraint needs the rooms-style rebuild: create the replacement table, copy the rows, drop the original, and rename, with `PRAGMA foreign_keys = OFF` set outside the transaction and restored after it. Derive the constraint from the shared source of truth so the migration also recognises the next change.
+- The schema embedded from `scripts/rust/schema-sql.ts` runs on every start with `CREATE TABLE IF NOT EXISTS`, so it never alters a table that already exists. Changes to a table in the field need an explicit migration in `crates/devils-toys/src/migrations.rs`.
+- Added columns use the `add` helper and its `columns` guard. Changing a constraint needs the rooms-style rebuild: create the replacement table, copy the rows, drop the original, and rename, with `PRAGMA foreign_keys = OFF` set outside the transaction and restored after it. Derive the constraint from the shared source of truth so the migration also recognises the next change.
 - Make the migration idempotent and detectable from the stored schema in `sqlite_master`, not from a version counter.
 
 ## Server tests that touch the database
+
+- Give every Rust host test a throwaway directory. For migrations, populate a temporary database with the starting schema, close it, run the real `devils-toys migrate --data-dir <temporary-directory>` twice, and verify the data and constraints after each pass. Close handles before cleanup on Windows.
+- The following Vitest instructions apply only inside the archived Node checkout.
 
 - Importing most server modules reaches `db.ts`, which opens a database as a side effect. `server/src/test-setup.ts` redirects every test file to a throwaway data directory so no test can read or migrate the configured one.
 - Run a targeted server test as `npm run test:server -- <test-file>`. Never invoke Vitest against a `server/src` path from the repository root without the root config: `db.ts` deliberately refuses a Vitest process that did not pass through the isolation setup.

@@ -4,20 +4,15 @@
 
 ## Standing the server up
 
-The application is a single Node process that serves the API and the built
-client together. From a checkout:
+The Rust executable serves the API and browser client together. Run `devils-toys serve --host 127.0.0.1` from the extracted package and open `http://127.0.0.1:4000`.
+
+For a source checkout, install Rust, a C toolchain, Node.js 22.5 or newer and npm 10 or newer. From the repository root run the following commands.
 
 ```bash
-npm install && npm run build && npm start
+npm ci && npm run build && npm start
 ```
 
-That serves everything at `http://localhost:4000`. `README.md` in the repository
-root covers the alternatives — a development server with hot reload, and running
-the bundled `Dockerfile` under WSL Containers on Windows.
-
-Requirements are Node.js 22.5 or newer with npm 10 or newer. The version floor
-is not cosmetic: the database is `node:sqlite`, which older runtimes do not
-have.
+The README covers frontend development and Docker Compose.
 
 Before you put it in front of anyone, decide where its data lives — see
 [Operating the server](operating.md#where-the-data-lives). Moving it later is

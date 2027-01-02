@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { prepareTable } from "./setup";
+import { prepareTable, waitForRoomLayout } from "./setup";
 
 test("Wiki table breaks survive rich editing, mode switches, and saving", async ({ page }) => {
   const system = await prepareTable(page.request);
@@ -131,6 +131,9 @@ test("Wiki rich editing preserves spacing, hides its toolbar, and keeps Save sti
         };
       })
     );
+  // Measure a change due to hover only after the navigation has finished
+  // moving the editor and reflowing its toolbar.
+  await waitForRoomLayout(page);
   const editingMetrics = await metrics(editor);
   const save = page.getByRole("button", { name: "Save", exact: true });
   await save.scrollIntoViewIfNeeded();

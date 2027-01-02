@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
-import { runSmoke } from "./harness.mjs";
+import { hostBinary, runSmoke } from "./harness.mjs";
 
 await runSmoke(
   "Maintenance across the game, editor and CLI",
@@ -14,9 +14,10 @@ await runSmoke(
       harness;
     const password = "maintenance-test-password";
     const admin = await setup("MaintenanceAdmin", password);
+    const native = hostBinary();
     const cli = async (...args) =>
       (
-        await promisify(execFile)(process.execPath, ["server/accounts.mjs", "maintenance", ...args], {
+        await promisify(execFile)(native, ["maintenance", ...args], {
           env: { ...process.env, DEVILS_TOYS_DATA_DIR: dataDir }
         })
       ).stdout;
@@ -57,7 +58,15 @@ await runSmoke(
     const adminReset = await resetLink(recoveryAdmin.id);
     const reason = "Installing a new game system.";
     // Begin a real disk-backed upload before the pause and finish it after.
-    const files = () => readdirSync(path.join(dataDir, "uploads"), { recursive: true }).sort();
+    // Both implementations stage multipart uploads on disk. Include the
+    // separate incoming directory when the native host is in use.
+    const files = () =>
+      ["uploads", "incoming"]
+        .flatMap((name) => {
+          const dir = path.join(dataDir, name);
+          return existsSync(dir) ? readdirSync(dir, { recursive: true }).map((file) => path.join(name, file)) : [];
+        })
+        .sort();
     const beforeUpload = files();
     const stream = new PassThrough();
     const streaming = json(
@@ -73,10 +82,13 @@ await runSmoke(
     stream.write(
       '--hold\r\nContent-Disposition: form-data; name="kind"\r\n\r\nreference\r\n--hold\r\nContent-Disposition: form-data; name="file"; filename="slow.md"\r\nContent-Type: text/markdown\r\n\r\nUnpublished draft'
     );
-    for (let i = 0; i < 100 && files().length === beforeUpload.length; i++) await harness.sleep(25);
-    assert.ok(files().length > beforeUpload.length);
-    await json(pathControl, change(admin, true, reason));
-    stream.end("\r\n--hold--\r\n");
+    try {
+      for (let i = 0; i < 100 && files().length === beforeUpload.length; i++) await harness.sleep(25);
+      assert.ok(files().length > beforeUpload.length);
+      await json(pathControl, change(admin, true, reason));
+    } finally {
+      stream.end("\r\n--hold--\r\n");
+    }
     assert.equal((await streaming).body.code, "MAINTENANCE");
     assert.deepEqual(files(), beforeUpload);
     const paused = (event) => event.type === "maintenance" && event.enabled;

@@ -1,6 +1,6 @@
 import { expect, request as apiRequest, test } from "@playwright/test";
 import sharp from "sharp";
-import { prepareTable } from "./setup";
+import { prepareTable, waitForRoomLayout } from "./setup";
 
 test("GM configures shared calendar and persistent map notation", async ({ page, baseURL }) => {
   const system = await prepareTable(page.request);
@@ -152,6 +152,9 @@ test("GM configures shared calendar and persistent map notation", async ({ page,
   // plane rather than the surrounding viewer (which includes empty space).
   const map = page.locator(".map-notation-content");
   await expect(map).toBeVisible();
+  // The notation plane moves even though it stays 320 by 240.
+  await waitForRoomLayout(page);
+  await map.scrollIntoViewIfNeeded();
   const bounds = await map.boundingBox();
   expect(bounds).not.toBeNull();
   expect(bounds!.width).toBeCloseTo(320, 0);

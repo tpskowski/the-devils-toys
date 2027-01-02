@@ -1,0 +1,17 @@
+[package]
+name = "devils-contracts"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+ts-rs.workspace = true
+devils-rules = {path="../rules",features=["bindings"]}
+devils-tables = {path="../tables",features=["bindings"]}
+
+[[bin]]
+name = "devils-contracts"
+path = "src/generate.rs"

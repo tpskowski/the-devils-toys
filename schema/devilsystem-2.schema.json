@@ -1542,39 +1542,39 @@
                       "properties": {
                         "paper": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "ink": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "line": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "button": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "metal": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "active": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "contrast": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "accent": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         },
                         "roll": {
                           "type": "string",
-                          "pattern": "^#[a-f0-9]{6}$"
+                          "pattern": "^#[a-fA-F0-9]{6}$"
                         }
                       },
                       "required": [

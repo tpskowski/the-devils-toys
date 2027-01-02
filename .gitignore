@@ -85,6 +85,9 @@ desktop.ini
 /custom-*-repo
 custom-*-repo.zip
 
+# Rust workspace output
+/target/
+
 # Locally prepared licensed portraits
 /client/src/assets/pasion-portraits/
 /client/src/assets/local-portraits/

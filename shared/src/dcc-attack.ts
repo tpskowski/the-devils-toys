@@ -143,7 +143,8 @@ export function attackBonusRules(
   die: string
 ) {
   const reuse = !!die && !!combat.reuseDeedClasses?.includes(String(characterClass));
-  const options = reuse && combat.maneuver && combat.mightyDeeds?.length ? combat.mightyDeeds : undefined;
+  const options =
+    reuse && combat.maneuver && (combat.mightyDeeds?.length || combat.maneuver.dialog) ? combat.mightyDeeds : undefined;
   return { reuse, options, rules: combat.maneuver };
 }
 

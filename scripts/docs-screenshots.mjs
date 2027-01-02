@@ -12,6 +12,7 @@
  *
  * Run `npm run build` first; this drives the built server and client.
  */
+import { hostBinary } from "./harness.mjs";
 import { spawn } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -34,7 +35,7 @@ async function freePort() {
 
 async function startServer(port) {
   await rm(dataDir, { recursive: true, force: true });
-  const child = spawn(process.execPath, ["server/dist/index.js"], {
+  const child = spawn(hostBinary(), ["serve"], {
     cwd: root,
     env: { ...process.env, PORT: String(port), DEVILS_TABLES_PORT: String(port + 1), DEVILS_TOYS_DATA_DIR: dataDir },
     stdio: ["ignore", "pipe", "pipe"]

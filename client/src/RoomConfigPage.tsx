@@ -17,6 +17,8 @@ import {
   UsersRound
 } from "lucide-react";
 import type {
+  ClientCommand,
+  ServerEvent,
   RoomConfigPayload,
   RoomConfigRoom,
   RoomConfigSection,
@@ -528,13 +530,13 @@ function useRoomWatch(roomId: number | undefined, onChange: (event: string) => v
       socket = new WebSocket(`${protocol}//${location.host}/ws`);
       socket.onopen = () => {
         attempt = 0;
-        socket.send(JSON.stringify({ type: "watch", roomId }));
+        socket.send(JSON.stringify({ type: "watch", roomId } satisfies ClientCommand));
       };
       socket.onmessage = (event) => {
         if (stopped) return;
-        let data: { type?: string; enabled?: boolean };
+        let data: ServerEvent;
         try {
-          data = JSON.parse(event.data) as { type?: string };
+          data = JSON.parse(event.data);
         } catch {
           // A frame this page cannot read is not a change it has to act on.
           return;

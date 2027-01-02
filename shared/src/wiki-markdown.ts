@@ -257,6 +257,19 @@ function parsedWiki(markdown: string): Root {
   return processor.runSync(processor.parse(markdown));
 }
 
+/** Let a native reader use the editor's exact parser and source positions.
+ * Offsets count UTF-16 units, including in CRLF documents. */
+export function wikiMentionSpans(markdown: string) {
+  const spans: Array<WikiMention & { start: number; end: number }> = [];
+  visitMentions(parsedWiki(markdown), ({ kind, target, label, position }) => {
+    const start = position?.start.offset,
+      end = position?.end.offset;
+    if (start === undefined || end === undefined) throw new Error("Missing Wiki directive position.");
+    spans.push({ kind, target, label, start, end });
+  });
+  return spans;
+}
+
 /** Every mention a document holds, in source order, with its kind and target. */
 export function wikiMentions(markdown: string): WikiMention[] {
   const mentions: WikiMention[] = [];

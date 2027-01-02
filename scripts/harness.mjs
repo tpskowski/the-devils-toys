@@ -8,9 +8,19 @@ import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { WebSocket } from "ws";
 
+export function hostBinary(tables = false) {
+  const override = tables ? process.env.DEVILS_TEST_TABLES_BIN : process.env.DEVILS_TEST_GAME_BIN;
+  return (
+    override ||
+    fileURLToPath(
+      new URL("../target/release/devils-toys" + (process.platform === "win32" ? ".exe" : ""), import.meta.url)
+    )
+  );
+}
+
 /**
  * The systems the smoke tests run on. This application ships none, so the suite
- * brings its own — see `server/src/test-fixture.ts`.
+ * brings its own.
  *
  * `toybox` declares everything optional a system may declare; `plainbox`
  * declares none of it. Between them they are the two ends a room, a sheet, and a
@@ -45,7 +55,7 @@ export async function bundleSystemRepo(directory) {
           systemId: marker.systemId,
           systemName: marker.systemName,
           exportedAt: new Date().toISOString(),
-          licenses: marker.licenses,
+          licenses: [...new Set([...marker.licenses, ...(system.sounds ?? []).map((sound) => sound.license)])],
           ...(marker.version ? { version: marker.version } : {}),
           ...(marker.breaking === undefined ? {} : { breaking: marker.breaking }),
           ...(marker.releaseNotes === undefined ? {} : { releaseNotes: marker.releaseNotes })
@@ -63,6 +73,10 @@ export async function bundleSystemRepo(directory) {
     if (document.correctionsFile)
       files[`rules/${document.correctionsFile}`] = await read("rules", document.correctionsFile);
     if (document.tablesFile) files[`tables/${document.tablesFile}`] = await read("tables", document.tablesFile);
+  }
+  for (const sound of system.sounds ?? []) {
+    assert.match(sound.file, /^[a-z0-9][a-z0-9_-]*\.(?:mp3|wav|ogg)$/);
+    files["sounds/" + sound.file] = await read("sounds", sound.file);
   }
   return { id: marker.systemId, zip: Buffer.from(zipSync(files, { level: 6 })) };
 }
@@ -99,11 +113,12 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
    * after the fact: a process killed by a signal leaves `exitCode` null, so
    * asking again later would wait for an event that has already been and gone.
    */
-  function start(entry, extraEnv) {
-    const child = spawn(process.execPath, [entry], {
-      cwd: process.cwd(),
+  function start(role, extraEnv) {
+    const child = spawn(hostBinary(role === "tables"), [role], {
       env: {
         ...process.env,
+        HOST: "127.0.0.1",
+        DEVILS_TOYS_THEME_CATALOG_URL: "",
         DEVILS_TOYS_DATA_DIR: dataDir,
         // No catalogue. A server comes configured with the published one, and a
         // test suite that reached for it would be slower, flakier, and quietly
@@ -114,9 +129,12 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
       },
       stdio: ["ignore", "pipe", "pipe"]
     });
+    child.on("error", (err) => {
+      output += err.message;
+    });
     child.stdout.on("data", (chunk) => (output += chunk.toString()));
     child.stderr.on("data", (chunk) => (output += chunk.toString()));
-    const exited = new Promise((resolve) => child.once("exit", resolve));
+    const exited = new Promise((resolve) => child.once("close", resolve));
     return {
       child,
       stop: async () => {
@@ -135,21 +153,27 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
   const tablesBase = withTablesServer ? `http://127.0.0.1:${tablesPort}` : undefined;
 
   const startGame = () =>
-    start("server/dist/index.js", {
+    start("serve", {
       PORT: String(port),
       ...(tablesPort ? { DEVILS_TABLES_PORT: String(tablesPort) } : {})
     });
   const startTables = () =>
-    withTablesServer ? start("server/dist/tables-server.js", { DEVILS_TABLES_PORT: String(tablesPort) }) : undefined;
+    withTablesServer ? start("tables", { DEVILS_TABLES_PORT: String(tablesPort) }) : undefined;
   let server = startGame();
   let tablesServer = startTables();
 
   const sockets = [];
 
   async function readyAt(url, label) {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
+    // An accepted connection can outlive the host during a restart. Bound
+    // each probe as well as the entire wait, including the response body.
+    const deadline = performance.now() + 5000;
+    while (performance.now() < deadline) {
       try {
-        if ((await fetch(`${url}/api/status`)).ok) return;
+        const remaining = Math.max(1, Math.ceil(deadline - performance.now()));
+        const response = await fetch(`${url}/api/status`, { signal: AbortSignal.timeout(Math.min(1000, remaining)) });
+        await response.arrayBuffer();
+        if (response.ok) return;
       } catch {}
       await sleep(100);
     }
@@ -174,7 +198,8 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
   async function json(pathname, init = {}, expected = 200) {
     const response = await fetch(`${base}${pathname}`, init);
     assert.equal(response.status, expected, `${pathname} returned ${response.status}`);
-    return { response, body: response.status === 204 ? undefined : await response.json() };
+    const body = response.status === 204 ? undefined : await response.json();
+    return { response, body };
   }
 
   /** The same, against The Devil's Tables rather than the game server. */
@@ -184,7 +209,8 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
     const type = response.headers.get("content-type") ?? "";
     if (response.status === 204) return { response, body: undefined };
     if (!type.includes("application/json")) return { response, body: undefined };
-    return { response, body: await response.json() };
+    const body = await response.json();
+    return { response, body };
   }
 
   /** A download from the game server, as the bytes it sent. */
@@ -301,12 +327,18 @@ export async function runSmoke(name, run, { env = {}, withTablesServer = false }
     const events = [];
     const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Cookie: cookie } });
     sockets.push(socket);
-    socket.on("message", (raw) => events.push(JSON.parse(raw.toString())));
+    socket.on("message", (raw) => {
+      const frame = JSON.parse(raw.toString());
+      events.push(frame);
+    });
     await new Promise((resolve, reject) => {
       socket.once("open", resolve);
       socket.once("error", reject);
     });
-    socket.send(JSON.stringify({ type: mode, roomId }));
+    const command = { type: mode, roomId };
+    socket.send(JSON.stringify(command));
+    // An open socket is still idle until the server processes the join.
+    if (mode === "join") await waitFor(events, "presence", "the server to seat the connection");
     return { socket, events };
   }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { runSmoke } from "../scripts/harness.mjs";
+import { runBrowserSmoke } from "../scripts/rust/previous-client.mjs";
 
 interface MaintenanceHarness {
   base: string;
@@ -11,7 +11,7 @@ interface MaintenanceHarness {
 // cannot leave the other browser specs locked out of their shared database.
 test("blocked first reads recover even if a pause ends before the next status check", async ({ browser, page }) => {
   test.setTimeout(90_000);
-  await runSmoke(
+  await runBrowserSmoke(
     "Maintenance read recovery",
     async ({ base, tablesBase, setup }: MaintenanceHarness) => {
       const password = "maintenance-test-password";
@@ -84,7 +84,7 @@ test("room panels and standalone pages retry interrupted reads without reopening
   page
 }) => {
   test.setTimeout(120_000);
-  await runSmoke(
+  await runBrowserSmoke(
     "Maintenance interrupted reads",
     async ({ base, tablesBase, setup }: MaintenanceHarness) => {
       const password = "maintenance-test-password";
@@ -177,7 +177,7 @@ test("room panels and standalone pages retry interrupted reads without reopening
 
 test("both applications cover open editors and restore drafts after maintenance", async ({ browser, page }) => {
   test.setTimeout(120_000);
-  await runSmoke(
+  await runBrowserSmoke(
     "Maintenance browser test",
     async ({ base, tablesBase, setup }: MaintenanceHarness) => {
       const password = "maintenance-test-password";

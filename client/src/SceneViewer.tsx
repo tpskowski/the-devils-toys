@@ -1,7 +1,7 @@
 import { useDialogEscape } from "./useDialogEscape";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { ArrowUpRight, BookOpen, Focus, ImagePlus, MapPin, Minus, Plus, X } from "lucide-react";
-import type { MapNotationEvent, MediaAsset } from "@devils-toys/shared";
+import type { MapNotationEvent, MediaAsset, ScenePing } from "@devils-toys/shared";
 import { mediaLabel } from "./media-label";
 import { MapNotationLayer } from "./MapNotationLayer";
 import { notationPoint, pointIsOnNotationPlane } from "./map-notation";
@@ -10,14 +10,7 @@ import { api } from "./api";
 import { RulesMarkdown, type WikiMentionTarget } from "./RulesMarkdown";
 import { fitScenePlane, zoomOffsetAtPoint, type ScenePlane } from "./scene-transform";
 import { AssetVisibilityControl } from "./AssetVisibilityControl";
-
-export interface ScenePing {
-  id: number;
-  x: number;
-  y: number;
-  username: string;
-  displayName: string;
-}
+export type { ScenePing };
 
 function MapLegendPanel({
   roomId,

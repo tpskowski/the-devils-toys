@@ -1,7 +1,6 @@
 import type { FreeRollRules, RollTable, RollTableRow, RollTableSource, RollTableSummary, TableTag } from "./index.js";
-
-/** Sides the dice engine can roll, largest first so inference prefers the widest match. */
-export const SUPPORTED_DIE_SIDES = [100, 66, 44, 30, 24, 20, 16, 14, 12, 10, 8, 7, 6, 5, 4, 3] as const;
+import { SUPPORTED_DIE_SIDES } from "./wire.js";
+export { SUPPORTED_DIE_SIDES };
 
 const commonDice = new Set<number>([3, 4, 6, 8, 10, 12, 20, 100]);
 

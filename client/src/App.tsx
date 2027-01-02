@@ -66,6 +66,8 @@ import type {
   CharacterSheetDefinition,
   ChatDicePair,
   ChatMessage,
+  ClientCommand,
+  ServerEvent,
   CoreAttackTarget,
   CoreHeroCreation,
   CoreRoulettePending,
@@ -87,7 +89,7 @@ import { CliKeysPage } from "./CliKeysPage";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
 import { roomPath, roomSlugFromPath } from "./room-path";
 import { OpeningQuote } from "./OpeningQuote";
-import { tablesAppUrl, type TablesApp } from "./tables-app";
+import { tablesAppUrl, tablesLaunch, type TablesApp } from "./tables-app";
 import { TablesAppDialog } from "./TablesAppDialog";
 import { shouldSubmitChatOnEnter } from "./chat";
 import { mercurialStep, sheetRollExpression } from "@devils-toys/shared";
@@ -743,7 +745,8 @@ function Workspace({
       {document && <DocumentModal name={document} onClose={() => setDocument(undefined)} />}
       {tablesPrompt && (
         <TablesAppDialog
-          command={tablesApp?.command || "npm run dev:tables"}
+          command={tablesLaunch(tablesApp, import.meta.env.DEV)}
+          explicitDataDir={tablesApp?.explicitDataDir}
           url={tablesUrl}
           checking={checkingTables}
           onRecheck={async () => {
@@ -1440,18 +1443,18 @@ function TableRoom({
       socket.onopen = () => {
         if (stopped) return;
         setConnection("success");
-        socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+        socket.send(JSON.stringify({ type: "join", roomId: room.id } satisfies ClientCommand));
         if (lastReadKey.current === null) return;
         refreshPendingRolls();
         setMapNotationSyncRevision((current) => current + 1);
       };
       socket.onmessage = (event) => {
         if (stopped) return;
-        const data = JSON.parse(event.data);
+        const data: ServerEvent = JSON.parse(event.data);
         if (data.type === "maintenance") {
           refreshMaintenance();
           // A socket that reconnected during downtime may have missed its join.
-          if (!data.enabled) socket.send(JSON.stringify({ type: "join", roomId: room.id }));
+          if (!data.enabled) socket.send(JSON.stringify({ type: "join", roomId: room.id } satisfies ClientCommand));
           return;
         }
         if (handleThemeEvent(data.type)) return;
@@ -1463,9 +1466,10 @@ function TableRoom({
           return;
         if (data.type === "dice-roll") receiveDice(data.animation);
         if (data.type === "matching-rolls-changed" && data.roomId === room.id) {
-          if (typeof data.closedToken === "string")
+          const { closedToken } = data;
+          if (typeof closedToken === "string")
             setClosedResults((current) =>
-              current.includes(data.closedToken) ? current : [...current.slice(-31), data.closedToken]
+              current.includes(closedToken) ? current : [...current.slice(-31), closedToken]
             );
           refreshPendingRolls();
         }
@@ -1531,15 +1535,15 @@ function TableRoom({
           setGroupRevision((current) => current + 1);
         }
         if (data.type === "map-notations-updated") setMapNotationSyncRevision((current) => current + 1);
-        if (data.type === "calendar-updated") applyCalendar(data.calendar as RoomCalendar);
+        if (data.type === "calendar-updated") applyCalendar(data.calendar);
         if (
           data.type === "map-notation-added" ||
           data.type === "map-notation-removed" ||
           data.type === "map-notations-cleared"
         )
-          setMapNotationChange(data as MapNotationEvent);
+          setMapNotationChange(data);
         if (data.type === "scene-ping") {
-          const ping = data.ping as ScenePing;
+          const ping = data.ping;
           setPings((current) => [...current, ping]);
           window.setTimeout(() => setPings((current) => current.filter((item) => item.id !== ping.id)), 2500);
         }
@@ -1855,7 +1859,9 @@ function TableRoom({
                 : undefined
             }
             onManage={() => setMediaOpen(true)}
-            onPing={(x, y) => socketRef.current?.send(JSON.stringify({ type: "scene-ping", x, y }))}
+            onPing={(x, y) =>
+              socketRef.current?.send(JSON.stringify({ type: "scene-ping", x, y } satisfies ClientCommand))
+            }
           />
         </section>
         <aside className={`context-panel panel-${panel}`}>

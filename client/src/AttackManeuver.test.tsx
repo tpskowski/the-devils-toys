@@ -66,6 +66,12 @@ it("uses the package class list, die and effect scale", () => {
   expect(maneuverResult(combat.maneuver, "Pushbacks", undefined, options[0], 4).effect).toBeUndefined();
   expect(maneuverResult(combat.maneuver, "Pushbacks", undefined, options[0], 5).effect).toBe("Three");
 });
+it("opens a Custom-only dialog for an eligible class with an empty standard table", () => {
+  const dialog = { ...rules.dialog, choices: rules.dialog.choices.filter((c) => c.value !== "Pushbacks") };
+  const combat = { reuseDeedClasses: ["scout"], mightyDeeds: [], maneuver: { ...rules, dialog } };
+  expect(attackBonusRules(combat, "scout", "d6").options).toEqual([]);
+  expect(attackBonusRules({ ...combat, maneuver: legacy }, "scout", "d6").options).toBeUndefined();
+});
 it("shows only reachable previews and accepts Custom without a description", () => {
   const choice = (name: string, die = "d4") =>
     renderToStaticMarkup(<ManeuverChoice rules={rules} name={name} options={options} die={die} {...handlers} />);
