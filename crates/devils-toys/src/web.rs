@@ -331,7 +331,13 @@ impl Server {
         let (probe, command) = if env["DEVILS_TABLES_COMPOSE"] == "1" {
             ("tables", "docker compose up -d tables")
         } else {
-            ("127.0.0.1", "devils-toys tables")
+            let command = match env["DEVILS_TABLES_LAUNCHER"].as_str() {
+                Some("npm") => "npm run start:tables",
+                Some("sh") => "./run-rust.sh tables",
+                Some("powershell") => r".\run-rust.ps1 tables",
+                _ => "devils-toys tables",
+            };
+            ("127.0.0.1", command)
         };
         let mut state = self.tables.lock().await;
         let running = if let Some((time, ok)) = *state
@@ -353,7 +359,9 @@ impl Server {
             ok
         };
         Ok(
-            Json(json!({"url":url,"port":port,"running":running,"command":command}))
+            // Never expose the operator's filesystem path to a room GM.
+            Json(json!({"url":url,"port":port,"running":running,"command":command,
+                "explicitDataDir": self.config.explicit_data_dir && env["DEVILS_TABLES_COMPOSE"] != "1"}))
                 .into_response(),
         )
     }

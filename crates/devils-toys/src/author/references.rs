@@ -2,7 +2,7 @@
 //! No rule or book supplied by a system is executed.
 mod creation;
 mod fields;
-use crate::registry::stored_tables;
+use crate::registry::table_document;
 use anyhow::{Result, ensure};
 use devils_rules::{composition, tables::Table};
 use serde_json::Value;
@@ -185,7 +185,7 @@ fn books(d: &Value, files: &Files, modules: &Modules, fields: &fields::Fields) -
     }
     let mut sets = Books::new();
     for (file, raw) in files {
-        let mut tables = stored_tables(raw.as_bytes())?;
+        let mut tables = table_document(raw.as_bytes(), Some(file))?;
         let requires = sources
             .iter()
             .filter(|s| s["tablesFile"] == *file)
@@ -320,7 +320,7 @@ pub(crate) fn probe(args: Value) -> Result<Value> {
             let books = input
                 .tables
                 .iter()
-                .map(|(k, v)| Ok((k.clone(), stored_tables(v.as_bytes())?)))
+                .map(|(k, v)| Ok((k.clone(), table_document(v.as_bytes(), Some(k))?)))
                 .collect::<Result<Books>>()?;
             creation::check(&input.system, &input.rules, &books)?;
         }

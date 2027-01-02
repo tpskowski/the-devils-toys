@@ -9,12 +9,14 @@ import { Check, Copy, RefreshCw, X } from "lucide-react";
  */
 export function TablesAppDialog({
   command,
+  explicitDataDir,
   url,
   checking,
   onRecheck,
   onClose
 }: {
-  command: string;
+  command: string | undefined;
+  explicitDataDir?: boolean;
   url: string;
   checking: boolean;
   onRecheck: () => void;
@@ -24,6 +26,7 @@ export function TablesAppDialog({
   const [copied, setCopied] = useState(false);
 
   async function copy() {
+    if (!command) return;
     try {
       await navigator.clipboard.writeText(command);
       setCopied(true);
@@ -57,16 +60,29 @@ export function TablesAppDialog({
         <div className="tables-app-body">
           <p className="modal-intro">
             The table editor runs as its own process, so it can be started and stopped without touching a game in
-            progress. Nothing is running at <code>{url}</code> yet. Start it from a terminal in the project directory:
+            progress. Nothing is running at <code>{url}</code> yet. Use the same working directory and environment as
+            the game, including any <code>DEVILS_TOYS_DATA_DIR</code> and <code>DEVILS_TABLES_PORT</code> settings.
           </p>
 
-          <div className="tables-app-command">
-            <code>{command}</code>
-            <button type="button" onClick={copy} title="Copy the command">
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
+          {explicitDataDir && command && (
+            <p>
+              Before running this command, append the game’s data directory in quotes after <code>--data-dir</code>.
+            </p>
+          )}
+          {command ? (
+            <div className="tables-app-command">
+              <code>{command}</code>
+              <button type="button" onClick={copy} title="Copy the command">
+                {copied ? <Check size={15} /> : <Copy size={15} />}
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          ) : (
+            <p>
+              Set <code>DEVILS_TOYS_DATA_DIR</code> to the game’s data directory before running{" "}
+              <code>npm run dev:tables</code> in a development checkout.
+            </p>
+          )}
 
           <p className="empty-note">
             It shares this server&rsquo;s database and sign-in, and leaving it stopped costs a game nothing.

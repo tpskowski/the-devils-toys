@@ -89,7 +89,7 @@ import { CliKeysPage } from "./CliKeysPage";
 import { playerPreviewUrl, previewSelection } from "./player-preview";
 import { roomPath, roomSlugFromPath } from "./room-path";
 import { OpeningQuote } from "./OpeningQuote";
-import { tablesAppUrl, type TablesApp } from "./tables-app";
+import { tablesAppUrl, tablesLaunch, type TablesApp } from "./tables-app";
 import { TablesAppDialog } from "./TablesAppDialog";
 import { shouldSubmitChatOnEnter } from "./chat";
 import { mercurialStep, sheetRollExpression } from "@devils-toys/shared";
@@ -745,7 +745,8 @@ function Workspace({
       {document && <DocumentModal name={document} onClose={() => setDocument(undefined)} />}
       {tablesPrompt && (
         <TablesAppDialog
-          command={tablesApp?.command || "npm run dev:tables"}
+          command={tablesLaunch(tablesApp, import.meta.env.DEV)}
+          explicitDataDir={tablesApp?.explicitDataDir}
           url={tablesUrl}
           checking={checkingTables}
           onRecheck={async () => {

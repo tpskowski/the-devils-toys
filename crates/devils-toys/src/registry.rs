@@ -248,8 +248,12 @@ impl Registry {
 }
 
 pub fn stored_tables(bytes: &[u8]) -> Result<Vec<Table>> {
-    let mut doc = crate::contract::parse_owned("tableSet", serde_json::from_slice(bytes)?, None)
-        .map_err(|reason| anyhow::anyhow!("Invalid table JSON: {reason}"))?;
+    table_document(bytes, None)
+}
+pub fn table_document(bytes: &[u8], file: Option<&str>) -> Result<Vec<Table>> {
+    let mut doc =
+        crate::contract::parse_document("tableSet", serde_json::from_slice(bytes)?, None, file)
+            .map_err(|reason| anyhow::anyhow!("Invalid table JSON: {reason}"))?;
     Ok(serde_json::from_value(doc["tables"].take())?)
 }
 /// An unset room follows future system updates. Systems without a builder

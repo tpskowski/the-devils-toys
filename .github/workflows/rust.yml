@@ -126,4 +126,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: docker build --build-arg DEVILS_TOYS_BUILD_COMMIT="$GITHUB_SHA" -t devils-toys-rust:trial .
-      - run: node scripts/rust/docker-contract.mjs devils-toys-rust:trial
+      - name: Check out the last Node deployment
+        uses: actions/checkout@v7
+        with:
+          ref: a820c666581e66931eaa258e92b401997d7b2daa
+          path: target/node-legacy
+          persist-credentials: false
+      - run: docker build -t devils-toys-node:legacy target/node-legacy
+      - run: node scripts/rust/docker-contract.mjs devils-toys-rust:trial devils-toys-node:legacy

@@ -17,7 +17,7 @@ Outstanding bugs, enhancements, and requests needing clarification are tracked i
 
 One Rust executable serves the game and the optional Tables editor. Use the [native package](docs/rust-host.md) or [Docker Compose](docs/deployment.md). Both include the browser clients and SQLite. Only development and source builds need Node.
 
-**Upgrading from Node?** The default Dockerfile, Compose services and npm launch commands now start Rust. Stop both services and back up the entire data directory before upgrading. Rehearse on a separate copy and check permissions for container UID 10001. Keep the [Node release branch](https://github.com/tpskowski/the-devils-toys/tree/node-legacy) and matching backup for recovery. The [port report](docs/rust-port-report.md) includes benchmark results and the archived comparison suite.
+**Upgrading from Node?** The default Dockerfile, Compose services and npm launch commands now start Rust. Stop both services and back up the entire data directory before upgrading. Rehearse on a separate copy and [prepare the restored volume for container UID 10001](docs/deployment.md#upgrading-a-node-compose-volume). Keep the [Node release branch](https://github.com/tpskowski/the-devils-toys/tree/node-legacy) and matching backup for recovery. The [port report](docs/rust-port-report.md) includes benchmark results and the archived comparison suite.
 
 ## Building the Rust host
 

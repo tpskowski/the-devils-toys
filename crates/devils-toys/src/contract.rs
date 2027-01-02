@@ -384,6 +384,16 @@ pub(crate) fn parse(name: &str, v: &Value, deck: Option<u64>) -> Result<Value, S
 }
 
 pub(crate) fn parse_owned(name: &str, v: Value, deck: Option<u64>) -> Result<Value, String> {
+    parse_document(name, v, deck, None)
+}
+
+// Bundle diagnostics identify the source file. Standalone validation uses the field path.
+pub(crate) fn parse_document(
+    name: &str,
+    v: Value,
+    deck: Option<u64>,
+    file: Option<&str>,
+) -> Result<Value, String> {
     let catalog = CATALOG.contains_key(name);
     let shape = if catalog {
         CATALOG.get(name)
@@ -397,6 +407,7 @@ pub(crate) fn parse_owned(name: &str, v: Value, deck: Option<u64>) -> Result<Val
     };
     let out = r.read(shape, Some(v));
     match r.first {
+        Some(reason) if let Some(file) = file => Err(format!("{file}: {reason}")),
         Some(reason) if catalog => {
             r.path.reverse();
             Err(format!("{}: {reason}", r.path.join("."))

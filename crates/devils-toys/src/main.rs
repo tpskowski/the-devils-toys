@@ -29,6 +29,7 @@ mod store;
 mod systems;
 mod theme;
 mod thumbnails;
+mod transfers;
 mod uploads;
 mod web;
 use anyhow::Result;
@@ -118,6 +119,8 @@ fn serve(mode: Mode, opts: Serve) -> Result<()> {
         physics::validate_config()?;
     }
     let config = Config::load(mode, opts.data_dir, opts.port, opts.host)?;
+    // Hold the lease until all request tasks and database work have stopped.
+    let _transfers = transfers::start(&config)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .thread_stack_size(8 * 1024 * 1024)
         .enable_all()

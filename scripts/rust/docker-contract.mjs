@@ -2,7 +2,7 @@
 // loopback-only random ports. Keep real project settings and volumes out.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { trial, call, verifySession, login } from "./host-cases.mjs";
 
-const image = process.argv[2];
+const [image, legacy] = process.argv.slice(2);
 assert(image && /^[a-z0-9][a-z0-9_./:-]+$/.test(image), "Provide a local test image tag.");
 const key = "devilstrial" + randomBytes(8).toString("hex");
 const root = await mkdtemp(path.join(tmpdir(), "devils-container-"));
@@ -120,6 +120,33 @@ try {
   }
   const start = (...services) => compose(["up", "--no-build", "--pull", "never", "-d", ...services]);
   started = true;
+  if (legacy) {
+    assert(/^[a-z0-9][a-z0-9_./:-]+$/.test(legacy));
+    // Populate the volume with the actual root-run Node services and media.
+    const old = config
+      .replaceAll("image: " + image, "image: " + legacy)
+      .replace("  table:", '  table:\n    command: ["node", "server/dist/index.js"]')
+      .replace("  tables:", '  tables:\n    command: ["node", "server/dist/tables-server.js"]');
+    await writeFile(extra, "services:\n" + old + "\n");
+    start("table", "tables");
+    const oldEditor = await ready("tables", 4100);
+    // Node probes only its own loopback. Both old services still have to serve the session.
+    const saved = await trial(await ready("table", 4000), oldEditor, undefined, false);
+    compose(["exec", "-T", "table", "sh", "-ec", 'test "$(stat -c %u /data/devils-toys.sqlite)" = 0']);
+    compose(["down"]);
+    await writeFile(extra, "services:\n" + config + "\n");
+    const prepare = await readFile("utils/prepare-node-volume.sh", "utf8");
+    for (let pass = 0; pass < 2; pass++)
+      compose(["run", "--rm", "--no-deps", "-T", "--user", "0:0", "--entrypoint", "sh", "table", "-s"], prepare);
+    compose(["run", "--rm", "--no-deps", "-T", "table", "migrate", "--data-dir", "/data"]);
+    start("table", "tables");
+    const upgradedEditor = await ready("tables", 4100);
+    await verifySession(await ready("table", 4000), upgradedEditor, saved);
+    compose(["exec", "-T", "table", "sh", "-ec", 'test -z "$(find /data/uploads -user root -print -quit)"']);
+    console.log("Node volume upgrade preserved accounts, rooms and media.");
+    // Only the random disposable project is removed. Also test a fresh install below.
+    compose(["down", "--volumes"]);
+  }
   start("table", "tables");
   const game = await ready("table", 4000);
   const editor = await ready("tables", 4100);

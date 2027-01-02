@@ -8,6 +8,7 @@ export interface TablesApp {
   running: boolean;
   /** The command that starts it, which differs between development and production. */
   command: string;
+  explicitDataDir?: boolean;
 }
 
 /**
@@ -27,4 +28,14 @@ export function tablesAppUrl(
   const port = devServerPort ?? tables?.port;
   if (!port) return "";
   return `${origin.protocol}//${origin.hostname}:${port}`;
+}
+
+/** Vite also needs the frontend on 10667. A custom directory stays local to the operator. */
+export function tablesLaunch(app: TablesApp | undefined, development: boolean) {
+  const command = development && !app?.url ? "npm run dev:tables" : app?.command;
+  if (!command) return undefined;
+  if (!app?.explicitDataDir) return command;
+  if (command === "npm run dev:tables") return undefined;
+  // Omit the value deliberately. Pasting without it must fail instead of opening .data.
+  return command + (command === "npm run start:tables" ? " --" : "") + " --data-dir";
 }

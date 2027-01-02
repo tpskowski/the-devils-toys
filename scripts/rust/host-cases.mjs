@@ -33,7 +33,7 @@ export async function login(base, username, password, setup = false) {
   return cookie;
 }
 
-export async function verifySession(base, editor, state) {
+export async function verifySession(base, editor, state, expectDiscovery = true) {
   const headers = { cookie: state.cookie };
   for (const service of [base, editor]) {
     const me = await (await call(service, "/api/me", { headers })).json();
@@ -42,7 +42,7 @@ export async function verifySession(base, editor, state) {
     assert.match(await page.text(), /id="root"/);
   }
   const link = await (await call(base, "/api/tables-app", { headers })).json();
-  assert.equal(link.running, true);
+  assert.equal(link.running, expectDiscovery);
   const res = await (await call(base, "/api/rooms", { headers })).json();
   assert(res.rooms.some((r) => r.id === state.id && r.system === "toybox"));
   const history = await (await call(base, state.prefix + "/messages", { headers })).json();
@@ -52,7 +52,7 @@ export async function verifySession(base, editor, state) {
   return link;
 }
 
-export async function trial(base, editor, fixture = FIXTURE_SYSTEM) {
+export async function trial(base, editor, fixture = FIXTURE_SYSTEM, expectDiscovery = true) {
   const username = "SampleAdmin",
     password = randomBytes(20).toString("hex");
   const cookie = await login(base, username, password, true);
@@ -108,6 +108,6 @@ export async function trial(base, editor, fixture = FIXTURE_SYSTEM) {
   assert(entries["manifest.json"]);
   assert(Object.values(entries).some((bytes) => digest(bytes) === digest(png)));
   const state = { id: room.id, prefix: "/api/" + url, username, password, cookie, media, sha256: digest(png) };
-  const link = await verifySession(base, editor, state);
+  const link = await verifySession(base, editor, state, expectDiscovery);
   return { ...state, link };
 }

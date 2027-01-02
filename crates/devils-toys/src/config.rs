@@ -30,6 +30,7 @@ impl Mode {
 #[derive(Clone)]
 pub struct Config {
     pub mode: Mode,
+    pub explicit_data_dir: bool,
     pub paths: Paths,
     pub host: String,
     pub port: u16,
@@ -59,6 +60,7 @@ impl Config {
         port: Option<u16>,
         host: Option<String>,
     ) -> Result<Self> {
+        let explicit_data_dir = root.is_some();
         let dir = root
             .or_else(|| env::var_os("DEVILS_TOYS_DATA_DIR").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from(".data"));
@@ -93,6 +95,7 @@ impl Config {
                         | "DEVILS_TABLES_PORT"
                         | "DEVILS_TABLES_URL"
                         | "DEVILS_TABLES_COMPOSE"
+                        | "DEVILS_TABLES_LAUNCHER"
                 )
             {
                 settings[name] = json!(value);
@@ -105,6 +108,7 @@ impl Config {
         let log_level = level(settings["DEVILS_TOYS_LOG_LEVEL"].as_str().unwrap_or("info"));
         Ok(Self {
             mode,
+            explicit_data_dir,
             paths,
             host,
             port,

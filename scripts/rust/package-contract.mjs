@@ -1,7 +1,7 @@
 // Validate the shipped archive, then execute the extracted binary from a new
 // directory with an empty PATH. Verify a separate restore before testing account recovery.
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile, chmod } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -217,12 +217,45 @@ try {
     });
     assert.equal(output.trim(), expectedVersion);
   }
+  // A hard stop bypasses tempfile destructors. Only game startup can reclaim the files.
+  if (!runner) {
+    const scratch = await temporary("crash");
+    const interrupted = await host(await address(scratch), executable);
+    const incoming = path.join(scratch, "incoming");
+    const exports = path.join(scratch, "exports");
+    try {
+      await writeFile(path.join(incoming, "request-Ab12xy"), "partial");
+      const job = path.join(exports, "job-Xy42ab");
+      await mkdir(job);
+      await writeFile(path.join(job, "campaign.zip"), "partial");
+      const editor = await host(await address(scratch), executable, { tables: true });
+      try {
+        assert.deepEqual(await readdir(incoming), ["request-Ab12xy"]);
+        assert.deepEqual(await readdir(exports), ["job-Xy42ab"]);
+      } finally {
+        await editor.stop();
+      }
+    } finally {
+      await interrupted.stop("SIGKILL");
+    }
+    const restarted = await host(await address(scratch), executable);
+    try {
+      assert.deepEqual(await readdir(incoming), []);
+      assert.deepEqual(await readdir(exports), []);
+    } finally {
+      await restarted.stop();
+    }
+  }
   async function run(dir, binary, callback) {
     const editor = await address(dir);
     const b = await host(editor, binary, { runner, tables: true });
     try {
       const game = await address(dir);
-      const a = await host(game, binary, { runner, env: { DEVILS_TABLES_PORT: String(editor.port) } });
+      const a = await host(game, binary, {
+        runner,
+        explicitDataDir: true,
+        env: { DEVILS_TABLES_PORT: String(editor.port) }
+      });
       try {
         return await callback(game.base, editor.base);
       } finally {
@@ -237,6 +270,8 @@ try {
     const management = await call(base, "/api/management", { headers: { cookie: state.cookie } });
     assert.deepEqual((await management.json()).build, { version, revision });
     assert.equal(state.link.command, "devils-toys tables");
+    assert.equal(state.link.explicitDataDir, true);
+    assert(!JSON.stringify(state.link).includes(path.basename(dataDir)));
     for (const asset of release.assets) {
       const m = asset.path.match(/^(client|tables-client)\/dist\/(.*)$/);
       if (!m) continue;

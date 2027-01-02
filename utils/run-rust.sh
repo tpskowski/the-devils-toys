@@ -11,6 +11,7 @@ if [ ! -x "$binary" ]; then
   printf '%s\n' "Cannot run $binary. Extract the package or build with npm run rust:build." >&2
   exit 1
 fi
+export DEVILS_TABLES_LAUNCHER=sh
 export HOST=${HOST:-127.0.0.1}
 export DEVILS_TOYS_DATA_DIR=${DEVILS_TOYS_DATA_DIR:-"$HOME/devils-toys-trial"}
 if [ "$#" -eq 0 ]; then set -- serve; fi

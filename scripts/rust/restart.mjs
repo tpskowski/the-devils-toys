@@ -10,11 +10,12 @@ import { tmpdir } from "node:os";
 export async function host(
   { dataDir, port, base },
   executable,
-  { env = {}, tables = false, probeInterval = 30, runner } = {}
+  { env = {}, tables = false, probeInterval = 30, runner, explicitDataDir = false } = {}
 ) {
   const rel = path.relative(tmpdir(), path.resolve(dataDir));
   assert.match(rel, /^devils-[^/\\]+$/, "Require a private, throwaway rehearsal directory.");
   const args = [tables ? "tables" : "serve"];
+  if (explicitDataDir) args.push("--data-dir", dataDir);
   const child = spawn(runner || executable, runner ? [executable, ...args] : args, {
     cwd: dataDir,
     env: {
@@ -23,7 +24,7 @@ export async function host(
       HOST: "127.0.0.1",
       [tables ? "DEVILS_TABLES_PORT" : "PORT"]: String(port),
       DEVILS_TOYS_SYSTEM_CATALOG_URL: "",
-      DEVILS_TOYS_DATA_DIR: dataDir,
+      ...(explicitDataDir ? {} : { DEVILS_TOYS_DATA_DIR: dataDir }),
       PATH: path.join(dataDir, "empty-path")
     },
     stdio: ["ignore", "pipe", "pipe"]

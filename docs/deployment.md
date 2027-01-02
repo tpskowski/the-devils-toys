@@ -20,6 +20,24 @@ The base file publishes both ports on all interfaces. To restrict them to loopba
 
 Set `DEVILS_TABLES_URL` if the public editor URL differs from the default address. Proxy both HTTP and the game WebSocket upgrade. Expose the editor only to trusted users. Configure additional limits and private-source credentials through the service environment or a protected deployment override. Keep credentials out of image builds and version control.
 
+## Upgrading a Node Compose volume
+
+The old image created files as root. Mounting that volume hides the Rust image’s ownership settings. Changing the image alone can leave both services unable to write. Do this once per affected volume, before starting Rust.
+
+1. Stop the old game, editor and other writers. Take a full offline backup. Keep the original volume and the previous Node image for rollback.
+2. Restore the **entire** volume to a separate Compose project. Verify its name and mounts with `docker compose config`. Use the same project selection and Compose files throughout. Keep both services stopped.
+3. From the Rust checkout on a POSIX shell, run the following commands against that restored project. Set `COMPOSE_PROJECT_NAME` to its actual name first.
+
+```sh
+set -e
+docker compose build table tables
+docker compose run --rm --no-deps -T --user 0:0 --entrypoint sh table -s < utils/prepare-node-volume.sh
+docker compose run --rm --no-deps -T table migrate --data-dir /data
+docker compose up -d
+```
+
+Only the ownership step runs as root. It changes root-owned entries under the mounted `/data` to UID and GID 10001, including nested uploads. It preserves file modes and other owners. Check custom ownership or ACLs separately. The migration runs as the normal service user. Stop if any command fails. Verify existing accounts, uploads and Tables before scheduling the switch. For rollback, start the old image against its untouched copy.
+
 ## Local source build
 
 Install Rust, a C toolchain and Node.js 22.5 or later, run `npm ci`, then `npm run build` and `npm start`. Put the process behind a reverse proxy for TLS when exposing it beyond a trusted local network. Persist and back up the directory configured by `DEVILS_TOYS_DATA_DIR`.
