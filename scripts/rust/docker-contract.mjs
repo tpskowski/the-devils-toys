@@ -23,20 +23,7 @@ const docker = (args, input) =>
   execFileSync("docker", args, { input, encoding: "utf8", stdio: ["pipe", "pipe", "inherit"], timeout: 120000 }).trim();
 const compose = (args, input) =>
   docker(
-    [
-      "compose",
-      "-p",
-      key,
-      "--env-file",
-      path.join(root, "empty"),
-      "-f",
-      "docker-compose.yml",
-      "-f",
-      "docker-compose.rust.yml",
-      "-f",
-      extra,
-      ...args
-    ],
+    ["compose", "-p", key, "--env-file", path.join(root, "empty"), "-f", "docker-compose.yml", "-f", extra, ...args],
     input
   );
 async function ready(service, port) {
@@ -125,7 +112,7 @@ try {
   assert.equal(spec.volumes["devils-toys-data"].name, key + "_devils-toys-data");
   for (const [name, service] of Object.entries(spec.services)) {
     assert.deepEqual(service.command, [name === "table" ? "serve" : "tables"]);
-    assert.equal(service.build.dockerfile, "Dockerfile.rust");
+    assert.equal(service.build.dockerfile, "Dockerfile");
     assert.equal(service.volumes.length, 1);
     assert.equal(service.volumes[0].source, "devils-toys-data");
     assert.equal(service.ports.length, 1);

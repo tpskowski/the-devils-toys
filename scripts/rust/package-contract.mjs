@@ -1,5 +1,5 @@
 // Validate the shipped archive, then execute the extracted binary from a new
-// directory with an empty PATH. Use two separate restores to test rollback.
+// directory with an empty PATH. Verify a separate restore before testing account recovery.
 import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
@@ -219,11 +219,10 @@ try {
   }
   async function run(dir, binary, callback) {
     const editor = await address(dir);
-    const cwd = process.env.DEVILS_TEST_REFERENCE_ROOT || process.cwd();
-    const b = await host(editor, binary, { cwd, runner, tables: true });
+    const b = await host(editor, binary, { runner, tables: true });
     try {
       const game = await address(dir);
-      const a = await host(game, binary, { cwd, runner, env: { DEVILS_TABLES_PORT: String(editor.port) } });
+      const a = await host(game, binary, { runner, env: { DEVILS_TABLES_PORT: String(editor.port) } });
       try {
         return await callback(game.base, editor.base);
       } finally {
@@ -252,13 +251,8 @@ try {
   checkDb(dataDir);
   const restored = await temporary("restore");
   await cp(dataDir, restored, { recursive: true });
-  // Undo by pointing the reference servers at a distinct copy of the backup.
-  // A release-only build has no Node server and skips this one leg.
-  if (process.env.DEVILS_TEST_REFERENCE_ROOT) {
-    await run(restored, undefined, (base, editor) => verifySession(base, editor, state));
-    checkDb(restored);
-    console.log("Reference host served the restored backup.");
-  }
+  await run(restored, executable, (base, editor) => verifySession(base, editor, state));
+  checkDb(restored);
   for (let i = 0; i < 2; i++) cli(["migrate", "--data-dir", dataDir]);
   assert.match(cli(["accounts", "list"]), /SampleAdmin/);
   const next = randomBytes(20).toString("hex");

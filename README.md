@@ -15,37 +15,27 @@ Outstanding bugs, enhancements, and requests needing clarification are tracked i
 
 ## Requirements
 
-Use either:
+One Rust executable serves the game and the optional Tables editor. Use the [native package](docs/rust-host.md) or [Docker Compose](docs/deployment.md). Both include the browser clients and SQLite. Only development and source builds need Node.
 
-- Node.js 22.5 or newer with npm 10 or newer, or
-- Windows with WSL Containers (`wslc`) from WSL 2.9.3 or newer.
+**Upgrading from Node?** The default Dockerfile, Compose services and npm launch commands now start Rust. Stop both services and back up the entire data directory before upgrading. Rehearse on a separate copy and check permissions for container UID 10001. Keep the [Node release branch](https://github.com/tpskowski/the-devils-toys/tree/node-legacy) and matching backup for recovery. The [port report](docs/rust-port-report.md) includes benchmark results and the archived comparison suite.
 
-## Experimental Rust host
+## Building the Rust host
 
-On the `experimental/rust-port` branch, one native executable can run either service. The game and the editor can share a data directory. The release bundle includes both web clients. For an isolated trial, start with the [Rust host guide](docs/rust-host.md) and [deployment notes](docs/deployment.md#experimental-rust-host). Use a fresh data directory or a stopped copy. The normal npm and Compose commands continue to run the Node version.
+For a source build, install Node 22.5 or newer, npm 10 or newer, Rust with Cargo and a C toolchain. Run `npm ci` and `npm run build` from the repository root. This embeds both browser clients and uses the TypeScript table editor engine.
 
-See the [port report](docs/rust-port-report.md) for benchmark results, compatibility limits and the platforms tested. The [operation inventory](docs/rust-port-inventory.md) links to the corresponding checks.
-
-To build the experimental package from this checkout, install Node 22, Rust 1.101, the Rust WebAssembly target and the matching generator. A C toolchain is required for the bundled dependencies. Run these commands from the repository root.
+For a distributable ZIP with WebAssembly acceleration, use Rust 1.101 and install the matching generator.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install --locked wasm-bindgen-cli --version 0.2.131
-npm ci -w client -w tables-client -w shared --include-workspace-root
+npm ci
 npm run rust:contracts
 npm run rust:package
 ```
 
 The ZIP, its SHA-256 file and a combined `package-checksums.txt` for the platforms built from that revision go to `target/package/<version>-<short-commit>/`. Build each platform in sequence when sharing an output directory. The version comes from the Rust workspace. Each installed game system keeps its own version. For a build with the TypeScript editor engine, skip the Rust WebAssembly target and generator and run `npm run rust:package -- --no-wasm`. Neither package needs Node on the machine running the server. Keep the executable and license files together.
 
-This install skips the legacy Node server and both Zod packages. The [Rust contracts](crates/contracts/src/schema) define request and document validation. `npm run rust:contracts` checks browser declarations and the published draft-07 files for systems v2, themes and listings. Use `npm run rust:contracts -- --write` after intentional contract changes. Cargo generates the three live schemas from Rust during compilation. The HTTP endpoint and CLI use those embedded bytes. The v1 schema stays frozen.
-
-Use a full `npm ci` for Node development or comparison tests. Those still use the legacy Zod schemas. After building both hosts and running `npm run rust:contracts`, compare the contracts from the repository root. The input test uses `rules --shapes` on the same executable that validates the examples.
-
-```sh
-node --import tsx scripts/rust/input-parity.mjs target/release/devils-toys
-node --import tsx scripts/rust/definition-parity.mjs target/release/devils-toys
-```
+The [Rust contracts](crates/contracts/src/schema) define request and document validation. `npm run rust:contracts` checks browser declarations and the published draft-07 files for systems v2, themes and listings. Use `npm run rust:contracts -- --write` after intentional contract changes. Cargo generates the three live schemas from Rust during compilation. The HTTP endpoint and CLI use those embedded bytes. The v1 schema stays frozen.
 
 ## Start developing
 
@@ -54,7 +44,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:10666`. Vite forwards API and WebSocket traffic to the Node server on port 4000.
+Open `http://localhost:10666`. Vite forwards API and WebSocket traffic to the Rust server on port 4000. Restart the server after editing Rust code or build inputs.
 
 ### Formatting and Git hooks
 
@@ -89,7 +79,7 @@ npm run build
 npm start
 ```
 
-The production server serves both the API and `client/dist` at `http://localhost:4000`. To serve the table editor as well, run `npm run start:tables` alongside it; it serves the API and `tables-client/dist` at `http://localhost:4100`.
+The production server serves both the API and the embedded game client at `http://localhost:4000`. To serve the table editor as well, run `npm run start:tables` alongside it; it serves the API and the embedded editor at `http://localhost:4100`.
 
 Mutable data defaults to `.data/` and can be moved with `DEVILS_TOYS_DATA_DIR`. The ports can be set with `PORT` and `DEVILS_TABLES_PORT`. See `.env.example`.
 
@@ -154,7 +144,7 @@ explicitly acknowledge those notes before any system content is changed.
 
 Systems opt into the advancement tools through `dccAdvancement` in `system.json`. The field name is part of the saved package format. Availability follows the installed definition, including when a package uses a different system ID.
 
-The optional `play` section supplies check profiles, initiative tie breakers, class references and portraits, spell settings and effect actions. The client and server read the same settings. Each effect action uses a bounded list of validated operations with named numeric values. Packages cannot provide executable code. See `server/src/dcc-advancement-schema.ts` for the accepted fields and limits.
+The optional `play` section supplies check profiles, initiative tie breakers, class references and portraits, spell settings and effect actions. The client and server read the same settings. Each effect action uses a bounded list of validated operations with named numeric values. Packages cannot provide executable code. See `schema/devilsystem-2.schema.json` for the accepted fields and limits.
 
 Upgrade the host before installing packages with these fields. Upgrade the corresponding system package to enable its actions and references in existing rooms.
 
@@ -174,58 +164,9 @@ The [starter catalogue](fixtures/theme-catalog/index.json) includes all three th
 
 Override `DEVILS_TOYS_THEME_CATALOG_URL` for a different index. Set `DEVILS_TOYS_THEME_HOSTS` to a comma-separated list of trusted hostnames including any redirect destinations. The default is `raw.githubusercontent.com`. URLs require HTTPS on the default port. Theme downloads never send the system importer’s GitHub token.
 
-## Run with WSLC on Windows
+## Run with Docker
 
-[WSL Containers](https://learn.microsoft.com/en-us/windows/wsl/tutorials/wsl-containers) can build and run the included `Dockerfile` without Docker Desktop or a separate container engine. WSLC entered public preview in [WSL 2.9.3](https://github.com/microsoft/WSL/releases/tag/2.9.3).
-
-Open PowerShell in the project directory. Update WSL, verify that WSLC is available, and run its smoke image:
-
-```powershell
-wsl --update
-wslc version
-wslc run --rm hello-world
-```
-
-Build the application image and create its persistent data volume. Run `wslc volume create` only during first-time setup; if it reports `ERROR_ALREADY_EXISTS`, keep the existing volume and continue:
-
-```powershell
-wslc build -t devils-toys:local .
-wslc volume create devils-toys-data
-```
-
-Create and start the application:
-
-```powershell
-wslc run -d -p 4000:4000 --name devils-toys `
-  -v devils-toys-data:/data `
-  -e DEVILS_TOYS_UPLOAD_LIMIT_MB=1024 `
-  devils-toys:local
-```
-
-Open `http://localhost:4000`. The named volume keeps the database, uploads, and logs when the container is stopped or replaced.
-
-Useful lifecycle commands:
-
-```powershell
-wslc container list -all
-wslc container logs devils-toys
-wslc container stop devils-toys
-wslc container start devils-toys
-```
-
-After updating the application, rebuild and replace only the container. The `devils-toys-data` volume is preserved:
-
-```powershell
-wslc build -t devils-toys:local .
-wslc container stop devils-toys
-wslc container remove devils-toys
-wslc run -d -p 4000:4000 --name devils-toys `
-  -v devils-toys-data:/data `
-  -e DEVILS_TOYS_UPLOAD_LIMIT_MB=1024 `
-  devils-toys:local
-```
-
-Do not run `wslc volume remove devils-toys-data` unless you intend to permanently delete all application data.
+See [Deployment](docs/deployment.md) for the Compose services, volume ownership and migration steps. The image build requires BuildKit.
 
 ## Prepare players and characters
 
@@ -276,7 +217,7 @@ A password is asked for rather than passed as an argument, since an argument is 
 
 ## Backups
 
-Stop the server, copy the complete configured data directory, then restart. Restore by stopping the server and replacing that directory with a backup made while the server was stopped. Database, installed systems, uploads, and logs are kept together so a single filesystem copy is sufficient.
+Stop the game, editor and any other writers, copy the complete configured data directory, then restart. Restore by stopping the server and replacing that directory with a backup made while the server was stopped. Database, installed systems, uploads, and logs are kept together so a single filesystem copy is sufficient.
 
 ## The landing page's quotes
 

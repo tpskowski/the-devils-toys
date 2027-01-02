@@ -1,5 +1,5 @@
 //! Bearer authorization is an explicit allowlist. Ordinary route permissions
-//! still apply. Keep these patterns in sync with server/src/cli-keys.ts.
+//! still apply.
 use crate::auth::{self, Account};
 use anyhow::Result;
 use devils_contracts::AccountRole;

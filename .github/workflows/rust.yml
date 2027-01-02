@@ -1,24 +1,8 @@
-name: Experimental Rust host
+name: Rust host
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/rust.yml"
-      - "Cargo.*"
-      - "crates/**"
-      - "scripts/**"
-      - "client/**"
-      - "tables-client/**"
-      - "shared/**"
-      - "server/**"
-      - "package*.json"
-      - "Dockerfile.rust*"
-      - "docker-compose*.yml"
-      - "schema/**"
-      - "fixtures/**"
-      - "docs/rust-port-inventory.md"
-      - "utils/run-rust.*"
+  workflow_call:
 
 permissions:
   contents: read
@@ -52,7 +36,7 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           cargo install --locked wasm-bindgen-cli --version 0.2.131
       - run: npm ci
-      - run: npm run build
+      - run: npm run build -w client
       - run: npm run rust:contracts
       - name: Check the Rust workspace
         if: runner.os == 'Linux'
@@ -64,27 +48,38 @@ jobs:
         run: |
           npm run rust:editor
           npm run rust:package -- --reuse-clients
-          DEVILS_TEST_REFERENCE_ROOT="$PWD" node scripts/rust/package-contract.mjs
+          node scripts/rust/package-contract.mjs
       - name: Verify seeded outcomes and recorded poses on each platform
         run: |
           binary=target/release/devils-toys
           if [ "$RUNNER_OS" = "Windows" ]; then binary="$binary.exe"; fi
           node --import tsx scripts/rust/physics-verify.mjs "$binary" > target/physics-quick.json
-      - name: Compare migrations, account commands and installer results
+      - name: Test release services and authoring commands
         if: runner.os == 'Linux'
         run: |
-          export DEVILS_TEST_MIGRATE_BIN="$PWD/target/release/devils-toys"
+          target/release/devils-toys systems schema --check
+          target/release/devils-toys systems tables --repo fixtures/toybox --check
+          npm run smoke
+          npm run rust:rules
+      - name: Fetch the frozen compatibility suite
+        if: runner.os == 'Linux'
+        uses: actions/checkout@v7
+        with:
+          ref: d4c26e6487eb4f8129febb05fe6c841b90658797
+          path: target/parity
+          persist-credentials: false
+      - name: Compare this release with the archived Node host
+        if: runner.os == 'Linux'
+        working-directory: target/parity
+        run: |
+          npm ci
+          npm run build
+          mkdir -p target
+          for dir in debug release editor rules; do ln -s "$GITHUB_WORKSPACE/target/$dir" "target/$dir"; done
+          export DEVILS_TEST_MIGRATE_BIN="$GITHUB_WORKSPACE/target/release/devils-toys"
           export DEVILS_TEST_ACCOUNTS_BIN="$DEVILS_TEST_MIGRATE_BIN"
           export DEVILS_TEST_AUTHOR_BIN="$DEVILS_TEST_MIGRATE_BIN"
-          npm run test:server -- --maxWorkers=2 --testTimeout=30000 \
-            src/db-migrations.test.ts src/accounts-cli.test.ts \
-            src/system-install.test.ts src/system-sources.test.ts src/character-links.test.ts \
-            src/composed-catalogues.test.ts src/entry-catalogues.test.ts src/group-assets.test.ts \
-            src/group-composition.test.ts src/group-privacy.test.ts src/system-composition.test.ts
-      - name: Compare both hosts, exercise the isolated TLS sources and check WASM
-        if: runner.os == 'Linux'
-        run: |
-          npm run rust:rules
+          npm run test:server -- --maxWorkers=2 --testTimeout=30000
           npm run rust:check -- --source
           node scripts/rust/inventory.mjs
           node scripts/rust/export-worker.mjs target/release/devils-toys
@@ -102,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: experimental-${{ matrix.os }}
+          name: native-${{ matrix.os }}
           path: |
             target/package/*/*.zip
             target/package/*/*.zip.sha256
@@ -114,7 +109,7 @@ jobs:
         if: runner.os == 'Linux'
         with:
           name: public-route-coverage
-          path: target/http-coverage.json
+          path: target/parity/target/http-coverage.json
           if-no-files-found: error
           retention-days: 7
 
@@ -130,5 +125,5 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: docker build --build-arg DEVILS_TOYS_BUILD_COMMIT="$GITHUB_SHA" -f Dockerfile.rust -t devils-toys-rust:trial .
+      - run: docker build --build-arg DEVILS_TOYS_BUILD_COMMIT="$GITHUB_SHA" -t devils-toys-rust:trial .
       - run: node scripts/rust/docker-contract.mjs devils-toys-rust:trial

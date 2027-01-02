@@ -1,5 +1,4 @@
-// Shared DDL. Node uses these statements directly and the Rust build embeds
-// this exact SQL. Importing this file must never open a database.
+// Cargo embeds these SQL statements. Importing this file must never open a database.
 import { DICE_THEME_IDS, THEME_IDS } from "@devils-toys/shared";
 
 /**

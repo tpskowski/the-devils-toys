@@ -60,8 +60,8 @@ await runSmoke(
     const link = await json("/api/tables-app", { headers: admin.headers });
     assert.equal(link.body.running, true, "the editor is running, and the game should be able to see it");
     assert.equal(link.body.port, tablesPort, "the game must point at this editor, not whatever is on the default port");
-    if (process.env.DEVILS_TEST_GAME_BIN) assert.equal(link.body.command, "devils-toys tables");
-    else assert.match(link.body.command, /^npm run (dev|start):tables$/);
+    assert.equal(link.body.command, "devils-toys tables");
+
     await json("/api/tables-app", { headers: { cookie: player.cookie } }, 403);
 
     // Everything from here on is against The Devil's Tables, with the game

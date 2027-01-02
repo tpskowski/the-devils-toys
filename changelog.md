@@ -1,5 +1,7 @@
 # Changelog
 
+- Rust now runs the game and Tables editor by default, including Docker Compose. Back up the complete stopped data directory and rehearse the upgrade on a separate copy. See [deployment](docs/deployment.md) for volume ownership and rollback.
+
 - Rust host builds show the version and source revision in Management and `--version`. Release packages include a checksum list for each build.
 
 - System updates now flag duplicate exclusive choices in existing rooms before applying the update. Resolve the choice in the named room and retry.

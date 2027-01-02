@@ -1,4 +1,4 @@
-# Running The Devil’s Toys with the experimental Rust host
+# Running The Devil’s Toys with the Rust host
 
 Use this build with a new data directory or an offline copy. Keep your original server, matching clients, full data backup and configuration available. No rulebook, accounts or example game system are bundled.
 
@@ -99,4 +99,4 @@ See `devils-toys --help` and each subcommand's `--help`. `systems tables` rebuil
 3. Start the candidate on isolated ports with catalogues off. Check an administrator, a player, private data, existing room URLs, the editor, media, rolls and a campaign round trip. Stop both processes and verify the resulting copy with the previous version. Avoid any production switch until the restore is proven.
 4. If a trial fails, stop it and preserve the failed copy and logs. Return to the matched previous build and the untouched backup. If users made new writes, preserve those separately and verify cross-opening before attempting to keep them. A snapshot restore discards later writes. Do not downgrade a live database in place.
 
-The native host shares the existing SQLite format. The experimental port still uses embedded JavaScript for selected syntax parsers. The browser runs the existing clients, with an optional accelerated editor. The previous Node distribution remains available separately.
+The native host shares the existing SQLite format. The host uses embedded JavaScript for selected syntax parsers. The browser runs the existing clients, with an optional accelerated editor. The previous Node distribution remains available separately.

@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
-import { runSmoke } from "./harness.mjs";
+import { hostBinary, runSmoke } from "./harness.mjs";
 
 await runSmoke(
   "Maintenance across the game, editor and CLI",
@@ -14,16 +14,12 @@ await runSmoke(
       harness;
     const password = "maintenance-test-password";
     const admin = await setup("MaintenanceAdmin", password);
-    const native = process.env.DEVILS_TEST_GAME_BIN;
+    const native = hostBinary();
     const cli = async (...args) =>
       (
-        await promisify(execFile)(
-          native ?? process.execPath,
-          [...(native ? [] : ["server/accounts.mjs"]), "maintenance", ...args],
-          {
-            env: { ...process.env, DEVILS_TOYS_DATA_DIR: dataDir }
-          }
-        )
+        await promisify(execFile)(native, ["maintenance", ...args], {
+          env: { ...process.env, DEVILS_TOYS_DATA_DIR: dataDir }
+        })
       ).stdout;
     const pathControl = "/api/management/maintenance";
     const post = (user, data) => ({

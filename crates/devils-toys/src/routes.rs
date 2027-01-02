@@ -1,7 +1,7 @@
 //! Dispatch order is part of the API. In particular, /campaign/export precedes
 //! the token route. Advancement has two registrations in the reference router.
 //! Rust handles both payloads in the character and Core dispatchers.
-//! scripts/rust/route-contract.mjs compares the two servers directly to Express.
+//! The archived route comparison checks the dispatcher against Express.
 use crate::{
     app::{Route, Upload},
     config::Config,

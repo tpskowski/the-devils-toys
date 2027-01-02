@@ -6,12 +6,6 @@ import { defineConfig } from "@playwright/test";
 const port = 4321;
 const previousClient = Boolean(process.env.DEVILS_TEST_PREVIOUS_CLIENT);
 const servicePort = previousClient ? port + 1 : port;
-// Run the same scenarios on the original server and its own built client.
-// Use the same checkout as the isolated maintenance servers in harness.mjs.
-const reference =
-  !process.env.DEVILS_TEST_GAME_BIN && process.env.DEVILS_TEST_REFERENCE_ROOT
-    ? path.resolve(process.env.DEVILS_TEST_REFERENCE_ROOT)
-    : undefined;
 const dataDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".visual-playwright");
 
 /**
@@ -46,17 +40,10 @@ export default defineConfig({
   },
   webServer: [
     {
-      // `&&` is the one operator both `sh` and `cmd` agree on. Everything else the
-      // server needs is passed as environment rather than written into the line,
-      // since `VAR=value command` is shell syntax that `cmd` does not have.
-      command: process.env.DEVILS_TEST_GAME_BIN
-        ? `"${process.env.DEVILS_TEST_GAME_BIN}" serve`
-        : reference || process.env.PLAYWRIGHT_SKIP_BUILD === "1" || process.env.DEVILS_TEST_USE_BUILD === "1"
-          ? "node server/dist/index.js"
-          : "npm run build && node server/dist/index.js",
-      ...(reference ? { cwd: reference } : {}),
+      command: process.env.DEVILS_TEST_GAME_BIN ? '"' + process.env.DEVILS_TEST_GAME_BIN + '" serve' : "npm start",
       env: {
-        NODE_ENV: "production",
+        HOST: "127.0.0.1",
+        DEVILS_TOYS_THEME_CATALOG_URL: "",
         PORT: String(servicePort),
         DEVILS_TOYS_DATA_DIR: dataDir,
         // No catalogue: a test run must not depend on what someone published, or

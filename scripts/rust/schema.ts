@@ -1,12 +1,9 @@
 import { themeGrammar } from "./themes.js";
-import * as eggs from "../../server/src/easter-egg-messages.js";
-import * as schema from "../../server/src/schema-sql.js";
-import { retiredThemes, retiredDiceThemes } from "../../server/src/retired-themes.js";
-import { builtinSystems } from "../../server/src/builtin-systems.js";
-import {
-  REPOSITORY_TABLE_IMPORT_SCRIPT,
-  REPOSITORY_TABLE_README
-} from "../../server/src/repository-table-import-script.js";
+import * as eggs from "./easter-egg-messages.js";
+import * as schema from "./schema-sql.js";
+import { retiredThemes, retiredDiceThemes } from "./retired-themes.js";
+import { builtinSystems } from "./builtin-systems.js";
+import { REPOSITORY_TABLE_IMPORT_SCRIPT, REPOSITORY_TABLE_README } from "./repository-table-import-script.js";
 import {
   THEME_API,
   spellSettings,

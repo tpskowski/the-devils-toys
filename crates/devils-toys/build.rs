@@ -13,13 +13,9 @@ fn main() {
         .unwrap();
     for source in [
         "package-lock.json",
-        "scripts/rust/build.mjs",
-        "scripts/rust/assets.mjs",
-        "scripts/rust/schema.ts",
-        "scripts/rust/themes.ts",
         "crates/devils-toys/adapter",
         "shared/src",
-        "server/src",
+        "scripts/rust",
     ] {
         println!("cargo:rerun-if-changed={}", root.join(source).display());
     }

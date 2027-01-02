@@ -329,10 +329,7 @@ impl Server {
         // A public editor URL may be behind a proxy and must never become
         // a server-side request target. Compose has a fixed service alias.
         let (probe, command) = if env["DEVILS_TABLES_COMPOSE"] == "1" {
-            (
-                "tables",
-                "docker compose -f docker-compose.yml -f docker-compose.rust.yml up -d tables",
-            )
+            ("tables", "docker compose up -d tables")
         } else {
             ("127.0.0.1", "devils-toys tables")
         };

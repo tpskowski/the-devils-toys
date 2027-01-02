@@ -1,8 +1,8 @@
 // Compiled with the client. The native preview fills fixed slots in the
 // application's own preview markup, with no installed HTML or scripting.
 import { themeSample, themeColors, type InstalledTheme, type ThemeLook } from "@devils-toys/shared";
-import { themeHooks, hook } from "../../server/src/theme-hooks.js";
-import { themeCompilerRevision, states, paints, fonts, functions, variables } from "../../server/src/theme-grammar.js";
+import { themeHooks, hook } from "./theme-hooks.js";
+import { themeCompilerRevision, states, paints, fonts, functions, variables } from "./theme-grammar.js";
 
 export function themeGrammar() {
   const empty = { id: "installed-preview", name: "Preview" };
