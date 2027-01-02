@@ -76,6 +76,13 @@ jobs:
           # Keep the Node implementation and all test expectations pinned.
           cp "$GITHUB_WORKSPACE"/{changelog.md,credits.md,NOTICE.md,devils-tables.md} .
           rsync -a --delete "$GITHUB_WORKSPACE/docs/guide/" docs/guide/
+          # The archived #115 merge added these modules after its phase inventory was written.
+          cat >> docs/rust-port-inventory.md <<'INVENTORY'
+
+          ### P7 — Guided characters and reservations
+          **[server/src](../server/src)** · `character-room-scope`, `class-reservations`
+          **[shared/src](../shared/src)** · `capabilities`
+          INVENTORY
           npm ci
           npm run build
           mkdir -p target
